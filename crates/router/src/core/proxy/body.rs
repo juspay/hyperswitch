@@ -3,8 +3,9 @@
 use common_utils::request::{
     ConnectorContentType, ContentType, Method, Request, RequestBuilder, RequestContent,
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
 
+mod form;
 mod json;
 mod placeholder;
 mod xml;
@@ -16,6 +17,8 @@ pub enum ProxyBody {
     Json(Value),
     /// A complete, UTF-8 XML/SOAP document.
     Xml(String),
+    /// A form-urlencoded body, given as a JSON object of fields.
+    FormUrlEncoded(Map<String, Value>),
 }
 
 /// Errors omit template and resolved field contents.
@@ -27,10 +30,13 @@ pub enum ProxyBodyError {
     /// The referenced field does not exist or cannot be used as a scalar.
     #[error("Missing or non-scalar vault field: {0}")]
     InvalidField(String),
-    /// The Content-Type is neither JSON nor XML.
-    #[error("Unsupported connector Content-Type; only JSON and XML are supported")]
+    /// The Content-Type is not JSON, XML or form-urlencoded.
+    #[error(
+        "Unsupported connector Content-Type; only JSON, XML and form-urlencoded are supported"
+    )]
     UnsupportedContentType,
-    /// An XML Content-Type with a non-UTF-8 charset, or with a body that is not a string.
+    /// An XML or form-urlencoded Content-Type with a non-UTF-8 charset, an XML body that is
+    /// not a string, or a form-urlencoded body that is not an object.
     #[error("Connector body does not match its Content-Type")]
     InvalidContentType,
     /// An XML document or its template placement is invalid.
@@ -43,7 +49,8 @@ pub enum ProxyBodyError {
 
 impl ProxyBody {
     /// The connector body for the declared Content-Type: JSON, also when none is declared,
-    /// or a UTF-8 XML document sent as a string. Any other Content-Type is rejected.
+    /// a UTF-8 XML document sent as a string, or form fields sent as a JSON object.
+    /// Any other Content-Type is rejected.
     pub fn new(
         request_body: Value,
         content_type: Option<&ConnectorContentType<'_>>,
@@ -57,6 +64,12 @@ impl ProxyBody {
                 Ok(Self::Xml(xml))
             }
             (Some(ContentType::Xml), _) => Err(ProxyBodyError::InvalidContentType),
+            (Some(ContentType::FormUrlEncoded), Value::Object(fields))
+                if content_type.is_some_and(ConnectorContentType::is_utf8) =>
+            {
+                Ok(Self::FormUrlEncoded(fields))
+            }
+            (Some(ContentType::FormUrlEncoded), _) => Err(ProxyBodyError::InvalidContentType),
             _ => Err(ProxyBodyError::UnsupportedContentType),
         }
     }
@@ -66,6 +79,7 @@ impl ProxyBody {
         match self {
             Self::Json(_) => "application/json",
             Self::Xml(_) => "application/xml",
+            Self::FormUrlEncoded(_) => "application/x-www-form-urlencoded",
         }
     }
 
@@ -74,6 +88,7 @@ impl ProxyBody {
         match self {
             Self::Json(body) => json::validate(body),
             Self::Xml(template) => xml::validate(template),
+            Self::FormUrlEncoded(fields) => fields.values().try_for_each(json::validate),
         }
     }
 
@@ -82,6 +97,7 @@ impl ProxyBody {
         match self {
             Self::Json(body) => json::render(body, vault),
             Self::Xml(template) => xml::render(template, vault),
+            Self::FormUrlEncoded(fields) => form::render(fields, vault),
         }
     }
 

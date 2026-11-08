@@ -29,8 +29,9 @@ impl Headers {
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
 pub struct ProxyRequest {
-    /// The request body that needs to be forwarded: JSON, or an XML document as a string with
-    /// an XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.
+    /// The request body that needs to be forwarded: JSON, an XML document as a string with
+    /// an XML Content-Type, or the fields as a JSON object with a form-urlencoded Content-Type.
+    /// Other Content-Types are rejected. GET and DELETE send no body.
     pub request_body: Value,
     /// The non-empty HTTP or HTTPS destination URL. Configured proxy bypass hosts are rejected.
     /// IP literals must be publicly routable.
