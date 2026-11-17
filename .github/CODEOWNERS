@@ -39,6 +39,9 @@ crates/common_utils/src/events/ @juspay/hyperswitch-analytics
 crates/common_utils/src/events.rs @juspay/hyperswitch-analytics
 crates/analytics/ @juspay/hyperswitch-analytics
 
+crates/observability/ @juspay/hyperswitch-observability
+config/observability.toml @juspay/hyperswitch-observability
+
 scripts/add_connector.sh @juspay/hyperswitch-connector
 connector-template/ @juspay/hyperswitch-connector
 crates/router/src/connector/ @juspay/hyperswitch-connector
