@@ -1,5 +1,6 @@
 pub mod core;
 pub mod db;
+pub mod domain_models;
 pub mod errors;
 pub mod routes;
 pub mod secrets_transformers;

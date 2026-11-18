@@ -1,11 +1,22 @@
-use diesel_models::{errors::DatabaseError, DejaPgConnection, StorageResult};
+pub mod alerts_info;
+pub mod blacklist;
+pub mod dictionary;
+pub mod lifecycle_events;
+pub mod metadata;
+pub mod rule_toggles;
+pub mod thresholds;
+
+use std::sync::Arc;
+
+use common_utils::external_service::NoOpEventEmitter;
+use diesel_models::{
+    errors::DatabaseError, DatabaseConnectionWithContext, DejaPgConnection, StorageResult,
+};
 use error_stack::ResultExt;
 
 use crate::{errors, settings::Database};
 
 pub type PgPool = bb8::Pool<async_bb8_diesel::ConnectionManager<DejaPgConnection>>;
-pub type PgPooledConn<'a> =
-    bb8::PooledConnection<'a, async_bb8_diesel::ConnectionManager<DejaPgConnection>>;
 
 #[derive(Clone)]
 pub struct Store {
@@ -27,11 +38,18 @@ impl Store {
         Ok(Self { master_pool })
     }
 
-    pub async fn get_connection(&self) -> StorageResult<PgPooledConn<'_>> {
-        self.master_pool
+    pub async fn get_connection(&self) -> StorageResult<DatabaseConnectionWithContext<'_>> {
+        let connection = self
+            .master_pool
             .get()
             .await
             .change_context(DatabaseError::DatabaseConnectionError)
-            .attach_printable("Failed to get database connection from pool")
+            .attach_printable("Failed to get database connection from pool")?;
+        Ok(DatabaseConnectionWithContext::new(
+            connection,
+            None,
+            Arc::new(NoOpEventEmitter),
+            None,
+        ))
     }
 }
