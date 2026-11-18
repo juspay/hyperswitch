@@ -17,7 +17,8 @@ pub use crate::routes::AppState;
 const X_REQUEST_ID: &str = "x-request-id";
 
 pub fn register_routes(cfg: &mut web::ServiceConfig, state: AppState) {
-    cfg.service(routes::Health::server(state));
+    cfg.service(routes::Health::server(state.clone()));
+    cfg.service(routes::Alerts::server(state));
 }
 
 pub async fn build_state(

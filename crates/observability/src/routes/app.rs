@@ -1,8 +1,14 @@
 use actix_web::{web, Scope};
+use api_models::errors::types::ApiErrorResponse;
+use common_utils::errors::ErrorSwitch;
 use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
+use router_env::logger;
 
-use super::health;
-use crate::{db::Store, settings::Settings};
+use super::{
+    alerts_info, blacklist, dictionary, health, lifecycle_events, metadata, rule_toggles,
+    thresholds,
+};
+use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -18,4 +24,55 @@ impl Health {
             .app_data(web::Data::new(state))
             .service(web::resource("").route(web::get().to(health::get_health)))
     }
+}
+
+pub struct Alerts;
+
+impl Alerts {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/alerts")
+            .app_data(web::Data::new(state))
+            .app_data(json_config())
+            .service(
+                web::resource("/blacklist")
+                    .route(web::get().to(blacklist::list))
+                    .route(web::post().to(blacklist::upsert))
+                    .route(web::delete().to(blacklist::delete)),
+            )
+            .service(
+                web::resource("/dictionary")
+                    .route(web::get().to(dictionary::list))
+                    .route(web::put().to(dictionary::upsert)),
+            )
+            .service(
+                web::resource("/lifecycle_events").route(web::get().to(lifecycle_events::list)),
+            )
+            .service(
+                web::resource("/lifecycle_events/batch")
+                    .route(web::post().to(lifecycle_events::replace_batch)),
+            )
+            .service(web::resource("/metadata").route(web::get().to(metadata::list)))
+            .service(web::resource("/metadata/{id}").route(web::patch().to(metadata::patch)))
+            .service(web::resource("/rule_toggles").route(web::get().to(rule_toggles::list)))
+            .service(
+                web::resource("/rule_toggles/{rule_id}").route(web::put().to(rule_toggles::set)),
+            )
+            .service(
+                web::resource("/thresholds")
+                    .route(web::get().to(thresholds::list))
+                    .route(web::post().to(thresholds::upsert))
+                    .route(web::delete().to(thresholds::delete)),
+            )
+            .service(
+                web::scope("/alerts_manager")
+                    .service(web::resource("/info").route(web::post().to(alerts_info::create))),
+            )
+    }
+}
+
+fn json_config() -> web::JsonConfig {
+    web::JsonConfig::default().error_handler(|error, _req| {
+        logger::warn!(%error, "Request body could not be parsed");
+        ErrorSwitch::<ApiErrorResponse>::switch(&AlertManagerError::InvalidRequest).into()
+    })
 }

@@ -1,4 +1,8 @@
+pub mod alert_manager;
 pub mod handlers;
+
+#[cfg(test)]
+mod tests;
 
 use actix_web::{http::StatusCode, ResponseError};
 use api_models::errors::types::{ApiError, ApiErrorResponse};
@@ -35,6 +39,8 @@ pub type ObservabilityResult<T> = error_stack::Result<T, ConfigurationError>;
 pub enum ObservabilityAppError {
     #[error("Something went wrong")]
     InternalServerError,
+    #[error("API key not provided or invalid")]
+    Unauthorized,
     #[error("Unrecognized request URL")]
     InvalidRequestUrl,
     #[error("The HTTP method is not applicable for this API")]
@@ -46,6 +52,9 @@ impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
         match error {
             ObservabilityAppError::InternalServerError => {
                 Self::InternalServerError(ApiError::new("HE", 0, error.to_string(), None))
+            }
+            ObservabilityAppError::Unauthorized => {
+                Self::Unauthorized(ApiError::new("IR", 1, error.to_string(), None))
             }
             ObservabilityAppError::InvalidRequestUrl => {
                 Self::NotFound(ApiError::new("IR", 2, error.to_string(), None))
