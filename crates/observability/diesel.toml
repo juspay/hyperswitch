@@ -1,0 +1,11 @@
+# Migration lineage of the observability database, separate from hyperswitch_db.
+#
+#   diesel migration run \
+#     --config-file crates/observability/diesel.toml \
+#     --database-url "$OBSERVABILITY_DATABASE_URL"
+
+[print_schema]
+file = "../diesel_models/src/observability/schema.rs"
+
+[migrations_directory]
+dir = "migrations"
