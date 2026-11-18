@@ -22,5 +22,8 @@ port = 5432
 dbname = "observability_hs_test"
 pool_size = 2
 
+[auth]
+internal_api_key = "test_internal_api_key"
+
 [secrets_management]
 secrets_manager = "no_encryption"

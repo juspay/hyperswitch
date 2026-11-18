@@ -38,7 +38,8 @@ hyperswitch_masking = "0.0.1"
 router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra_implicit_fields", "log_custom_entries_to_extra"] }
 
 [dev-dependencies]
-reqwest = { version = "0.13.5" }
+reqwest = { version = "0.13.5", features = ["json"] }
+time = { version = "0.3.41", features = ["formatting", "macros"] }
 
 [build-dependencies]
 router_env = { version = "0.1.0", path = "../router_env", default-features = false }

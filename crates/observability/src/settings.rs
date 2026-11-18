@@ -29,6 +29,7 @@ pub struct Settings<S: SecretState> {
     pub server: Server,
     pub log: Log,
     pub database: SecretStateContainer<Database, S>,
+    pub auth: SecretStateContainer<AuthSettings, S>,
     pub secrets_management: SecretsManagementConfig,
 }
 
@@ -124,6 +125,23 @@ impl Database {
     }
 }
 
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct AuthSettings {
+    pub internal_api_key: Secret<String>,
+}
+
+impl AuthSettings {
+    pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
+        if self.internal_api_key.peek().trim().is_empty() {
+            return Err(errors::ConfigurationError::ConfigParsingError(
+                "auth internal_api_key must not be empty".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Settings<SecuredSecret> {
     pub fn new() -> errors::ObservabilityResult<Self> {
         Self::with_config_path(None)
@@ -162,6 +180,7 @@ impl Settings<SecuredSecret> {
     pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
         self.server.validate()?;
         self.database.get_inner().validate()?;
+        self.auth.get_inner().validate()?;
         self.secrets_management
             .validate()
             .map_err(|error| errors::ConfigurationError::ConfigParsingError(error.into()))

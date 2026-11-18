@@ -25,5 +25,8 @@ dbname = "observability"
 pool_size = 5
 connection_timeout = 10
 
+[auth]
+internal_api_key = "observability_dev_key"
+
 [secrets_management]
 secrets_manager = "no_encryption"
