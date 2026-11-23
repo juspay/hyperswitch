@@ -1702,7 +1702,6 @@ impl Settings<SecuredSecret> {
         self.connectors.validate("connectors")?;
         self.sage.get_inner().validate()?;
         self.cors.validate()?;
-        self.user.validate()?;
 
         self.scheduler
             .as_ref()

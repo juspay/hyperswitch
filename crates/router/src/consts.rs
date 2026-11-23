@@ -82,7 +82,11 @@ pub const USER_BLACKLIST_PREFIX: &str = "BU_";
 pub const ROLE_BLACKLIST_PREFIX: &str = "BR_";
 
 pub const USER_IDLE_SESSION_PREFIX: &str = "IS_";
-pub const MIN_IDLE_SESSION_TIMEOUT_IN_SECS: u32 = 60;
+pub const MIN_IDLE_SESSION_TIMEOUT_IN_SECS: u32 = 300;
+pub const DEFAULT_IDLE_SESSION_TIMEOUT_IN_SECS: u32 = 900;
+
+#[cfg(feature = "email")]
+pub const EMAIL_TOKEN_TIME_IN_SECS: u64 = 60 * 60 * 24; // 1 day
 
 #[cfg(feature = "email")]
 pub const EMAIL_TOKEN_BLACKLIST_PREFIX: &str = "BET_";
@@ -718,6 +722,12 @@ pub mod superposition {
     /// Whether 2FA recovery codes are disabled. When `true`, the recovery code generate and
     /// verify APIs respond with 404.
     pub const RECOVERY_CODES_DISABLED: &str = "user.recovery_codes_disabled";
+    /// Whether Dashboard users are signed out once their idle session times out, defaults to `false`.
+    pub const DASHBOARD_IDLE_SESSION_TIMEOUT_ENABLED: &str =
+        "users.dashboard_idle_session_timeout_enabled";
+    /// Seconds without a request after which a Dashboard session is idle, defaults to 900.
+    pub const DASHBOARD_IDLE_SESSION_TIMEOUT_IN_SECS: &str =
+        "users.dashboard_idle_session_timeout_in_secs";
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.
