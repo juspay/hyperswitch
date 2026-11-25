@@ -2003,7 +2003,11 @@ pub enum EventRecipient {
     strum::EnumString,
 )]
 #[cfg_attr(
-    feature = "diesel",
+    all(feature = "diesel", feature = "v2"),
+    router_derive::diesel_enum(storage_type = "text")
+)]
+#[cfg_attr(
+    all(feature = "diesel", not(feature = "v2")),
     router_derive::diesel_enum(storage_type = "db_enum")
 )]
 #[serde(rename_all = "snake_case")]
@@ -2015,6 +2019,8 @@ pub enum EventObjectType {
     MandateDetails,
     PayoutDetails,
     SubscriptionDetails,
+    #[cfg(feature = "v2")]
+    RecoveryRetryDetails,
 }
 
 #[derive(
@@ -2032,7 +2038,11 @@ pub enum EventObjectType {
     ToSchema,
 )]
 #[cfg_attr(
-    feature = "diesel",
+    all(feature = "diesel", feature = "v2"),
+    router_derive::diesel_enum(storage_type = "text")
+)]
+#[cfg_attr(
+    all(feature = "diesel", not(feature = "v2")),
     router_derive::diesel_enum(storage_type = "db_enum")
 )]
 #[serde(rename_all = "snake_case")]
@@ -2045,6 +2055,9 @@ pub enum EventClass {
     #[cfg(feature = "payouts")]
     Payouts,
     Subscriptions,
+    /// The next retry of a revenue recovery invoice whose retries the merchant triggers.
+    #[cfg(feature = "v2")]
+    RevenueRecovery,
 }
 
 impl EventClass {
@@ -2089,8 +2102,14 @@ impl EventClass {
                 EventType::PayoutExpired,
                 EventType::PayoutReversed,
                 EventType::PayoutNotPermitted,
+                EventType::PayoutReviewRequired,
             ]),
             Self::Subscriptions => HashSet::from([EventType::InvoicePaid]),
+            #[cfg(feature = "v2")]
+            Self::RevenueRecovery => HashSet::from([
+                EventType::RecoveryRetryScheduled,
+                EventType::RecoveryLimitsExhausted,
+            ]),
         }
     }
 }
@@ -2109,7 +2128,11 @@ impl EventClass {
     ToSchema,
 )]
 #[cfg_attr(
-    feature = "diesel",
+    all(feature = "diesel", feature = "v2"),
+    router_derive::diesel_enum(storage_type = "text")
+)]
+#[cfg_attr(
+    all(feature = "diesel", not(feature = "v2")),
     router_derive::diesel_enum(storage_type = "db_enum")
 )]
 #[serde(rename_all = "snake_case")]
@@ -2156,9 +2179,19 @@ pub enum EventType {
     PayoutReversed,
     #[cfg(feature = "payouts")]
     PayoutNotPermitted,
+    #[cfg(feature = "payouts")]
+    PayoutReviewRequired,
     InvoicePaid,
     SurchargePaymentSucceeded,
     SurchargeRefundSucceeded,
+    /// The next retry of a revenue recovery invoice whose retries the merchant triggers is
+    /// scheduled.
+    #[cfg(feature = "v2")]
+    RecoveryRetryScheduled,
+    /// No further retry of a revenue recovery invoice whose retries the merchant triggers is
+    /// scheduled, because a limit of the profile is reached.
+    #[cfg(feature = "v2")]
+    RecoveryLimitsExhausted,
 }
 
 /// Maps primary payment/refund events to their corresponding surcharge events
@@ -9343,6 +9376,8 @@ pub enum PayoutStatus {
     RequiresConfirmation,
     RequiresPayoutMethodData,
     RequiresFulfillment,
+    /// The payout is awaiting manual acceptance or rejection.
+    RequiresReview,
     RequiresVendorAccountCreation,
 }
 
@@ -9494,6 +9529,45 @@ pub enum PayoutFundsTransferType {
     MastercardBusinessDisbursement,
     MastercardBusinessToBusiness,
     MastercardGamingRepay,
+}
+
+/// The purpose for which a payout is being carried out.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+    Hash,
+)]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum PayoutPurpose {
+    Donations,
+    Education,
+    EmergencyNeed,
+    Expatriation,
+    FamilySupport,
+    FinancialServices,
+    Gifts,
+    Income,
+    Insurance,
+    Investment,
+    ItServices,
+    Leisure,
+    LoanPayment,
+    MedicalTreatment,
+    Pension,
+    Royalties,
+    Savings,
+    TravelAndTourism,
+    Other,
 }
 
 #[derive(
@@ -11994,6 +12068,7 @@ pub enum ProcessTrackerRunner {
     PaymentMethodModularForwardCompatWorkflow,
     PaymentMethodModularBackwardCompatWorkflow,
     PassiveRecoveryWorkflow,
+    RecoveryRequestWorkflow,
     ProcessDisputeWorkflow,
     DisputeListWorkflow,
     InvoiceSyncflow,

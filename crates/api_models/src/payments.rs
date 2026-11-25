@@ -25,7 +25,7 @@ use common_utils::{
     consts::DISCOUNT_PERCENTAGE_PRECISION_LENGTH,
     crypto,
     errors::ValidationError,
-    ext_traits::{ConfigExt, Encode, ValueExt},
+    ext_traits::{ConfigExt, Encode, SecretStringExt, ValueExt},
     hashing::HashedString,
     id_type,
     new_type::MaskedBankAccount,
@@ -41,7 +41,10 @@ pub use self::recipient::{
     MaskedRecipientAccount, MaskedRecipientBankAccount, MaskedRecipientDetails, RecipientAccount,
     RecipientBankAccount, RecipientDetails,
 };
-use crate::customers::CustomerDocumentDetails;
+use crate::{
+    customers::CustomerDocumentDetails,
+    sender::{SenderDetails, SenderDetailsResponse},
+};
 
 #[cfg(any(feature = "v1", feature = "v2"))]
 pub(crate) fn parse_comma_separated<'de, D, T>(v: D) -> Result<Option<Vec<T>>, D::Error>
@@ -394,6 +397,10 @@ pub struct PaymentsCreateIntentRequest {
     #[schema(value_type = Option<RecipientDetails>)]
     pub recipient_details: Option<RecipientDetails>,
 
+    /// Details of the party providing the funds in an account funded transaction.
+    #[schema(value_type = Option<SenderDetails>)]
+    pub sender_details: Option<SenderDetails>,
+
     /// Request address verification using the billing address for supported card payments.
     #[schema(default = false, example = true)]
     pub enable_avs_check: Option<bool>,
@@ -593,6 +600,10 @@ pub struct PaymentsUpdateIntentRequest {
     #[schema(value_type = Option<RecipientDetails>)]
     pub recipient_details: Option<RecipientDetails>,
 
+    /// Details of the party providing the funds in an account funded transaction.
+    #[schema(value_type = Option<SenderDetails>)]
+    pub sender_details: Option<SenderDetails>,
+
     /// Request address verification using the billing address for supported card payments.
     /// Omit this field on updates or confirmation to preserve the existing setting.
     #[schema(default = false, example = true)]
@@ -635,6 +646,7 @@ impl PaymentsUpdateIntentRequest {
             enable_partial_authorization: None,
             is_account_funded_transaction: None,
             recipient_details: None,
+            sender_details: None,
             enable_avs_check: None,
             enable_account_name_verification: None,
         }
@@ -793,6 +805,11 @@ pub struct PaymentsIntentResponse {
     /// Partially masked details of the party receiving the funds in an account funded transaction.
     #[schema(value_type = Option<MaskedRecipientDetails>)]
     pub recipient_details: Option<MaskedRecipientDetails>,
+
+    /// Partially masked details of the party providing the funds in an account funded
+    /// transaction. The sender's date of birth is never returned.
+    #[schema(value_type = Option<SenderDetailsResponse>)]
+    pub sender_details: Option<SenderDetailsResponse>,
 
     /// Whether address verification was requested for this payment.
     #[schema(example = true)]
@@ -1702,6 +1719,11 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsConfirmRequest)]
     pub recipient_details: Option<RecipientDetails>,
 
+    /// Details of the party providing the funds in an account funded transaction.
+    #[schema(value_type = Option<SenderDetails>)]
+    #[remove_in(PaymentsConfirmRequest)]
+    pub sender_details: Option<SenderDetails>,
+
     /// The tokenization preference for the payment method. This is used to control whether a PSP token is created or not.
     #[schema(value_type = Option<Tokenization>, example = "tokenize_at_psp")]
     pub tokenization: Option<enums::Tokenization>,
@@ -2392,6 +2414,7 @@ pub struct PaymentAttemptRecordResponse {
 
 #[cfg(feature = "v2")]
 #[derive(Debug, serde::Serialize, Clone, ToSchema)]
+#[schema(title = "Fully Managed Recovery")]
 pub struct RecoveryPaymentsResponse {
     /// Unique identifier of the invoice in Hyperswitch against which the transaction has been recorded.
     #[schema(
@@ -2415,11 +2438,68 @@ pub struct RecoveryPaymentsResponse {
         example = "invoice_mbabizu24mvu3mela5njyh"
     )]
     pub merchant_reference_id: Option<id_type::PaymentReferenceId>,
+}
 
-    /// When to trigger the next retry of the invoice. Sent when the `revenue_recovery_trigger_model` of the profile is `external_triggers` and the transaction was made off session with the customer absent. Any other transaction is only recorded.
-    #[schema(value_type = Option<RecoveryNextRetry>)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_retry: Option<common_payments_types::RecoveryNextRetry>,
+/// A transaction reported under Schedule Only Recovery (`revenue_recovery_trigger_model` is
+/// `external_triggers`), accepted to be recorded right after the answer.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Serialize, Clone, ToSchema)]
+#[schema(title = "Schedule Only Recovery")]
+pub struct RecoveryRequestAccepted {
+    /// Unique identifier of the invoice in the merchant's billing system against which the
+    /// transaction is being recorded.
+    #[schema(
+        value_type = String,
+        min_length = 30,
+        max_length = 30,
+        example = "invoice_mbabizu24mvu3mela5njyh"
+    )]
+    pub merchant_reference_id: id_type::PaymentReferenceId,
+
+    /// Unique identifier of the transaction at the payment connector.
+    #[schema(example = "993672945374576J")]
+    pub connector_transaction_id: String,
+}
+
+/// The answer to a reported transaction, which depends on whether the profile uses Fully Managed
+/// Recovery or Schedule Only Recovery.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Serialize, Clone, ToSchema)]
+#[serde(untagged)]
+pub enum RecoveryPaymentsCreateResponse {
+    /// Under Fully Managed Recovery, the transaction is recorded before the answer.
+    Recorded(RecoveryPaymentsResponse),
+    /// Under Schedule Only Recovery, the transaction is recorded after the answer.
+    Accepted(RecoveryRequestAccepted),
+}
+
+/// The next retry of an invoice under Schedule Only Recovery, where the merchant triggers the
+/// retries, sent by webhook after each transaction the merchant reports.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Serialize, Clone, ToSchema)]
+pub struct RecoveryRetryWebhookDetails {
+    /// Unique identifier of the invoice in Hyperswitch.
+    #[schema(
+        min_length = 30,
+        max_length = 30,
+        example = "pay_mbabizu24mvu3mela5njyhpit4",
+        value_type = String,
+    )]
+    pub id: id_type::GlobalPaymentId,
+
+    /// Unique identifier of the invoice in the merchant's billing system.
+    #[schema(
+        value_type = String,
+        min_length = 30,
+        max_length = 30,
+        example = "invoice_mbabizu24mvu3mela5njyh"
+    )]
+    pub merchant_reference_id: id_type::PaymentReferenceId,
+
+    /// When to trigger the next retry, or why none is scheduled.
+    #[schema(value_type = RecoveryNextRetry)]
+    #[serde(flatten)]
+    pub next_retry: common_payments_types::RecoveryNextRetry,
 }
 
 #[cfg(feature = "v2")]
@@ -2446,6 +2526,11 @@ pub struct PaymentAttemptRevenueRecoveryData {
     /// Absent when it was not reported, and on attempts recorded before this was kept.
     #[schema(value_type = Option<FutureUsage>, example = "off_session")]
     pub setup_future_usage: Option<common_enums::FutureUsage>,
+    /// Id of the recovery request that recorded this transaction, for a transaction the merchant
+    /// reported on a profile whose retries it triggers.
+    #[schema(value_type = Option<String>, example = "revenue_recovery_6JkQbHp7Wbq3cXUtvTqV")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_request_id: Option<String>,
 }
 
 #[derive(
@@ -6824,6 +6909,15 @@ pub struct AddressDetails {
 }
 
 impl AddressDetails {
+    /// The address with surrounding whitespace removed from the first and last names.
+    pub fn with_trimmed_names(self) -> Self {
+        Self {
+            first_name: self.first_name.and_then(SecretStringExt::trim_to_non_empty),
+            last_name: self.last_name.and_then(SecretStringExt::trim_to_non_empty),
+            ..self
+        }
+    }
+
     pub fn get_optional_full_name(&self) -> Option<Secret<String>> {
         match (self.first_name.as_ref(), self.last_name.as_ref()) {
             (Some(first_name), Some(last_name)) => Some(Secret::new(format!(
@@ -7789,6 +7883,11 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<MandateData>")]
     pub mandate_data: Option<MandateData>,
 
+    /// Evidence of the customer's acceptance that was captured when the payment was confirmed, returned as stored on the payment attempt.
+    #[schema(value_type = Option<CustomerAcceptance>)]
+    #[smithy(value_type = "Option<CustomerAcceptance>")]
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
+
     /// Indicates that you intend to make future payments with this Payment’s payment method. Providing this parameter will attach the payment method to the Customer, if present, after the Payment is confirmed and any required actions from the user are complete.
     #[schema(value_type = Option<FutureUsage>, example = "off_session")]
     #[smithy(value_type = "Option<FutureUsage>")]
@@ -8226,6 +8325,11 @@ pub struct PaymentsResponse {
     /// Partially masked details of the party receiving the funds in an account funded transaction.
     #[schema(value_type = Option<MaskedRecipientDetails>)]
     pub recipient_details: Option<MaskedRecipientDetails>,
+
+    /// Partially masked details of the party providing the funds in an account funded
+    /// transaction. The sender's date of birth is never returned.
+    #[schema(value_type = Option<SenderDetailsResponse>)]
+    pub sender_details: Option<SenderDetailsResponse>,
 
     /// The tokenization preference for the payment method. This is used to control whether a PSP token is created or not.
     #[schema(value_type = Option<Tokenization>,example="skip_psp")]
@@ -8818,6 +8922,10 @@ pub struct PaymentsRequest {
     #[schema(value_type = Option<RecipientDetails>)]
     pub recipient_details: Option<RecipientDetails>,
 
+    /// Details of the party providing the funds in an account funded transaction.
+    #[schema(value_type = Option<SenderDetails>)]
+    pub sender_details: Option<SenderDetails>,
+
     /// Request address verification using the billing address for supported card payments.
     /// Omit this field on updates or confirmation to preserve the existing setting.
     #[schema(default = false, example = true)]
@@ -8863,6 +8971,7 @@ impl From<&PaymentsRequest> for PaymentsCreateIntentRequest {
             enable_partial_authorization: request.enable_partial_authorization,
             is_account_funded_transaction: request.is_account_funded_transaction,
             recipient_details: request.recipient_details.clone(),
+            sender_details: request.sender_details.clone(),
             enable_avs_check: request.enable_avs_check,
             enable_account_name_verification: request.enable_account_name_verification,
             mit_category: None,
@@ -10865,6 +10974,8 @@ pub struct ConnectorMetadata {
     pub paypal: Option<PaypalConnectorMetadata>,
     #[smithy(value_type = "Option<WorldpayxmlData>")]
     pub worldpayxml: Option<WorldpayxmlData>,
+    #[smithy(value_type = "Option<WorldpayraftConnectorMetadata>")]
+    pub worldpayraft: Option<WorldpayraftConnectorMetadata>,
     #[smithy(value_type = "Option<CheckoutData>")]
     pub checkout: Option<CheckoutData>,
     #[smithy(value_type = "Option<StripeConnectorMetadata>")]
@@ -10889,6 +11000,28 @@ pub struct StripeConnectorMetadata {
     /// complete additional authentication.
     #[smithy(value_type = "Option<bool>")]
     pub error_on_requires_action: Option<bool>,
+}
+
+/// Merchant-supplied data forwarded to Worldpay RAFT's UserDefinedData.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[serde(deny_unknown_fields)]
+pub struct WorldpayraftConnectorMetadata {
+    /// Worldpay RAFT UserData1. Maximum length: 35 characters.
+    #[schema(max_length = 35)]
+    #[smithy(value_type = "Option<String>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data1: Option<String>,
+    /// Worldpay RAFT UserData2. Maximum length: 20 characters.
+    #[schema(max_length = 20)]
+    #[smithy(value_type = "Option<String>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data2: Option<String>,
+    /// Worldpay RAFT UserData3. Maximum length: 20 characters.
+    #[schema(max_length = 20)]
+    #[smithy(value_type = "Option<String>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data3: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
@@ -14599,8 +14732,8 @@ pub struct PaymentsAttemptRecordRequest {
     pub transaction_created_at: Option<PrimitiveDateTime>,
 
     /// payment method token at payment processor end.
-    #[schema(value_type = String, example = "1234567890")]
-    pub processor_payment_method_token: String,
+    #[schema(value_type = Option<String>, example = "1234567890")]
+    pub processor_payment_method_token: Option<String>,
 
     /// customer id at payment connector for which mandate is attached.
     #[schema(value_type = String, example = "cust_12345")]
@@ -14657,15 +14790,23 @@ pub struct RecoveryPaymentsCreate {
     /// Error details of a failed transaction.
     pub error: Option<ErrorDetails>,
 
-    /// Unique identifier assigned by Hyperswitch for the custom billing connector account. The account must belong to the profile passed in the `X-Profile-Id` header. Required when the `revenue_recovery_trigger_model` of the profile is `internal_triggers`, and ignored when it is `external_triggers`.
+    /// Unique identifier assigned by Hyperswitch for the custom billing connector account. The account must belong to the profile passed in the `X-Profile-Id` header. Required under Fully Managed Recovery (`revenue_recovery_trigger_model` is `internal_triggers`), and ignored under Schedule Only Recovery (`external_triggers`).
     #[schema(value_type = Option<String>, example = "mca_1234567890")]
     pub billing_merchant_connector_id: Option<id_type::MerchantConnectorAccountId>,
 
-    /// Unique identifier assigned by Hyperswitch for the payment connector account, such as Stripe, on which the transaction was processed. The account must belong to the profile passed in the `X-Profile-Id` header. Required when the `revenue_recovery_trigger_model` of the profile is `internal_triggers`, and ignored when it is `external_triggers`.
+    /// Unique identifier assigned by Hyperswitch for the payment connector account, such as Stripe, on which the transaction was processed. The account must belong to the profile passed in the `X-Profile-Id` header. Required under Fully Managed Recovery (`revenue_recovery_trigger_model` is `internal_triggers`), and ignored under Schedule Only Recovery (`external_triggers`).
     #[schema(value_type = Option<String>, example = "mca_1234567890")]
     pub payment_merchant_connector_id: Option<id_type::MerchantConnectorAccountId>,
 
-    /// Payment processor on which the transaction was processed. Required when the `revenue_recovery_trigger_model` of the profile is `external_triggers`, and ignored when it is `internal_triggers`, where the processor comes from `payment_merchant_connector_id`.
+    /// The merchant's own identifier for the billing connector account of the invoice. Accepted, and not used yet.
+    #[schema(value_type = Option<String>, example = "billing_account_main")]
+    pub merchant_reference_billing_connector_id: Option<String>,
+
+    /// The merchant's own identifier for the payment connector account on which the transaction was processed. Accepted, and not used yet.
+    #[schema(value_type = Option<String>, example = "payment_account_us")]
+    pub merchant_reference_payment_connector_id: Option<String>,
+
+    /// Payment processor on which the transaction was processed. Required under Schedule Only Recovery (`revenue_recovery_trigger_model` is `external_triggers`), and ignored under Fully Managed Recovery (`internal_triggers`), where the processor comes from `payment_merchant_connector_id`.
     #[schema(value_type = Option<RecoveryConnector>, example = "stripe")]
     pub connector: Option<common_payments_types::RecoveryConnector>,
 
@@ -14721,8 +14862,9 @@ pub struct RecoveryPaymentsCreate {
     #[schema(value_type = String, example = "993672945374576J")]
     pub connector_transaction_id: String,
 
-    /// Payment method token and card details at the payment processor's end.
-    pub payment_method_data: CustomRecoveryPaymentMethodData,
+    /// Payment method token and card details at the payment processor's end. Required unless the
+    /// customer is present and the payment is on session.
+    pub payment_method_data: Option<CustomRecoveryPaymentMethodData>,
 
     /// Allow partial authorization for this payment
     #[schema(value_type = Option<bool>, default = false)]
