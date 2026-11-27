@@ -816,6 +816,13 @@ pub async fn reset_password_token_only_flow(
         return Err(UserErrors::LinkInvalid.into());
     }
 
+    // Internal roles don't use passwords. Checked before anything is changed.
+    if state.conf.user.enforce_internal_signin
+        && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
+    {
+        return Err(UserErrors::InternalSignInRequired.into());
+    }
+
     let password = domain::UserPassword::new(request.password)?;
     let hash_password = utils::user::password::generate_password_hash(password.get_secret())?;
 
@@ -2363,6 +2370,12 @@ pub async fn verify_email_token_only_flow(
         .await
         .change_context(UserErrors::LinkInvalid)?;
 
+    // An internal flow can only be finished with an internal email link, and a normal
+    // flow only with a normal one.
+    if email_token.get_flow().is_internal() != user_token.origin.is_internal() {
+        return Err(UserErrors::LinkInvalid.into());
+    }
+
     auth::blacklist::check_email_token_in_blacklist(&state, &token).await?;
 
     let user_from_email = state
@@ -2909,7 +2922,11 @@ pub async fn terminate_two_factor_auth(
         .change_context(UserErrors::InternalServerError)?
         .into();
 
-    if state.conf.user.force_two_factor_auth || !skip_two_factor_auth {
+    // 2FA can't be skipped in the internal sign-in flow.
+    if state.conf.user.force_two_factor_auth
+        || !skip_two_factor_auth
+        || user_token.origin.is_internal()
+    {
         if !tfa_utils::check_totp_in_redis(&state, &user_token.user_id).await?
             && !tfa_utils::check_recovery_code_in_redis(&state, &user_token.user_id).await?
         {
