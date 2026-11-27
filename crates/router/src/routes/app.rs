@@ -3179,6 +3179,19 @@ impl User {
                 .service(
                     web::resource("/accept_invite_from_email")
                         .route(web::post().to(user::accept_invite_from_email)),
+                )
+                // Magic-link sign-in for internal roles. Not under `/internal`, which is
+                // used by service-to-service APIs.
+                .service(
+                    web::scope("/internal_signin")
+                        .service(
+                            web::resource("/connect_account")
+                                .route(web::post().to(user::internal_user_connect_account)),
+                        )
+                        .service(
+                            web::resource("/from_email")
+                                .route(web::post().to(user::internal_user_from_email)),
+                        ),
                 );
         }
         #[cfg(not(feature = "email"))]

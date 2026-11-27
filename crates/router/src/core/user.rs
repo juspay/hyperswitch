@@ -331,6 +331,14 @@ pub async fn signin_token_only_flow(
         .await
         .inspect_err(|error| logger::error!(?error));
 
+    // Checked only after a correct password, so the response doesn't reveal which
+    // emails belong to internal users.
+    if state.conf.user.enforce_internal_signin
+        && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
+    {
+        return Err(UserErrors::InternalSignInRequired.into());
+    }
+
     let next_flow =
         domain::NextFlow::from_origin(domain::Origin::SignIn, user_from_db.clone(), &state).await?;
 
@@ -368,6 +376,20 @@ pub async fn connect_account(
         let user_from_db: domain::UserFromStorage = found_user.into();
 
         let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+        // Internal users sign in only through the internal endpoint: send nothing, but
+        // reply as if the email was sent so the response doesn't reveal them.
+        if state.conf.user.enforce_internal_signin
+            && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id())
+                .await?
+        {
+            return Ok(ApplicationResponse::Json(
+                user_api::ConnectAccountResponse {
+                    is_email_sent: true,
+                    user_id: user_from_db.get_user_id().to_string(),
+                },
+            ));
+        }
 
         let email_contents = email_types::MagicLink {
             recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
@@ -505,6 +527,67 @@ pub async fn connect_account(
     }
 }
 
+/// Sends a magic-link email to a user holding an internal role.
+///
+/// Never creates users. Always responds with `is_email_sent: true`, whether or not an
+/// email was sent, so the response doesn't reveal which emails belong to internal users.
+#[cfg(feature = "email")]
+pub async fn internal_connect_account(
+    state: SessionState,
+    request: user_api::ConnectAccountRequest,
+) -> UserResponse<user_api::ConnectAccountResponse> {
+    let user_email = domain::UserEmail::from_pii_email(request.email)?;
+
+    // Same response whatever happens below; `user_id` is not serialized.
+    let response = |user_id: String| {
+        Ok(ApplicationResponse::Json(user_api::ConnectAccountResponse {
+            is_email_sent: true,
+            user_id,
+        }))
+    };
+
+    // Internal roles exist only on the default tenant.
+    if state.tenant.tenant_id.get_string_repr() != common_utils::consts::DEFAULT_TENANT {
+        return response(String::new());
+    }
+
+    let user_from_db: domain::UserFromStorage = match state
+        .global_store
+        .find_active_user_by_user_email(&user_email)
+        .await
+    {
+        Ok(user) => user.into(),
+        Err(error) if error.current_context().is_db_not_found() => {
+            return response(String::new());
+        }
+        Err(error) => return Err(error.change_context(UserErrors::InternalServerError)),
+    };
+
+    if !utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await? {
+        return response(String::new());
+    }
+
+    let email_contents = email_types::InternalMagicLink {
+        recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+        user_name: domain::UserName::new(user_from_db.get_name())?,
+        settings: state.conf.clone(),
+        theme_config: state.conf.theme.email_config.clone(),
+    };
+
+    let _ = state
+        .email_client
+        .compose_and_send_email(
+            user_utils::get_base_url(&state),
+            Box::new(email_contents),
+            state.conf.proxy.https_url.as_ref(),
+        )
+        .await
+        .map(|email_result| logger::info!(?email_result))
+        .map_err(|email_result| logger::error!(?email_result));
+
+    response(user_from_db.get_user_id().to_string())
+}
+
 pub async fn get_user_merchant_details(
     state: SessionState,
     user_from_token: auth::UserFromToken,
@@ -632,6 +715,14 @@ pub async fn forgot_password(
         }
         Err(error) => return Err(error.change_context(UserErrors::InternalServerError)),
     };
+
+    // Internal roles don't use passwords: send nothing and reply exactly as for an
+    // unknown email, so the response doesn't reveal internal users.
+    if state.conf.user.enforce_internal_signin
+        && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
+    {
+        return Ok(ApplicationResponse::StatusOk);
+    }
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
@@ -2393,17 +2484,34 @@ pub async fn update_user_details(
     Ok(ApplicationResponse::StatusOk)
 }
 
+/// Decodes the token from an email link and checks that it hasn't been used up
+/// (blacklisted). Shared by the normal and the internal `from_email` endpoints.
+#[cfg(feature = "email")]
+async fn decode_and_validate_email_token(
+    state: &SessionState,
+    token: &str,
+) -> UserResult<email_types::EmailToken> {
+    let email_token = auth::decode_jwt::<email_types::EmailToken>(token, state)
+        .await
+        .change_context(UserErrors::LinkInvalid)?;
+
+    auth::blacklist::check_email_token_in_blacklist(state, token).await?;
+
+    Ok(email_token)
+}
+
 #[cfg(feature = "email")]
 pub async fn user_from_email(
     state: SessionState,
     req: user_api::UserFromEmailRequest,
 ) -> UserResponse<user_api::TokenResponse> {
     let token = req.token.expose();
-    let email_token = auth::decode_jwt::<email_types::EmailToken>(&token, &state)
-        .await
-        .change_context(UserErrors::LinkInvalid)?;
+    let email_token = decode_and_validate_email_token(&state, &token).await?;
 
-    auth::blacklist::check_email_token_in_blacklist(&state, &token).await?;
+    // Internal links are opened only through the internal from_email endpoint.
+    if email_token.get_flow().is_internal() {
+        return Err(UserErrors::LinkInvalid.into());
+    }
 
     let user_from_db: domain::UserFromStorage = state
         .global_store
@@ -2412,8 +2520,58 @@ pub async fn user_from_email(
         .change_context(UserErrors::InternalServerError)?
         .into();
 
+    if state.conf.user.enforce_internal_signin
+        && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
+    {
+        return Err(UserErrors::InternalSignInRequired.into());
+    }
+
     let next_flow =
         domain::NextFlow::from_origin(email_token.get_flow(), user_from_db.clone(), &state).await?;
+
+    let token = next_flow.get_token(&state).await?;
+
+    let response = user_api::TokenResponse {
+        token: token.clone(),
+        token_type: next_flow.get_flow().into(),
+    };
+    auth::cookies::set_cookie_response(response, token)
+}
+
+/// Opens an internal magic link. Accepts only internal magic-link tokens of users
+/// holding an internal role, and returns the token for the first step of the
+/// internal flow (2FA).
+#[cfg(feature = "email")]
+pub async fn internal_user_from_email(
+    state: SessionState,
+    req: user_api::UserFromEmailRequest,
+) -> UserResponse<user_api::TokenResponse> {
+    let token = req.token.expose();
+    let email_token = decode_and_validate_email_token(&state, &token).await?;
+
+    if !matches!(email_token.get_flow(), domain::Origin::InternalMagicLink) {
+        return Err(UserErrors::LinkInvalid.into());
+    }
+
+    // Internal roles exist only on the default tenant.
+    if state.tenant.tenant_id.get_string_repr() != common_utils::consts::DEFAULT_TENANT {
+        return Err(UserErrors::LinkInvalid.into());
+    }
+
+    let user_from_db: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_email(&email_token.get_email()?)
+        .await
+        .to_not_found_response(UserErrors::LinkInvalid)?
+        .into();
+
+    if !utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await? {
+        return Err(UserErrors::LinkInvalid.into());
+    }
+
+    let next_flow =
+        domain::NextFlow::from_origin(domain::Origin::InternalMagicLink, user_from_db, &state)
+            .await?;
 
     let token = next_flow.get_token(&state).await?;
 
@@ -3215,6 +3373,14 @@ pub async fn sso_sign(
         .await
         .map(Into::into)
         .to_not_found_response(UserErrors::UserNotFound)?;
+
+    // Internal roles don't sign in with SSO. Checked before the user is marked verified,
+    // so a refused sign-in changes nothing.
+    if state.conf.user.enforce_internal_signin
+        && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
+    {
+        return Err(UserErrors::InternalSignInRequired.into());
+    }
 
     if !user_from_db.is_verified() {
         state

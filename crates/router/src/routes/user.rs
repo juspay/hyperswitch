@@ -153,6 +153,25 @@ pub async fn user_connect_account(
     .await
 }
 
+#[cfg(feature = "email")]
+pub async fn internal_user_connect_account(
+    state: web::Data<AppState>,
+    http_req: HttpRequest,
+    json_payload: web::Json<user_api::ConnectAccountRequest>,
+) -> HttpResponse {
+    let flow = Flow::InternalUserConnectAccount;
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &http_req,
+        json_payload.into_inner(),
+        |state, _: (), req_body, _| user_core::internal_connect_account(state, req_body),
+        &auth::NoAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn signout(state: web::Data<AppState>, http_req: HttpRequest) -> HttpResponse {
     let flow = Flow::Signout;
     Box::pin(api::server_wrap(
@@ -679,6 +698,25 @@ pub async fn user_from_email(
         &req,
         json_payload.into_inner(),
         |state, _: (), req_body, _| user_core::user_from_email(state, req_body),
+        &auth::NoAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+#[cfg(feature = "email")]
+pub async fn internal_user_from_email(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    json_payload: web::Json<user_api::UserFromEmailRequest>,
+) -> HttpResponse {
+    let flow = Flow::InternalUserFromEmail;
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        json_payload.into_inner(),
+        |state, _: (), req_body, _| user_core::internal_user_from_email(state, req_body),
         &auth::NoAuth,
         api_locking::LockAction::NotApplicable,
     ))
