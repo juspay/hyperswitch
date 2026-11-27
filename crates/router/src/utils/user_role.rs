@@ -518,6 +518,33 @@ pub async fn fetch_user_roles_by_payload(
         .collect::<HashSet<_>>())
 }
 
+/// Whether `role_id` is one of the built-in internal roles.
+///
+/// Internal roles exist only as predefined roles; custom roles are never internal,
+/// so this needs no database lookup.
+pub fn is_internal_role_id(role_id: &str) -> bool {
+    roles::predefined_roles::PREDEFINED_ROLES
+        .get(role_id)
+        .is_some_and(|role_info| role_info.is_internal())
+}
+
+/// Whether the user holds an internal role, in any tenant and with any status
+/// (pending invitations included).
+///
+/// Makes one query on `user_roles`. Meant for sign-in and role assignment only,
+/// not for regular authenticated requests.
+pub async fn user_holds_internal_role(state: &SessionState, user_id: &str) -> UserResult<bool> {
+    let user_roles = state
+        .global_store
+        .list_user_roles_by_user_id_across_tenants(user_id, None)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
+    Ok(user_roles
+        .iter()
+        .any(|user_role| is_internal_role_id(&user_role.role_id)))
+}
+
 pub fn get_min_entity(
     user_entity: EntityType,
     filter_entity: Option<EntityType>,

@@ -269,6 +269,7 @@ pub enum Origin {
     VerifyEmail,
     AcceptInvitationFromEmail,
     ResetPassword,
+    InternalMagicLink,
 }
 
 impl Origin {
@@ -281,6 +282,22 @@ impl Origin {
             Self::MagicLink => &MAGIC_LINK_FLOW,
             Self::AcceptInvitationFromEmail => &ACCEPT_INVITATION_FROM_EMAIL_FLOW,
             Self::ResetPassword => &RESET_PASSWORD_FLOW,
+            Self::InternalMagicLink => &INTERNAL_MAGIC_LINK_FLOW,
+        }
+    }
+
+    /// Whether this origin is a sign-in flow for internal roles.
+    pub fn is_internal(&self) -> bool {
+        // Exhaustive on purpose: a new origin must decide whether it is internal.
+        match self {
+            Self::InternalMagicLink => true,
+            Self::SignInWithSSO
+            | Self::SignIn
+            | Self::SignUp
+            | Self::MagicLink
+            | Self::VerifyEmail
+            | Self::AcceptInvitationFromEmail
+            | Self::ResetPassword => false,
         }
     }
 }
@@ -332,6 +349,14 @@ const ACCEPT_INVITATION_FROM_EMAIL_FLOW: [UserFlow; 6] = [
 const RESET_PASSWORD_FLOW: [UserFlow; 2] = [
     UserFlow::SPTFlow(SPTFlow::TOTP),
     UserFlow::SPTFlow(SPTFlow::ResetPassword),
+];
+
+// No force-set-password step: internal roles don't use passwords.
+// No merchant-select step: internal users always have an active role.
+const INTERNAL_MAGIC_LINK_FLOW: [UserFlow; 3] = [
+    UserFlow::SPTFlow(SPTFlow::TOTP),
+    UserFlow::SPTFlow(SPTFlow::VerifyEmail),
+    UserFlow::JWTFlow(JWTFlow::UserInfo),
 ];
 
 pub struct CurrentFlow {

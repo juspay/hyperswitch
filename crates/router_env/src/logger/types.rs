@@ -477,6 +477,8 @@ pub enum Flow {
     UserTransferKey,
     /// User connect account
     UserConnectAccount,
+    /// Internal user connect account (magic link for internal roles)
+    InternalUserConnectAccount,
     /// Upsert Decision Manager Config
     DecisionManagerUpsertConfig,
     /// Delete Decision Manager Config
@@ -595,6 +597,8 @@ pub enum Flow {
     UpdateRole,
     /// User email flow start
     UserFromEmail,
+    /// Internal user email flow start (magic link for internal roles)
+    InternalUserFromEmail,
     /// Begin TOTP
     TotpBegin,
     /// Reset TOTP
