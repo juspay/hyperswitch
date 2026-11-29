@@ -1739,6 +1739,7 @@ impl
                 .router_return_url
                 .clone()
                 .map(ExposeInterface::expose),
+            description: router_data.description.clone(),
             connector_feature_data: None,
             state,
             test_mode: router_data.test_mode,
