@@ -1734,6 +1734,11 @@ impl
             }),
             metadata: None,
             webhook_url: None,
+            return_url: router_data
+                .request
+                .router_return_url
+                .clone()
+                .map(ExposeInterface::expose),
             connector_feature_data: None,
             state,
             test_mode: router_data.test_mode,
