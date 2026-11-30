@@ -63,9 +63,10 @@ pub struct AdyenMetadata {
     endpoint_prefix: Option<Secret<String>>,
 }
 
-/// Checkout payout configuration stored on the merchant connector account.
+/// Checkout payment and payout configuration stored on the merchant connector account.
 #[derive(Debug, serde::Deserialize)]
 pub struct CheckoutMetadata {
+    /// Optional Checkout client ID used to derive the account-specific API subdomain.
     connector_client_id: Option<Secret<String>>,
     /// Checkout currency account (`ca_...`) used as the payout `source.id`.
     connector_currency_account_id: Option<Secret<String>>,
@@ -607,6 +608,7 @@ pub enum ConnectorSpecificConfig {
         ssl_merchant_id: Secret<String>,
         ssl_user_id: Secret<String>,
         ssl_pin: Secret<String>,
+        ssl_vendor_id: Option<Secret<String>>,
     },
     /// Elavon Payment Gateway (EPG) - Elavon's JSON REST gateway, HTTP Basic auth.
     /// NOT the `Elavon` variant above, which is Elavon Converge (an XML API).
@@ -796,6 +798,11 @@ pub enum ConnectorSpecificConfig {
         rank: Secret<String>,
         key: Secret<String>,
         merchant_id: Secret<String>,
+    },
+    /// Payhound connector configuration
+    Payhound {
+        api_key: Secret<String>,
+        api_secret: Secret<String>,
     },
     /// Barclaycard connector configuration
     Barclaycard {
@@ -1604,8 +1611,22 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                     ssl_merchant_id: api_key.clone(),
                     ssl_user_id: key1.clone(),
                     ssl_pin: api_secret.clone(),
+                    ssl_vendor_id: None,
                 }),
-                _ => Err(err("Elavon requires SignatureKey auth type")),
+                ConnectorAuthType::MultiAuthKey {
+                    api_key,
+                    key1,
+                    api_secret,
+                    key2,
+                } => Ok(Self::Elavon {
+                    ssl_merchant_id: api_key.clone(),
+                    ssl_user_id: key1.clone(),
+                    ssl_pin: api_secret.clone(),
+                    ssl_vendor_id: Some(key2.clone()),
+                }),
+                _ => Err(err(
+                    "Elavon requires SignatureKey, or MultiAuthKey with the vendor ID as key2",
+                )),
             },
             Connector::ElavonPg => match auth {
                 ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::ElavonPg {
@@ -2014,6 +2035,21 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                     merchant_id: key2.clone(),
                 }),
                 _ => Err(err("Paybox requires MultiAuthKey auth type")),
+            },
+            Connector::Payhound => match auth {
+                ConnectorAuthType::SignatureKey {
+                    api_key,
+                    key1: _,
+                    api_secret,
+                } => Ok(Self::Payhound {
+                    api_key: api_key.clone(),
+                    api_secret: api_secret.clone(),
+                }),
+                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Payhound {
+                    api_key: api_key.clone(),
+                    api_secret: key1.clone(),
+                }),
+                _ => Err(err("Payhound requires BodyKey or SignatureKey auth type")),
             },
             Connector::Paytm => match auth {
                 ConnectorAuthType::SignatureKey {

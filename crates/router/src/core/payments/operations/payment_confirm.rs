@@ -57,7 +57,7 @@ use crate::{
     services,
     types::{
         api::{self, ConnectorCallType, PaymentIdTypeExt},
-        domain::{self},
+        domain,
         storage::{self, enums as storage_enums},
         transformers::{ForeignFrom, ForeignInto},
     },
@@ -931,14 +931,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                         mandate_id: None,
                         mandate_reference_id: Some(
                             mandates::MandateReferenceId::ConnectorMandateId(
-                                ConnectorMandateReferenceId::new(
-                                    Some(token.processor_payment_token.clone()), // connector_mandate_id
-                                    None, // payment_method_id
-                                    None, // update_history
-                                    None, // mandate_metadata
-                                    None, // connector_mandate_request_reference_id
-                                    None,
-                                ),
+                                ConnectorMandateReferenceId::from(token),
                             ),
                         ),
                     })
@@ -3243,6 +3236,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                             .payment_intent
                             .is_account_funded_transaction,
                         recipient_details: payment_data.payment_intent.recipient_details.clone(),
+                        sender_details: payment_data.payment_intent.sender_details.clone(),
                         payment_channel: payment_data.payment_intent.payment_channel,
                         feature_metadata: payment_data.payment_intent.feature_metadata.clone(),
                         tax_status: payment_data.payment_intent.tax_status,

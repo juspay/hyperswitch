@@ -2102,6 +2102,7 @@ impl EventClass {
                 EventType::PayoutExpired,
                 EventType::PayoutReversed,
                 EventType::PayoutNotPermitted,
+                EventType::PayoutReviewRequired,
             ]),
             Self::Subscriptions => HashSet::from([EventType::InvoicePaid]),
             #[cfg(feature = "v2")]
@@ -2178,6 +2179,8 @@ pub enum EventType {
     PayoutReversed,
     #[cfg(feature = "payouts")]
     PayoutNotPermitted,
+    #[cfg(feature = "payouts")]
+    PayoutReviewRequired,
     InvoicePaid,
     SurchargePaymentSucceeded,
     SurchargeRefundSucceeded,
@@ -9373,6 +9376,8 @@ pub enum PayoutStatus {
     RequiresConfirmation,
     RequiresPayoutMethodData,
     RequiresFulfillment,
+    /// The payout is awaiting manual acceptance or rejection.
+    RequiresReview,
     RequiresVendorAccountCreation,
 }
 
@@ -9524,6 +9529,45 @@ pub enum PayoutFundsTransferType {
     MastercardBusinessDisbursement,
     MastercardBusinessToBusiness,
     MastercardGamingRepay,
+}
+
+/// The purpose for which a payout is being carried out.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+    Hash,
+)]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum PayoutPurpose {
+    Donations,
+    Education,
+    EmergencyNeed,
+    Expatriation,
+    FamilySupport,
+    FinancialServices,
+    Gifts,
+    Income,
+    Insurance,
+    Investment,
+    ItServices,
+    Leisure,
+    LoanPayment,
+    MedicalTreatment,
+    Pension,
+    Royalties,
+    Savings,
+    TravelAndTourism,
+    Other,
 }
 
 #[derive(

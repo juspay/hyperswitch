@@ -3,6 +3,8 @@ use hyperswitch_domain_models::mandates;
 mod tests;
 mod transformers;
 pub mod utils;
+#[cfg(feature = "v1")]
+pub(super) mod wallet_issuer;
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
 use std::collections::hash_map;
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
@@ -586,6 +588,10 @@ pub fn make_dsl_input(
 
                             (!bin.is_empty()).then_some(bin)
                         }
+                        domain::PaymentMethodData::CardWithOptionalCVC(_)
+                        | domain::PaymentMethodData::CardWithNetworkTokenDetails(_) => {
+                            pm_data.get_card_iin()
+                        }
                         _ => None,
                     },
                 );
@@ -636,6 +642,10 @@ pub fn make_dsl_input(
                                 .collect::<String>();
 
                             (!bin.is_empty()).then_some(bin)
+                        }
+                        domain::PaymentMethodData::CardWithOptionalCVC(_)
+                        | domain::PaymentMethodData::CardWithNetworkTokenDetails(_) => {
+                            pm_data.get_card_extended_bin()
                         }
                         _ => None,
                     },
