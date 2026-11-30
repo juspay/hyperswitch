@@ -104,7 +104,10 @@ impl AppState {
                 match RouterClient::new(config.base_url.clone(), &raw_conf.proxy) {
                     Ok(client) => Some(Arc::new(client)),
                     Err(_) => {
-                        logger::error!("Router client unavailable; Grafana auth will fail closed");
+                        logger::error!(
+                            "Router client unavailable; Grafana and alert rule auth will fail \
+                             closed"
+                        );
                         None
                     }
                 }

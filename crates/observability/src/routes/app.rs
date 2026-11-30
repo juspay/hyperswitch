@@ -23,7 +23,8 @@ use crate::{
     state::AppState,
 };
 
-/// The service's routes, all of them behind the internal API key.
+/// The service's routes, all of them behind the internal API key except the alert rule routes,
+/// which take a dashboard user's JWT.
 pub struct Alerts;
 
 impl Alerts {

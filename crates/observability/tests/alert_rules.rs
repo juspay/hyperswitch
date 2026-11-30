@@ -8,9 +8,9 @@ use std::{
 };
 
 use actix_web::{
-    http::{Method, StatusCode},
+    http::{header, Method, StatusCode},
     test::{self, TestRequest},
-    App,
+    web, App, HttpResponse, HttpServer,
 };
 use common_types::alert_rules::{stored::AlertRuleStatus, AlertRuleConfig};
 use common_utils::date_time;
@@ -24,6 +24,7 @@ use error_stack::report;
 use hyperswitch_masking::PeekInterface;
 use observability::{
     auth::X_INTERNAL_API_KEY,
+    core::router_client::RouterClient,
     db::{
         alert_rules::AlertRulesInterface, alerts_info::AlertsInfoInterface,
         blacklist::BlacklistInterface, dictionary::DictionaryInterface,
@@ -55,6 +56,47 @@ use tokio::{
 
 const API_KEY: &str = "alert_rules_test_key";
 const DESTINATION: &str = "infra_oncall";
+
+/// The JWT of a dashboard user whose role has `AlertsManage`, and so `AlertsView` too.
+const MANAGER: &str = "manager.jwt";
+/// The JWT of a dashboard user whose role has only `AlertsView`.
+const VIEWER: &str = "viewer.jwt";
+
+/// A stand-in for Router's `POST /user/internal/authorize`, serving the whole test binary.
+///
+/// Like Router, it answers a permission it does not know with `400`, so a misspelt permission
+/// fails here too.
+static ROUTER: LazyLock<String> = LazyLock::new(|| {
+    async fn authorize(body: web::Json<Value>) -> HttpResponse {
+        let permission = body["permission"].as_str().unwrap_or_default();
+        if !["MerchantAlertRead", "MerchantAlertWrite"].contains(&permission) {
+            return HttpResponse::BadRequest().finish();
+        }
+        match (body["token"].as_str().unwrap_or_default(), permission) {
+            (MANAGER, _) | (VIEWER, "MerchantAlertRead") => HttpResponse::Ok().finish(),
+            (VIEWER, _) => HttpResponse::Forbidden().finish(),
+            _ => HttpResponse::Unauthorized().finish(),
+        }
+    }
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        actix_web::rt::System::new().block_on(async move {
+            HttpServer::new(|| {
+                App::new().route("/user/internal/authorize", web::post().to(authorize))
+            })
+            .workers(1)
+            .disable_signals()
+            .listen(listener)
+            .unwrap()
+            .run()
+            .await
+            .unwrap();
+        });
+    });
+    url
+});
 
 /// When the memory store records a rule as created or changed.
 const STORED_AT: PrimitiveDateTime = datetime!(2026-10-22 09:00:00);
@@ -302,7 +344,13 @@ fn state_with(store: Arc<dyn StorageInterface>, alert: Value) -> AppState {
     .unwrap();
     let chat: Arc<dyn ChatNotifier> = Arc::new(LogChatNotifier::new(DESTINATION.to_owned()));
     AppState {
-        router_transport: None,
+        router_transport: Some(Arc::new(
+            RouterClient::new(
+                ROUTER.parse().unwrap(),
+                &hyperswitch_interfaces::types::Proxy::default(),
+            )
+            .unwrap(),
+        )),
         conf: Arc::new(conf),
         chat: Arc::new(Registry::new(HashMap::from([(
             DESTINATION.to_owned(),
@@ -365,13 +413,13 @@ async fn call(
     state: AppState,
     method: Method,
     uri: &str,
-    key: Option<&str>,
+    token: Option<&str>,
     payload: Option<Value>,
 ) -> (StatusCode, Value) {
     let app = test::init_service(App::new().service(Alerts::server(state))).await;
     let mut request = TestRequest::default().method(method).uri(uri);
-    if let Some(key) = key {
-        request = request.insert_header((X_INTERNAL_API_KEY, key));
+    if let Some(token) = token {
+        request = request.insert_header((header::AUTHORIZATION, format!("Bearer {token}")));
     }
     if let Some(payload) = payload {
         request = request.set_json(payload);
@@ -396,7 +444,7 @@ async fn a_rule_is_created_read_listed_updated_and_deleted() {
         state.clone(),
         Method::POST,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(new_rule("rds-writer-cpu", "RDS writer CPU")),
     )
     .await;
@@ -426,7 +474,7 @@ async fn a_rule_is_created_read_listed_updated_and_deleted() {
         state.clone(),
         Method::POST,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(new_rule("rds-writer-cpu", "Another rule")),
     )
     .await;
@@ -437,7 +485,7 @@ async fn a_rule_is_created_read_listed_updated_and_deleted() {
         "id `rds-writer-cpu` is already in use"
     );
 
-    let (status, read) = call(state.clone(), Method::GET, uri, Some(API_KEY), None).await;
+    let (status, read) = call(state.clone(), Method::GET, uri, Some(MANAGER), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(read, created);
 
@@ -450,7 +498,7 @@ async fn a_rule_is_created_read_listed_updated_and_deleted() {
         state.clone(),
         Method::PUT,
         uri,
-        Some(API_KEY),
+        Some(MANAGER),
         Some(replacement),
     )
     .await;
@@ -462,14 +510,14 @@ async fn a_rule_is_created_read_listed_updated_and_deleted() {
         state.clone(),
         Method::GET,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed, json!({ "rules": [replaced] }));
 
-    let (status, deleted) = call(state.clone(), Method::DELETE, uri, Some(API_KEY), None).await;
+    let (status, deleted) = call(state.clone(), Method::DELETE, uri, Some(MANAGER), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(deleted, json!({ "ok": true, "id": "rds-writer-cpu" }));
 
@@ -479,25 +527,78 @@ async fn a_rule_is_created_read_listed_updated_and_deleted() {
         (Method::PUT, Some(rule("RDS writer CPU"))),
         (Method::DELETE, None),
     ] {
-        let (status, missing) = call(state.clone(), method, uri, Some(API_KEY), payload).await;
+        let (status, missing) = call(state.clone(), method, uri, Some(MANAGER), payload).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(missing["error"]["code"], "IR_09");
     }
 }
 
 #[actix_web::test]
-async fn every_route_needs_the_api_key() {
-    for (method, uri, payload) in [
-        (Method::GET, "/alerts/rules", None),
-        (Method::POST, "/alerts/rules", Some(new_rule("rule", "n"))),
-        (Method::GET, "/alerts/rules/rule", None),
-        (Method::PUT, "/alerts/rules/rule", Some(rule("n"))),
-        (Method::DELETE, "/alerts/rules/rule", None),
+async fn every_route_needs_a_jwt_with_its_permission() {
+    // What a user with only `AlertsView` gets: reads go through, changes are refused.
+    for (method, uri, payload, as_viewer) in [
+        (Method::GET, "/alerts/rules", None, StatusCode::OK),
+        (
+            Method::GET,
+            "/alerts/rules/rule",
+            None,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::POST,
+            "/alerts/rules",
+            Some(new_rule("rule", "n")),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::PUT,
+            "/alerts/rules/rule",
+            Some(rule("n")),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::DELETE,
+            "/alerts/rules/rule",
+            None,
+            StatusCode::FORBIDDEN,
+        ),
     ] {
-        for key in [None, Some("wrong")] {
-            let (status, _) = call(state(), method.clone(), uri, key, payload.clone()).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        let route = format!("{method} {uri}");
+
+        // No token, or one Router does not accept.
+        for token in [None, Some("expired.jwt")] {
+            let (status, response) =
+                call(state(), method.clone(), uri, token, payload.clone()).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{route}");
+            assert_eq!(response["error"]["code"], "IR_06", "{route}");
         }
+
+        // The internal API key does not open these routes.
+        let app = test::init_service(App::new().service(Alerts::server(state()))).await;
+        let mut request = TestRequest::default()
+            .method(method.clone())
+            .uri(uri)
+            .insert_header((X_INTERNAL_API_KEY, API_KEY));
+        if let Some(payload) = payload.clone() {
+            request = request.set_json(payload);
+        }
+        let status = test::call_service(&app, request.to_request())
+            .await
+            .status();
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{route}");
+
+        let (status, response) =
+            call(state(), method.clone(), uri, Some(VIEWER), payload.clone()).await;
+        assert_eq!(status, as_viewer, "{route}");
+        if as_viewer == StatusCode::FORBIDDEN {
+            assert_eq!(response["error"]["code"], "IR_07", "{route}");
+        }
+
+        // Without Router, nothing can be checked, so nothing is let through.
+        let mut no_router = state();
+        no_router.router_transport = None;
+        let (status, _) = call(no_router, method.clone(), uri, Some(MANAGER), payload).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{route}");
     }
 }
 
@@ -538,7 +639,7 @@ async fn an_invalid_rule_is_rejected_with_its_reason() {
             "/alerts/rules/rule"
         };
         let (status, response) =
-            call(state.clone(), method, uri, Some(API_KEY), Some(payload)).await;
+            call(state.clone(), method, uri, Some(MANAGER), Some(payload)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{reason}");
         assert_eq!(response["error"]["code"], "IR_04");
         let message = response["error"]["message"].as_str().unwrap();
@@ -554,7 +655,7 @@ async fn an_invalid_rule_is_rejected_with_its_reason() {
         unconfigured,
         Method::POST,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(new_rule("rule", "n")),
     )
     .await;
@@ -569,7 +670,7 @@ async fn an_invalid_rule_is_rejected_with_its_reason() {
         state.clone(),
         Method::POST,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(set(
             new_rule("rule", "n"),
             "/alerts_configuration/query/datasource",
@@ -583,7 +684,7 @@ async fn an_invalid_rule_is_rejected_with_its_reason() {
         "The request body could not be parsed"
     );
 
-    let (_, listed) = call(state, Method::GET, "/alerts/rules", Some(API_KEY), None).await;
+    let (_, listed) = call(state, Method::GET, "/alerts/rules", Some(MANAGER), None).await;
     assert_eq!(listed, json!({ "rules": [] }));
 }
 
@@ -631,7 +732,7 @@ async fn postgres_repository_stores_replaces_claims_and_deletes_rules() {
         state.clone(),
         Method::POST,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(new_rule("rds-writer-cpu", "RDS writer CPU")),
     )
     .await;
@@ -642,14 +743,14 @@ async fn postgres_repository_stores_replaces_claims_and_deletes_rules() {
         state.clone(),
         Method::POST,
         "/alerts/rules",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(new_rule("rds-writer-cpu", "Another rule")),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // The stored configuration reads back as it was written.
-    let (_, read) = call(state.clone(), Method::GET, uri, Some(API_KEY), None).await;
+    let (_, read) = call(state.clone(), Method::GET, uri, Some(MANAGER), None).await;
     assert_eq!(read, created);
 
     // Updating keeps `created_at` and makes the rule due again.
@@ -657,7 +758,7 @@ async fn postgres_repository_stores_replaces_claims_and_deletes_rules() {
         state.clone(),
         Method::PUT,
         uri,
-        Some(API_KEY),
+        Some(MANAGER),
         Some(rule("RDS writer CPU, renamed")),
     )
     .await;
@@ -669,7 +770,7 @@ async fn postgres_repository_stores_replaces_claims_and_deletes_rules() {
         state.clone(),
         Method::PUT,
         "/alerts/rules/missing-rule",
-        Some(API_KEY),
+        Some(MANAGER),
         Some(rule("n")),
     )
     .await;
@@ -715,7 +816,7 @@ async fn postgres_repository_stores_replaces_claims_and_deletes_rules() {
         state.clone(),
         Method::PUT,
         uri,
-        Some(API_KEY),
+        Some(MANAGER),
         Some(set(self::rule("n"), "/status", json!("inactive"))),
     )
     .await;
@@ -732,13 +833,13 @@ async fn postgres_repository_stores_replaces_claims_and_deletes_rules() {
         .unwrap());
 
     assert_eq!(
-        call(state.clone(), Method::DELETE, uri, Some(API_KEY), None)
+        call(state.clone(), Method::DELETE, uri, Some(MANAGER), None)
             .await
             .0,
         StatusCode::OK
     );
     assert_eq!(
-        call(state, Method::DELETE, uri, Some(API_KEY), None)
+        call(state, Method::DELETE, uri, Some(MANAGER), None)
             .await
             .0,
         StatusCode::NOT_FOUND

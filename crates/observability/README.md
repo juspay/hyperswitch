@@ -50,7 +50,10 @@ than on the first request.
 
 ## Authentication
 
-Alert routes are guarded by an internal API key supplied in the `X-Internal-Api-Key` header.
+Alert routes are guarded by an internal API key supplied in the `X-Internal-Api-Key` header,
+except the rule routes (`/alerts/rules`), which the dashboard calls: they take the user's JWT as
+`Authorization: Bearer <JWT>` and ask Router whether it holds `MerchantAlertRead` (to read) or
+`MerchantAlertWrite` (to change), the permissions of the `AlertsView` and `AlertsManage` groups.
 The separate `/monitoring/grafana/auth` route has no service key: it requires a Router-validated
 Control Center token and returns only a Grafana login. It is deliberately permitted to be exposed
 publicly; its request body and Router response must never be logged or cached.
@@ -90,8 +93,8 @@ Delivery, metric evaluation, alert rule and monitoring endpoints:
 | `POST` | `/alerts/email/notify/{destination}` | `X-Internal-Api-Key` |
 | `GET` | `/alerts/grafana/cloudwatch/evaluate` | `X-Internal-Api-Key`; never sends |
 | `POST` | `/alerts/grafana/cloudwatch/notify` | `X-Internal-Api-Key`; evaluates and delivers |
-| `GET`, `POST` | `/alerts/rules` | `X-Internal-Api-Key` |
-| `GET`, `PUT`, `DELETE` | `/alerts/rules/{id}` | `X-Internal-Api-Key` |
+| `GET`, `POST` | `/alerts/rules` | Router-validated Bearer JWT: `MerchantAlertRead` for `GET`, `MerchantAlertWrite` otherwise |
+| `GET`, `PUT`, `DELETE` | `/alerts/rules/{id}` | Router-validated Bearer JWT: `MerchantAlertRead` for `GET`, `MerchantAlertWrite` otherwise |
 | `GET` | `/health` | none — liveness |
 | `POST` | `/monitoring/grafana/auth` | Router-validated Control Center token in JSON body |
 | `POST` | `/monitoring/grafana/session/{id}` | Router-validated Bearer token in Authorization header |
@@ -280,12 +283,14 @@ unverified sender all arrive as one variant — so email only ever reports `deli
 ## Grafana gateway authorization
 
 Configure `[router] base_url` (or `OBSERVABILITY__ROUTER__BASE_URL`) with the Router origin
-or public API base URL, such as `https://app.hyperswitch.io/api/`, to enable monitoring authorization.
+or public API base URL, such as `https://app.hyperswitch.io/api/`, to enable monitoring and alert
+rule authorization.
 The configured path is preserved; a trailing slash is optional. Public edge routing can supply
 Router's required tenant header without forwarding a caller-provided tenant header from OP.
-Router configuration is optional: alert-only deployments can omit it; valid monitoring requests
-then fail closed with 503.
-A v2 build rejects a configured Router integration and does not register monitoring routes.
+Router configuration is optional for deployments that use neither monitoring nor the alert rule
+APIs; without it, monitoring and alert rule requests fail closed with 503.
+A v2 build rejects a configured Router integration and does not register monitoring routes; its
+alert rule routes are registered but always answer 503.
 For rollback, remove public gateway routing or remove Router configuration and restart.
 Verify cross-namespace connectivity and the exact Control Center host's `grafana_token` cookie
 in sandbox before enabling Grafana traffic.
@@ -457,7 +462,7 @@ thresholds, so the stored format can change without changing the API
 
 ```http
 POST /alerts/rules
-X-Internal-Api-Key: <key>
+Authorization: Bearer <JWT>
 Content-Type: application/json
 
 {
@@ -507,8 +512,9 @@ Scheduling applies to database rules only; config rules run on every tick.
   up.
 - `GET /alerts/grafana/cloudwatch/evaluate` runs every active rule and moves nothing.
 
-To switch a deployment to the database without an alerting gap: deploy with `rule_source` unset, load
-the rules with `POST /alerts/rules`, then set `OBSERVABILITY__ALERT__RULE_SOURCE=database`, clear
+To switch a deployment to the database without an alerting gap: deploy with `rule_source` unset and
+`[router]` configured, load the rules with `POST /alerts/rules` using the JWT of a user whose role
+has `AlertsManage`, then set `OBSERVABILITY__ALERT__RULE_SOURCE=database`, clear
 `OBSERVABILITY__ALERT__RULES` and roll out.
 
 ## Layout

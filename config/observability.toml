@@ -35,7 +35,7 @@ internal_api_key = "observability_dev_key"
 
 # Optional internal Router origin or public API base URL (the /api prefix is preserved).
 # Uses [proxy] for outbound HTTP/HTTPS; public Router hosts must be allowed by the proxy.
-# Without it, monitoring auth/session return 503; alert-only deployments need not set it.
+# Without it, monitoring auth/session and the alert rule APIs return 503.
 # [router]
 # base_url = "https://app.hyperswitch.io/api/"
 
