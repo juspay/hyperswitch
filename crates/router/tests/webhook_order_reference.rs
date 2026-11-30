@@ -22,8 +22,8 @@ fn refund() -> diesel_models::Refund {
         "refund_amount": 500,
         "refund_status": "success",
         "sent_to_gateway": true,
-        "created_at": "2026-11-30T00:00:00",
-        "modified_at": "2026-11-30T00:00:00",
+        "created_at": "2026-11-30T00:00:00Z",
+        "modified_at": "2026-11-30T00:00:00Z",
         "attempt_id": "attempt_webhook_reference",
         "updated_by": "postgres_only",
         "organization_id": "org_webhook_reference"
@@ -46,9 +46,12 @@ fn dispute() -> diesel_models::Dispute {
         "connector_status": "needs_response",
         "connector_dispute_id": "connector_dispute_reference",
         "connector": "stripe",
+        "challenge_required_by": null,
+        "connector_created_at": null,
+        "connector_updated_at": null,
         "evidence": {},
-        "created_at": "2026-11-30T00:00:00",
-        "modified_at": "2026-11-30T00:00:00",
+        "created_at": "2026-11-30T00:00:00Z",
+        "modified_at": "2026-11-30T00:00:00Z",
         "organization_id": "org_webhook_reference"
     }))
     .expect("valid dispute fixture")
