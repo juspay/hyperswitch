@@ -525,8 +525,6 @@ where
         // Update connector mandate details whenever off_session or pending activation,
         // irrespective of current active/inactive status — activates inactive mandates too.
         if is_off_session || is_mandate_pending_activation {
-            let is_mit =
-                payment_data.mandate_id.is_some() || payment_data.recurring_details.is_some();
             let (connector_mandate_id, mandate_metadata, connector_mandate_request_reference_id) =
                 payment_attempt
                     .connector_mandate_detail
@@ -547,7 +545,7 @@ where
             };
             let (authorized_amount, authorized_currency) =
                 tokenization::original_authorization_details_for_mandate_update(
-                    is_mit,
+                    existing_connector_mandate_status,
                     payment_attempt
                         .net_amount
                         .get_total_amount()

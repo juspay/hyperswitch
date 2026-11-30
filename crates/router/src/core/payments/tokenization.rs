@@ -2008,11 +2008,11 @@ pub fn add_connector_mandate_details_in_payment_method(
 
 #[cfg(feature = "v1")]
 pub(crate) fn original_authorization_details_for_mandate_update(
-    is_mit: bool,
+    existing_connector_mandate_status: Option<ConnectorMandateStatus>,
     authorized_amount: i64,
     authorized_currency: Option<storage_enums::Currency>,
 ) -> (Option<i64>, Option<storage_enums::Currency>) {
-    if is_mit {
+    if existing_connector_mandate_status == Some(ConnectorMandateStatus::Active) {
         (None, None)
     } else {
         (Some(authorized_amount), authorized_currency)
