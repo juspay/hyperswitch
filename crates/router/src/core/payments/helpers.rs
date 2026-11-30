@@ -10154,44 +10154,15 @@ pub async fn validate_allowed_payment_method_types_request(
     Ok(())
 }
 
-async fn get_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
-) -> bool {
-    let key = merchant_id.get_payment_update_enabled_for_client_auth_key();
-    let db = &*state.store;
-    let update_enabled =
-        db.find_config_by_key_optional(key.as_str())
-            .await
-            .and_then(|config_optional| {
-                config_optional.ok_or_else(|| {
-                    error_stack::Report::new(errors::StorageError::ValueNotFound(key.clone()))
-                })
-            });
-
-    match update_enabled {
-        Ok(conf) => conf.config.to_lowercase() == "true",
-        Err(error) => {
-            logger::error!(?error);
-            false
-        }
-    }
-}
-
-pub async fn allow_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
+pub fn validate_payment_update_client_auth(
     auth_flow: services::AuthFlow,
 ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
     match auth_flow {
-        services::AuthFlow::Client => {
-            if get_payment_update_enabled_for_client_auth(merchant_id, state).await {
-                Ok(())
-            } else {
-                Err(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Client auth for payment update is not enabled.")
+        services::AuthFlow::Client => Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: "payment update using client auth".to_string(),
             }
-        }
+        )),
         services::AuthFlow::Merchant => Ok(()),
     }
 }
