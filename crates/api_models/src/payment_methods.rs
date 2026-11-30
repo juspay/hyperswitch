@@ -4227,6 +4227,10 @@ pub struct TokenizedBankRedirectValue2 {
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct PaymentMethodRecord {
+    /// Set only by the authenticated batch form, never by a CSV column.
+    /// Legacy callers retain their existing conversion behavior.
+    #[serde(skip)]
+    pub preserve_source_data: bool,
     pub customer_id: id_type::CustomerId,
     pub name: Option<hyperswitch_masking::Secret<String>>,
     pub card_holder_name: Option<hyperswitch_masking::Secret<String>>,
@@ -4421,11 +4425,22 @@ pub enum UpdateStatus {
 
 impl PaymentMethodRecord {
     fn create_address(&self) -> Option<payments::AddressDetails> {
-        if self.billing_address_first_name.is_some()
-            && self.billing_address_line1.is_some()
-            && self.billing_address_zip.is_some()
-            && self.billing_address_city.is_some()
-            && self.billing_address_country.is_some()
+        let has_partial_address = self.preserve_source_data
+            && (self.billing_address_first_name.is_some()
+                || self.billing_address_last_name.is_some()
+                || self.billing_address_line1.is_some()
+                || self.billing_address_line2.is_some()
+                || self.billing_address_line3.is_some()
+                || self.billing_address_zip.is_some()
+                || self.billing_address_state.is_some()
+                || self.billing_address_city.is_some()
+                || self.billing_address_country.is_some());
+        if has_partial_address
+            || (self.billing_address_first_name.is_some()
+                && self.billing_address_line1.is_some()
+                && self.billing_address_zip.is_some()
+                && self.billing_address_city.is_some()
+                && self.billing_address_country.is_some())
         {
             Some(payments::AddressDetails {
                 city: self.billing_address_city.clone(),
@@ -4576,7 +4591,11 @@ impl
                             original_payment_authorized_amount: record.original_transaction_amount,
                             original_payment_authorized_currency: record
                                 .original_transaction_currency,
-                            connector_customer_id: None,
+                            connector_customer_id: if record.preserve_source_data {
+                                record.connector_customer_id.clone()
+                            } else {
+                                None
+                            },
                             connector_mandate_request_reference_id: record
                                 .connector_mandate_request_reference_id
                                 .clone(),
@@ -4591,6 +4610,33 @@ impl
 
         let payment_method_data = record.get_payment_method_data();
         let is_non_card = payment_method_data.is_some();
+        let card_holder_name = if record.preserve_source_data {
+            record.card_holder_name.clone()
+        } else {
+            record.card_holder_name.clone().or(record.name.clone())
+        };
+        let has_network_token = record.network_token_number.is_some()
+            || record.network_token_expiry_month.is_some()
+            || record.network_token_expiry_year.is_some()
+            || record.network_token_requestor_ref_id.is_some();
+        if record.preserve_source_data && !is_non_card && has_network_token {
+            record
+                .network_token_number
+                .as_ref()
+                .get_required_value("network_token_number")?;
+            record
+                .network_token_expiry_month
+                .as_ref()
+                .get_required_value("network_token_expiry_month")?;
+            record
+                .network_token_expiry_year
+                .as_ref()
+                .get_required_value("network_token_expiry_year")?;
+            record
+                .network_token_requestor_ref_id
+                .as_ref()
+                .get_required_value("network_token_requestor_ref_id")?;
+        }
 
         let card = if is_non_card {
             None
@@ -4602,7 +4648,7 @@ impl
                     .unwrap_or_else(|| record.card_number_masked.clone().unwrap_or_default()),
                 card_exp_month: record.card_expiry_month.clone().unwrap_or_default(),
                 card_exp_year: record.card_expiry_year.clone().unwrap_or_default(),
-                card_holder_name: record.card_holder_name.clone().or(record.name.clone()),
+                card_holder_name: card_holder_name.clone(),
                 card_network: None,
                 card_type: None,
                 card_subtype: None,
@@ -4615,7 +4661,7 @@ impl
             })
         };
 
-        let network_token = if is_non_card {
+        let network_token = if is_non_card || (record.preserve_source_data && !has_network_token) {
             None
         } else {
             Some(MigrateNetworkTokenDetail {
@@ -4629,7 +4675,7 @@ impl
                         .network_token_expiry_year
                         .clone()
                         .unwrap_or_default(),
-                    card_holder_name: record.card_holder_name.clone().or(record.name.clone()),
+                    card_holder_name,
                     nick_name: record.nick_name.clone(),
                     card_issuing_country: None,
                     card_issuing_country_code: None,

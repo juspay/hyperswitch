@@ -75,6 +75,10 @@ pub struct PaymentMethodsMigrateForm {
     pub merchant_connector_id: Option<text::Text<id_type::MerchantConnectorAccountId>>,
 
     pub merchant_connector_ids: Option<text::Text<String>>,
+
+    /// Opt in to preserving supplied fields without legacy fallback/invention.
+    /// Existing customers must already have the same connector customer mapping.
+    pub preserve_source_data: Option<text::Text<bool>>,
 }
 
 pub struct MerchantConnectorValidator;
@@ -169,7 +173,7 @@ impl PaymentMethodsMigrateForm {
         }
 
         // Step 2: Parse CSV
-        let records = parse_csv(self.file.data.to_bytes()).map_err(|e| {
+        let mut records = parse_csv(self.file.data.to_bytes()).map_err(|e| {
             errors::ApiErrorResponse::PreconditionFailed {
                 message: e.to_string(),
             }
@@ -195,6 +199,38 @@ impl PaymentMethodsMigrateForm {
         } else {
             None
         };
+
+        // The opt-in contract binds PM and customer references to the same single
+        // form MCA. Reject conflicts before any customer or payment-method write.
+        if self
+            .preserve_source_data
+            .as_ref()
+            .is_some_and(|value| **value)
+        {
+            let single_id = self.merchant_connector_id.as_ref().ok_or_else(|| {
+                errors::ApiErrorResponse::InvalidRequestData {
+                    message: "preserve_source_data requires one merchant_connector_id".to_string(),
+                }
+            })?;
+            for record in &mut records {
+                if record
+                    .merchant_connector_id
+                    .as_ref()
+                    .is_some_and(|id| id != &**single_id)
+                    || record
+                        .merchant_id
+                        .as_ref()
+                        .is_some_and(|id| id != &*self.merchant_id)
+                {
+                    return Err(errors::ApiErrorResponse::InvalidRequestData {
+                        message:
+                            "Source merchant or connector account conflicts with the batch form"
+                                .to_string(),
+                    });
+                }
+                record.preserve_source_data = true;
+            }
+        }
 
         // Step 5: Return the updated structure
         Ok((self.merchant_id.clone(), records, mca_ids))

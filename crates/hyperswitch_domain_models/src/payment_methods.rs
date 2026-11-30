@@ -767,6 +767,31 @@ pub struct ConnectorCustomerDetails {
 pub struct PaymentMethodCustomerMigrate {
     pub customer: customers::CustomerRequest,
     pub connector_customer_details: Option<Vec<ConnectorCustomerDetails>>,
+    #[serde(default)]
+    pub preserve_source_data: bool,
+}
+
+/// Strict migration never changes an existing customer's connector mapping.
+/// Missing or conflicting entries require an explicit, separately reviewed repair.
+/// This avoids a read/merge/write race with other customer writers.
+pub fn validate_migration_connector_customer_reuse(
+    existing: Option<&Value>,
+    incoming: &[ConnectorCustomerDetails],
+) -> Result<(), ValidationError> {
+    for details in incoming {
+        let existing_id = existing
+            .and_then(Value::as_object)
+            .and_then(|map| map.get(details.merchant_connector_id.get_string_repr()))
+            .and_then(Value::as_str);
+        if existing_id != Some(details.connector_customer_id.as_str()) {
+            return Err(ValidationError::InvalidValue {
+                message:
+                    "Existing connector customer mapping is missing or conflicts with migration"
+                        .to_string(),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(feature = "v1")]
@@ -850,6 +875,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            preserve_source_data: record.preserve_source_data,
             customer: customers::CustomerRequest {
                 customer_id: Some(record.customer_id),
                 merchant_id,

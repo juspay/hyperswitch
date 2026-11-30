@@ -1693,6 +1693,8 @@ pub async fn migrate_customers(
         let customer_id = customer_migration.customer.customer_id.clone();
         #[cfg(feature = "v1")]
         let connector_customer_details = customer_migration.connector_customer_details.clone();
+        #[cfg(feature = "v1")]
+        let preserve_source_data = customer_migration.preserve_source_data;
         match create_customer(
             state.clone(),
             platform.get_provider().clone(),
@@ -1704,8 +1706,8 @@ pub async fn migrate_customers(
         {
             Ok(_) => (),
             Err(e) => match e.current_context() {
-                // Customer already exists in Hyperswitch: still merge the migrated
-                // connector_customer_id(s) into the existing customer's connector_customer.
+                // Strict mode validates existing references without updating the
+                // customer; legacy mode retains its connector-reference merge.
                 errors::CustomersErrorResponse::CustomerAlreadyExists => {
                     #[cfg(feature = "v1")]
                     sync_connector_customer_for_migrated_customer(
@@ -1713,6 +1715,7 @@ pub async fn migrate_customers(
                         &platform,
                         customer_id,
                         connector_customer_details,
+                        preserve_source_data,
                     )
                     .await?;
                 }
@@ -1738,12 +1741,15 @@ pub async fn migrate_customers(
 /// and if there was already an id for this connector account it gets replaced with the one from
 /// the CSV. If the CSV row had no connector customer id (or nothing to attach it to), we do
 /// nothing.
+/// With source preservation enabled, validate that every incoming reference already
+/// matches and return without writing. Missing/conflicting maps require reconciliation.
 #[cfg(feature = "v1")]
 async fn sync_connector_customer_for_migrated_customer(
     state: &SessionState,
     platform: &domain::Platform,
     customer_id: Option<id_type::CustomerId>,
     connector_customer_details: Option<Vec<payment_methods_domain::ConnectorCustomerDetails>>,
+    preserve_source_data: bool,
 ) -> errors::CustomResult<(), errors::CustomersErrorResponse> {
     // If the CSV row didn't give us a customer id, or gave no connector customer ids to save,
     // there's nothing to do.
@@ -1771,6 +1777,21 @@ async fn sync_connector_customer_for_migrated_customer(
         )
         .await
         .switch()?;
+
+    if preserve_source_data {
+        payment_methods_domain::validate_migration_connector_customer_reuse(
+            existing_customer
+                .connector_customer
+                .as_ref()
+                .map(|value| value.peek()),
+            &connector_customer_details,
+        )
+        .change_context(errors::CustomersErrorResponse::InvalidRequestData {
+            message: "Existing connector customer mapping requires reconciliation".to_string(),
+        })?;
+        // Reuse the exact customer without updating name, email or connector map.
+        return Ok(());
+    }
 
     // Take the customer's current "connector account -> connector customer id" list (empty if
     // it had none yet) and add/overwrite the entries coming from the migration row.
