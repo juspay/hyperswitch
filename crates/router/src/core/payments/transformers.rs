@@ -1926,8 +1926,8 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
         order_details: payment_data
             .payment_intent
             .order_details
-            .clone()
-            .map(|items| items.into_iter().map(|item| item.expose()).collect()),
+            .as_ref()
+            .map(|items| items.iter().map(|item| item.peek().clone()).collect()),
         currency: payment_data.payment_intent.amount_details.currency,
         payment_method_data: payment_data
             .payment_method_data
