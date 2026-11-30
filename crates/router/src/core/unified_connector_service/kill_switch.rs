@@ -409,7 +409,7 @@ async fn trippable_failure_for_reason(
 }
 
 /// A UCS-only connector has no direct integration to fall back to, so the gate never diverts one.
-/// An unparseable connector name counts as having one, rather than silently dropping a scope that
+/// An unparsable connector name counts as having one, rather than silently dropping a scope that
 /// can trip.
 async fn is_ucs_only_connector(state: &SessionState, connector_name: &str) -> bool {
     match Connector::from_str(connector_name) {
