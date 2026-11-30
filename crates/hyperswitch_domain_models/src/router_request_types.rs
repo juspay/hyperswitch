@@ -800,7 +800,7 @@ impl TryFrom<SetupMandateRequestData> for CreateOrderRequestData {
             minor_amount: data.minor_amount,
             currency: data.currency,
             payment_method_data: Some(data.payment_method_data),
-            order_details: None,
+            order_details: data.order_details,
             webhook_url: data.webhook_url,
             payment_method_type: data.payment_method_type,
             router_return_url: data.router_return_url,
@@ -909,7 +909,8 @@ impl TryFrom<SetupMandateRequestData> for PaymentsPreAuthenticateData {
     fn try_from(data: SetupMandateRequestData) -> Result<Self, Self::Error> {
         Ok(Self {
             payment_method_data: data.payment_method_data,
-            order_id: data.order_id,
+            // SetupMandate has no preceding order-create leg.
+            order_id: None,
             customer_name: data.customer_name,
             metadata: data.metadata,
             amount: data.amount,
@@ -2002,6 +2003,7 @@ pub struct SetupMandateRequestData {
     pub currency: storage_enums::Currency,
     pub payment_method_data: PaymentMethodData,
     pub order_id: Option<String>,
+    pub order_details: Option<Vec<OrderDetailsWithAmount>>,
     pub amount: i64,
     pub confirm: bool,
     pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,

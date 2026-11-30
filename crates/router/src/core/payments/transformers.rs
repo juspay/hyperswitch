@@ -1923,6 +1923,11 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
     // TODO: few fields are repeated in both routerdata and request
     let request = types::SetupMandateRequestData {
         order_id: None,
+        order_details: payment_data
+            .payment_intent
+            .order_details
+            .clone()
+            .map(|items| items.into_iter().map(|item| item.expose()).collect()),
         currency: payment_data.payment_intent.amount_details.currency,
         payment_method_data: payment_data
             .payment_method_data
@@ -7770,8 +7775,28 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
             .merchant_order_reference_id
             .clone();
 
+        let order_details = payment_data
+            .payment_intent
+            .order_details
+            .as_ref()
+            .map(|order_details| {
+                order_details
+                    .iter()
+                    .map(|data| {
+                        data.to_owned()
+                            .parse_value("OrderDetailsWithAmount")
+                            .change_context(errors::ApiErrorResponse::InvalidDataValue {
+                                field_name: "OrderDetailsWithAmount".into(),
+                            })
+                            .attach_printable("Unable to parse OrderDetailsWithAmount")
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+
         Ok(Self {
             order_id: None,
+            order_details,
             currency: payment_data.currency,
             confirm: true,
             amount: amount.get_amount_as_i64(), //need to change once we move to connector module
