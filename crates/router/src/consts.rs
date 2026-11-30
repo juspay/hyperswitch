@@ -698,7 +698,8 @@ pub mod superposition {
         UNVERIFIED_WEBHOOK_RATE_LIMIT_WINDOW_IN_SECS,
     ];
     /// Key prefixes merchants may update via the Superposition proxy
-    pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 1] = ["dynamic_fields."];
+    pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 2] =
+        ["dynamic_fields.billing", "dynamic_fields.email"];
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.
