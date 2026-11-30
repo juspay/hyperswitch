@@ -4,6 +4,23 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.11.25.0-hotfix1
+
+### Features
+
+- **connector:** [PayPal] allow network transaction id MITs ([#15453](https://github.com/juspay/hyperswitch/pull/15453)) ([`2f36f76`](https://github.com/juspay/hyperswitch/commit/2f36f764bf63b3b04f9106df2a4e6df0914acf01))
+- **routing:** Route HS-decrypted wallets at confirmation ([#15439](https://github.com/juspay/hyperswitch/pull/15439)) ([`6fc5f16`](https://github.com/juspay/hyperswitch/commit/6fc5f1643daca60db9a8f7311001b983b4c82a82))
+
+### Bug Fixes
+
+- **connector:** [checkout] fix void response handling ([#15437](https://github.com/juspay/hyperswitch/pull/15437)) ([`c659d50`](https://github.com/juspay/hyperswitch/commit/c659d50c6775ee91de86f3d801970828aec2f02f))
+- **router:** Allow apple pay sessions for all web browsers ([#15436](https://github.com/juspay/hyperswitch/pull/15436)) ([`b7a2b53`](https://github.com/juspay/hyperswitch/commit/b7a2b53a09052c523834ae24b5a44c572e10e2a0))
+- **routing:** Preserve saved-card BINs in Decision Engine requests ([#15441](https://github.com/juspay/hyperswitch/pull/15441)) ([`c0bac15`](https://github.com/juspay/hyperswitch/commit/c0bac15ac21aaf030c961404a2d98e3030a384ec))
+
+**Full Changelog:** [`2026.11.25.0...2026.11.25.0-hotfix1`](https://github.com/juspay/hyperswitch/compare/2026.11.25.0...2026.11.25.0-hotfix1)
+
+- - -
+
 ## 2026.11.25.0
 
 ### Features
