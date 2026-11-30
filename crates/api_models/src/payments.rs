@@ -10871,7 +10871,7 @@ pub struct GpayMetaData {
     pub allowed_payment_methods: Vec<GpayAllowedPaymentMethods>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct GooglePayDetailsWrapper {
     #[serde(flatten)]
     pub data: Option<GpayMetaData>,
@@ -10880,6 +10880,25 @@ pub struct GooglePayDetailsWrapper {
 impl GooglePayDetailsWrapper {
     pub fn is_predecrypted_token_supported(&self) -> bool {
         self.support_predecrypted_token.unwrap_or(false)
+    }
+
+    pub fn google_pay_accepts_decrypted_token(
+        &self,
+        wallet_details: Option<&GooglePayWalletDetails>,
+    ) -> bool {
+        self.is_predecrypted_token_supported()
+            || wallet_details.is_some_and(|details| {
+                let GooglePayProviderDetails::GooglePayMerchantDetails(details) =
+                    &details.google_pay.provider_details;
+                let specification = &details.merchant_info.tokenization_specification;
+                match specification.tokenization_type {
+                    GooglePayTokenizationType::InternalGateway => true,
+                    GooglePayTokenizationType::Direct => {
+                        specification.parameters.private_key.is_some()
+                    }
+                    GooglePayTokenizationType::PaymentGateway => false,
+                }
+            })
     }
 }
 
@@ -10974,10 +10993,35 @@ pub struct ConnectorMetadata {
     pub paypal: Option<PaypalConnectorMetadata>,
     #[smithy(value_type = "Option<WorldpayxmlData>")]
     pub worldpayxml: Option<WorldpayxmlData>,
+    #[smithy(value_type = "Option<WorldpayraftConnectorMetadata>")]
+    pub worldpayraft: Option<WorldpayraftConnectorMetadata>,
     #[smithy(value_type = "Option<CheckoutData>")]
     pub checkout: Option<CheckoutData>,
     #[smithy(value_type = "Option<StripeConnectorMetadata>")]
     pub stripe: Option<StripeConnectorMetadata>,
+    #[smithy(value_type = "Option<JpmorganConnectorMetadata>")]
+    pub jpmorgan: Option<JpmorganConnectorMetadata>,
+    #[smithy(value_type = "Option<RapydConnectorMetadata>")]
+    pub rapyd: Option<RapydConnectorMetadata>,
+}
+
+/// Rapyd-specific metadata supplied with a payment request.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub struct RapydConnectorMetadata {
+    /// Destination wallet sent as ewallet in the Rapyd payment request.
+    #[schema(value_type = Option<String>)]
+    #[smithy(value_type = "Option<String>")]
+    pub ewallet: Option<Secret<String>>,
+}
+
+/// JPMorgan-specific metadata supplied with a payment request.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub struct JpmorganConnectorMetadata {
+    /// Request an SCA exemption for a subsequent MIT whose initial CIT completed 3D Secure.
+    #[smithy(value_type = "Option<bool>")]
+    pub request_sca_exemption: Option<bool>,
 }
 
 /// PayPal-specific metadata supplied with a payment request.
@@ -10998,6 +11042,28 @@ pub struct StripeConnectorMetadata {
     /// complete additional authentication.
     #[smithy(value_type = "Option<bool>")]
     pub error_on_requires_action: Option<bool>,
+}
+
+/// Merchant-supplied data forwarded to Worldpay RAFT's UserDefinedData.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[serde(deny_unknown_fields)]
+pub struct WorldpayraftConnectorMetadata {
+    /// Worldpay RAFT UserData1. Maximum length: 35 characters.
+    #[schema(max_length = 35)]
+    #[smithy(value_type = "Option<String>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data1: Option<String>,
+    /// Worldpay RAFT UserData2. Maximum length: 20 characters.
+    #[schema(max_length = 20)]
+    #[smithy(value_type = "Option<String>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data2: Option<String>,
+    /// Worldpay RAFT UserData3. Maximum length: 20 characters.
+    #[schema(max_length = 20)]
+    #[smithy(value_type = "Option<String>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data3: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
@@ -11270,6 +11336,21 @@ impl ApplePayCombinedWrapper {
     pub fn is_predecrypted_token_supported(&self) -> bool {
         self.support_predecrypted_token.unwrap_or(false)
     }
+
+    pub fn apple_pay_accepts_decrypted_token(&self) -> bool {
+        self.is_predecrypted_token_supported()
+            || match &self.data {
+                Some(ApplePayCombinedMetadata::Simplified { .. }) => true,
+                Some(ApplePayCombinedMetadata::Manual {
+                    session_token_data, ..
+                }) => matches!(
+                    session_token_data.payment_processing_details_at,
+                    Some(PaymentProcessingDetailsAt::Hyperswitch(_))
+                ),
+                None => false,
+            }
+    }
+
     pub fn get_combined_metadata_required(
         &self,
     ) -> Result<ApplePayCombinedMetadata, ValidationError> {
