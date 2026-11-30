@@ -1950,7 +1950,9 @@ async fn should_call_ucs_for_webhooks_via_superposition(
 
 /// On a redirect-complete callback the inbound request carries only redirect params, so
 /// `payment_method_data` is `None`. UCS still requires `payment_method` on the authorize call,
-/// so rebuild a minimal one from the attempt's payment method type.
+/// so rebuild a minimal one from the attempt's payment method type. The Google Pay token is not
+/// persisted through the redirect, so its payload is empty: the connector settles the order it
+/// already holds and does not read it.
 pub fn reconstruct_payment_method_data_for_redirect_completion(
     payment_method_type: Option<PaymentMethodType>,
     email: Option<common_utils::pii::Email>,
@@ -1962,6 +1964,29 @@ pub fn reconstruct_payment_method_data_for_redirect_completion(
                     hyperswitch_domain_models::payment_method_data::PaypalRedirection {
                         email,
                         payer_id: None,
+                    },
+                ),
+            ),
+        ),
+        Some(PaymentMethodType::GooglePay) => Some(
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::Wallet(
+                hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(
+                    hyperswitch_domain_models::payment_method_data::GooglePayWalletData {
+                        pm_type: "CARD".to_string(),
+                        description: String::new(),
+                        info: hyperswitch_domain_models::payment_method_data::GooglePayPaymentMethodInfo {
+                            card_network: String::new(),
+                            card_details: String::new(),
+                            assurance_details: None,
+                            card_funding_source: None,
+                        },
+                        tokenization_data: common_types::payments::GpayTokenizationData::Encrypted(
+                            common_types::payments::GpayEcryptedTokenizationData {
+                                token_type: "PAYMENT_GATEWAY".to_string(),
+                                token: String::new(),
+                                auth_method: None,
+                            },
+                        ),
                     },
                 ),
             ),
