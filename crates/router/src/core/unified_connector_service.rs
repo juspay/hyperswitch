@@ -58,7 +58,9 @@ use crate::{
             helpers::{
                 get_ucs_config_source, get_ucs_enabled_mode_from_superposition,
                 is_config_flag_enabled, is_googlepay_predecrypted_flow_supported,
-                should_execute_based_on_rollout, should_execute_based_on_rollout_with_precedence,
+                should_execute_based_on_rollout,
+                should_execute_based_on_rollout_from_superposition,
+                should_execute_based_on_rollout_with_precedence,
                 should_execute_based_on_rollout_with_precedence_from_superposition,
                 MerchantConnectorAccountType, ProxyOverride, RolloutExecutionResult,
                 WebhookRolloutConfig, WebhookRolloutExecutionResult,
@@ -1479,72 +1481,6 @@ fn rollout_execution_mode(rollout_result: &RolloutExecutionResult) -> ExecutionM
     }
 }
 
-#[cfg(test)]
-mod routing_fallback_tests {
-    use super::*;
-
-    #[test]
-    fn unsampled_rollout_uses_direct_for_both_previous_gateways() {
-        for execution_mode in [ExecutionMode::Primary, ExecutionMode::Shadow] {
-            let rollout = RolloutExecutionResult {
-                should_execute: false,
-                execution_mode,
-                ..Default::default()
-            };
-            for previous_gateway in [
-                None,
-                Some(GatewaySystem::Direct),
-                Some(GatewaySystem::UnifiedConnectorService),
-            ] {
-                let (gateway, path) = decide_execution_path(
-                    ConnectorIntegrationType::DirectandUCSConnector,
-                    previous_gateway,
-                    rollout_execution_mode(&rollout),
-                )
-                .expect("direct routing is supported");
-                assert!(matches!(gateway, GatewaySystem::Direct));
-                assert!(matches!(path, ExecutionPath::Direct));
-            }
-        }
-    }
-
-    #[test]
-    fn explicitly_sampled_shadow_is_preserved_unless_disabled() {
-        let rollout = RolloutExecutionResult {
-            should_execute: true,
-            execution_mode: ExecutionMode::Shadow,
-            ..Default::default()
-        };
-        for (availability, expect_shadow) in [
-            (UcsAvailability::Enabled, true),
-            (UcsAvailability::ShadowDisabled, false),
-        ] {
-            let (_, path) = decide_execution_path(
-                ConnectorIntegrationType::DirectandUCSConnector,
-                None,
-                resolve_execution_mode(rollout_execution_mode(&rollout), availability),
-            )
-            .expect("shadow routing is supported");
-            assert_eq!(
-                matches!(path, ExecutionPath::ShadowUnifiedConnectorService),
-                expect_shadow
-            );
-        }
-    }
-
-    #[test]
-    fn ucs_only_connectors_remain_exempt_from_kill_switch_fallback() {
-        assert!(!is_kill_switch_applicable(
-            ConnectorIntegrationType::UcsConnector,
-            &CallConnectorAction::Trigger,
-        ));
-        assert!(is_kill_switch_applicable(
-            ConnectorIntegrationType::DirectandUCSConnector,
-            &CallConnectorAction::Trigger,
-        ));
-    }
-}
-
 /// Whether the kill switch may divert this call away from UCS.
 ///
 /// Two cases have nothing to fall back to, so diverting them would not protect the merchant — it
@@ -1931,25 +1867,18 @@ pub async fn should_call_unified_connector_service_for_webhooks(
 
     let flow_name = "Webhooks";
 
-    // Check UCS availability using idiomatic helper
-    let ucs_availability = check_ucs_availability(state).await;
-
-    let rollout_key = format!(
-        "{}_{}_{}_{}",
-        consts::UCS_ROLLOUT_PERCENT_CONFIG_PREFIX,
-        merchant_id,
-        connector_name,
-        flow_name
-    );
-
     // For webhooks, there is no previous gateway system to consider (webhooks are stateless)
     let previous_gateway = None;
 
-    let rollout_result = should_execute_based_on_rollout::<
-        WebhookRolloutConfig,
-        WebhookRolloutExecutionResult,
-    >(state, &rollout_key)
-    .await?;
+    let config_source = get_ucs_config_source(state);
+    let (ucs_availability, rollout_result) = match config_source {
+        UcsConfigSource::Database => {
+            should_call_ucs_for_webhooks_via_db(state, processor, connector_name).await?
+        }
+        UcsConfigSource::Superposition => {
+            should_call_ucs_for_webhooks_via_superposition(state, processor, connector_name).await?
+        }
+    };
 
     // Use the same decision logic as payments, with no call_connector_action to consider
     let (gateway_system, execution_path) = if ucs_availability == UcsAvailability::Disabled {
@@ -1965,6 +1894,7 @@ pub async fn should_call_unified_connector_service_for_webhooks(
     };
 
     router_env::logger::info!(
+        ?config_source,
         "Webhook gateway decision: gateway={:?}, execution_path={:?} - merchant_id={}, connector={}, flow={}",
         gateway_system,
         execution_path,
@@ -1974,6 +1904,55 @@ pub async fn should_call_unified_connector_service_for_webhooks(
     );
 
     Ok((execution_path, rollout_result.webhook_flows))
+}
+
+async fn should_call_ucs_for_webhooks_via_db(
+    state: &SessionState,
+    processor: &Processor,
+    connector_name: &str,
+) -> RouterResult<(UcsAvailability, WebhookRolloutExecutionResult)> {
+    let ucs_availability = check_ucs_availability(state).await;
+    let rollout_key = format!(
+        "{}_{}_{}_Webhooks",
+        consts::UCS_ROLLOUT_PERCENT_CONFIG_PREFIX,
+        processor.get_account().get_id().get_string_repr(),
+        connector_name,
+    );
+    let rollout_result = should_execute_based_on_rollout::<
+        WebhookRolloutConfig,
+        WebhookRolloutExecutionResult,
+    >(state, &rollout_key)
+    .await?;
+    Ok((ucs_availability, rollout_result))
+}
+
+async fn should_call_ucs_for_webhooks_via_superposition(
+    state: &SessionState,
+    processor: &Processor,
+    connector_name: &str,
+) -> RouterResult<(UcsAvailability, WebhookRolloutExecutionResult)> {
+    let ucs_availability = check_ucs_availability_from_superposition(state).await;
+    let context = superposition::ConfigContext::new()
+        .with(
+            "organization_id",
+            processor.get_account().get_org_id().get_string_repr(),
+        )
+        .with(
+            "processor_merchant_id",
+            processor.get_account().get_id().get_string_repr(),
+        )
+        .with("connector", connector_name)
+        .with("flow_name", "Webhooks");
+    let rollout_result = should_execute_based_on_rollout_from_superposition::<
+        WebhookRolloutConfig,
+        WebhookRolloutExecutionResult,
+    >(
+        state,
+        consts::superposition::UCS_ROLLOUT_CONFIG,
+        Some(&context),
+    )
+    .await?;
+    Ok((ucs_availability, rollout_result))
 }
 
 /// On a redirect-complete callback the inbound request carries only redirect params, so
@@ -2018,6 +1997,10 @@ pub fn build_unified_connector_service_payment_method(
             ) => {
                 Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::GooglePay.into())
             }
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::PayLater(
+                hyperswitch_domain_models::payment_method_data::PayLaterData::KlarnaRedirect {}
+                | hyperswitch_domain_models::payment_method_data::PayLaterData::KlarnaSdk { .. },
+            ) => Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::Klarna.into()),
             _ => None,
         };
         return Ok(payments_grpc::PaymentMethod {
@@ -2763,6 +2746,13 @@ pub fn build_unified_connector_service_payment_method(
                 ) => Ok(payments_grpc::PaymentMethod {
                     payment_method: Some(PaymentMethod::AliPayRedirect(
                         payments_grpc::AliPayRedirectWallet {  }
+                    )),
+                }),
+                hyperswitch_domain_models::payment_method_data::WalletData::AliPayHkRedirect(
+                    _,
+                ) => Ok(payments_grpc::PaymentMethod {
+                    payment_method: Some(PaymentMethod::AliPayHkRedirect(
+                        payments_grpc::AliPayHkRedirectWallet {  }
                     )),
                 }),
                 hyperswitch_domain_models::payment_method_data::WalletData::RevolutPay(
@@ -4501,6 +4491,11 @@ pub fn build_webhook_secrets_from_merchant_connector_account(
                 .change_context(UnifiedConnectorServiceError::FailedToObtainAuthType)
                 .attach_printable("Failed to parse MerchantConnectorWebhookDetails")?;
 
+            webhook_details
+                .validate()
+                .map_err(|_| UnifiedConnectorServiceError::FailedToObtainAuthType)
+                .attach_printable("MerchantConnectorWebhookDetails contains a blank secret")?;
+
             // Build gRPC WebhookSecrets from parsed details
             Ok(Some(payments_grpc::WebhookSecrets {
                 secret: webhook_details.merchant_secret.expose().to_string(),
@@ -5748,4 +5743,70 @@ pub async fn call_unified_connector_service_for_surcharge_refund_complete(
         .map(|response| response.into_inner())
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("SurchargeRefundComplete outcome is unknown; reconcile before retrying")
+}
+
+#[cfg(test)]
+mod routing_fallback_tests {
+    use super::*;
+
+    #[test]
+    fn unsampled_rollout_uses_direct_for_both_previous_gateways() {
+        for execution_mode in [ExecutionMode::Primary, ExecutionMode::Shadow] {
+            let rollout = RolloutExecutionResult {
+                should_execute: false,
+                execution_mode,
+                ..Default::default()
+            };
+            for previous_gateway in [
+                None,
+                Some(GatewaySystem::Direct),
+                Some(GatewaySystem::UnifiedConnectorService),
+            ] {
+                let (gateway, path) = decide_execution_path(
+                    ConnectorIntegrationType::DirectandUCSConnector,
+                    previous_gateway,
+                    rollout_execution_mode(&rollout),
+                )
+                .expect("direct routing is supported");
+                assert!(matches!(gateway, GatewaySystem::Direct));
+                assert!(matches!(path, ExecutionPath::Direct));
+            }
+        }
+    }
+
+    #[test]
+    fn explicitly_sampled_shadow_is_preserved_unless_disabled() {
+        let rollout = RolloutExecutionResult {
+            should_execute: true,
+            execution_mode: ExecutionMode::Shadow,
+            ..Default::default()
+        };
+        for (availability, expect_shadow) in [
+            (UcsAvailability::Enabled, true),
+            (UcsAvailability::ShadowDisabled, false),
+        ] {
+            let (_, path) = decide_execution_path(
+                ConnectorIntegrationType::DirectandUCSConnector,
+                None,
+                resolve_execution_mode(rollout_execution_mode(&rollout), availability),
+            )
+            .expect("shadow routing is supported");
+            assert_eq!(
+                matches!(path, ExecutionPath::ShadowUnifiedConnectorService),
+                expect_shadow
+            );
+        }
+    }
+
+    #[test]
+    fn ucs_only_connectors_remain_exempt_from_kill_switch_fallback() {
+        assert!(!is_kill_switch_applicable(
+            ConnectorIntegrationType::UcsConnector,
+            &CallConnectorAction::Trigger,
+        ));
+        assert!(is_kill_switch_applicable(
+            ConnectorIntegrationType::DirectandUCSConnector,
+            &CallConnectorAction::Trigger,
+        ));
+    }
 }
