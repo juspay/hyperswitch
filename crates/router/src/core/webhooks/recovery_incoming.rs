@@ -631,7 +631,8 @@ impl RevenueRecoveryAttempt {
     }
 
     /// Records the transaction of a recovery request, with the request's id on the attempt.
-    /// The caller has checked under the invoice's lock that it is not recorded yet.
+    /// The caller has checked under the invoice's lock that it is not recorded yet. Returns the
+    /// recorded attempt and the invoice's payment intent as the record left it.
     #[allow(clippy::too_many_arguments)]
     pub async fn record_recovery_request_attempt(
         data: &api_models::payments::RecoveryPaymentsCreate,
@@ -642,23 +643,31 @@ impl RevenueRecoveryAttempt {
         payment_intent: &revenue_recovery::RecoveryPaymentIntent,
         connector_details: &common_types::payments::RecoveryConnectorDetails,
         recovery_request_id: String,
-    ) -> CustomResult<revenue_recovery::RecoveryPaymentAttempt, errors::RevenueRecoveryError> {
-        let (recorded_attempt, _) = Self(
-            revenue_recovery::RevenueRecoveryAttemptData::foreign_from(data),
-        )
-        .record_payment_attempt(
-            state,
-            req_state,
-            platform,
-            profile,
-            payment_intent,
-            connector_details,
-            data.customer_present,
-            data.setup_future_usage,
-            Some(recovery_request_id),
+    ) -> CustomResult<
+        (
+            revenue_recovery::RecoveryPaymentAttempt,
+            domain_payments::PaymentIntent,
+        ),
+        errors::RevenueRecoveryError,
+    > {
+        let ((recorded_attempt, _), recorded_payment_intent) = Box::pin(
+            Self(revenue_recovery::RevenueRecoveryAttemptData::foreign_from(
+                data,
+            ))
+            .record_payment_attempt_and_get_intent(
+                state,
+                req_state,
+                platform,
+                profile,
+                payment_intent,
+                connector_details,
+                data.customer_present,
+                data.setup_future_usage,
+                Some(recovery_request_id),
+            ),
         )
         .await?;
-        Ok(recorded_attempt)
+        Ok((recorded_attempt, recorded_payment_intent))
     }
 
     fn get_recovery_invoice_transaction_details(
@@ -888,6 +897,45 @@ impl RevenueRecoveryAttempt {
         ),
         errors::RevenueRecoveryError,
     > {
+        Box::pin(self.record_payment_attempt_and_get_intent(
+            state,
+            req_state,
+            platform,
+            profile,
+            payment_intent,
+            connector_details,
+            customer_present,
+            setup_future_usage,
+            recovery_request_id,
+        ))
+        .await
+        .map(|(recorded, _)| recorded)
+    }
+
+    /// Records the transaction like [`Self::record_payment_attempt`], and also returns the
+    /// invoice's payment intent as the record left it.
+    #[allow(clippy::too_many_arguments)]
+    async fn record_payment_attempt_and_get_intent(
+        &self,
+        state: &SessionState,
+        req_state: &ReqState,
+        platform: &domain::Platform,
+        profile: &domain::Profile,
+        payment_intent: &revenue_recovery::RecoveryPaymentIntent,
+        connector_details: &common_types::payments::RecoveryConnectorDetails,
+        customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
+        setup_future_usage: Option<common_enums::FutureUsage>,
+        recovery_request_id: Option<String>,
+    ) -> CustomResult<
+        (
+            (
+                revenue_recovery::RecoveryPaymentAttempt,
+                revenue_recovery::RecoveryPaymentIntent,
+            ),
+            domain_payments::PaymentIntent,
+        ),
+        errors::RevenueRecoveryError,
+    > {
         // One GSM row gives both the error's standardised code and whether the card is hard
         // declined.
         let gsm_record = self
@@ -906,7 +954,7 @@ impl RevenueRecoveryAttempt {
             .await?;
         // The response carries back the error the request was built with.
         let standardised_error_code = request_payload.standardised_error_code;
-        let attempt_response = Box::pin(payments::record_attempt_core(
+        let attempt_response = Box::pin(payments::record_attempt_and_get_intent(
             state.clone(),
             req_state.clone(),
             platform.clone(),
@@ -917,59 +965,64 @@ impl RevenueRecoveryAttempt {
         ))
         .await;
 
-        let (recovery_attempt, updated_recovery_intent) = match attempt_response {
-            Ok(services::ApplicationResponse::JsonWithHeaders((attempt_response, _))) => {
+        let (recovery_attempt, updated_recovery_intent, recorded_payment_intent) =
+            match attempt_response {
                 Ok((
-                    revenue_recovery::RecoveryPaymentAttempt {
-                        attempt_id: attempt_response.id.clone(),
-                        attempt_status: attempt_response.status,
-                        feature_metadata: attempt_response.payment_attempt_feature_metadata,
-                        amount: attempt_response.amount,
-                        network_advice_code: attempt_response
-                            .error_details
-                            .clone()
-                            .and_then(|error| error.network_decline_code), // Placeholder, to be populated if available
-                        network_decline_code: attempt_response
-                            .error_details
-                            .clone()
-                            .and_then(|error| error.network_decline_code), // Placeholder, to be populated if available
-                        error_code: attempt_response
-                            .error_details
-                            .clone()
-                            .map(|error| error.code),
-                        created_at: attempt_response.created_at,
-                        standardised_error_code,
-                    },
-                    revenue_recovery::RecoveryPaymentIntent {
-                        payment_id: payment_intent.payment_id.clone(),
-                        status: attempt_response.status.into(), // Using status from attempt_response
-                        feature_metadata: attempt_response.payment_intent_feature_metadata, // Using feature_metadata from attempt_response
-                        merchant_id: payment_intent.merchant_id.clone(),
-                        merchant_reference_id: payment_intent.merchant_reference_id.clone(),
-                        invoice_amount: payment_intent.invoice_amount,
-                        invoice_currency: payment_intent.invoice_currency,
-                        created_at: payment_intent.created_at,
-                        billing_address: payment_intent.billing_address.clone(),
-                    },
-                ))
-            }
-            Ok(_) => Err(errors::RevenueRecoveryError::PaymentAttemptFetchFailed)
-                .attach_printable("Unexpected response from record attempt core"),
-            Err(error) => {
-                logger::error!(?error);
-                // Retrying cannot record another attempt after the invoice reaches a final state.
-                let recovery_error = match error.current_context() {
-                    errors::ApiErrorResponse::PaymentUnexpectedState { current_value, .. } => {
-                        errors::RevenueRecoveryError::PaymentAttemptRecordNotAllowed {
+                    services::ApplicationResponse::JsonWithHeaders((attempt_response, _)),
+                    recorded_payment_intent,
+                )) => {
+                    Ok((
+                        revenue_recovery::RecoveryPaymentAttempt {
+                            attempt_id: attempt_response.id.clone(),
+                            attempt_status: attempt_response.status,
+                            feature_metadata: attempt_response.payment_attempt_feature_metadata,
+                            amount: attempt_response.amount,
+                            network_advice_code: attempt_response
+                                .error_details
+                                .clone()
+                                .and_then(|error| error.network_decline_code), // Placeholder, to be populated if available
+                            network_decline_code: attempt_response
+                                .error_details
+                                .clone()
+                                .and_then(|error| error.network_decline_code), // Placeholder, to be populated if available
+                            error_code: attempt_response
+                                .error_details
+                                .clone()
+                                .map(|error| error.code),
+                            created_at: attempt_response.created_at,
+                            standardised_error_code,
+                        },
+                        revenue_recovery::RecoveryPaymentIntent {
+                            payment_id: payment_intent.payment_id.clone(),
+                            status: attempt_response.status.into(), // Using status from attempt_response
+                            feature_metadata: attempt_response.payment_intent_feature_metadata, // Using feature_metadata from attempt_response
+                            merchant_id: payment_intent.merchant_id.clone(),
+                            merchant_reference_id: payment_intent.merchant_reference_id.clone(),
+                            invoice_amount: payment_intent.invoice_amount,
+                            invoice_currency: payment_intent.invoice_currency,
+                            created_at: payment_intent.created_at,
+                            billing_address: payment_intent.billing_address.clone(),
+                        },
+                        recorded_payment_intent,
+                    ))
+                }
+                Ok(_) => Err(errors::RevenueRecoveryError::PaymentAttemptFetchFailed)
+                    .attach_printable("Unexpected response from record attempt core"),
+                Err(error) => {
+                    logger::error!(?error);
+                    // Retrying cannot record another attempt after the invoice reaches a final state.
+                    let recovery_error = match error.current_context() {
+                        errors::ApiErrorResponse::PaymentUnexpectedState {
+                            current_value, ..
+                        } => errors::RevenueRecoveryError::PaymentAttemptRecordNotAllowed {
                             status: current_value.clone(),
-                        }
-                    }
-                    _ => errors::RevenueRecoveryError::PaymentAttemptFetchFailed,
-                };
-                Err(recovery_error)
-                    .attach_printable("failed to record attempt in recovery webhook flow")
-            }
-        }?;
+                        },
+                        _ => errors::RevenueRecoveryError::PaymentAttemptFetchFailed,
+                    };
+                    Err(recovery_error)
+                        .attach_printable("failed to record attempt in recovery webhook flow")
+                }
+            }?;
 
         // The invoice's last error code is for its card, so a transaction the merchant reported on
         // another card is not counted against it.
@@ -1022,7 +1075,7 @@ impl RevenueRecoveryAttempt {
             }
         }
 
-        Ok(response)
+        Ok((response, recorded_payment_intent))
     }
 
     /// The revenue recovery GSM row of the transaction's error, which gives both whether the

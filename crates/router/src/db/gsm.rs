@@ -1,7 +1,7 @@
 use diesel_models::gsm as storage;
 use error_stack::{report, ResultExt};
-use router_env::instrument;
-use storage_impl::redis::cache::{self, CacheKind};
+use router_env::{instrument, logger};
+use storage_impl::redis::cache::{self, CacheId, CacheKind};
 
 use super::MockDb;
 use crate::{
@@ -9,11 +9,6 @@ use crate::{
     core::errors::{self, CustomResult},
     services::Store,
 };
-
-/// Cache key of a gateway status map row: the columns that identify it.
-fn gsm_cache_key(connector: &str, flow: &str, sub_flow: &str, code: &str, message: &str) -> String {
-    format!("gsm_{connector}_{flow}_{sub_flow}_{code}_{message}")
-}
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -66,23 +61,25 @@ impl GsmInterface for Store {
         rule: hyperswitch_domain_models::gsm::GatewayStatusMap,
     ) -> CustomResult<hyperswitch_domain_models::gsm::GatewayStatusMap, errors::StorageError> {
         let conn = connection::pg_connection_write(self).await?;
-        // Lookups cache a missing row too, so the new row's key is cleared once it is added.
-        let key = gsm_cache_key(
-            &rule.connector,
-            &rule.flow,
-            &rule.sub_flow,
-            &rule.code,
-            &rule.message,
-        );
-        let gsm_db_record = cache::publish_and_redact(self, CacheKind::Gsm(key.into()), || async {
-            diesel_models::gsm::GatewayStatusMappingNew::try_from(rule)
-                .change_context(errors::StorageError::SerializationFailed)
-                .attach_printable("Failed to convert gsm domain models to diesel models")?
-                .insert(&conn)
-                .await
-                .map_err(|error| report!(errors::StorageError::from(error)))
-        })
-        .await?;
+        let gsm_db_record = diesel_models::gsm::GatewayStatusMappingNew::try_from(rule)
+            .change_context(errors::StorageError::SerializationFailed)
+            .attach_printable("Failed to convert gsm domain models to diesel models")?
+            .insert(&conn)
+            .await
+            .map_err(|error| report!(errors::StorageError::from(error)))?;
+
+        // The absence of this rule may be cached.
+        clear_cached_gsm_rule(
+            self,
+            gsm_cache_key(
+                &gsm_db_record.connector,
+                &gsm_db_record.flow,
+                &gsm_db_record.sub_flow,
+                &gsm_db_record.code,
+                &gsm_db_record.message,
+            ),
+        )
+        .await;
 
         hyperswitch_domain_models::gsm::GatewayStatusMap::try_from(gsm_db_record)
             .change_context(errors::StorageError::DeserializationFailed)
@@ -116,13 +113,17 @@ impl GsmInterface for Store {
         message: String,
     ) -> CustomResult<hyperswitch_domain_models::gsm::GatewayStatusMap, errors::StorageError> {
         let key = gsm_cache_key(&connector, &flow, &sub_flow, &code, &message);
-        // A missing row is cached as `None` too: callers look up the issuer code key first and
-        // fall back to the error code, so misses are frequent and would otherwise reach the
-        // database on every attempt.
-        let find_call = || async {
+        let find_rule_in_db = || async {
             let conn = connection::pg_connection_read(self).await?;
-            match storage::GatewayStatusMap::find(&conn, connector, flow, sub_flow, code, message)
-                .await
+            match storage::GatewayStatusMap::find(
+                &conn,
+                connector.clone(),
+                flow.clone(),
+                sub_flow.clone(),
+                code.clone(),
+                message.clone(),
+            )
+            .await
             {
                 Ok(gsm_db_record) => {
                     hyperswitch_domain_models::gsm::GatewayStatusMap::try_from(gsm_db_record)
@@ -131,20 +132,30 @@ impl GsmInterface for Store {
                         .attach_printable("Failed to convert gsm diesel models to domain models")
                 }
                 Err(error)
-                    if matches!(error.current_context(), errors::DatabaseError::NotFound) =>
+                    if matches!(
+                        error.current_context(),
+                        diesel_models::errors::DatabaseError::NotFound
+                    ) =>
                 {
                     Ok(None)
                 }
                 Err(error) => Err(report!(errors::StorageError::from(error))),
             }
         };
-        let gsm_record: Option<hyperswitch_domain_models::gsm::GatewayStatusMap> = Box::pin(
-            cache::get_or_populate_in_memory_redis(self, &key, find_call(), cache::CacheId::Gsm),
-        )
+
+        // Most lookups are for an error no rule is configured for, so the absence of a rule is
+        // cached as well as a rule.
+        let rule = Box::pin(cache::get_or_populate_in_memory_redis(
+            self,
+            &key,
+            find_rule_in_db(),
+            CacheId::Gsm,
+        ))
         .await?;
-        gsm_record.ok_or_else(|| {
+
+        rule.ok_or_else(|| {
             report!(errors::StorageError::ValueNotFound(
-                "gateway status map rule".to_string()
+                "No gsm rule is configured for the given key".to_string()
             ))
         })
     }
@@ -159,24 +170,22 @@ impl GsmInterface for Store {
         message: String,
         data: hyperswitch_domain_models::gsm::GatewayStatusMappingUpdate,
     ) -> CustomResult<hyperswitch_domain_models::gsm::GatewayStatusMap, errors::StorageError> {
+        let key = gsm_cache_key(&connector, &flow, &sub_flow, &code, &message);
         let conn = connection::pg_connection_write(self).await?;
         let gsm_update_data = diesel_models::gsm::GatewayStatusMappingUpdate::try_from(data)
             .change_context(errors::StorageError::SerializationFailed)?;
-        let key = gsm_cache_key(&connector, &flow, &sub_flow, &code, &message);
-        let gsm_db_record = cache::publish_and_redact(self, CacheKind::Gsm(key.into()), || async {
-            storage::GatewayStatusMap::update(
-                &conn,
-                connector,
-                flow,
-                sub_flow,
-                code,
-                message,
-                gsm_update_data,
-            )
-            .await
-            .map_err(|error| report!(errors::StorageError::from(error)))
-        })
-        .await?;
+        let gsm_db_record = storage::GatewayStatusMap::update(
+            &conn,
+            connector,
+            flow,
+            sub_flow,
+            code,
+            message,
+            gsm_update_data,
+        )
+        .await
+        .map_err(|error| report!(errors::StorageError::from(error)))?;
+        clear_cached_gsm_rule(self, key).await;
 
         hyperswitch_domain_models::gsm::GatewayStatusMap::try_from(gsm_db_record)
             .change_context(errors::StorageError::DeserializationFailed)
@@ -192,15 +201,39 @@ impl GsmInterface for Store {
         code: String,
         message: String,
     ) -> CustomResult<bool, errors::StorageError> {
-        let conn = connection::pg_connection_write(self).await?;
         let key = gsm_cache_key(&connector, &flow, &sub_flow, &code, &message);
-        cache::publish_and_redact(self, CacheKind::Gsm(key.into()), || async {
+        let conn = connection::pg_connection_write(self).await?;
+        let is_deleted =
             storage::GatewayStatusMap::delete(&conn, connector, flow, sub_flow, code, message)
                 .await
-                .map_err(|error| report!(errors::StorageError::from(error)))
-        })
-        .await
+                .map_err(|error| report!(errors::StorageError::from(error)))?;
+        clear_cached_gsm_rule(self, key).await;
+        Ok(is_deleted)
     }
+}
+
+/// Clears a gsm rule from the caches of every instance after it was written. The rule is written
+/// by then, so a failure to clear it is logged instead of failing the write, which did not depend
+/// on redis before the rules were cached; the entry then lapses with its time to live.
+async fn clear_cached_gsm_rule(store: &Store, key: String) {
+    if let Err(error) =
+        cache::redact_from_redis_and_publish(store, [CacheKind::Gsm(key.into())]).await
+    {
+        logger::error!(
+            ?error,
+            "Failed to clear a written gsm rule from the gsm cache"
+        );
+    }
+}
+
+/// The cache key of the gsm rule for a connector error. Its parts are length prefixed, so that
+/// no two keys of a rule run into each other whatever the text of the error is.
+fn gsm_cache_key(connector: &str, flow: &str, sub_flow: &str, code: &str, message: &str) -> String {
+    [connector, flow, sub_flow, code, message]
+        .iter()
+        .fold(String::from("gsm"), |key, part| {
+            format!("{key}_{}:{part}", part.len())
+        })
 }
 
 #[async_trait::async_trait]
@@ -255,5 +288,22 @@ impl GsmInterface for MockDb {
         _message: String,
     ) -> CustomResult<bool, errors::StorageError> {
         Err(errors::StorageError::MockDbError)?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gsm_cache_key;
+
+    #[test]
+    fn gsm_cache_keys_of_different_rules_differ() {
+        assert_ne!(
+            gsm_cache_key("stripe", "payment", "authorize", "card_declined", "a_b"),
+            gsm_cache_key("stripe", "payment", "authorize", "card_declined_a", "b"),
+        );
+        assert_eq!(
+            gsm_cache_key("stripe", "payment", "authorize", "51", "Insufficient funds"),
+            "gsm_6:stripe_7:payment_9:authorize_2:51_18:Insufficient funds",
+        );
     }
 }
