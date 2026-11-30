@@ -909,8 +909,7 @@ impl TryFrom<SetupMandateRequestData> for PaymentsPreAuthenticateData {
     fn try_from(data: SetupMandateRequestData) -> Result<Self, Self::Error> {
         Ok(Self {
             payment_method_data: data.payment_method_data,
-            // SetupMandate has no preceding order-create leg.
-            order_id: None,
+            order_id: data.order_id,
             customer_name: data.customer_name,
             metadata: data.metadata,
             amount: data.amount,
