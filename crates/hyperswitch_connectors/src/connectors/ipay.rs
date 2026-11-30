@@ -182,28 +182,36 @@ impl api::ConnectorSpecifications for Ipay {
     }
 
     /// The merchant transaction id (iPay `orderNumber`) must be at most 32 characters and
-    /// must not contain `%`, `+`, carriage return or newline. It must also be unique per
-    /// attempt, because iPay rejects an `orderNumber` it has seen before (`register.do`
-    /// errorCode 1). The payment id is never used: it can be longer than 32 characters,
-    /// can hold disallowed characters, and is shared by every attempt of a payment. A fresh
-    /// 32-character alphanumeric id is generated instead.
     #[cfg(feature = "v1")]
     fn generate_connector_request_reference_id(
         &self,
-        _payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
-        _payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
-        _is_config_enabled_to_send_payment_id_as_connector_request_id: bool,
+        payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
+        payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+        is_config_enabled_to_send_payment_id_as_connector_request_id: bool,
     ) -> String {
-        common_utils::generate_id_with_len(MAX_MERCHANT_TRANSACTION_ID_LENGTH)
+        let payment_id = payment_attempt.payment_id.get_string_repr();
+        if is_config_enabled_to_send_payment_id_as_connector_request_id
+            && payment_intent.is_payment_id_from_merchant.unwrap_or(false)
+        {
+            payment_id.to_owned()
+        } else {
+            common_utils::generate_id_with_len(MAX_MERCHANT_TRANSACTION_ID_LENGTH)
+        }
     }
 
     /// See the v1 implementation for the iPay `orderNumber` rules.
     #[cfg(feature = "v2")]
     fn generate_connector_request_reference_id(
         &self,
-        _payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
-        _payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+        payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
+        payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
     ) -> String {
-        common_utils::generate_id_with_len(MAX_MERCHANT_TRANSACTION_ID_LENGTH)
+        let payment_id = payment_attempt.payment_id.get_string_repr();
+        if payment_intent.is_payment_id_from_merchant.unwrap_or(false)
+        {
+            payment_id.to_owned()
+        } else {
+            common_utils::generate_id_with_len(MAX_MERCHANT_TRANSACTION_ID_LENGTH)
+        }
     }
 }
