@@ -207,8 +207,7 @@ impl api::ConnectorSpecifications for Ipay {
         payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
     ) -> String {
         let payment_id = payment_attempt.payment_id.get_string_repr();
-        if payment_intent.is_payment_id_from_merchant.unwrap_or(false)
-        {
+        if payment_intent.is_payment_id_from_merchant.unwrap_or(false) {
             payment_id.to_owned()
         } else {
             common_utils::generate_id_with_len(MAX_MERCHANT_TRANSACTION_ID_LENGTH)
