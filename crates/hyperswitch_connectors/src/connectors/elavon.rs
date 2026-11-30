@@ -644,6 +644,18 @@ static ELAVON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
         },
     );
 
+    // Converge decrypts the Google Pay token itself; Hyperswitch passes it through unchanged.
+    elavon_supported_payment_methods.add(
+        PaymentMethod::Wallet,
+        PaymentMethodType::GooglePay,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::Supported,
+            refunds: enums::FeatureStatus::Supported,
+            supported_capture_methods: supported_capture_methods.clone(),
+            specific_features: None,
+        },
+    );
+
     elavon_supported_payment_methods
 });
 

@@ -4752,6 +4752,12 @@ _context_ = { connector = "datatrans", payment_method = "Wallet", payment_method
 "dynamic_fields.billing.email._is_required" = true
 
 [[overrides]]
+_context_ = { connector = "elavon", payment_method = "Wallet", payment_method_type = "GooglePay" }
+"dynamic_fields.billing.address.country._is_required" = true
+"dynamic_fields.billing.address.line1._is_required" = true
+"dynamic_fields.billing.address.zip._is_required" = true
+
+[[overrides]]
 _context_ = { connector = "multisafepay", payment_method = "Wallet", payment_method_type = "GooglePay" }
 "dynamic_fields.billing.address.city._is_required" = true
 "dynamic_fields.billing.address.country._is_required" = true
