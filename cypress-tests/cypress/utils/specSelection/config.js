@@ -136,6 +136,7 @@ const PAYMENT_SPEC_METHODS = Object.freeze({
   "41-CardPaymentBlocking.cy.js": ["card"],
   "42-AutoRetries.cy.js": ["card"],
   "42-CardRedirect.cy.js": ["card_redirect"],
+  "42-ExternalSurchargePayments.cy.js": ["card"],
   "42-GiftCardPayment.cy.js": ["gift_card"],
   "42-RequiresCVV.cy.js": ["card"],
   "43-AuthenticationServiceEligibility.cy.js": ["card"],
@@ -178,7 +179,7 @@ const PAYMENT_SPEC_METHODS = Object.freeze({
   "54-RefundType.cy.js": ["card"],
   "55-DynamicFields.cy.js": ["card"],
   "56-VaultTokenizationDisable.cy.js": ["card"],
-  "54-OfferEngine.cy.js": ["card"],
+  "53-OfferEngine.cy.js": ["card"],
   "54-ConnectorAgnosticMandates.cy.js": ["card"],
   "54-CardHolderNameBillingFallback.cy.js": ["card"],
 });
