@@ -2450,27 +2450,13 @@ pub async fn retrieve_default_routing_config_for_profiles(
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
 
-    let accounts = state
-        .accounts_store
-        .find_merchant_connector_account_without_encrypted_by_merchant_id_and_disabled_list(
-            processor.get_account().get_id(),
-            true,
-        )
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to load connector accounts for fallback filtering")?;
-
     let default_configs = configs
         .into_iter()
         .zip(all_profiles.iter().map(|prof| prof.get_id().to_owned()))
         .map(
             |(config, profile_id)| routing_types::ProfileDefaultRoutingConfig {
                 profile_id,
-                connectors: helpers::filter_fallback_connectors_by_connector_type(
-                    config,
-                    &accounts,
-                    *transaction_type,
-                ),
+                connectors: config,
             },
         )
         .collect::<Vec<_>>();
