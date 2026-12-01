@@ -21,7 +21,6 @@ pub struct DisputeResponse {
     #[schema(value_type = String)]
     pub payment_id: common_utils::id_type::PaymentId,
     /// Merchant's order reference for the associated payment.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub merchant_order_reference_id: Option<String>,
     /// The identifier for payment_attempt
     pub attempt_id: String,
