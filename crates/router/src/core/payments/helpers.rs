@@ -12,8 +12,8 @@ use api_models::{
     customers::CustomerDocumentDetails,
     mandates::RecurringDetails,
     payments::{
-        additional_info::{self as payment_additional_types},
-        AddressDetails, InstallmentRequest, RequestSurchargeDetails,
+        additional_info as payment_additional_types, AddressDetails, InstallmentRequest,
+        RequestSurchargeDetails,
     },
     sender::{CorporateSenderDetails, IndividualSenderDetails, SenderDetails},
 };
@@ -25,8 +25,7 @@ use common_utils::id_type::GenerateId;
 use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, ByteSliceExt, ConfigExt, Encode, ValueExt},
-    fp_utils, generate_id,
-    id_type::{self},
+    fp_utils, generate_id, id_type,
     new_type::{MaskedIban, MaskedSortCode},
     pii, type_name,
     types::{
@@ -105,11 +104,7 @@ use crate::{
         configs::dimension_state,
         customers,
         errors::{self, CustomResult, RouterResult, StorageErrorExt},
-        payment_methods::{
-            self,
-            cards::{self},
-            network_tokenization, vault,
-        },
+        payment_methods::{self, cards, network_tokenization, vault},
         payments,
         pm_auth::retrieve_payment_method_from_auth_service,
     },
@@ -10159,44 +10154,15 @@ pub async fn validate_allowed_payment_method_types_request(
     Ok(())
 }
 
-async fn get_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
-) -> bool {
-    let key = merchant_id.get_payment_update_enabled_for_client_auth_key();
-    let db = &*state.store;
-    let update_enabled =
-        db.find_config_by_key_optional(key.as_str())
-            .await
-            .and_then(|config_optional| {
-                config_optional.ok_or_else(|| {
-                    error_stack::Report::new(errors::StorageError::ValueNotFound(key.clone()))
-                })
-            });
-
-    match update_enabled {
-        Ok(conf) => conf.config.to_lowercase() == "true",
-        Err(error) => {
-            logger::error!(?error);
-            false
-        }
-    }
-}
-
-pub async fn allow_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
+pub fn validate_payment_update_client_auth(
     auth_flow: services::AuthFlow,
 ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
     match auth_flow {
-        services::AuthFlow::Client => {
-            if get_payment_update_enabled_for_client_auth(merchant_id, state).await {
-                Ok(())
-            } else {
-                Err(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Client auth for payment update is not enabled.")
+        services::AuthFlow::Client => Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: "payment update using client auth".to_string(),
             }
-        }
+        )),
         services::AuthFlow::Merchant => Ok(()),
     }
 }

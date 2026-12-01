@@ -314,6 +314,9 @@ pub struct RefundResponse {
     #[schema(value_type = String)]
     #[smithy(value_type = "String")]
     pub payment_id: common_utils::id_type::PaymentId,
+    /// Merchant's order reference for the associated payment.
+    #[smithy(value_type = "Option<String>")]
+    pub merchant_order_reference_id: Option<String>,
     /// The refund amount excluding any refunded surcharge, in the currency's lowest denomination.
     #[schema(value_type = i64 , minimum = 100, example = 6540)]
     #[smithy(value_type = "i64")]
