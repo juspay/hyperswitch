@@ -673,19 +673,19 @@ impl ConnectorSpecifications for Paynearme {
     /// resulting `pnm_order_identifier` out of `connector_order_id` — so
     /// Hyperswitch has to drive the CreateOrder pre-call. Without this the
     /// Authorize leg fails with `Missing required field: connector_order_id`.
+    /// MIT also creates an order and charges the saved token using that order's
+    /// site reference.
     fn is_order_create_flow_required(&self, current_flow: api::CurrentFlowInfo) -> bool {
         match current_flow {
             api::CurrentFlowInfo::Authorize {
                 auth_type: _,
                 request_data,
                 connector_meta_data: _,
-            } => {
-                request_data.mandate_id.is_none()
-                    && matches!(
-                        &request_data.payment_method_data,
-                        hyperswitch_domain_models::payment_method_data::PaymentMethodData::Card(_)
-                    )
-            }
+            } => matches!(
+                &request_data.payment_method_data,
+                hyperswitch_domain_models::payment_method_data::PaymentMethodData::Card(_)
+                    | hyperswitch_domain_models::payment_method_data::PaymentMethodData::MandatePayment
+            ),
             api::CurrentFlowInfo::SetupMandate { request_data, .. } => matches!(
                 &request_data.payment_method_data,
                 hyperswitch_domain_models::payment_method_data::PaymentMethodData::Card(_)

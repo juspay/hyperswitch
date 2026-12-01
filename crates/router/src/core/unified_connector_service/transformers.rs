@@ -1763,12 +1763,7 @@ impl
                     .map(format_date_of_birth)
                     .transpose()?,
             }),
-            setup_future_usage: router_data
-                .request
-                .setup_future_usage
-                .map(payments_grpc::FutureUsage::foreign_try_from)
-                .transpose()?
-                .map(Into::into),
+            setup_future_usage: None,
         })
     }
 }
