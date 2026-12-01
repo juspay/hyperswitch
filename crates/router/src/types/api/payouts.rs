@@ -5,7 +5,7 @@ pub use api_models::payouts::{
     PayoutAttemptResponse, PayoutCreateRequest, PayoutCreateResponse,
     PayoutEnabledPaymentMethodsInfo, PayoutLinkResponse, PayoutListConstraints,
     PayoutListFilterConstraints, PayoutListFilters, PayoutListFiltersV2, PayoutListResponse,
-    PayoutMethodData, PayoutMethodDataResponse, PayoutRequest, PayoutRetrieveBody,
+    PayoutMethodData, PayoutMethodDataResponse, PayoutRetrieveBody,
     PayoutRetrieveRequest, PayoutsManualUpdateRequest, PaysafeCardPayout, PayshapBankTransfer,
     PayshapProxyBankTransfer, PixAccountBankTransfer, PixBankTransfer, PixEmvBankTransfer,
     PixKeyBankTransfer, RequiredFieldsOverrideRequest, SepaBankTransfer, TedBankTransfer,

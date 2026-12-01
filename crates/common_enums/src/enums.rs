@@ -2102,6 +2102,7 @@ impl EventClass {
                 EventType::PayoutExpired,
                 EventType::PayoutReversed,
                 EventType::PayoutNotPermitted,
+                EventType::PayoutReviewRequired,
             ]),
             Self::Subscriptions => HashSet::from([EventType::InvoicePaid]),
             #[cfg(feature = "v2")]
@@ -2178,6 +2179,8 @@ pub enum EventType {
     PayoutReversed,
     #[cfg(feature = "payouts")]
     PayoutNotPermitted,
+    #[cfg(feature = "payouts")]
+    PayoutReviewRequired,
     InvoicePaid,
     SurchargePaymentSucceeded,
     SurchargeRefundSucceeded,
@@ -9373,6 +9376,8 @@ pub enum PayoutStatus {
     RequiresConfirmation,
     RequiresPayoutMethodData,
     RequiresFulfillment,
+    /// The payout is awaiting manual acceptance or rejection.
+    RequiresReview,
     RequiresVendorAccountCreation,
 }
 
@@ -11539,6 +11544,9 @@ impl SurchargeCalculationOverride {
 pub enum ConnectorMandateStatus {
     /// Indicates that the connector mandate is active and can be used for payments.
     Active,
+    /// A connector-mandate revoke was submitted. The mandate must not be used for payments until
+    /// the connector confirms the final state
+    MandateRevocationInitiated,
     /// Indicates that the connector mandate  is not active and hence cannot be used for payments.
     Inactive,
 }
@@ -11566,6 +11574,10 @@ impl From<ConnectorMandateStatus> for ConnectorTokenStatus {
     fn from(status: ConnectorMandateStatus) -> Self {
         match status {
             ConnectorMandateStatus::Active => Self::Active,
+            // ConnectorTokenStatus has no pending-revocation representation. Treat an
+            // in-flight revocation as unusable when it is surfaced through the legacy token
+            // status model, rather than accidentally permitting an MIT.
+            ConnectorMandateStatus::MandateRevocationInitiated => Self::Inactive,
             ConnectorMandateStatus::Inactive => Self::Inactive,
         }
     }
