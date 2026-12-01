@@ -309,7 +309,15 @@ pub async fn diesel_make_pg_write_pool(
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
     let manager = PgConnectionManager::writer(database.get_database_url(schema));
-    diesel_make_pg_pool(database, test_transaction, event_emitter, db_pool, tenant_id, manager).await
+    diesel_make_pg_pool(
+        database,
+        test_transaction,
+        event_emitter,
+        db_pool,
+        tenant_id,
+        manager,
+    )
+    .await
 }
 
 pub async fn diesel_make_pg_read_pool(
@@ -321,7 +329,15 @@ pub async fn diesel_make_pg_read_pool(
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
     let manager = PgConnectionManager::reader(database.get_database_url(schema));
-    diesel_make_pg_pool(database, test_transaction, event_emitter, db_pool, tenant_id, manager).await
+    diesel_make_pg_pool(
+        database,
+        test_transaction,
+        event_emitter,
+        db_pool,
+        tenant_id,
+        manager,
+    )
+    .await
 }
 
 async fn diesel_make_pg_pool(
