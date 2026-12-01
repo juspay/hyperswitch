@@ -25,7 +25,10 @@ async fn ensure_primary(conn: &Connection<DejaPgConnection>) -> Result<(), Conne
                 let error = ConnectionError::Query(DieselError::QueryBuilderError(
                     "connection is on a standby/reader (pg_is_in_recovery() = true)".into(),
                 ));
-                router_env::logger::warn!( ?error, "discarding standby connection; bb8 will reconnect to the primary" );
+                router_env::logger::warn!(
+                    ?error,
+                    "discarding standby connection; bb8 will reconnect to the primary"
+                );
                 Err(error)
             } else {
                 Ok(())
