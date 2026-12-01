@@ -7443,6 +7443,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7482,6 +7483,7 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7676,6 +7678,7 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             acs_reference_number: _,
             directory_server_id: _,
             scheme_id: _,
+            authentication_stage: _,
         } = response;
         let message_extension = message_extension
             .map(|value| {

@@ -5,11 +5,11 @@ pub use api_models::payouts::{
     PayoutAttemptResponse, PayoutCreateRequest, PayoutCreateResponse,
     PayoutEnabledPaymentMethodsInfo, PayoutLinkResponse, PayoutListConstraints,
     PayoutListFilterConstraints, PayoutListFilters, PayoutListFiltersV2, PayoutListResponse,
-    PayoutMethodData, PayoutMethodDataResponse, PayoutRetrieveBody,
-    PayoutRetrieveRequest, PayoutsManualUpdateRequest, PaysafeCardPayout, PayshapBankTransfer,
-    PayshapProxyBankTransfer, PixAccountBankTransfer, PixBankTransfer, PixEmvBankTransfer,
-    PixKeyBankTransfer, RequiredFieldsOverrideRequest, SepaBankTransfer, TedBankTransfer,
-    TrustlyBankTransfer, TrustlyBankTransferData, Wallet as WalletPayout,
+    PayoutMethodData, PayoutMethodDataResponse, PayoutRetrieveBody, PayoutRetrieveRequest,
+    PayoutsManualUpdateRequest, PaysafeCardPayout, PayshapBankTransfer, PayshapProxyBankTransfer,
+    PixAccountBankTransfer, PixBankTransfer, PixEmvBankTransfer, PixKeyBankTransfer,
+    RequiredFieldsOverrideRequest, SepaBankTransfer, TedBankTransfer, TrustlyBankTransfer,
+    TrustlyBankTransferData, Wallet as WalletPayout,
 };
 pub use hyperswitch_domain_models::router_flow_types::payouts::{
     PoCancel, PoCreate, PoEligibility, PoFulfill, PoQuote, PoRecipient, PoRecipientAccount, PoSync,
