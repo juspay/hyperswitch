@@ -18,7 +18,10 @@ use strum::IntoEnumIterator;
 
 use crate::{
     consts,
-    core::errors::{UserErrors, UserResult},
+    core::{
+        configs::dimension_state,
+        errors::{UserErrors, UserResult},
+    },
     db::{
         domain::role::get_accessible_product_categories,
         errors::StorageErrorExt,
@@ -543,6 +546,19 @@ pub async fn user_holds_internal_role(state: &SessionState, user_id: &str) -> Us
     Ok(user_roles
         .iter()
         .any(|user_role| is_internal_role_id(&user_role.role_id)))
+}
+
+/// Whether users holding an internal role must sign in only through the internal sign-in
+/// endpoints (Superposition `users.enforce_internal_signin`, global, default `false`).
+pub async fn is_internal_signin_enforced(state: &SessionState) -> bool {
+    let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();
+    dimensions
+        .get_enforce_internal_signin(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await
 }
 
 pub fn get_min_entity(
