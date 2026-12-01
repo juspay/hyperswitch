@@ -1395,8 +1395,11 @@ impl PaymentCreate {
             profile_id,
             payment_method_ref,
             None, // CVC token data is not passed in create api
-            true, // fetch raw card detail from the internal vault
-            helpers::is_off_session_mit_for_payment_method(req, payment_method_ref),
+            api_models::payment_methods::PaymentMethodRetrieveRequest {
+                fetch_raw_detail: true,
+                force_sync: helpers::is_off_session_mit_for_payment_method(req, payment_method_ref),
+                payment_method_token: req.payment_token.clone(),
+            },
         )
         .await?;
         logger::info!("Payment method fetched from PM Modular Service.");

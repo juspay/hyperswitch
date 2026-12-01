@@ -324,8 +324,11 @@ pub async fn get_or_fetch_payment_method_data_for_operation(
                     &payment_attempt.profile_id,
                     payment_method_id.as_str(),
                     None,
-                    true,
-                    false,
+                    api_models::payment_methods::PaymentMethodRetrieveRequest {
+                        fetch_raw_detail: true,
+                        force_sync: false,
+                        payment_method_token: None,
+                    },
                 )
                 .await
                 {

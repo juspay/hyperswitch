@@ -882,11 +882,13 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
                         profile_id,
                         &payment_method_id,
                         Some(card_token),
-                        // External vault proxy cards are not in the internal vault; requesting raw
-                        // detail fails. The external vault token reference is returned without it.
-                        false,
-                        // Account Updater does not cover external vault cards.
-                        false,
+                        api_models::payment_methods::PaymentMethodRetrieveRequest {
+                            // External-vault cards are not stored in the internal vault.
+                            fetch_raw_detail: false,
+                            // Account Updater does not cover external-vault cards.
+                            force_sync: false,
+                            payment_method_token: None,
+                        },
                     )
                     .await
                     .attach_printable(
@@ -940,8 +942,11 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
                     business_profile.get_id(),
                     &existing_pm_id,
                     None,
-                    false,
-                    false,
+                    api_models::payment_methods::PaymentMethodRetrieveRequest {
+                        fetch_raw_detail: false,
+                        force_sync: false,
+                        payment_method_token: None,
+                    },
                 )
                 .await
                 {

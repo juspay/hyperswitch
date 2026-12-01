@@ -116,7 +116,6 @@ pub struct PaymentMethodCreate {
     pub network_transaction_id: Option<String>,
 }
 
-#[cfg(feature = "v2")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 pub struct PaymentMethodRetrieveRequest {
     #[serde(default)]
@@ -124,6 +123,10 @@ pub struct PaymentMethodRetrieveRequest {
     /// Trigger an Account Updater check for the stored payment method.
     #[serde(default)]
     pub force_sync: bool,
+    /// Temporary transaction token used to retrieve an Apple Pay cryptogram once.
+    /// The token must resolve to the payment method selected by the path.
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub payment_method_token: Option<String>,
 }
 
 #[cfg(feature = "v2")]
@@ -1613,7 +1616,7 @@ pub struct PaymentMethodResponse {
     pub id: id_type::GlobalPaymentMethodId,
 
     /// Unique retrieval reference for this encrypted-wallet create.
-    /// Use it instead of the PM ID to retrieve the transaction cryptogram once.
+    /// Pass it as the payment_method_token query parameter when retrieving this PM by ID.
     #[schema(value_type = Option<AssociatedPaymentMethodTokenType>)]
     pub payment_method_token:
         Option<common_types::payment_methods::AssociatedPaymentMethodTokenType>,

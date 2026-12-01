@@ -380,6 +380,9 @@ pub async fn create_payment_method_api_v1() {}
     path = "/v2/payment-methods/{id}",
     params (
         ("id" = String, Path, description = "The unique identifier for the Payment Method"),
+        ("fetch_raw_detail" = Option<bool>, Query, description = "Return authorized raw credentials. Masked retrieval does not consume an Apple Pay cryptogram."),
+        ("force_sync" = Option<bool>, Query, description = "Request an Account Updater check when authorized."),
+        ("payment_method_token" = Option<String>, Query, description = "Temporary transaction token returned by create or session confirm. It must resolve to this payment method; an authorized raw read consumes its Apple Pay cryptogram once."),
         (
             "X-Profile-Id" = String, Header,
             description = "Profile ID associated to the payment method",
@@ -402,6 +405,9 @@ pub async fn payment_method_retrieve_api() {}
     path = "/v1/payment-methods/{id}",
     params (
         ("id" = String, Path, description = "The unique identifier for the Payment Method"),
+        ("fetch_raw_detail" = Option<bool>, Query, description = "Return authorized raw credentials. Masked retrieval does not consume an Apple Pay cryptogram."),
+        ("force_sync" = Option<bool>, Query, description = "Request an Account Updater check when authorized."),
+        ("payment_method_token" = Option<String>, Query, description = "Temporary transaction token returned by create or session confirm. It must resolve to this payment method; an authorized raw read consumes its Apple Pay cryptogram once."),
         (
             "X-Profile-Id" = String, Header,
             description = "Profile ID associated to the payment method",
