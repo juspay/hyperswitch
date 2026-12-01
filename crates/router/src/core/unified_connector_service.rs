@@ -1990,6 +1990,10 @@ pub fn build_unified_connector_service_payment_method(
             ) => {
                 Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::GooglePay.into())
             }
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::PayLater(
+                hyperswitch_domain_models::payment_method_data::PayLaterData::KlarnaRedirect {}
+                | hyperswitch_domain_models::payment_method_data::PayLaterData::KlarnaSdk { .. },
+            ) => Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::Klarna.into()),
             _ => None,
         };
         return Ok(payments_grpc::PaymentMethod {
@@ -2735,6 +2739,13 @@ pub fn build_unified_connector_service_payment_method(
                 ) => Ok(payments_grpc::PaymentMethod {
                     payment_method: Some(PaymentMethod::AliPayRedirect(
                         payments_grpc::AliPayRedirectWallet {  }
+                    )),
+                }),
+                hyperswitch_domain_models::payment_method_data::WalletData::AliPayHkRedirect(
+                    _,
+                ) => Ok(payments_grpc::PaymentMethod {
+                    payment_method: Some(PaymentMethod::AliPayHkRedirect(
+                        payments_grpc::AliPayHkRedirectWallet {  }
                     )),
                 }),
                 hyperswitch_domain_models::payment_method_data::WalletData::RevolutPay(
@@ -4472,6 +4483,11 @@ pub fn build_webhook_secrets_from_merchant_connector_account(
                 .parse_value("MerchantConnectorWebhookDetails")
                 .change_context(UnifiedConnectorServiceError::FailedToObtainAuthType)
                 .attach_printable("Failed to parse MerchantConnectorWebhookDetails")?;
+
+            webhook_details
+                .validate()
+                .map_err(|_| UnifiedConnectorServiceError::FailedToObtainAuthType)
+                .attach_printable("MerchantConnectorWebhookDetails contains a blank secret")?;
 
             // Build gRPC WebhookSecrets from parsed details
             Ok(Some(payments_grpc::WebhookSecrets {
