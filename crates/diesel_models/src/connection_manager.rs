@@ -9,9 +9,6 @@ use diesel::{result::Error as DieselError, select, RunQueryDsl};
 
 use crate::DejaPgConnection;
 
-const STANDBY_CONNECTION_MESSAGE: &str =
-    "pg_is_in_recovery() = true: connection is on a standby/reader";
-
 // `pg_is_in_recovery()`: `true` on a standby/reader, `false` on the primary.
 diesel::define_sql_function! {
     fn pg_is_in_recovery() -> diesel::sql_types::Bool;
@@ -24,12 +21,14 @@ async fn ensure_primary(conn: &Connection<DejaPgConnection>) -> Result<(), Conne
         .map_err(ConnectionError::Query)
         .and_then(|in_recovery| {
             if in_recovery {
+                let error = ConnectionError::Query(DieselError::QueryBuilderError(
+                    "connection is on a standby/reader (pg_is_in_recovery() = true)".into(),
+                ));
                 router_env::logger::warn!(
-                    "{STANDBY_CONNECTION_MESSAGE}; discarding connection so bb8 reconnects to the primary"
+                    ?error,
+                    "discarding standby connection; bb8 will reconnect to the primary"
                 );
-                Err(ConnectionError::Query(DieselError::QueryBuilderError(
-                    STANDBY_CONNECTION_MESSAGE.into(),
-                )))
+                Err(error)
             } else {
                 Ok(())
             }
