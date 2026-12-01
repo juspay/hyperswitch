@@ -566,6 +566,58 @@ impl EmailData for MagicLink {
     }
 }
 
+pub struct InternalMagicLink {
+    pub recipient_email: domain::UserEmail,
+    pub user_name: domain::UserName,
+    pub settings: std::sync::Arc<configs::Settings>,
+    pub theme_config: EmailThemeConfig,
+}
+
+#[async_trait::async_trait]
+impl EmailData for InternalMagicLink {
+    async fn get_email_data(&self, base_url: &str) -> CustomResult<EmailContents, EmailError> {
+        let token = EmailToken::new_token(
+            self.recipient_email.clone(),
+            None,
+            domain::Origin::InternalMagicLink,
+            &self.settings,
+        )
+        .await
+        .change_context(EmailError::TokenGenerationFailure)?;
+
+        let magic_link_login = get_link_with_token(
+            base_url,
+            token,
+            "internal_signin/verify_email",
+            &None::<String>,
+            &None::<String>,
+        );
+
+        let body = html::get_html_body(EmailBody::MagicLink {
+            link: magic_link_login,
+            user_name: self.user_name.clone().get_secret().expose(),
+            entity_name: self.theme_config.entity_name.clone().into_inner(),
+            entity_logo_url: self
+                .theme_config
+                .entity_logo_url
+                .get_string_repr()
+                .to_string(),
+            primary_color: self.theme_config.primary_color.clone().into_inner(),
+            background_color: self.theme_config.background_color.clone().into_inner(),
+            foreground_color: self.theme_config.foreground_color.clone().into_inner(),
+        });
+
+        Ok(EmailContents {
+            subject: format!(
+                "Unlock {}: Use Your Magic Link to Sign In",
+                self.theme_config.entity_name.as_str()
+            ),
+            body: external_services::email::IntermediateString::new(body),
+            recipients: self.recipient_email.clone().into_inner().into(),
+        })
+    }
+}
+
 pub struct InviteUser {
     pub recipient_email: domain::UserEmail,
     pub user_name: domain::UserName,

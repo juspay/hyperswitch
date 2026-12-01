@@ -290,6 +290,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::GsmRuleDelete => Self::Gsm,
             Flow::ApplePayCertificatesMigration => Self::ApplePayCertificatesMigration,
             Flow::UserConnectAccount
+            | Flow::InternalUserConnectAccount
             | Flow::UserSignUp
             | Flow::UserSignIn
             | Flow::Signout
@@ -384,6 +385,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreateRoleV2
             | Flow::UpdateRole
             | Flow::UserFromEmail
+            | Flow::InternalUserFromEmail
             | Flow::ListUsersInLineage
             | Flow::AuthorizeUserToken => Self::UserRole,
             Flow::GetActionUrl | Flow::SyncOnboardingStatus | Flow::ResetTrackingId => {

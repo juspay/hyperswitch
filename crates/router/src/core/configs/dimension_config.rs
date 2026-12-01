@@ -1517,3 +1517,17 @@ config! {
 impl DatabaseBackedConfig for AcceptPaymentAmountMismatch {
     const KEY: &'static str = "accept_payment_amount_mismatch";
 }
+
+// Global rollout switch for internal sign-in. Resolved from Superposition only (no database
+// fallback); an absent value defaults to `false`.
+config! {
+    superposition_key = ENFORCE_INTERNAL_SIGNIN,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for EnforceInternalSignin {
+    const KEY: &'static str = "enforce_internal_signin";
+}

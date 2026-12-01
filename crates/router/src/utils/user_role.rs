@@ -18,7 +18,10 @@ use strum::IntoEnumIterator;
 
 use crate::{
     consts,
-    core::errors::{UserErrors, UserResult},
+    core::{
+        configs::dimension_state,
+        errors::{UserErrors, UserResult},
+    },
     db::{
         domain::role::get_accessible_product_categories,
         errors::StorageErrorExt,
@@ -516,6 +519,35 @@ pub async fn fetch_user_roles_by_payload(
                 .then_some(user_role)
         })
         .collect::<HashSet<_>>())
+}
+
+pub fn is_internal_role_id(role_id: &str) -> bool {
+    roles::predefined_roles::PREDEFINED_ROLES
+        .get(role_id)
+        .is_some_and(|role_info| role_info.is_internal())
+}
+
+pub async fn user_holds_internal_role(state: &SessionState, user_id: &str) -> UserResult<bool> {
+    let user_roles = state
+        .global_store
+        .list_user_roles_by_user_id_across_tenants(user_id, None)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
+    Ok(user_roles
+        .iter()
+        .any(|user_role| is_internal_role_id(&user_role.role_id)))
+}
+
+pub async fn is_internal_signin_enforced(state: &SessionState) -> bool {
+    let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();
+    dimensions
+        .get_enforce_internal_signin(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await
 }
 
 pub fn get_min_entity(

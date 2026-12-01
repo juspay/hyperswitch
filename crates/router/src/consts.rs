@@ -645,6 +645,9 @@ pub mod superposition {
     /// and payment method type). When enabled, a connector-reported payment amount that differs
     /// from the requested amount does not fail the integrity check. Refunds are not affected.
     pub const ACCEPT_PAYMENT_AMOUNT_MISMATCH: &str = "payments.accept_payment_amount_mismatch";
+    /// Whether users holding an internal role can sign in only through the internal
+    /// sign-in endpoints. Global (no merchant dimensions), defaults to `false`.
+    pub const ENFORCE_INTERNAL_SIGNIN: &str = "users.enforce_internal_signin";
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.
