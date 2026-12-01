@@ -5907,9 +5907,18 @@ Cypress.Commands.add(
       logRequestId(response.headers["x-request-id"]);
 
       cy.wrap(response).then(() => {
-        expect(response.status, "status_code").to.equal(200);
-        for (const key of ["amount", "surcharge_refund_amount", "net_amount"]) {
-          expect(response.body[key], key).to.equal(created[key]);
+        if (response.status === 200) {
+          for (const key of [
+            "amount",
+            "surcharge_refund_amount",
+            "net_amount",
+          ]) {
+            expect(response.body[key], key).to.equal(created[key]);
+          }
+        } else {
+          throw new Error(
+            `Surcharge Refund Retrieve Failed: ${response.body.error?.message || response.status}`
+          );
         }
       });
     });
