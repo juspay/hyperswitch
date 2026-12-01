@@ -4,7 +4,7 @@ pub use api_models::superposition_proxy::{
     PaginatedListResponse, ResolveConfigExplanationResponse, ResolveConfigResponse,
 };
 use async_trait::async_trait;
-use common_utils::events::ApiEventMetric;
+use common_utils::{events::ApiEventMetric, fp_utils};
 use external_services::superposition::{
     context_put_from_request, create_context_output_to_struct, doc_map_to_json, document_to_value,
     get_default_config_output_to_struct, get_dimension_output_to_struct,
@@ -42,15 +42,14 @@ fn validate_writable_override_keys<'a>(
         .map(String::as_str)
         .filter(|key| !is_writable_key(key))
         .collect::<Vec<_>>();
-    if forbidden_keys.is_empty() {
-        return Ok(());
-    }
     forbidden_keys.sort_unstable();
-    Err(error_stack::report!(
-        errors::ApiErrorResponse::AccessForbidden {
-            resource: format!("superposition config keys: {}", forbidden_keys.join(", ")),
-        }
-    ))
+    fp_utils::when(!forbidden_keys.is_empty(), || {
+        Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: format!("superposition config keys: {}", forbidden_keys.join(", ")),
+            }
+        ))
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
