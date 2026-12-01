@@ -3,9 +3,9 @@
 //! a connection pinned to a standby after an Aurora failover is discarded and
 //! reconnected. `PgConnectionManager` is a thin enum so every pool stays one type.
 
-use async_bb8_diesel::{AsyncConnection, Connection, ConnectionError, ConnectionManager};
+use async_bb8_diesel::{AsyncRunQueryDsl, Connection, ConnectionError, ConnectionManager};
 use bb8::ManageConnection;
-use diesel::{result::Error as DieselError, select, RunQueryDsl};
+use diesel::{result::Error as DieselError, select};
 
 use crate::DejaPgConnection;
 
@@ -16,7 +16,8 @@ diesel::define_sql_function! {
 
 /// Errors if `conn` is on a standby/reader, so bb8 discards and reconnects it.
 async fn ensure_primary(conn: &Connection<DejaPgConnection>) -> Result<(), ConnectionError> {
-    conn.run(|connection| select(pg_is_in_recovery()).get_result::<bool>(connection))
+    select(pg_is_in_recovery())
+        .get_result_async::<bool>(conn)
         .await
         .map_err(ConnectionError::Query)
         .and_then(|in_recovery| {
@@ -24,10 +25,7 @@ async fn ensure_primary(conn: &Connection<DejaPgConnection>) -> Result<(), Conne
                 let error = ConnectionError::Query(DieselError::QueryBuilderError(
                     "connection is on a standby/reader (pg_is_in_recovery() = true)".into(),
                 ));
-                router_env::logger::warn!(
-                    ?error,
-                    "discarding standby connection; bb8 will reconnect to the primary"
-                );
+                router_env::logger::warn!( ?error, "discarding standby connection; bb8 will reconnect to the primary" );
                 Err(error)
             } else {
                 Ok(())
