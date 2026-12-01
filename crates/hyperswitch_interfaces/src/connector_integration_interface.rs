@@ -569,6 +569,28 @@ impl ConnectorValidation for ConnectorEnum {
         }
     }
 
+    fn get_connector_tokenization_override(
+        &self,
+        payment_method: common_enums::PaymentMethod,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+        payment_method_data: Option<
+            &hyperswitch_domain_models::payment_method_data::PaymentMethodData,
+        >,
+    ) -> Option<api::ConnectorTokenizationDecision> {
+        match self {
+            Self::Old(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
+            Self::New(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
+        }
+    }
+
     fn get_access_token_key(
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
