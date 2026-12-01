@@ -800,6 +800,7 @@ pub async fn call_unified_connector_service_authenticate(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -940,6 +941,7 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -1058,6 +1060,7 @@ pub async fn call_unified_connector_service_post_authenticate(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -1183,6 +1186,7 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
