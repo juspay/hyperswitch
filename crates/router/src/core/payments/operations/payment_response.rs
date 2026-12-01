@@ -543,17 +543,18 @@ where
                 MandateActivation::Successful => common_enums::ConnectorMandateStatus::Active,
                 MandateActivation::Failed => common_enums::ConnectorMandateStatus::Inactive,
             };
+            let (authorized_amount, authorized_currency) =
+                tokenization::original_authorization_details_for_mandate_update(
+                    existing_connector_mandate_status,
+                    payment_attempt.net_amount.get_total_amount(),
+                    payment_attempt.currency,
+                );
 
             let connector_mandate_details = tokenization::update_connector_mandate_details(
                 Some(mandate_details),
                 payment_attempt.payment_method_type,
-                Some(
-                    payment_attempt
-                        .net_amount
-                        .get_total_amount()
-                        .get_amount_as_i64(),
-                ),
-                payment_attempt.currency,
+                authorized_amount,
+                authorized_currency,
                 payment_attempt.merchant_connector_id.clone(),
                 connector_mandate_id,
                 mandate_metadata,

@@ -28,11 +28,13 @@ use rust_decimal::{
 use serde::de;
 use utoipa::ToSchema;
 
+#[cfg(feature = "errors")]
+use crate::errors::types::ErrorResponse;
 #[cfg(feature = "v1")]
 use crate::payments::BankCodeResponse;
 #[cfg(feature = "payouts")]
 use crate::payouts;
-use crate::{admin, enums as api_enums, errors::types::ErrorResponse, open_router, payments};
+use crate::{admin, enums as api_enums, open_router, payments};
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
@@ -5161,6 +5163,7 @@ impl common_utils::events::ApiEventMetric for ConnectorMandateRevokeRequest {}
 
 /// Response of the connector mandate revoke API.
 /// Always returned with HTTP 200 when the request itself is valid; per-item outcomes ride in `results`
+#[cfg(feature = "errors")]
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ConnectorMandateRevokeResponse {
     /// Payment method on which the revoke was attempted
@@ -5172,8 +5175,10 @@ pub struct ConnectorMandateRevokeResponse {
     pub results: Vec<ConnectorMandateRevokeResult>,
 }
 
+#[cfg(feature = "errors")]
 impl common_utils::events::ApiEventMetric for ConnectorMandateRevokeResponse {}
 
+#[cfg(feature = "errors")]
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ConnectorMandateRevokeResult {
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
