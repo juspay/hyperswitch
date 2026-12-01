@@ -546,10 +546,7 @@ where
             let (authorized_amount, authorized_currency) =
                 tokenization::original_authorization_details_for_mandate_update(
                     existing_connector_mandate_status,
-                    payment_attempt
-                        .net_amount
-                        .get_total_amount()
-                        .get_amount_as_i64(),
+                    payment_attempt.net_amount.get_total_amount(),
                     payment_attempt.currency,
                 );
 
