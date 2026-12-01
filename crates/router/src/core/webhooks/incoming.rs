@@ -11,7 +11,7 @@ pub use common_enums::{connector_enums::InvoiceStatus, enums::ProcessTrackerRunn
 use common_utils::{
     errors::ReportSwitchExt,
     events::ApiEventsType,
-    ext_traits::{AsyncExt, ByteSliceExt},
+    ext_traits::{AsyncExt, ByteSliceExt, ValueExt},
     types::{AmountConvertor, StringMinorUnitForConnector},
 };
 use diesel_models::{refund as diesel_refund, ConnectorMandateReferenceId};
@@ -360,12 +360,21 @@ async fn incoming_webhooks_core(
         }
     };
 
-    if matches!(
-        &outcome,
-        Ok(outcome) if outcome.event_type() == webhooks::IncomingWebhookEvent::SetupWebhook
-    ) {
+    if let Ok(
+        super::gateway::WebhookOutcome::Skipped {
+            event_type: webhooks::IncomingWebhookEvent::SetupWebhook,
+            ack_response,
+            ..
+        }
+        | super::gateway::WebhookOutcome::Processed {
+            event_type: webhooks::IncomingWebhookEvent::SetupWebhook,
+            ack_response,
+            ..
+        },
+    ) = outcome
+    {
         return Ok((
-            WebhookResponse::StatusOk,
+            ack_response,
             WebhookResponseTracker::NoEffect,
             Secret::new(serde_json::Value::default()),
         ));
@@ -822,7 +831,8 @@ fn handle_incoming_webhook_error(
         return Err(error);
     }
 
-    logger::error!(?error, "Incoming webhook flow failed");
+    log_rejected_webhook_payload_schema(request_details, connector_name, merchant_id, &error);
+    logger::error!(error = %error, "Incoming webhook flow failed");
 
     // fetch the connector enum from the connector name
     let connector_enum = Connector::from_str(connector_name)
@@ -855,6 +865,36 @@ fn handle_incoming_webhook_error(
         ))
     } else {
         Err(error)
+    }
+}
+
+/// Logs the JSON shape of a rejected incoming webhook without recording its values.
+fn log_rejected_webhook_payload_schema(
+    request_details: &IncomingWebhookRequestDetails<'_>,
+    connector_name: &str,
+    merchant_id: &common_utils::id_type::MerchantId,
+    error: &error_stack::Report<errors::ApiErrorResponse>,
+) {
+    let webhook_payload_schema = serde_json::from_slice::<serde_json::Value>(request_details.body)
+        .map(|payload| payload.to_type_schema());
+
+    match webhook_payload_schema {
+        Ok(payload_schema) => logger::error!(
+            connector = connector_name,
+            merchant_id = ?merchant_id,
+            payload_size = request_details.body.len(),
+            payload_schema = ?payload_schema,
+            error = %error,
+            "Incoming webhook rejected; logging payload schema without values"
+        ),
+        Err(json_error) => logger::error!(
+            connector = connector_name,
+            merchant_id = ?merchant_id,
+            payload_size = request_details.body.len(),
+            ?json_error,
+            error = %error,
+            "Incoming non-JSON webhook rejected; raw payload is not logged"
+        ),
     }
 }
 
@@ -926,7 +966,7 @@ async fn network_token_incoming_webhooks_core(
         .await?;
 
     Ok((
-        WebhookResponse::StatusOk,
+        WebhookResponse::StatusCode(200),
         webhook_resp_tracker,
         serialized_request,
         merchant_id.clone(),
@@ -1285,13 +1325,12 @@ async fn process_payout_incoming_webhook(
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     metrics::INCOMING_PAYOUT_WEBHOOK_METRIC.add(1, &[]);
 
-    let action_req =
-        payout_models::PayoutRequest::PayoutRetrieveRequest(payout_models::PayoutRetrieveRequest {
-            payout_id,
-            force_sync: None,
-            merchant_id: Some(platform.get_processor().get_account().get_id().clone()),
-            expand_attempts: None,
-        });
+    let action_req = payouts::PayoutRequest::Retrieve(payout_models::PayoutRetrieveRequest {
+        payout_id,
+        force_sync: None,
+        merchant_id: Some(platform.get_processor().get_account().get_id().clone()),
+        expand_attempts: None,
+    });
 
     let mut payout_data = Box::pin(payouts::make_payout_data(
         &state,

@@ -2,21 +2,19 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
   captureFullAmount,
+  capturePartialAmount,
   cardData,
+  isSurchargeServiceAvailable,
+  retrieveAfterCapture,
   runSurchargePayment,
   shouldSkipExternalSurcharge,
 } from "../../../utils/externalSurcharge";
 
 let globalState;
 
-// Covers PR #14354: the surcharge calculated by an external surcharge
-// processor (InterPayments) is returned by the eligibility check, carried on the
-// confirm response, and persisted on the payment. The amount and percentage
-// come from the connector, so they are checked for consistency, not for fixed
-// values.
-//
 // Needs the surcharge connector that 03-ConnectorCreate creates from the
-// "interpayments" entry in creds.json; the spec skips itself without it.
+// "interpayments" entry in creds.json, and a router that can reach the
+// surcharge service; the spec skips itself without either.
 describe("External surcharge - payments", () => {
   before("seed global state", function () {
     let skip = false;
@@ -28,6 +26,18 @@ describe("External surcharge - payments", () => {
       })
       .then((shouldSkip) => {
         skip = shouldSkip;
+        if (!skip) {
+          return isSurchargeServiceAvailable(globalState);
+        }
+      })
+      .then((available) => {
+        if (!skip && !available) {
+          cy.task(
+            "cli_log",
+            "The surcharge service is not reachable in this environment, skipping the external surcharge spec"
+          );
+          skip = true;
+        }
       })
       .then(() => {
         if (skip) {
@@ -77,16 +87,48 @@ describe("External surcharge - payments", () => {
         captureFullAmount(globalState);
       });
 
-      cy.step("Retrieve Payment (the surcharge is persisted)", () => {
+      cy.step(
+        "Retrieve Payment (the surcharge is persisted and all of it was received)",
+        () => {
+          if (!state.shouldContinue) {
+            cy.task("cli_log", "Skipping step: Retrieve Payment");
+            return;
+          }
+          retrieveAfterCapture(globalState, {
+            captureFlow: "Capture",
+            expectedReceived: "net_amount",
+          });
+        }
+      );
+    });
+
+    it("Create Payment Intent -> Eligibility -> Confirm -> Partial Capture -> Retrieve Payment", () => {
+      const state = runSurchargePayment(globalState, {
+        captureMethod: "manual",
+      });
+
+      cy.step("Capture only part of the order amount", () => {
         if (!state.shouldContinue) {
-          cy.task("cli_log", "Skipping step: Retrieve Payment");
+          cy.task("cli_log", "Skipping step: Partial Capture");
           return;
         }
-        cy.retrievePaymentCallTest({
-          globalState,
-          data: cardData(globalState, "ExternalSurchargeRetrieve"),
-        });
+        capturePartialAmount(globalState);
       });
+
+      cy.step(
+        "Retrieve Payment (only the captured amount was received)",
+        () => {
+          if (!state.shouldContinue) {
+            cy.task("cli_log", "Skipping step: Retrieve Payment");
+            return;
+          }
+          retrieveAfterCapture(globalState, {
+            captureFlow: "PartialCapture",
+            expectedReceived: cardData(globalState, "PartialCapture").Request
+              .amount_to_capture,
+          });
+        }
+      );
     });
   });
 });
