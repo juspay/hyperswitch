@@ -521,21 +521,12 @@ pub async fn fetch_user_roles_by_payload(
         .collect::<HashSet<_>>())
 }
 
-/// Whether `role_id` is one of the built-in internal roles.
-///
-/// Internal roles exist only as predefined roles; custom roles are never internal,
-/// so this needs no database lookup.
 pub fn is_internal_role_id(role_id: &str) -> bool {
     roles::predefined_roles::PREDEFINED_ROLES
         .get(role_id)
         .is_some_and(|role_info| role_info.is_internal())
 }
 
-/// Whether the user holds an internal role, in any tenant and with any status
-/// (pending invitations included).
-///
-/// Makes one query on `user_roles`. Meant for sign-in and role assignment only,
-/// not for regular authenticated requests.
 pub async fn user_holds_internal_role(state: &SessionState, user_id: &str) -> UserResult<bool> {
     let user_roles = state
         .global_store
@@ -548,8 +539,6 @@ pub async fn user_holds_internal_role(state: &SessionState, user_id: &str) -> Us
         .any(|user_role| is_internal_role_id(&user_role.role_id)))
 }
 
-/// Whether users holding an internal role must sign in only through the internal sign-in
-/// endpoints (Superposition `users.enforce_internal_signin`, global, default `false`).
 pub async fn is_internal_signin_enforced(state: &SessionState) -> bool {
     let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();
     dimensions

@@ -566,11 +566,6 @@ impl EmailData for MagicLink {
     }
 }
 
-/// Magic-link sign-in email for users holding an internal role.
-///
-/// Same email as [`MagicLink`], but the token carries the internal flow and the link
-/// opens the internal sign-in page. There is no `auth_id` or `theme_id`: internal
-/// sign-in doesn't depend on an org's auth methods or themes.
 pub struct InternalMagicLink {
     pub recipient_email: domain::UserEmail,
     pub user_name: domain::UserName,

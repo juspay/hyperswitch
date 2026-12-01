@@ -288,7 +288,6 @@ impl Origin {
 
     /// Whether this origin is a sign-in flow for internal roles.
     pub fn is_internal(&self) -> bool {
-        // Exhaustive on purpose: a new origin must decide whether it is internal.
         match self {
             Self::InternalMagicLink => true,
             Self::SignInWithSSO
@@ -351,8 +350,6 @@ const RESET_PASSWORD_FLOW: [UserFlow; 2] = [
     UserFlow::SPTFlow(SPTFlow::ResetPassword),
 ];
 
-// No force-set-password step: internal roles don't use passwords.
-// No merchant-select step: internal users always have an active role.
 const INTERNAL_MAGIC_LINK_FLOW: [UserFlow; 3] = [
     UserFlow::SPTFlow(SPTFlow::TOTP),
     UserFlow::SPTFlow(SPTFlow::VerifyEmail),
