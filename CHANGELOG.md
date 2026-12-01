@@ -4,6 +4,17 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.01.1
+
+### Bug Fixes
+
+- **deps:** Upgrade quick-xml to 0.41 for XML dependency fixes ([#15463](https://github.com/juspay/hyperswitch/pull/15463)) ([`4544b1d`](https://github.com/juspay/hyperswitch/commit/4544b1d31a0c0d9665057afd137c62d2c1f5d538))
+- **payment:** Remove client auth update override ([#15450](https://github.com/juspay/hyperswitch/pull/15450)) ([`8559b8e`](https://github.com/juspay/hyperswitch/commit/8559b8e2fa74417bb5d6c4b621b835f0cd9bf9cb))
+
+**Full Changelog:** [`2026.12.01.0...2026.12.01.1`](https://github.com/juspay/hyperswitch/compare/2026.12.01.0...2026.12.01.1)
+
+- - -
+
 ## 2026.12.01.0
 
 ### Features
