@@ -5,7 +5,7 @@
 
 use async_bb8_diesel::{AsyncConnection, Connection, ConnectionError, ConnectionManager};
 use bb8::ManageConnection;
-use diesel::{result::Error as DieselError, select, sql_types::Bool, RunQueryDsl};
+use diesel::{result::Error as DieselError, select, RunQueryDsl};
 
 use crate::DejaPgConnection;
 
@@ -14,7 +14,7 @@ const STANDBY_CONNECTION_MESSAGE: &str =
 
 // `pg_is_in_recovery()`: `true` on a standby/reader, `false` on the primary.
 diesel::define_sql_function! {
-    fn pg_is_in_recovery() -> Bool;
+    fn pg_is_in_recovery() -> diesel::sql_types::Bool;
 }
 
 /// Errors if `conn` is on a standby/reader, so bb8 discards and reconnects it.
