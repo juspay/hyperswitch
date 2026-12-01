@@ -914,8 +914,8 @@ impl ConnectorIntegration<PostCaptureVoid, PaymentsCancelPostCaptureData, Paymen
         _req: &PaymentsCancelPostCaptureRouterData,
         _connectors: &Connectors,
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
-        Err(errors::ConnectorError::NotSupported {
-            message: "Cancel post capture".to_string(),
+        Err(errors::ConnectorError::FlowNotSupported {
+            flow: "Cancel post capture".to_string(),
             connector: "checkout".into(),
         }
         .into())
