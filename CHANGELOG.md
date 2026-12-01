@@ -4,6 +4,30 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.01.0
+
+### Features
+
+- **connector:** [Elavon PG] acknowledge webhooks with 201 and offer Google Pay PAN_ONLY ([#15289](https://github.com/juspay/hyperswitch/pull/15289)) ([`cc456ed`](https://github.com/juspay/hyperswitch/commit/cc456ed871b61da4bb6a629aaaca1a629c34ad73))
+- **payment-methods:** Add connector mandate revoke api ([#15263](https://github.com/juspay/hyperswitch/pull/15263)) ([`08d6567`](https://github.com/juspay/hyperswitch/commit/08d65678f989bb02c9ac3e44467c31642262784f))
+
+### Bug Fixes
+
+- **connector:** [Stripe] update payment from webhook when connector transaction id is missing ([#15361](https://github.com/juspay/hyperswitch/pull/15361)) ([`2cc40dd`](https://github.com/juspay/hyperswitch/commit/2cc40dd4449600c58d071ce86d5b1c5383aa3629))
+
+### Testing
+
+- **cypress:** Fix the external surcharge spec and cover surcharge payments (PR #14354) ([#14656](https://github.com/juspay/hyperswitch/pull/14656)) ([`c73d151`](https://github.com/juspay/hyperswitch/commit/c73d1516caf467436aa5a20a33731e3b12558993))
+
+### Miscellaneous Tasks
+
+- **cypress:** Bump mitmproxy to 12.3.1 to fix vulnerable dependencies ([#15459](https://github.com/juspay/hyperswitch/pull/15459)) ([`513276e`](https://github.com/juspay/hyperswitch/commit/513276e11686e70bb7113c5f68bb932576e2515b))
+- **loadtest:** Refresh toolchain dependencies ([#15461](https://github.com/juspay/hyperswitch/pull/15461)) ([`f5060dd`](https://github.com/juspay/hyperswitch/commit/f5060ddb360a53680b20f4568f2b22d70cfa8ce5))
+
+**Full Changelog:** [`2026.11.30.0...2026.12.01.0`](https://github.com/juspay/hyperswitch/compare/2026.11.30.0...2026.12.01.0)
+
+- - -
+
 ## 2026.11.30.0
 
 ### Features
