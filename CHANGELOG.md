@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.11.25.0-hotfix3
+
+### Bug Fixes
+
+- **deps:** Bump connector-service to 2026.12.01.1 to drop quick-xml 0.31 ([#15478](https://github.com/juspay/hyperswitch/pull/15478)) ([`5356507`](https://github.com/juspay/hyperswitch/commit/5356507fe47e8cd260842f7715726aa23f1c7b0c))
+
+**Full Changelog:** [`2026.11.25.0-hotfix2...2026.11.25.0-hotfix3`](https://github.com/juspay/hyperswitch/compare/2026.11.25.0-hotfix2...2026.11.25.0-hotfix3)
+
+- - -
+
 ## 2026.11.25.0-hotfix2
 
 ### Features
