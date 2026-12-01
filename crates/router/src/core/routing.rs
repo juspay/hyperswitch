@@ -2031,10 +2031,18 @@ pub async fn update_default_routing_config(
 ) -> RouterResponse<Vec<routing_types::RoutableConnectorChoice>> {
     metrics::ROUTING_UPDATE_CONFIG.add(1, &[]);
     let db = state.store.as_ref();
-    let default_config = helpers::get_merchant_default_config(
+    let stored_config = helpers::get_merchant_default_config(
         db,
         processor.get_account().get_id().get_string_repr(),
         transaction_type,
+    )
+    .await?;
+    // Validate against the list the merchant is shown, which hides non-processor connectors
+    let default_config = helpers::get_fallback_connectors_eligible_for_transaction(
+        &state,
+        processor.get_account().get_id(),
+        stored_config,
+        *transaction_type,
     )
     .await?;
 
@@ -2116,12 +2124,18 @@ pub async fn retrieve_default_routing_config(
                 .to_string()
         });
 
-    helpers::get_merchant_default_config(db, &id, transaction_type)
-        .await
-        .map(|conn_choice| {
-            metrics::ROUTING_RETRIEVE_DEFAULT_CONFIG_SUCCESS_RESPONSE.add(1, &[]);
-            service_api::ApplicationResponse::Json(conn_choice)
-        })
+    let default_config = helpers::get_merchant_default_config(db, &id, transaction_type).await?;
+    helpers::get_fallback_connectors_eligible_for_transaction(
+        &state,
+        processor.get_account().get_id(),
+        default_config,
+        *transaction_type,
+    )
+    .await
+    .map(|conn_choice| {
+        metrics::ROUTING_RETRIEVE_DEFAULT_CONFIG_SUCCESS_RESPONSE.add(1, &[]);
+        service_api::ApplicationResponse::Json(conn_choice)
+    })
 }
 
 #[cfg(feature = "v2")]
@@ -2436,13 +2450,27 @@ pub async fn retrieve_default_routing_config_for_profiles(
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
 
+    let accounts = state
+        .accounts_store
+        .find_merchant_connector_account_without_encrypted_by_merchant_id_and_disabled_list(
+            processor.get_account().get_id(),
+            true,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to load connector accounts for fallback filtering")?;
+
     let default_configs = configs
         .into_iter()
         .zip(all_profiles.iter().map(|prof| prof.get_id().to_owned()))
         .map(
             |(config, profile_id)| routing_types::ProfileDefaultRoutingConfig {
                 profile_id,
-                connectors: config,
+                connectors: helpers::filter_fallback_connectors_by_connector_type(
+                    config,
+                    &accounts,
+                    *transaction_type,
+                ),
             },
         )
         .collect::<Vec<_>>();
@@ -2472,10 +2500,18 @@ pub async fn update_default_routing_config_for_profile(
     .change_context(errors::ApiErrorResponse::ProfileNotFound {
         id: profile_id.get_string_repr().to_owned(),
     })?;
-    let default_config = helpers::get_merchant_default_config(
+    let stored_config = helpers::get_merchant_default_config(
         db,
         business_profile.get_id().get_string_repr(),
         transaction_type,
+    )
+    .await?;
+    // Validate against the list the merchant is shown, which hides non-processor connectors
+    let default_config = helpers::get_fallback_connectors_eligible_for_transaction(
+        &state,
+        processor.get_account().get_id(),
+        stored_config,
+        *transaction_type,
     )
     .await?;
 
