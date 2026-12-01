@@ -11,10 +11,6 @@ import {
 
 let globalState;
 
-// Surcharge refunds (PR #15155). A partial refund returns the order amount plus
-// a share of the surcharge, calculated by the surcharge connector (InterPayments),
-// so the amounts are checked for consistency, not for fixed values.
-//
 // Needs the surcharge connector that 03-ConnectorCreate creates from the
 // "interpayments" entry in creds.json, and a router that can reach the
 // surcharge service; the spec skips itself without either.
