@@ -336,6 +336,7 @@ fn connector_purpose_of_payment(
     }
 }
 
+#[allow(deprecated)]
 impl ForeignFrom<&api_models::payments::ConnectorMetadata>
     for payments_grpc::AdditionalConnectorDetails
 {
