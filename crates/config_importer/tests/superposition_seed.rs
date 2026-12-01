@@ -65,23 +65,23 @@ fn superposition_seed_file_is_valid() {
 
 /// Returns all the errors found in the seed file, which is empty for a valid file.
 fn validate(contents: &str) -> Vec<String> {
-    let runtime_error = TomlFormat::parse_config(contents).err();
+    match TomlFormat::parse_config(contents) {
+        // The structure cannot be inspected any further if the file could not be deserialized
+        Err(error @ FormatError::SyntaxError { .. }) => vec![error.to_string()],
+        result => {
+            let seed_errors = match toml::from_str::<SeedFile>(contents) {
+                Ok(seed) => validate_api_rules(seed),
+                Err(error) => vec![error.to_string()],
+            };
 
-    // The structure cannot be inspected any further if the file could not be deserialized
-    if let Some(error @ FormatError::SyntaxError { .. }) = runtime_error {
-        return vec![error.to_string()];
+            result
+                .err()
+                .map(|error| error.to_string())
+                .into_iter()
+                .chain(seed_errors)
+                .collect()
+        }
     }
-
-    let seed_errors = match toml::from_str::<SeedFile>(contents) {
-        Ok(seed) => validate_api_rules(seed),
-        Err(error) => vec![error.to_string()],
-    };
-
-    runtime_error
-        .map(|error| error.to_string())
-        .into_iter()
-        .chain(seed_errors)
-        .collect()
 }
 
 /// Applies the Superposition API's rules which the runtime parser does not enforce.
