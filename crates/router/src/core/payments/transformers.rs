@@ -4121,7 +4121,14 @@ where
         payment_data
             .get_refunds()
             .into_iter()
-            .map(ForeignInto::foreign_into)
+            .map(|refund| {
+                (
+                    refund,
+                    None,
+                    payment_intent.merchant_order_reference_id.clone(),
+                )
+                    .foreign_into()
+            })
             .collect()
     });
 
