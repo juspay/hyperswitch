@@ -41,12 +41,12 @@ impl ConnectorMandateReferenceId {
         self.connector_mandate_id.clone()
     }
 }
-common_utils::impl_to_sql_from_sql_json!(AccountInformation);
+common_utils::impl_to_sql_from_sql_json!(MerchantConnectorAccountInformation);
 #[derive(
     Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize, diesel::AsExpression,
 )]
 #[diesel(sql_type = diesel::sql_types::Jsonb)]
-pub struct AccountInformation {
+pub struct MerchantConnectorAccountInformation {
     pub connector_label: Option<String>,
 }
 
@@ -187,7 +187,7 @@ pub struct PaymentAttempt {
     pub payment_account_reference: Option<String>,
     pub active_frm_id: Option<String>,
     pub applied_overrides: Option<common_types::payments::AppliedOverrides>,
-    pub account_information: Option<AccountInformation>,
+    pub account_information: Option<MerchantConnectorAccountInformation>,
     #[diesel(deserialize_as = RequiredFromNullable<storage_enums::PaymentMethod>)]
     pub payment_method_type_v2: storage_enums::PaymentMethod,
     pub connector_payment_id: Option<ConnectorTransactionId>,
@@ -332,7 +332,7 @@ pub struct PaymentAttempt {
     pub payment_account_reference: Option<String>,
     pub active_frm_id: Option<String>,
     pub applied_overrides: Option<common_types::payments::AppliedOverrides>,
-    pub account_information: Option<AccountInformation>,
+    pub account_information: Option<MerchantConnectorAccountInformation>,
 }
 
 #[cfg(feature = "v1")]
@@ -507,7 +507,7 @@ pub struct PaymentAttemptNew {
     // pub auto_capture: Option<bool>,
     pub save_to_locker: Option<bool>,
     pub connector: Option<String>,
-    pub account_information: Option<AccountInformation>,
+    pub account_information: Option<MerchantConnectorAccountInformation>,
     pub error_message: Option<String>,
     pub offer_amount: Option<MinorUnit>,
     pub surcharge_amount: Option<MinorUnit>,
@@ -628,7 +628,7 @@ pub enum PaymentAttemptUpdate {
     UpdateTrackers {
         payment_token: Option<String>,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         straight_through_algorithm: Option<serde_json::Value>,
         amount_capturable: Option<MinorUnit>,
         surcharge_amount: Option<MinorUnit>,
@@ -652,7 +652,7 @@ pub enum PaymentAttemptUpdate {
         payment_method: Option<storage_enums::PaymentMethod>,
         browser_info: Option<serde_json::Value>,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         payment_token: Option<String>,
         payment_method_data: Option<serde_json::Value>,
         payment_method_type: Option<storage_enums::PaymentMethodType>,
@@ -726,7 +726,7 @@ pub enum PaymentAttemptUpdate {
     ResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         authentication_type: Option<storage_enums::AuthenticationType>,
         network_transaction_id: Option<String>,
@@ -763,7 +763,7 @@ pub enum PaymentAttemptUpdate {
     UnresolvedResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         payment_method_id: Option<String>,
         error_code: Option<Option<String>>,
@@ -779,7 +779,7 @@ pub enum PaymentAttemptUpdate {
     },
     ErrorUpdate {
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         status: storage_enums::AttemptStatus,
         error_code: Option<Option<String>>,
         error_message: Option<Option<String>>,
@@ -822,7 +822,7 @@ pub enum PaymentAttemptUpdate {
         encoded_data: Option<String>,
         connector_transaction_id: Option<String>,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         charges: Option<common_types::payments::ConnectorChargeResponseData>,
         updated_by: String,
     },
@@ -1123,7 +1123,7 @@ pub struct PaymentAttemptUpdateInternal {
     pub connector_transaction_id: Option<ConnectorTransactionId>,
     pub amount_to_capture: Option<MinorUnit>,
     pub connector: Option<Option<String>>,
-    pub account_information: Option<Option<AccountInformation>>,
+    pub account_information: Option<Option<MerchantConnectorAccountInformation>>,
     pub authentication_type: Option<storage_enums::AuthenticationType>,
     pub payment_method: Option<storage_enums::PaymentMethod>,
     pub error_message: Option<Option<String>>,

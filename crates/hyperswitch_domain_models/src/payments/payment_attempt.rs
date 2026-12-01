@@ -25,7 +25,7 @@ use common_utils::{
     types::{keymanager::ToEncryptable, CreatedBy, MinorUnit},
 };
 #[cfg(feature = "v1")]
-pub use diesel_models::AccountInformation;
+pub use diesel_models::MerchantConnectorAccountInformation;
 #[cfg(feature = "v1")]
 use diesel_models::{
     ConnectorMandateReferenceId, ErrorDetails as DieselErrorDetails, NetworkDetails,
@@ -1421,7 +1421,7 @@ pub struct PaymentAttempt {
     pub currency: Option<storage_enums::Currency>,
     pub save_to_locker: Option<bool>,
     pub connector: Option<String>,
-    pub account_information: Option<AccountInformation>,
+    pub account_information: Option<MerchantConnectorAccountInformation>,
     pub error_message: Option<String>,
     pub offer_amount: Option<MinorUnit>,
     pub payment_method_id: Option<String>,
@@ -2137,7 +2137,7 @@ pub enum PaymentAttemptUpdate {
     UpdateTrackers {
         payment_token: Option<String>,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         straight_through_algorithm: Option<Value>,
         amount_capturable: Option<MinorUnit>,
         surcharge_amount: Option<MinorUnit>,
@@ -2161,7 +2161,7 @@ pub enum PaymentAttemptUpdate {
         payment_method: Option<storage_enums::PaymentMethod>,
         browser_info: Option<Value>,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         payment_token: Option<String>,
         payment_method_data: Option<Value>,
         payment_method_type: Option<storage_enums::PaymentMethodType>,
@@ -2231,7 +2231,7 @@ pub enum PaymentAttemptUpdate {
     ResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         network_transaction_id: Option<String>,
         network_transaction_link_id: Option<String>,
@@ -2278,7 +2278,7 @@ pub enum PaymentAttemptUpdate {
     UnresolvedResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         payment_method_id: Option<String>,
         error_code: Option<Option<String>>,
@@ -2293,7 +2293,7 @@ pub enum PaymentAttemptUpdate {
     },
     ErrorUpdate {
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         status: storage_enums::AttemptStatus,
         error_code: Option<Option<String>>,
         error_message: Option<Option<String>>,
@@ -2342,7 +2342,7 @@ pub enum PaymentAttemptUpdate {
         encoded_data: Option<String>,
         connector_transaction_id: Option<String>,
         connector: Option<String>,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         charges: Option<common_types::payments::ConnectorChargeResponseData>,
         updated_by: String,
     },

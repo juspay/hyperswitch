@@ -57,7 +57,9 @@ use events::EventInfo;
 use futures::future::join_all;
 use helpers::{decrypt_paze_token, ApplePayData};
 #[cfg(feature = "v1")]
-use hyperswitch_domain_models::payments::{payment_attempt::AccountInformation, SurchargeMode};
+use hyperswitch_domain_models::payments::{
+    payment_attempt::MerchantConnectorAccountInformation, SurchargeMode,
+};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::{
     PaymentAttemptListData, PaymentCancelData, PaymentCaptureData, PaymentConfirmData,
@@ -3768,9 +3770,11 @@ where
         .as_ref()
         .is_none_or(|information| information.connector_label.is_none())
     {
-        payment_data.set_account_information_in_attempt(Some(AccountInformation {
-            connector_label: merchant_connector_account.get_connector_label(),
-        }));
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
     }
 
     let provider_business_profile =
@@ -7077,9 +7081,11 @@ where
         .as_ref()
         .is_none_or(|information| information.connector_label.is_none())
     {
-        payment_data.set_account_information_in_attempt(Some(AccountInformation {
-            connector_label: merchant_connector_account.get_connector_label(),
-        }));
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
     }
 
     operation
@@ -8137,9 +8143,11 @@ where
         .as_ref()
         .is_none_or(|information| information.connector_label.is_none())
     {
-        payment_data.set_account_information_in_attempt(Some(AccountInformation {
-            connector_label: merchant_connector_account.get_connector_label(),
-        }));
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
     }
 
     let merchant_recipient_data = None;
@@ -16565,7 +16573,7 @@ pub trait OperationSessionSetters<F> {
     #[cfg(feature = "v1")]
     fn set_account_information_in_attempt(
         &mut self,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
     );
 
     #[cfg(feature = "v1")]
@@ -16966,7 +16974,7 @@ impl<F: Clone> OperationSessionSetters<F> for PaymentData<F> {
 
     fn set_account_information_in_attempt(
         &mut self,
-        account_information: Option<AccountInformation>,
+        account_information: Option<MerchantConnectorAccountInformation>,
     ) {
         self.payment_attempt.account_information = account_information;
     }
