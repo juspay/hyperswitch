@@ -4,6 +4,27 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.11.25.0-hotfix2
+
+### Features
+
+- **connector:** Add MOTO support for cybersource card payments ([#15443](https://github.com/juspay/hyperswitch/pull/15443)) ([`751d93b`](https://github.com/juspay/hyperswitch/commit/751d93bb3c168e9c28ac599f674c44f487e387b3))
+- **telephone_order:** Support tokenize and charge-and-save on the Twilio endpoint ([#15442](https://github.com/juspay/hyperswitch/pull/15442)) ([`a195f03`](https://github.com/juspay/hyperswitch/commit/a195f03536ea015b0beaac199a401f63b618a496))
+
+### Bug Fixes
+
+- **deps:** Upgrade quick-xml to 0.41 for XML dependency fixes ([#15472](https://github.com/juspay/hyperswitch/pull/15472)) ([`4337bca`](https://github.com/juspay/hyperswitch/commit/4337bca8448a79139d8a91b323fe6154cfdc94be))
+
+### Miscellaneous Tasks
+
+- **cypress:** Bump mitmproxy to 12.3.1 to fix vulnerable dependencies ([#15462](https://github.com/juspay/hyperswitch/pull/15462)) ([`90a75be`](https://github.com/juspay/hyperswitch/commit/90a75bea9fa66adce86e42dbca7aaaf4aaa8546d))
+- **deps:** Upgrade dependency ([#15475](https://github.com/juspay/hyperswitch/pull/15475)) ([`6565a7e`](https://github.com/juspay/hyperswitch/commit/6565a7e3617dd89fa3911c61f5724806dc5bdc8f))
+- **loadtest:** Refresh toolchain dependencies ([#15470](https://github.com/juspay/hyperswitch/pull/15470)) ([`c17a230`](https://github.com/juspay/hyperswitch/commit/c17a230de912146f1f6bcb67322ec06e50680aec))
+
+**Full Changelog:** [`2026.11.25.0-hotfix1...2026.11.25.0-hotfix2`](https://github.com/juspay/hyperswitch/compare/2026.11.25.0-hotfix1...2026.11.25.0-hotfix2)
+
+- - -
+
 ## 2026.11.25.0-hotfix1
 
 ### Features
