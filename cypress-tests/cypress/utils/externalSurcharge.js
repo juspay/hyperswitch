@@ -38,7 +38,7 @@ export const createSurchargeConnectorIfConfigured = (globalState) => {
       }
       cy.createNamedConnectorCallTest(
         "surcharge_processor",
-        fixtures.createConnectorBody,
+        structuredClone(fixtures.createConnectorBody),
         [],
         globalState,
         "interpayments",
@@ -61,6 +61,26 @@ export const shouldSkipExternalSurcharge = (globalState) => {
     );
   }
   return cy.wrap(skip);
+};
+
+// Yields true when the surcharge connector can calculate a surcharge in this
+// environment. Links the profile, creates a payment and asks for eligibility; a
+// connector error (the router cannot reach the surcharge service) yields false.
+export const isSurchargeServiceAvailable = (globalState) => {
+  cy.linkSurchargeConnectorToProfile(globalState);
+  cy.createPaymentIntentTest(
+    fixtures.createPaymentBody,
+    cardData(globalState, "ExternalSurchargePaymentIntent"),
+    "no_three_ds",
+    "automatic",
+    globalState
+  );
+  cy.paymentMethodsCallTest(globalState);
+  return cy.surchargeServiceAvailabilityCheck(
+    fixtures.eligibilityCheckBody,
+    cardData(globalState, "ExternalSurchargeEligibility"),
+    globalState
+  );
 };
 
 // A customer-initiated card payment with an external surcharge: create the
@@ -128,6 +148,35 @@ export const runSurchargePayment = (
   return state;
 };
 
+// Captures only part of the order amount, with the connector's own PartialCapture
+// config. The surcharge is not part of what is captured.
+export const capturePartialAmount = (globalState) => {
+  cy.captureCallTest(
+    Cypress._.cloneDeep(fixtures.captureBody),
+    cardData(globalState, "PartialCapture"),
+    globalState
+  );
+};
+
+// Retrieves the payment after a capture and checks the surcharge is still there
+// and how much was received: "net_amount" for a full capture, or the amount of a
+// partial one. Connectors that answer "processing" to a capture report the amount
+// later, so for them only the surcharge is checked.
+export const retrieveAfterCapture = (
+  globalState,
+  { captureFlow, expectedReceived }
+) => {
+  const data = cardData(globalState, "ExternalSurchargeRetrieve");
+  const captureStatus = cardData(globalState, captureFlow)?.Response?.body
+    ?.status;
+  const settled = ["succeeded", "partially_captured"].includes(captureStatus);
+
+  cy.retrievePaymentCallTest({
+    globalState,
+    data: settled ? { ...data, ExpectAmountReceived: expectedReceived } : data,
+  });
+};
+
 // Refunds `share` (0 to 1) of the order amount through the surcharge refund
 // command and keeps the refund in global state under `refundStateKey`.
 export const refundShareOfOrderAmount = (
@@ -151,9 +200,16 @@ export const refundShareOfOrderAmount = (
 
 // Captures the whole charged total (order amount + surcharge).
 export const captureFullAmount = (globalState) => {
+  const data = cardData(globalState, "ExternalSurchargeManualCapture");
+  // The status after a capture depends on the connector (Stripe: succeeded,
+  // Cybersource: processing), so take it from the connector's own Capture config.
+  const captureStatus = cardData(globalState, "Capture")?.Response?.body
+    ?.status;
   cy.captureCallTest(
     Cypress._.cloneDeep(fixtures.captureBody),
-    cardData(globalState, "ExternalSurchargeManualCapture"),
+    captureStatus
+      ? { ...data, Response: { status: 200, body: { status: captureStatus } } }
+      : data,
     globalState
   );
 };
