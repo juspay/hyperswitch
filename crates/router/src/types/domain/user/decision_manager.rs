@@ -199,10 +199,7 @@ impl JWTFlow {
             }
         };
 
-        // A JWT with an internal role is issued only from an internal flow, and a JWT with a
-        // normal role only from a normal flow. Checked before the last-used account is
-        // saved and the idle session is started, so a refused sign-in changes nothing.
-        if state.conf.user.enforce_internal_signin
+        if utils::user_role::is_internal_signin_enforced(state).await
             && utils::user_role::is_internal_role_id(&new_lineage_context.role_id)
                 != next_flow.origin.is_internal()
         {

@@ -52,6 +52,7 @@ use crate::{
     utils::{
         self,
         user::{end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils},
+        user_role::is_internal_signin_enforced,
     },
 };
 #[cfg(feature = "v1")]
@@ -331,9 +332,7 @@ pub async fn signin_token_only_flow(
         .await
         .inspect_err(|error| logger::error!(?error));
 
-    // Checked only after a correct password, so the response doesn't reveal which
-    // emails belong to internal users.
-    if state.conf.user.enforce_internal_signin
+    if is_internal_signin_enforced(&state).await
         && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
     {
         return Err(UserErrors::InternalSignInRequired.into());
@@ -377,9 +376,7 @@ pub async fn connect_account(
 
         let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
-        // Internal users sign in only through the internal endpoint: send nothing, but
-        // reply as if the email was sent so the response doesn't reveal them.
-        if state.conf.user.enforce_internal_signin
+        if is_internal_signin_enforced(&state).await
             && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id())
                 .await?
         {
@@ -528,9 +525,6 @@ pub async fn connect_account(
 }
 
 /// Sends a magic-link email to a user holding an internal role.
-///
-/// Never creates users. Always responds with `is_email_sent: true`, whether or not an
-/// email was sent, so the response doesn't reveal which emails belong to internal users.
 #[cfg(feature = "email")]
 pub async fn internal_connect_account(
     state: SessionState,
@@ -716,9 +710,7 @@ pub async fn forgot_password(
         Err(error) => return Err(error.change_context(UserErrors::InternalServerError)),
     };
 
-    // Internal roles don't use passwords: send nothing and reply exactly as for an
-    // unknown email, so the response doesn't reveal internal users.
-    if state.conf.user.enforce_internal_signin
+    if is_internal_signin_enforced(&state).await
         && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
     {
         return Ok(ApplicationResponse::StatusOk);
@@ -816,8 +808,7 @@ pub async fn reset_password_token_only_flow(
         return Err(UserErrors::LinkInvalid.into());
     }
 
-    // Internal roles don't use passwords. Checked before anything is changed.
-    if state.conf.user.enforce_internal_signin
+    if is_internal_signin_enforced(&state).await
         && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
     {
         return Err(UserErrors::InternalSignInRequired.into());
@@ -2370,8 +2361,6 @@ pub async fn verify_email_token_only_flow(
         .await
         .change_context(UserErrors::LinkInvalid)?;
 
-    // An internal flow can only be finished with an internal email link, and a normal
-    // flow only with a normal one.
     if email_token.get_flow().is_internal() != user_token.origin.is_internal() {
         return Err(UserErrors::LinkInvalid.into());
     }
@@ -2497,8 +2486,6 @@ pub async fn update_user_details(
     Ok(ApplicationResponse::StatusOk)
 }
 
-/// Decodes the token from an email link and checks that it hasn't been used up
-/// (blacklisted). Shared by the normal and the internal `from_email` endpoints.
 #[cfg(feature = "email")]
 async fn decode_and_validate_email_token(
     state: &SessionState,
@@ -2521,7 +2508,6 @@ pub async fn user_from_email(
     let token = req.token.expose();
     let email_token = decode_and_validate_email_token(&state, &token).await?;
 
-    // Internal links are opened only through the internal from_email endpoint.
     if email_token.get_flow().is_internal() {
         return Err(UserErrors::LinkInvalid.into());
     }
@@ -2533,7 +2519,7 @@ pub async fn user_from_email(
         .change_context(UserErrors::InternalServerError)?
         .into();
 
-    if state.conf.user.enforce_internal_signin
+    if is_internal_signin_enforced(&state).await
         && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
     {
         return Err(UserErrors::InternalSignInRequired.into());
@@ -2551,9 +2537,6 @@ pub async fn user_from_email(
     auth::cookies::set_cookie_response(response, token)
 }
 
-/// Opens an internal magic link. Accepts only internal magic-link tokens of users
-/// holding an internal role, and returns the token for the first step of the
-/// internal flow (2FA).
 #[cfg(feature = "email")]
 pub async fn internal_user_from_email(
     state: SessionState,
@@ -3391,9 +3374,7 @@ pub async fn sso_sign(
         .map(Into::into)
         .to_not_found_response(UserErrors::UserNotFound)?;
 
-    // Internal roles don't sign in with SSO. Checked before the user is marked verified,
-    // so a refused sign-in changes nothing.
-    if state.conf.user.enforce_internal_signin
+    if is_internal_signin_enforced(&state).await
         && utils::user_role::user_holds_internal_role(&state, user_from_db.get_user_id()).await?
     {
         return Err(UserErrors::InternalSignInRequired.into());
