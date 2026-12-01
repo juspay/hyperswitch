@@ -6467,7 +6467,6 @@ key1="Client Id"
 api_key="Client Secret"
 
 [santander_payout]
-webhook_url_type="mtls"
 [[santander_payout.bank_transfer]]
   payment_method_type = "pix"
 [[santander_payout.bank_transfer]]
@@ -7712,7 +7711,6 @@ type = "Text"
   type="Text"
 
 [worldpayxml]
-webhook_url_type="mtls"
 [[worldpayxml.credit]]
   payment_method_type = "Mastercard"
 [[worldpayxml.credit]]
@@ -7901,7 +7899,6 @@ api_key="API Username"
 key1="API Password"
 
 [worldpayxml_payout]
-webhook_url_type="mtls"
 [[worldpayxml_payout.wallet]]
   payment_method_type = "apple_pay"
 [[worldpayxml_payout.wallet]]
@@ -7978,7 +7975,6 @@ type="Select"
 options=[]
 
 [santander]
-webhook_url_type="mtls"
 [[santander.bank_transfer]]
 payment_method_type = "pix_qr"
 [[santander.bank_transfer]]
@@ -9998,6 +9994,9 @@ key1 = "Profile ID"
 [elavon_pg.connector_auth.BodyKey]
 api_key="Merchant Alias"
 key1="Secret API Key"
+[elavon_pg.connector_webhook_details]
+merchant_secret="Webhook Shared Secret"
+additional_secret="Webhook Signer ID"
 [[elavon_pg.credit]]
   payment_method_type = "Mastercard"
 [[elavon_pg.credit]]
@@ -10104,7 +10103,7 @@ key1="Secret API Key"
   placeholder = "Enter Allowed Auth Methods"
   required = true
   type = "MultiSelect"
-  options = ["CRYPTOGRAM_3DS"]
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 [[elavon_pg.connector_wallets_details.google_pay]]
   name = "merchant_name"
   label = "Google Pay Merchant Name"
@@ -10147,7 +10146,7 @@ key1="Secret API Key"
   placeholder = "Enter Allowed Auth Methods"
   required = true
   type = "MultiSelect"
-  options = ["CRYPTOGRAM_3DS"]
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
 [mifinity_payout]
 [[mifinity_payout.wallet]]

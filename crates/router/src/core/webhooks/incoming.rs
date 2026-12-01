@@ -360,12 +360,21 @@ async fn incoming_webhooks_core(
         }
     };
 
-    if matches!(
-        &outcome,
-        Ok(outcome) if outcome.event_type() == webhooks::IncomingWebhookEvent::SetupWebhook
-    ) {
+    if let Ok(
+        super::gateway::WebhookOutcome::Skipped {
+            event_type: webhooks::IncomingWebhookEvent::SetupWebhook,
+            ack_response,
+            ..
+        }
+        | super::gateway::WebhookOutcome::Processed {
+            event_type: webhooks::IncomingWebhookEvent::SetupWebhook,
+            ack_response,
+            ..
+        },
+    ) = outcome
+    {
         return Ok((
-            WebhookResponse::StatusOk,
+            ack_response,
             WebhookResponseTracker::NoEffect,
             Secret::new(serde_json::Value::default()),
         ));
@@ -957,7 +966,7 @@ async fn network_token_incoming_webhooks_core(
         .await?;
 
     Ok((
-        WebhookResponse::StatusOk,
+        WebhookResponse::StatusCode(200),
         webhook_resp_tracker,
         serialized_request,
         merchant_id.clone(),
@@ -1316,13 +1325,12 @@ async fn process_payout_incoming_webhook(
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     metrics::INCOMING_PAYOUT_WEBHOOK_METRIC.add(1, &[]);
 
-    let action_req =
-        payout_models::PayoutRequest::PayoutRetrieveRequest(payout_models::PayoutRetrieveRequest {
-            payout_id,
-            force_sync: None,
-            merchant_id: Some(platform.get_processor().get_account().get_id().clone()),
-            expand_attempts: None,
-        });
+    let action_req = payouts::PayoutRequest::Retrieve(payout_models::PayoutRetrieveRequest {
+        payout_id,
+        force_sync: None,
+        merchant_id: Some(platform.get_processor().get_account().get_id().clone()),
+        expand_attempts: None,
+    });
 
     let mut payout_data = Box::pin(payouts::make_payout_data(
         &state,

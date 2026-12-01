@@ -78,12 +78,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let storage_scheme = platform.get_processor().get_storage_scheme();
 
         let db = &*state.store;
-        helpers::allow_payment_update_enabled_for_client_auth(
-            &processor_merchant_id,
-            state,
-            auth_flow,
-        )
-        .await?;
+        helpers::validate_payment_update_client_auth(auth_flow)?;
+
         let (prefetched_payment_intent, prefetched_payment_attempt) = match payment_pre_fetched_info
         {
             Some(info) => {
