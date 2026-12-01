@@ -6,8 +6,6 @@ use scheduler::{
     errors as sch_errors, utils as scheduler_utils,
 };
 
-#[cfg(feature = "v1")]
-use crate::core::webhooks::incoming::get_payment_attempt_from_object_reference_id;
 use crate::{
     core::disputes,
     db::StorageInterface,
@@ -15,6 +13,8 @@ use crate::{
     routes::SessionState,
     types::{api, domain, storage},
 };
+#[cfg(feature = "v1")]
+use crate::{core::webhooks::incoming, utils};
 
 pub struct ProcessDisputeWorkflow;
 
@@ -42,13 +42,16 @@ impl ProcessTrackerWorkflow<SessionState> for ProcessDisputeWorkflow {
             .clone()
             .parse_value("ProcessDisputePTData")?;
 
-        let provider_key_store = db
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let provider_key_store = state
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(
                 &tracking_data.merchant_id,
-                &db.get_master_key().to_vec().into(),
+                &key_store_master_key,
             )
             .await?;
-        let provider_account = db
+        let provider_account = state
+            .accounts_store
             .find_merchant_account_by_merchant_id(&tracking_data.merchant_id, &provider_key_store)
             .await?;
 
@@ -56,13 +59,13 @@ impl ProcessTrackerWorkflow<SessionState> for ProcessDisputeWorkflow {
             .processor_merchant_id
             .as_ref()
             .unwrap_or(&tracking_data.merchant_id);
-        let processor_key_store = db
-            .get_merchant_key_store_by_merchant_id(
-                processor_merchant_id,
-                &db.get_master_key().to_vec().into(),
-            )
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let processor_key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(processor_merchant_id, &key_store_master_key)
             .await?;
-        let processor_account = db
+        let processor_account = state
+            .accounts_store
             .find_merchant_account_by_merchant_id(processor_merchant_id, &processor_key_store)
             .await?;
 
@@ -74,7 +77,7 @@ impl ProcessTrackerWorkflow<SessionState> for ProcessDisputeWorkflow {
             None,
         );
 
-        let payment_attempt = get_payment_attempt_from_object_reference_id(
+        let payment_attempt = incoming::get_payment_attempt_from_object_reference_id(
             state,
             tracking_data.dispute_payload.object_reference_id.clone(),
             platform.get_processor(),
@@ -82,7 +85,7 @@ impl ProcessTrackerWorkflow<SessionState> for ProcessDisputeWorkflow {
         .await?;
 
         let business_profile = state
-            .store
+            .accounts_store
             .find_business_profile_by_profile_id(
                 platform.get_processor().get_key_store(),
                 &payment_attempt.profile_id,
@@ -111,6 +114,12 @@ impl ProcessTrackerWorkflow<SessionState> for ProcessDisputeWorkflow {
                 .await?;
         } else {
             let payment_id = payment_attempt.payment_id.clone();
+            let payment_intent = utils::find_payment_intent_from_payment_id_type(
+                state,
+                api::PaymentIdType::PaymentIntentId(payment_id.clone()),
+                &platform,
+            )
+            .await?;
             // Update dispute data
             let response = Box::pin(disputes::update_dispute_data(
                 state,
@@ -119,6 +128,7 @@ impl ProcessTrackerWorkflow<SessionState> for ProcessDisputeWorkflow {
                 dispute,
                 tracking_data.dispute_payload,
                 payment_attempt,
+                payment_intent.merchant_order_reference_id,
                 tracking_data.connector_name.as_str(),
             ))
             .await

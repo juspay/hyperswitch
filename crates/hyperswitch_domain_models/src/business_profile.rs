@@ -8,13 +8,13 @@ use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     pii,
 };
-#[cfg(feature = "v2")]
-use diesel_models::business_profile::RevenueRecoveryAlgorithmData;
 use diesel_models::business_profile::{
     AuthenticationConnectorDetails, BusinessPaymentLinkConfig, BusinessPayoutLinkConfig,
     CardTestingGuardConfig, ExternalVaultConnectorDetails, PaymentMethodBlockingConfig,
     SurchargeConnectorDetails, WebhookDetails,
 };
+#[cfg(feature = "v2")]
+use diesel_models::business_profile::{RevenueRecoveryAlgorithmData, RevenueRecoveryConfig};
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::logger;
@@ -96,6 +96,8 @@ pub struct Profile {
     pub default_fallback_routing: Option<pii::SecretSerdeValue>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
+    pub google_pay_decryption_config: Option<serde_json::Value>,
+    pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
 }
 
 #[cfg(feature = "v1")]
@@ -353,6 +355,8 @@ impl From<ProfileSetter> for Profile {
             default_fallback_routing: value.default_fallback_routing,
             apple_pay_certificates: None,
             apple_pay_certificates_encrypted: None,
+            google_pay_decryption_config: None,
+            google_pay_decryption_config_encrypted: None,
         }
     }
 }
@@ -426,6 +430,8 @@ pub struct ProfileDbBuilder {
     pub default_fallback_routing: Option<pii::SecretSerdeValue>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
+    pub google_pay_decryption_config: Option<serde_json::Value>,
+    pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
 }
 
 #[cfg(feature = "v1")]
@@ -501,6 +507,8 @@ impl From<ProfileDbBuilder> for Profile {
             default_fallback_routing: value.default_fallback_routing,
             apple_pay_certificates: value.apple_pay_certificates,
             apple_pay_certificates_encrypted: value.apple_pay_certificates_encrypted,
+            google_pay_decryption_config: value.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted: value.google_pay_decryption_config_encrypted,
         }
     }
 }
@@ -627,6 +635,10 @@ pub enum ProfileUpdate {
         apple_pay_certificates: Option<serde_json::Value>,
         apple_pay_certificates_encrypted: Option<common_utils::encryption::Encryption>,
     },
+    GooglePayDecryptionConfigUpdate {
+        google_pay_decryption_config: Option<serde_json::Value>,
+        google_pay_decryption_config_encrypted: Option<common_utils::encryption::Encryption>,
+    },
 }
 
 #[cfg(feature = "v2")]
@@ -689,9 +701,13 @@ pub struct Profile {
     pub merchant_category_code: Option<api_enums::MerchantCategoryCode>,
     pub merchant_country_code: Option<common_types::payments::MerchantCountryCode>,
     pub split_txns_enabled: common_enums::SplitTxnsEnabled,
+    pub revenue_recovery_trigger_model: common_enums::RevenueRecoveryTriggerModel,
     pub is_manual_retry_enabled: Option<bool>,
     pub billing_processor_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
+    pub google_pay_decryption_config: Option<serde_json::Value>,
+    pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
 }
 
 #[cfg(feature = "v2")]
@@ -750,8 +766,10 @@ pub struct ProfileSetter {
     pub merchant_category_code: Option<api_enums::MerchantCategoryCode>,
     pub merchant_country_code: Option<common_types::payments::MerchantCountryCode>,
     pub split_txns_enabled: common_enums::SplitTxnsEnabled,
+    pub revenue_recovery_trigger_model: common_enums::RevenueRecoveryTriggerModel,
     pub billing_processor_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
 }
 
 #[cfg(feature = "v2")]
@@ -815,9 +833,13 @@ impl From<ProfileSetter> for Profile {
             merchant_category_code: value.merchant_category_code,
             merchant_country_code: value.merchant_country_code,
             split_txns_enabled: value.split_txns_enabled,
+            revenue_recovery_trigger_model: value.revenue_recovery_trigger_model,
             is_manual_retry_enabled: None,
             billing_processor_id: value.billing_processor_id,
             surcharge_connector_details: value.surcharge_connector_details,
+            revenue_recovery_config: value.revenue_recovery_config,
+            google_pay_decryption_config: None,
+            google_pay_decryption_config_encrypted: None,
         }
     }
 }
@@ -879,9 +901,13 @@ pub struct ProfileDbBuilder {
     pub merchant_category_code: Option<api_enums::MerchantCategoryCode>,
     pub merchant_country_code: Option<common_types::payments::MerchantCountryCode>,
     pub split_txns_enabled: common_enums::SplitTxnsEnabled,
+    pub revenue_recovery_trigger_model: common_enums::RevenueRecoveryTriggerModel,
     pub is_manual_retry_enabled: Option<bool>,
     pub billing_processor_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
+    pub google_pay_decryption_config: Option<serde_json::Value>,
+    pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
 }
 
 #[cfg(feature = "v2")]
@@ -945,9 +971,13 @@ impl From<ProfileDbBuilder> for Profile {
             merchant_category_code: value.merchant_category_code,
             merchant_country_code: value.merchant_country_code,
             split_txns_enabled: value.split_txns_enabled,
+            revenue_recovery_trigger_model: value.revenue_recovery_trigger_model,
             is_manual_retry_enabled: value.is_manual_retry_enabled,
             billing_processor_id: value.billing_processor_id,
             surcharge_connector_details: value.surcharge_connector_details,
+            revenue_recovery_config: value.revenue_recovery_config,
+            google_pay_decryption_config: value.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted: value.google_pay_decryption_config_encrypted,
         }
     }
 }
@@ -1319,8 +1349,10 @@ pub struct ProfileGeneralUpdate {
     pub merchant_country_code: Option<common_types::payments::MerchantCountryCode>,
     pub revenue_recovery_retry_algorithm_type: Option<common_enums::RevenueRecoveryAlgorithmType>,
     pub split_txns_enabled: Option<common_enums::SplitTxnsEnabled>,
+    pub revenue_recovery_trigger_model: Option<common_enums::RevenueRecoveryTriggerModel>,
     pub billing_processor_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
 }
 
 #[cfg(feature = "v2")]
@@ -1360,8 +1392,13 @@ pub enum ProfileUpdate {
         apple_pay_certificates: Option<serde_json::Value>,
         apple_pay_certificates_encrypted: Option<common_utils::encryption::Encryption>,
     },
+    GooglePayDecryptionConfigUpdate {
+        google_pay_decryption_config: Option<serde_json::Value>,
+        google_pay_decryption_config_encrypted: Option<common_utils::encryption::Encryption>,
+    },
 }
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait ProfileInterface {
     type Error;
