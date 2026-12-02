@@ -1,6 +1,6 @@
 //! bb8 connection managers for Postgres read and write pools. A write pool
 //! verifies every leased connection is on a primary via `pg_is_in_recovery()`, so
-//! a connection pinned to a standby after an Aurora failover is discarded and
+//! a connection pinned to a standby after a database failover is discarded and
 //! reconnected. `PgConnectionManager` is a thin enum so every pool stays one type.
 
 use async_bb8_diesel::{AsyncRunQueryDsl, Connection, ConnectionError, ConnectionManager};
@@ -22,6 +22,7 @@ async fn ensure_primary(conn: &Connection<DejaPgConnection>) -> Result<(), Conne
         .map_err(ConnectionError::Query)
         .and_then(|in_recovery| {
             if in_recovery {
+                // `ConnectionError` has no "wrong role" variant, so a query error just makes bb8 discard it.
                 let error = ConnectionError::Query(DieselError::QueryBuilderError(
                     "connection is on a standby/reader (pg_is_in_recovery() = true)".into(),
                 ));
@@ -36,7 +37,7 @@ async fn ensure_primary(conn: &Connection<DejaPgConnection>) -> Result<(), Conne
         })
 }
 
-/// Connection manager for a read pool.
+/// Connection manager for a read pool (role not verified — reads on the primary are harmless).
 pub struct PgConnectionReaderManager {
     inner: ConnectionManager<DejaPgConnection>,
 }
@@ -85,6 +86,7 @@ impl ManageConnection for PgConnectionWriterManager {
     type Error = ConnectionError;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
+        // Also gates startup: bb8 warms `min_idle` on build, so a standby-only node blocks boot.
         match self.inner.connect().await {
             Ok(conn) => ensure_primary(&conn).await.map(|()| conn),
             Err(error) => Err(error),
