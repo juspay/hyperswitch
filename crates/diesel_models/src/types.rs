@@ -524,7 +524,8 @@ pub struct PaymentRevenueRecoveryMetadata {
     pub first_payment_attempt_network_decline_code: Option<String>,
     /// First Payment Attempt Network Advice Code
     pub first_payment_attempt_network_advice_code: Option<String>,
-    /// Revenue Recovery A/B routing: the algorithm this invoice was assigned to.
+    /// Revenue Recovery A/B routing: the algorithm this invoice was assigned to. Written only for an
+    /// invoice at the invoice level, so an invoice that carries one is routed at the invoice level.
     #[serde(default)]
     pub revenue_recovery_ab_routing: Option<common_enums::RevenueRecoveryABAlgorithm>,
     /// Recovery state of an invoice whose retries the merchant triggers. Left out of the stored

@@ -66,6 +66,8 @@ struct NextRetryInputs<'a> {
     ladder_progress: &'a StaticLadderProgress,
     retry_count: u16,
     last_failure_code: Option<common_enums::StandardisedCode>,
+    /// The attempt the merchant reported.
+    reported_attempt_id: &'a id_type::GlobalAttemptId,
     card_availability: CardAvailability,
     retries_after_hard_decline: Option<u16>,
 }
@@ -87,6 +89,9 @@ enum RetryLimitStop {
 struct RetryTimeChoice {
     retry_time: PrimitiveDateTime,
     next_ladder_progress: Option<StaticLadderProgress>,
+    /// The A/B arm of the decision
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    /// The A/B arm kept on the invoice, under invoice-level assignment
     assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 }
 
@@ -130,6 +135,7 @@ struct RecoveryRequestContext<'a> {
 struct NextRetryDecision {
     next_retry: RecoveryNextRetry,
     next_ladder_progress: Option<StaticLadderProgress>,
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 }
 
@@ -138,14 +144,15 @@ impl NextRetryDecision {
         Self {
             next_retry: RecoveryNextRetry::not_scheduled(retry_count, reason),
             next_ladder_progress: None,
+            retry_algorithm: None,
             assigned_ab_algorithm: None,
         }
     }
 }
 
 /// The recovery state of an invoice after a merchant-initiated recovery request: its next retry
-/// and what the request after it needs, with the A/B arm the decision assigned. The request
-/// markers are left for the caller.
+/// and what the request after it needs, with the A/B arm assigned to the invoice under
+/// invoice-level assignment. The request markers are left for the caller.
 #[allow(clippy::too_many_arguments)]
 async fn decide_recovery_request_retry(
     state: &SessionState,
@@ -202,6 +209,7 @@ async fn decide_recovery_request_retry(
             ladder_progress: &ladder_progress,
             retry_count,
             last_failure_code,
+            reported_attempt_id: &recovery_attempt.attempt_id,
             card_availability,
             retries_after_hard_decline,
         },
@@ -216,6 +224,11 @@ async fn decide_recovery_request_retry(
                     .unwrap_or(ladder_progress)
                     .consumed_rungs,
                 retries_after_hard_decline,
+                next_retry_algorithm: Some(
+                    decision
+                        .retry_algorithm
+                        .filter(|_| decision.next_retry.schedule_time.is_some()),
+                ),
                 next_retry: decision.next_retry,
                 last_recovery_request_id: None,
                 last_transaction_created_at: None,
@@ -343,6 +356,7 @@ async fn schedule_next_retry(
         Ok(RetryTimeChoice {
             retry_time,
             next_ladder_progress,
+            retry_algorithm,
             assigned_ab_algorithm,
         }) => {
             let next_retry = get_next_retry(
@@ -363,11 +377,47 @@ async fn schedule_next_retry(
                 next_retry,
                 next_ladder_progress: next_ladder_progress
                     .filter(|_| next_retry.schedule_time.is_some()),
+                retry_algorithm,
                 assigned_ab_algorithm,
             }
         }
         Err(reason) => NextRetryDecision::not_scheduled(inputs.retry_count, reason),
     }
+}
+
+/// The A/B arm to record on a transaction the merchant reports: the arm of the decision that
+/// scheduled it, kept on the invoice's trigger state. A transaction made before the one that state
+/// was saved for was not scheduled by it and records none. A state saved before the arm was kept
+/// records the invoice's own arm, the one its decisions ran at the invoice level.
+fn get_reported_attempt_retry_algorithm(
+    previous_trigger_state: Option<&ExternalTriggerState>,
+    transaction_created_at: PrimitiveDateTime,
+    invoice_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
+    let trigger_state = previous_trigger_state?;
+    if trigger_state
+        .last_transaction_created_at
+        .is_some_and(|last_transaction_created_at| {
+            transaction_created_at <= last_transaction_created_at
+        })
+    {
+        return None;
+    }
+    match trigger_state.next_retry_algorithm {
+        Some(decision_algorithm) => decision_algorithm,
+        None => invoice_ab_algorithm,
+    }
+}
+
+/// The A/B arm of a retry decision to keep on the invoice: the arm at the invoice level, and none at
+/// the attempt level, where an arm on the invoice would route it at the invoice level.
+fn get_invoice_ab_algorithm_to_keep(
+    assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    assignment_level: Option<common_enums::RevenueRecoveryAlgorithmAssignmentLevel>,
+) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
+    assigned_ab_algorithm.filter(|_| {
+        assignment_level == Some(common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice)
+    })
 }
 
 async fn get_retry_time(
@@ -386,6 +436,7 @@ async fn get_retry_time(
             retry_algorithm_type,
             retry_count: u32::from(inputs.retry_count),
             prev_attempt_error_code: inputs.last_failure_code,
+            prev_attempt_id: inputs.reported_attempt_id,
             static_ladder_progress: inputs.ladder_progress,
             remaining_grace_days: u32::try_from((grace_window_end - now).whole_days().max(0))
                 .unwrap_or(0),
@@ -407,10 +458,15 @@ async fn get_retry_time(
             retry_time,
             next_static_ladder_progress,
             assigned_ab_algorithm,
+            assignment_level,
         }) => Ok(RetryTimeChoice {
             retry_time,
             next_ladder_progress: next_static_ladder_progress,
-            assigned_ab_algorithm,
+            retry_algorithm: assigned_ab_algorithm,
+            assigned_ab_algorithm: get_invoice_ab_algorithm_to_keep(
+                assigned_ab_algorithm,
+                assignment_level,
+            ),
         }),
         Ok(RetryTiming::Decider) => {
             revenue_recovery_workflow::get_schedule_time_to_retry_mit_payments(
@@ -423,6 +479,7 @@ async fn get_retry_time(
             .map(|retry_time| RetryTimeChoice {
                 retry_time,
                 next_ladder_progress: None,
+                retry_algorithm: None,
                 assigned_ab_algorithm: None,
             })
             .ok_or(RecoveryNoRetryReason::RetriesExhausted)
@@ -1290,6 +1347,13 @@ async fn apply_recovery_request_to_invoice(
                         connector: tracking_data.connector.into(),
                     },
                     tracking_data.recovery_request_id.clone(),
+                    get_reported_attempt_retry_algorithm(
+                        previous_trigger_state.as_ref(),
+                        request.transaction_created_at,
+                        previous_recovery_metadata.and_then(|recovery_metadata| {
+                            recovery_metadata.revenue_recovery_ab_routing
+                        }),
+                    ),
                 )
                 .await
                 .map_err(|error| recovery_request_step_failed("record", error))?;
@@ -1857,4 +1921,133 @@ fn recovery_request_step_failed<E: std::fmt::Debug>(
         .add(1, router_env::metric_attributes!(("step", step)));
     logger::error!(?error, step, "A step of the recovery request failed");
     sch_errors::ProcessTrackerError::FlowExecutionError { flow: step }
+}
+
+#[cfg(test)]
+mod invoice_ab_algorithm_tests {
+    use common_enums::{
+        RevenueRecoveryABAlgorithm as Arm, RevenueRecoveryAlgorithmAssignmentLevel as Level,
+    };
+
+    use super::get_invoice_ab_algorithm_to_keep;
+
+    #[test]
+    fn an_invoice_level_arm_is_kept_on_the_invoice() {
+        assert_eq!(
+            get_invoice_ab_algorithm_to_keep(Some(Arm::AdaptiveRetry), Some(Level::Invoice)),
+            Some(Arm::AdaptiveRetry)
+        );
+    }
+
+    #[test]
+    fn an_attempt_level_arm_is_never_kept_on_the_invoice() {
+        assert_eq!(
+            get_invoice_ab_algorithm_to_keep(Some(Arm::HybridAdaptiveRetry), Some(Level::Attempt)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_decision_outside_ab_routing_keeps_nothing() {
+        assert_eq!(get_invoice_ab_algorithm_to_keep(None, None), None);
+    }
+}
+
+#[cfg(test)]
+mod reported_attempt_retry_algorithm_tests {
+    use common_enums::RevenueRecoveryABAlgorithm as Arm;
+    use common_types::payments::{ExternalTriggerState, RecoveryNextRetry};
+    use time::macros::datetime;
+
+    use super::get_reported_attempt_retry_algorithm;
+
+    fn saved_state(next_retry_algorithm: Option<Option<Arm>>) -> ExternalTriggerState {
+        ExternalTriggerState {
+            consumed_ladder_rungs: 1,
+            retries_after_hard_decline: None,
+            next_retry: RecoveryNextRetry::scheduled(2, datetime!(2026-11-12 10:00)),
+            last_recovery_request_id: None,
+            last_transaction_created_at: Some(datetime!(2026-11-10 10:00)),
+            next_retry_algorithm,
+        }
+    }
+
+    #[test]
+    fn the_retry_a_decision_scheduled_records_its_arm() {
+        let state = saved_state(Some(Some(Arm::HybridAdaptiveRetry)));
+        assert_eq!(
+            get_reported_attempt_retry_algorithm(
+                Some(&state),
+                datetime!(2026-11-12 10:05),
+                Some(Arm::AdaptiveRetry)
+            ),
+            Some(Arm::HybridAdaptiveRetry)
+        );
+    }
+
+    #[test]
+    fn a_decision_outside_ab_routing_records_no_arm() {
+        let state = saved_state(Some(None));
+        assert_eq!(
+            get_reported_attempt_retry_algorithm(
+                Some(&state),
+                datetime!(2026-11-12 10:05),
+                Some(Arm::AdaptiveRetry)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_state_saved_before_the_arm_was_kept_records_the_invoice_arm() {
+        let state = saved_state(None);
+        assert_eq!(
+            get_reported_attempt_retry_algorithm(
+                Some(&state),
+                datetime!(2026-11-12 10:05),
+                Some(Arm::AdaptiveRetry)
+            ),
+            Some(Arm::AdaptiveRetry)
+        );
+    }
+
+    #[test]
+    fn a_transaction_older_than_the_saved_one_records_no_arm() {
+        let state = saved_state(Some(Some(Arm::HybridAdaptiveRetry)));
+        assert_eq!(
+            get_reported_attempt_retry_algorithm(
+                Some(&state),
+                datetime!(2026-11-09 10:00),
+                Some(Arm::AdaptiveRetry)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_first_transaction_of_an_invoice_records_no_arm() {
+        assert_eq!(
+            get_reported_attempt_retry_algorithm(
+                None,
+                datetime!(2026-11-12 10:05),
+                Some(Arm::AdaptiveRetry)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_saved_arm_round_trips_in_all_three_states() {
+        for saved in [None, Some(None), Some(Some(Arm::AdaptiveRetry))] {
+            let written = serde_json::to_value(saved_state(saved)).expect("state writes");
+
+            assert_eq!(
+                written.get("next_retry_algorithm").is_some(),
+                saved.is_some()
+            );
+            let read_back: ExternalTriggerState =
+                serde_json::from_value(written).expect("state reads back");
+            assert_eq!(read_back.next_retry_algorithm, saved);
+        }
+    }
 }

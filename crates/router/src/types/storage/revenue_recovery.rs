@@ -63,6 +63,35 @@ pub struct RevenueRecoveryWorkflowTrackingData {
     /// row, and missing on rows queued before calculate recorded its pick.
     #[serde(default)]
     pub payment_processor_token: Option<Secret<String>>,
+    /// A/B arm of the retry decision that scheduled the execute task: `Some(None)` when that
+    /// decision ran outside A/B routing, and `None` on a task scheduled before the arm was
+    /// recorded on it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "::serde_with::rust::double_option"
+    )]
+    pub retry_algorithm: Option<Option<enums::RevenueRecoveryABAlgorithm>>,
+}
+
+impl RevenueRecoveryWorkflowTrackingData {
+    /// The A/B arm to record on the retry attempt this execute task makes. A task scheduled before
+    /// the arm was recorded on it was scheduled under invoice-level assignment, so for a `Smart`
+    /// invoice it is the arm kept on the invoice.
+    pub fn get_attempt_retry_algorithm(
+        &self,
+        invoice_ab_algorithm: Option<enums::RevenueRecoveryABAlgorithm>,
+    ) -> Option<enums::RevenueRecoveryABAlgorithm> {
+        match self.retry_algorithm {
+            Some(decision_algorithm) => decision_algorithm,
+            None => invoice_ab_algorithm.filter(|_| {
+                matches!(
+                    self.revenue_recovery_retry,
+                    enums::RevenueRecoveryAlgorithmType::Smart
+                )
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -366,6 +395,86 @@ mod tunable_tests {
                 (TieTolerance(tolerance).resolve() - TieTolerance::default().0).abs()
                     < f64::EPSILON
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod workflow_tracking_data_tests {
+    use super::*;
+
+    const ARM: enums::RevenueRecoveryABAlgorithm = enums::RevenueRecoveryABAlgorithm::AdaptiveRetry;
+    const INVOICE_ARM: enums::RevenueRecoveryABAlgorithm =
+        enums::RevenueRecoveryABAlgorithm::SystematicKMaxAtScore;
+
+    fn read(
+        retry_algorithm: Option<serde_json::Value>,
+        revenue_recovery_retry: &str,
+    ) -> RevenueRecoveryWorkflowTrackingData {
+        let mut data = serde_json::json!({
+            "merchant_id": "merchant_1",
+            "profile_id": "pro_1",
+            "global_payment_id": "0a_pay_01926c58bc6e77c09e809964e72af8c8",
+            "payment_attempt_id": "0a_att_01926c58bc6e77c09e809964e72af8c8",
+            "billing_mca_id": "mca_1",
+            "revenue_recovery_retry": revenue_recovery_retry,
+            "invoice_scheduled_time": null
+        });
+        if let (Some(value), Some(object)) = (retry_algorithm, data.as_object_mut()) {
+            object.insert("retry_algorithm".to_string(), value);
+        }
+        serde_json::from_value(data).expect("tracking data reads")
+    }
+
+    #[test]
+    fn a_task_from_before_the_arm_was_recorded_reads_as_not_recorded() {
+        let task = read(None, "smart");
+
+        assert_eq!(task.retry_algorithm, None);
+        assert_eq!(
+            task.get_attempt_retry_algorithm(Some(INVOICE_ARM)),
+            Some(INVOICE_ARM)
+        );
+        assert_eq!(task.get_attempt_retry_algorithm(None), None);
+    }
+
+    #[test]
+    fn a_decision_outside_ab_routing_keeps_its_attempt_without_an_arm() {
+        let task = read(Some(serde_json::Value::Null), "smart");
+
+        assert_eq!(task.retry_algorithm, Some(None));
+        assert_eq!(task.get_attempt_retry_algorithm(Some(INVOICE_ARM)), None);
+    }
+
+    #[test]
+    fn a_decision_arm_is_recorded_over_the_invoice_arm() {
+        let task = read(Some(serde_json::json!("adaptive_retry")), "smart");
+
+        assert_eq!(task.retry_algorithm, Some(Some(ARM)));
+        assert_eq!(
+            task.get_attempt_retry_algorithm(Some(INVOICE_ARM)),
+            Some(ARM)
+        );
+    }
+
+    #[test]
+    fn a_cascading_task_from_before_the_arm_was_recorded_records_no_arm() {
+        let task = read(None, "cascading");
+
+        assert_eq!(task.get_attempt_retry_algorithm(Some(INVOICE_ARM)), None);
+    }
+
+    #[test]
+    fn the_arm_round_trips_in_all_three_states() {
+        for recorded in [None, Some(None), Some(Some(ARM))] {
+            let mut task = read(None, "smart");
+            task.retry_algorithm = recorded;
+            let written = serde_json::to_value(&task).expect("tracking data writes");
+
+            assert_eq!(written.get("retry_algorithm").is_some(), recorded.is_some());
+            let read_back: RevenueRecoveryWorkflowTrackingData =
+                serde_json::from_value(written).expect("tracking data reads");
+            assert_eq!(read_back.retry_algorithm, recorded);
         }
     }
 }

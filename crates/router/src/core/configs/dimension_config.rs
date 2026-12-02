@@ -926,6 +926,23 @@ impl DatabaseBackedConfig for RevenueRecoveryAbEnabled {
     }
 }
 
+// Bucketed per invoice, so an experiment on this key moves a share of invoices to attempt-level
+// assignment.
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_ALGORITHM_ASSIGNMENT_LEVEL,
+    output = common_enums::RevenueRecoveryAlgorithmAssignmentLevel,
+    default = common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice,
+    string_enum = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    targeting_key = id_type::GlobalPaymentId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryAlgorithmAssignmentLevel {
+    const KEY: &'static str = "revenue_recovery_algorithm_assignment_level";
+}
+
 // Unlike the other revenue recovery configs this one is bucketed: the targeting key is the
 // invoice, so an experiment on this key splits traffic per invoice rather than per merchant.
 #[cfg(feature = "v2")]
@@ -947,6 +964,36 @@ impl DatabaseBackedConfig for RevenueRecoveryAbAlgorithm {
             .get_profile_id()
             .map(|profile_id| format!("{}_{}", Self::KEY, profile_id.get_string_repr()))
     }
+}
+
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_ATTEMPT_AB_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode,
+    targeting_key = id_type::GlobalAttemptId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryAttemptAbEnabled {
+    const KEY: &'static str = "revenue_recovery_attempt_ab_enabled";
+}
+
+// Bucketed per failed attempt, so an experiment on this key splits traffic per retry decision.
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_ATTEMPT_AB_ALGORITHM,
+    output = common_enums::RevenueRecoveryABAlgorithm,
+    default = common_enums::RevenueRecoveryABAlgorithm::SystematicKMaxAtScore,
+    string_enum = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode,
+    targeting_key = id_type::GlobalAttemptId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryAttemptAbAlgorithm {
+    const KEY: &'static str = "revenue_recovery_attempt_ab_algorithm";
 }
 
 config! {

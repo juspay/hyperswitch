@@ -482,6 +482,27 @@ pub enum RevenueRecoveryABAlgorithm {
     SystematicKMaxAtScore,
 }
 
+/// The level at which an invoice's retry implementation is assigned.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum RevenueRecoveryAlgorithmAssignmentLevel {
+    /// One implementation for the whole invoice.
+    Invoice,
+    /// An implementation for each retry decision, by the error code of its failure.
+    Attempt,
+}
+
 #[derive(
     Default,
     Clone,

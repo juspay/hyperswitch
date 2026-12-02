@@ -334,8 +334,8 @@ counter_metric!(
     REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM,
     GLOBAL_METER,
     name: "revenue_recovery.ab.unassigned_algorithm",
-    description: "Invoices that reached the A/B arm with no retry implementation recorded on the \
-                  intent, so no algorithm could be replayed",
+    description: "Invoices that reached the A/B arm under invoice-level assignment with no retry \
+                  implementation recorded on the intent, so one was assigned there",
     unit: "1",
 );
 counter_metric!(
@@ -364,6 +364,14 @@ counter_metric!(
 // The verdict every CALCULATE decision ends on, by outcome and by the algorithm that produced it.
 // Four of the six outcomes mean the invoice is not being retried; the two that do schedule
 // something are counted as well, because a drop rate is only readable against the total.
+counter_metric!(
+    REVENUE_RECOVERY_RETRY_DECISION,
+    GLOBAL_METER,
+    name: "revenue_recovery.retry_decision",
+    description: "Smart retry decisions that picked a time, by the invoice's assignment level, the A/B \
+                  arm (`unenrolled` outside A/B routing) and the error code of the failure",
+    unit: "1",
+);
 counter_metric!(
     REVENUE_RECOVERY_CALCULATE_OUTCOME,
     GLOBAL_METER,

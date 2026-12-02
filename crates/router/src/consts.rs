@@ -491,10 +491,21 @@ pub mod superposition {
     /// Whether a retry may be made with any of the customer's cards stored in redis, rather than
     /// only the card the invoice last used — whichever algorithm decides when it runs
     pub const CARD_SWITCHING_ENABLED: &str = "revenue_recovery.card_switching_enabled";
-    /// Whether A/B routing decides which retry implementation an invoice runs.
+    /// The level at which an invoice's retry implementation is assigned: once for the invoice, or
+    /// for each retry decision.
+    pub const REVENUE_RECOVERY_ALGORITHM_ASSIGNMENT_LEVEL: &str =
+        "revenue_recovery.algorithm_assignment_level";
+    /// Whether A/B routing decides which retry implementation an invoice runs, at the invoice level.
     pub const REVENUE_RECOVERY_AB_ENABLED: &str = "revenue_recovery.ab_enabled";
-    /// Which retry implementation inside the `Smart` arm an invoice runs under A/B routing.
+    /// Whether A/B routing decides which retry implementation a retry decision runs, at the attempt
+    /// level.
+    pub const REVENUE_RECOVERY_ATTEMPT_AB_ENABLED: &str = "revenue_recovery.attempt_ab_enabled";
+    /// Which retry implementation inside the `Smart` arm an invoice runs under invoice-level A/B
+    /// routing.
     pub const REVENUE_RECOVERY_AB_ALGORITHM: &str = "revenue_recovery.ab_algorithm";
+    /// Which retry implementation inside the `Smart` arm a retry decision runs under attempt-level
+    /// A/B routing.
+    pub const REVENUE_RECOVERY_ATTEMPT_AB_ALGORITHM: &str = "revenue_recovery.attempt_ab_algorithm";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";
     /// Total retries an invoice is allowed across its whole recovery lifecycle

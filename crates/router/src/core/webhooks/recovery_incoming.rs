@@ -642,6 +642,7 @@ impl RevenueRecoveryAttempt {
         payment_intent: &revenue_recovery::RecoveryPaymentIntent,
         connector_details: &common_types::payments::RecoveryConnectorDetails,
         recovery_request_id: String,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     ) -> CustomResult<
         (
             revenue_recovery::RecoveryPaymentAttempt,
@@ -663,6 +664,7 @@ impl RevenueRecoveryAttempt {
                 data.customer_present,
                 data.setup_future_usage,
                 Some(recovery_request_id),
+                retry_algorithm,
             ),
         )
         .await?;
@@ -906,6 +908,7 @@ impl RevenueRecoveryAttempt {
             customer_present,
             setup_future_usage,
             recovery_request_id,
+            None,
         ))
         .await
         .map(|(recorded, _)| recorded)
@@ -925,6 +928,7 @@ impl RevenueRecoveryAttempt {
         customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     ) -> CustomResult<
         (
             (
@@ -943,6 +947,7 @@ impl RevenueRecoveryAttempt {
                 customer_present,
                 setup_future_usage,
                 recovery_request_id,
+                retry_algorithm,
             )
             .await?;
         let attempt_response = Box::pin(payments::record_attempt_and_get_intent(
@@ -1092,6 +1097,7 @@ impl RevenueRecoveryAttempt {
         Ok((response, recorded_payment_intent))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_payment_record_request(
         &self,
         state: &SessionState,
@@ -1100,6 +1106,7 @@ impl RevenueRecoveryAttempt {
         customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     ) -> CustomResult<api_payments::PaymentsAttemptRecordRequest, errors::RevenueRecoveryError>
     {
         let revenue_recovery_attempt_data = &self.0;
@@ -1113,6 +1120,7 @@ impl RevenueRecoveryAttempt {
                 customer_present,
                 setup_future_usage,
                 recovery_request_id,
+                retry_algorithm,
             }),
         };
 

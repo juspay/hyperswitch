@@ -228,6 +228,7 @@ pub async fn upsert_calculate_pcr_task(
                     max_hybrid_cascading_retry_count,
                 )),
                 payment_processor_token: None,
+                retry_algorithm: None,
             };
 
             let tag = ["PCR"];
@@ -277,9 +278,9 @@ pub async fn upsert_calculate_pcr_task(
                 router_env::metric_attributes!(("flow", "CalculateWorkflow")),
             );
 
-            // A/B routing normally assigns the invoice its retry implementation here, once. The
-            // CALCULATE workflow repeats the assignment only for an invoice that reaches it
-            // without one, which means this write did not land.
+            // At the invoice level with A/B on, the invoice is assigned its retry implementation
+            // here, once. The CALCULATE workflow assigns one to an invoice at the invoice level
+            // that reaches it without one, which means this write did not land.
             let dimensions = crate::core::configs::dimension_state::Dimensions::new()
                 .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
                 .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
@@ -292,13 +293,27 @@ pub async fn upsert_calculate_pcr_task(
                 )
                 .with_profile_id(business_profile.get_id().clone());
 
-            if dimensions
-                .get_revenue_recovery_ab_enabled(
-                    state.store.as_ref(),
-                    state.superposition_service.as_ref(),
-                    None,
+            let invoice_ab_algorithm = recovery_intent_from_payment_intent
+                .feature_metadata
+                .as_ref()
+                .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
+                .and_then(|revenue_recovery_metadata| {
+                    revenue_recovery_metadata.revenue_recovery_ab_routing
+                });
+            let (assignment_level, ab_enabled) =
+                revenue_recovery_workflow::get_algorithm_assignment_level_and_ab_enabled(
+                    state,
+                    &dimensions,
+                    payment_id,
+                    invoice_ab_algorithm,
+                    prev_attempt_error_code,
                 )
-                .await
+                .await;
+
+            if invoice_ab_algorithm.is_none()
+                && assignment_level
+                    == common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice
+                && ab_enabled
             {
                 Box::pin(assign_and_record_ab_routing(
                     state,
@@ -351,6 +366,8 @@ pub async fn record_internal_attempt_and_execute_payment(
         &payment_processor_token
             .payment_processor_token_details
             .payment_processor_token,
+        tracking_data
+            .get_attempt_retry_algorithm(revenue_recovery_metadata.revenue_recovery_ab_routing),
     )
     .await;
 
@@ -460,18 +477,22 @@ pub async fn perform_execute_payment(
                             )
                             .await;
 
-                    // Same dimensions calculate resolves the flag on
-                    let ab_enabled = crate::core::configs::dimension_state::Dimensions::new()
-                        .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                        .with_provider_merchant_id(
-                            platform.get_provider().get_provider_merchant_id(),
-                        )
-                        .with_organization_id(payment_intent.organization_id.clone())
-                        .with_profile_id(payment_intent.profile_id.clone())
-                        .get_revenue_recovery_ab_enabled(
-                            state.store.as_ref(),
-                            state.superposition_service.as_ref(),
-                            None,
+                    // Same gate calculate resolves
+                    let (_, ab_enabled) =
+                        revenue_recovery_workflow::get_algorithm_assignment_level_and_ab_enabled(
+                            state,
+                            &crate::core::configs::dimension_state::Dimensions::new()
+                                .with_processor_merchant_id(
+                                    payment_intent.merchant_id.clone().into(),
+                                )
+                                .with_provider_merchant_id(
+                                    platform.get_provider().get_provider_merchant_id(),
+                                )
+                                .with_organization_id(payment_intent.organization_id.clone())
+                                .with_profile_id(payment_intent.profile_id.clone()),
+                            &payment_intent.id,
+                            revenue_recovery_workflow::get_invoice_ab_algorithm(payment_intent),
+                            tracking_data.prev_attempt_error_code,
                         )
                         .await;
 
@@ -676,6 +697,7 @@ async fn insert_psync_pcr_task_to_pt(
         invoice_scheduled_time: Some(schedule_time),
         static_ladder_progress,
         payment_processor_token: None,
+        retry_algorithm: None,
     };
     let tag = ["REVENUE_RECOVERY"];
     let process_tracker_entry = storage::ProcessTrackerNew::new(
@@ -1013,7 +1035,13 @@ pub async fn perform_calculate_workflow(
         1,
         router_env::metric_attributes!(
             ("outcome", payment_processor_token_response.as_str()),
-            ("algorithm", retry_algorithm_type.to_string())
+            ("algorithm", retry_algorithm_type.to_string()),
+            (
+                "error_code",
+                tracking_data
+                    .prev_attempt_error_code
+                    .map_or_else(|| "unknown".to_string(), |code| code.to_string())
+            )
         ),
     );
 
@@ -1021,6 +1049,7 @@ pub async fn perform_calculate_workflow(
         revenue_recovery_workflow::PaymentProcessorTokenResponse::ScheduledTime {
             scheduled_time,
             payment_processor_token,
+            retry_algorithm,
         } => {
             logger::info!(
                 process_id = %process.id,
@@ -1050,6 +1079,7 @@ pub async fn perform_calculate_workflow(
                 scheduled_time,
                 next_static_ladder_progress.clone(),
                 payment_processor_token,
+                retry_algorithm,
             )
             .await?;
 
@@ -1360,6 +1390,7 @@ async fn insert_execute_pcr_task_to_pt(
     schedule_time: time::PrimitiveDateTime,
     static_ladder_progress: Option<schedule::StaticLadderProgress>,
     payment_processor_token: String,
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 ) -> Result<storage::ProcessTracker, sch_errors::ProcessTrackerError> {
     let task = "EXECUTE_WORKFLOW";
 
@@ -1407,6 +1438,7 @@ async fn insert_execute_pcr_task_to_pt(
             tracking_data.static_ladder_progress = static_ladder_progress;
             tracking_data.prev_attempt_error_code = prev_attempt_error_code;
             tracking_data.payment_processor_token = Some(Secret::new(payment_processor_token));
+            tracking_data.retry_algorithm = Some(retry_algorithm);
 
             let tracking_data_json = serde_json::to_value(&tracking_data)
                 .change_context(errors::RecoveryError::ValueNotFound)
@@ -1474,6 +1506,7 @@ async fn insert_execute_pcr_task_to_pt(
                 invoice_scheduled_time: Some(schedule_time),
                 static_ladder_progress,
                 payment_processor_token: Some(Secret::new(payment_processor_token)),
+                retry_algorithm: Some(retry_algorithm),
             };
 
             let tag = ["PCR"];

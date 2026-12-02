@@ -644,6 +644,8 @@ pub enum PaymentProcessorTokenResponse {
         scheduled_time: time::PrimitiveDateTime,
         /// The card picked for the retry, which the EXECUTE task pays with
         payment_processor_token: String,
+        /// A/B arm of the retry decision that picked this time
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     },
 
     /// Token locked or unavailable, next attempt possible
@@ -711,61 +713,158 @@ async fn get_retry_time_for_error_code(
     .map(common_utils::date_time::convert_to_pdt)
 }
 
-/// Picks the retry time for an invoice enrolled in A/B routing, then finds a token for it.
+/// The A/B arm stored on the invoice. Only invoice-level assignment writes it, so an invoice that
+/// carries one is at the invoice level.
+#[cfg(feature = "v2")]
+pub(crate) fn get_invoice_ab_algorithm(
+    payment_intent: &PaymentIntent,
+) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
+    payment_intent
+        .feature_metadata
+        .as_ref()
+        .and_then(|feature_metadata| feature_metadata.payment_revenue_recovery_metadata.as_ref())
+        .and_then(|revenue_recovery_metadata| revenue_recovery_metadata.revenue_recovery_ab_routing)
+}
+
+/// The level an invoice's retry implementation is assigned at, and whether A/B routing is on at
+/// that level. An invoice with an A/B arm stored on it is at the invoice level with A/B routing on,
+/// whatever `revenue_recovery.ab_enabled` says. Any other takes
+/// `revenue_recovery.algorithm_assignment_level`, bucketed on the invoice, with A/B routing on by
+/// `revenue_recovery.ab_enabled` at the invoice level, and by `revenue_recovery.attempt_ab_enabled`,
+/// for the error code of the failure, at the attempt level.
+#[cfg(feature = "v2")]
+pub(crate) async fn get_algorithm_assignment_level_and_ab_enabled(
+    state: &SessionState,
+    ab_dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    payment_id: &id_type::GlobalPaymentId,
+    invoice_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+) -> (common_enums::RevenueRecoveryAlgorithmAssignmentLevel, bool) {
+    let assignment_level = match invoice_ab_algorithm {
+        Some(_) => common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice,
+        None => {
+            ab_dimensions
+                .get_revenue_recovery_algorithm_assignment_level(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    Some(payment_id),
+                )
+                .await
+        }
+    };
+
+    let ab_enabled = match (invoice_ab_algorithm, assignment_level) {
+        (Some(_), _) => true,
+        (None, common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice) => {
+            ab_dimensions
+                .get_revenue_recovery_ab_enabled(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    None,
+                )
+                .await
+        }
+        (None, common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Attempt) => {
+            crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode::new(
+                ab_dimensions.clone(),
+                prev_attempt_error_code,
+            )
+            .get_revenue_recovery_attempt_ab_enabled(
+                state.store.as_ref(),
+                state.superposition_service.as_ref(),
+                None,
+            )
+            .await
+        }
+    };
+
+    (assignment_level, ab_enabled)
+}
+
+/// The A/B arm of this retry decision at the invoice's assignment level. At the invoice level it is
+/// the arm kept on the invoice, assigned there when the invoice has none; at the attempt level it
+/// is picked for this decision by the error code of the failure.
+#[cfg(feature = "v2")]
+async fn get_ab_routed_algorithm(
+    state: &SessionState,
+    payment_intent: &PaymentIntent,
+    assignment_level: common_enums::RevenueRecoveryAlgorithmAssignmentLevel,
+    prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    prev_attempt_id: &id_type::GlobalAttemptId,
+    merchant_context: pcr_storage_types::RecoveryMerchantContext<'_>,
+    ab_dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+) -> common_enums::RevenueRecoveryABAlgorithm {
+    match assignment_level {
+        common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice => {
+            match get_invoice_ab_algorithm(payment_intent) {
+                Some(algorithm) => algorithm,
+                None => {
+                    crate::routes::metrics::REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM.add(1, &[]);
+
+                    pcr::assign_and_record_ab_routing(
+                        state,
+                        &payment_intent.id,
+                        payment_intent
+                            .feature_metadata
+                            .as_ref()
+                            .map(api_models::payments::FeatureMetadata::foreign_from),
+                        merchant_context,
+                        ab_dimensions,
+                    )
+                    .await
+                }
+            }
+        }
+        common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Attempt => {
+            crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode::new(
+                ab_dimensions.clone(),
+                prev_attempt_error_code,
+            )
+            .get_revenue_recovery_attempt_ab_algorithm(
+                state.store.as_ref(),
+                state.superposition_service.as_ref(),
+                Some(prev_attempt_id),
+            )
+            .await
+        }
+    }
+}
+
+/// Picks the A/B arm of this retry decision at the invoice's assignment level, then runs it.
 #[cfg(feature = "v2")]
 #[allow(clippy::too_many_arguments)]
 async fn get_ab_routed_retry_time(
     state: &SessionState,
     payment_intent: &PaymentIntent,
+    assignment_level: common_enums::RevenueRecoveryAlgorithmAssignmentLevel,
     prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    prev_attempt_id: &id_type::GlobalAttemptId,
     remaining_grace_days: u32,
     remaining_budget: u32,
-    // Both needed only to assign an implementation to an invoice that arrives without one
+    // Needed only to assign an implementation to an invoice that arrives without one
     merchant_context: pcr_storage_types::RecoveryMerchantContext<'_>,
     ab_dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
 ) -> (
     Option<time::PrimitiveDateTime>,
     common_enums::RevenueRecoveryABAlgorithm,
 ) {
-    let algorithm = payment_intent
-        .feature_metadata
-        .as_ref()
-        .and_then(|feature_metadata| feature_metadata.payment_revenue_recovery_metadata.as_ref())
-        .and_then(|revenue_recovery_metadata| {
-            revenue_recovery_metadata.revenue_recovery_ab_routing
-        });
-
-    logger::info!(
-        payment_id = %payment_intent.id.get_string_repr(),
-        ?algorithm,
-        "A/B routing read the retry implementation assigned to this invoice"
-    );
-
     // Resolve the arm first, then run it once. Dispatching inside the arms would leave the
     // just-assigned invoice on a second path, and an arm added to only one of them would run the
     // wrong algorithm on an invoice's FIRST retry and the right one thereafter.
-    let assigned_algorithm = match algorithm {
-        Some(assigned_algorithm) => assigned_algorithm,
-        None => {
-            crate::routes::metrics::REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM.add(1, &[]);
-
-            pcr::assign_and_record_ab_routing(
-                state,
-                &payment_intent.id,
-                payment_intent
-                    .feature_metadata
-                    .as_ref()
-                    .map(api_models::payments::FeatureMetadata::foreign_from),
-                merchant_context,
-                ab_dimensions,
-            )
-            .await
-        }
-    };
+    let algorithm = get_ab_routed_algorithm(
+        state,
+        payment_intent,
+        assignment_level,
+        prev_attempt_error_code,
+        prev_attempt_id,
+        merchant_context,
+        ab_dimensions,
+    )
+    .await;
 
     let schedule_time = get_retry_time_for_error_code(
         state,
-        assigned_algorithm,
+        algorithm,
         prev_attempt_error_code,
         remaining_grace_days,
         remaining_budget,
@@ -773,12 +872,16 @@ async fn get_ab_routed_retry_time(
     .await;
 
     logger::info!(
-        ?assigned_algorithm,
+        payment_id = %payment_intent.id.get_string_repr(),
+        prev_attempt_id = %prev_attempt_id.get_string_repr(),
+        error_code = ?prev_attempt_error_code,
+        ?algorithm,
+        ?assignment_level,
         schedule_time = ?schedule_time,
-        "A/B routing ran the invoice's assigned arm"
+        "A/B routing ran the arm picked for this decision"
     );
 
-    (schedule_time, assigned_algorithm)
+    (schedule_time, algorithm)
 }
 
 /// When a retry runs, as the algorithm decides it. Which card it is made with is decided apart
@@ -786,11 +889,13 @@ async fn get_ab_routed_retry_time(
 #[cfg(feature = "v2")]
 pub(crate) enum RetryTiming {
     /// One time for the invoice, from the cascading ladder or the retry model, with the ladder
-    /// position to carry back if a retry is scheduled at it and the A/B arm the invoice ran.
+    /// position to carry back if a retry is scheduled at it, and the A/B arm the decision ran with
+    /// the assignment level it was picked at.
     At {
         retry_time: time::PrimitiveDateTime,
         next_static_ladder_progress: Option<pcr::schedule::StaticLadderProgress>,
         assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+        assignment_level: Option<common_enums::RevenueRecoveryAlgorithmAssignmentLevel>,
     },
     /// The decider's time, asked of each card the selection admits.
     Decider,
@@ -807,6 +912,8 @@ pub(crate) struct RetryTimingParams<'a> {
     pub retry_algorithm_type: RevenueRecoveryAlgorithmType,
     pub retry_count: u32,
     pub prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    /// The failed attempt this decision is for.
+    pub prev_attempt_id: &'a id_type::GlobalAttemptId,
     pub static_ladder_progress: &'a pcr::schedule::StaticLadderProgress,
     pub remaining_grace_days: u32,
     pub remaining_budget: u32,
@@ -828,6 +935,7 @@ pub(crate) async fn get_retry_timing(
         retry_algorithm_type,
         retry_count,
         prev_attempt_error_code,
+        prev_attempt_id,
         static_ladder_progress,
         remaining_grace_days,
         remaining_budget,
@@ -855,6 +963,7 @@ pub(crate) async fn get_retry_timing(
                     retry_time: time,
                     next_static_ladder_progress: None,
                     assigned_ab_algorithm: None,
+                    assignment_level: None,
                 },
                 None => {
                     logger::info!(retry_count, "Retry ladder exhausted for this invoice");
@@ -878,13 +987,14 @@ pub(crate) async fn get_retry_timing(
                 .with_organization_id(payment_intent.organization_id.clone())
                 .with_profile_id(payment_intent.profile_id.clone());
 
-            let ab_enabled = ab_dimensions
-                .get_revenue_recovery_ab_enabled(
-                    state.store.as_ref(),
-                    state.superposition_service.as_ref(),
-                    None,
-                )
-                .await;
+            let (assignment_level, ab_enabled) = get_algorithm_assignment_level_and_ab_enabled(
+                state,
+                &ab_dimensions,
+                &payment_intent.id,
+                get_invoice_ab_algorithm(payment_intent),
+                prev_attempt_error_code,
+            )
+            .await;
 
             if ab_enabled || adaptive_retry_enabled {
                 // Same shape as the cascading arm — compute the schedule time, then gate on the
@@ -896,18 +1006,20 @@ pub(crate) async fn get_retry_timing(
                 // works against arrive as arguments, and everything after it — the fallback, the
                 // decision, the token — is shared, so enrolling an invoice cannot change whether
                 // it gets retried at all.
-                let (model_time, assigned_algorithm) = if ab_enabled {
+                let (model_time, assigned_algorithm, ab_assignment_level) = if ab_enabled {
                     let (time, algorithm) = get_ab_routed_retry_time(
                         state,
                         payment_intent,
+                        assignment_level,
                         prev_attempt_error_code,
+                        prev_attempt_id,
                         remaining_grace_days,
                         remaining_budget,
                         merchant_context,
                         &ab_dimensions,
                     )
                     .await;
-                    (time, Some(algorithm))
+                    (time, Some(algorithm), Some(assignment_level))
                 } else {
                     let time = match prev_attempt_error_code {
                         // Not enrolled in A/B routing, so this runs the baseline pairing.
@@ -937,7 +1049,7 @@ pub(crate) async fn get_retry_timing(
                             None
                         }
                     };
-                    (time, None)
+                    (time, None, None)
                 };
 
                 let ladder_role = assigned_algorithm.map_or_else(
@@ -1050,15 +1162,36 @@ pub(crate) async fn get_retry_timing(
                     error_code = ?prev_attempt_error_code,
                     remaining_grace_days = remaining_grace_days,
                     remaining_budget = remaining_budget,
+                    assignment_level = ?assignment_level,
                     ab_enabled = ab_enabled,
+                    algorithm = ?assigned_algorithm,
                     schedule_time = ?decision.schedule_time,
                     "Retry decision"
+                );
+                crate::routes::metrics::REVENUE_RECOVERY_RETRY_DECISION.add(
+                    1,
+                    router_env::metric_attributes!(
+                        ("assignment_level", assignment_level.to_string()),
+                        (
+                            "algorithm",
+                            assigned_algorithm.map_or_else(
+                                || "unenrolled".to_string(),
+                                |algorithm| algorithm.to_string()
+                            )
+                        ),
+                        (
+                            "error_code",
+                            prev_attempt_error_code
+                                .map_or_else(|| "unknown".to_string(), |code| code.to_string())
+                        )
+                    ),
                 );
 
                 RetryTiming::At {
                     retry_time: decision.schedule_time,
                     next_static_ladder_progress: Some(decision.next_progress),
                     assigned_ab_algorithm: assigned_algorithm,
+                    assignment_level: ab_assignment_level,
                 }
             } else {
                 RetryTiming::Decider
@@ -1116,6 +1249,7 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
             retry_algorithm_type,
             retry_count,
             prev_attempt_error_code: tracking_data.prev_attempt_error_code,
+            prev_attempt_id: &tracking_data.payment_attempt_id,
             static_ladder_progress,
             remaining_grace_days,
             remaining_budget,
@@ -1140,7 +1274,8 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
         RetryTiming::At {
             retry_time,
             next_static_ladder_progress,
-            assigned_ab_algorithm: _,
+            assigned_ab_algorithm,
+            assignment_level: _,
         } => {
             let payment_processor_token_response = get_token_availability_for_schedule_time(
                 state,
@@ -1148,6 +1283,7 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
                 payment_intent,
                 card_selection,
                 retry_time,
+                assigned_ab_algorithm,
             )
             .await?;
 
@@ -1250,6 +1386,7 @@ async fn get_token_availability_for_schedule_time(
     payment_intent: &PaymentIntent,
     card_selection: CardSelection,
     scheduled_time: time::PrimitiveDateTime,
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     let invoice_token = get_invoice_payment_processor_token(payment_intent);
 
@@ -1273,6 +1410,7 @@ async fn get_token_availability_for_schedule_time(
         } => PaymentProcessorTokenResponse::ScheduledTime {
             scheduled_time,
             payment_processor_token,
+            retry_algorithm,
         },
         CardAvailability::WaitHours(retry_wait_time_hours) => {
             let utc_schedule_time: time::OffsetDateTime = common_utils::date_time::now()
@@ -1659,6 +1797,7 @@ pub async fn call_decider_for_payment_processor_tokens_select_closest_time(
             payment_processor_token_response = PaymentProcessorTokenResponse::ScheduledTime {
                 scheduled_time: token.retry_decision.retry_time,
                 payment_processor_token: token.token_details.payment_processor_token,
+                retry_algorithm: None,
             };
         }
     }

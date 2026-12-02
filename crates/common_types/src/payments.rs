@@ -1226,6 +1226,27 @@ pub struct ExternalTriggerState {
         with = "common_utils::custom_serde::iso8601::option"
     )]
     pub last_transaction_created_at: Option<PrimitiveDateTime>,
+    /// A/B arm of the decision that scheduled `next_retry`, recorded on the attempt that retry makes:
+    /// `null` when that decision ran outside A/B routing, and absent on a state saved before the arm
+    /// was kept.
+    #[schema(value_type = Option<RevenueRecoveryABAlgorithm>, example = "adaptive_retry")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub next_retry_algorithm: Option<Option<enums::RevenueRecoveryABAlgorithm>>,
+}
+
+/// Reads a field that may be absent, `null` or a value as `None`, `Some(None)` or `Some(Some(_))`.
+fn deserialize_present<'de, D, T>(
+    deserializer: D,
+) -> core::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// Billing Descriptor information to be sent to the payment gateway
