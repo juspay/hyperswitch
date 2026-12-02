@@ -415,10 +415,9 @@ impl GetLockingInput for payout_types::PayoutRetrieveRequest {
         F: router_env::types::FlowMetric,
         lock_utils::ApiIdentifier: From<F>,
     {
-        if self.force_sync == Some(true) {
-            get_payout_locking_action(&self.payout_id, flow)
-        } else {
-            api_locking::LockAction::NotApplicable
+        match self.force_sync {
+            Some(true) => get_payout_locking_action(&self.payout_id, flow),
+            Some(false) | None => api_locking::LockAction::NotApplicable,
         }
     }
 }

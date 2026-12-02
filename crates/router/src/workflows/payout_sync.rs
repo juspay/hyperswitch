@@ -72,131 +72,139 @@ impl ProcessTrackerWorkflow<SessionState> for PayoutSyncWorkFlow {
             },
         };
 
-        if let Err(error) = lock_action
+        match lock_action
             .clone()
             .perform_locking_action(state, merchant_id.clone())
             .await
         {
-            if matches!(
-                error.current_context(),
-                core_errors::ApiErrorResponse::ResourceBusy
-            ) {
-                // Lock contention must not consume the connector sync retry budget.
-                let retry_count = process.retry_count;
-                let schedule_time = common_utils::date_time::now()
-                    + time::Duration::milliseconds(i64::from(
-                        state
-                            .conf
-                            .lock_settings
-                            .delay_between_retries_in_milliseconds,
-                    ));
-                state
-                    .store
-                    .as_scheduler()
-                    .update_process(
-                        process,
-                        storage::ProcessTrackerUpdate::StatusRetryUpdate {
-                            status: storage::enums::ProcessTrackerStatus::Pending,
-                            retry_count,
-                            schedule_time,
-                        },
-                    )
+            Ok(()) => {
+                let request = payouts::PayoutRequest::Retrieve(tracking_data);
+
+                let platform = domain::Platform::new(
+                    merchant_account.clone(),
+                    key_store.clone(),
+                    merchant_account,
+                    key_store.clone(),
+                    None,
+                );
+
+                // Load payout state under the lock so queued syncs observe API and webhook updates.
+                let result = async {
+                    let mut payout_data = Box::pin(payouts::make_payout_data(
+                        state,
+                        &platform,
+                        None,
+                        &request,
+                        DEFAULT_LOCALE,
+                        false,
+                    ))
                     .await?;
-                return Ok(());
-            }
 
-            return Err(error.into());
-        }
+                    match payout_data.payout_attempt.status {
+                        // A webhook or another sync may have already completed this payout.
+                        status if status.is_terminal_status() => {
+                            Self::process_terminal_task(
+                                state,
+                                &mut payout_data,
+                                &key_store,
+                                &platform,
+                                process,
+                            )
+                            .await
+                        }
+                        _ => {
+                            let connector_name = payout_data
+                                .payout_attempt
+                                .connector
+                                .clone()
+                                .ok_or(errors::ProcessTrackerError::MissingRequiredField)?;
 
-        let request = payouts::PayoutRequest::Retrieve(tracking_data);
+                            let connector_data = api::ConnectorData::get_payout_connector_by_name(
+                                &state.conf.connectors,
+                                connector_name.as_str(),
+                                api::GetToken::Connector,
+                                payout_data.payout_attempt.merchant_connector_id.clone(),
+                            )
+                            .change_context(core_errors::ApiErrorResponse::InternalServerError)
+                            .attach_printable("Failed to get the connector data")?;
 
-        let platform = domain::Platform::new(
-            merchant_account.clone(),
-            key_store.clone(),
-            merchant_account,
-            key_store.clone(),
-            None,
-        );
+                            Box::pin(payouts::create_payout_retrieve(
+                                state,
+                                &platform,
+                                HeaderPayload::default(),
+                                &connector_data,
+                                &mut payout_data,
+                            ))
+                            .await?;
 
-        // Load payout state under the lock so queued syncs observe API and webhook updates.
-        let result = async {
-            let mut payout_data = Box::pin(payouts::make_payout_data(
-                state,
-                &platform,
-                None,
-                &request,
-                DEFAULT_LOCALE,
-                false,
-            ))
-            .await?;
+                            let dimensions = dimension_state::Dimensions::new()
+                                .with_provider_merchant_id(
+                                    platform.get_provider().get_provider_merchant_id(),
+                                )
+                                .with_processor_merchant_id(
+                                    platform.get_processor().get_processor_merchant_id(),
+                                )
+                                .with_connector(connector_data.connector_name);
 
-            // A webhook or another sync may have already completed this payout.
-            if payout_data.payout_attempt.status.is_terminal_status() {
-                return Self::process_terminal_task(
-                    state,
-                    &mut payout_data,
-                    &key_store,
-                    &platform,
-                    process,
-                )
+                            match payout_data.payout_attempt.status {
+                                status if status.is_terminal_status() => {
+                                    Self::process_terminal_task(
+                                        state,
+                                        &mut payout_data,
+                                        &key_store,
+                                        &platform,
+                                        process,
+                                    )
+                                    .await
+                                }
+                                _ => {
+                                    Self::retry_payout_sync_task(
+                                        state,
+                                        payout_data.payouts.payout_id,
+                                        process,
+                                        &dimensions,
+                                    )
+                                    .await
+                                }
+                            }
+                        }
+                    }
+                }
                 .await;
+
+                lock_action.free_lock_action(state, merchant_id).await?;
+
+                result
             }
+            Err(error) => match error.current_context() {
+                core_errors::ApiErrorResponse::ResourceBusy => {
+                    // Lock contention must not consume the connector sync retry budget.
+                    let retry_count = process.retry_count;
+                    let schedule_time = common_utils::date_time::now()
+                        + time::Duration::milliseconds(i64::from(
+                            state
+                                .conf
+                                .lock_settings
+                                .delay_between_retries_in_milliseconds,
+                        ));
+                    state
+                        .store
+                        .as_scheduler()
+                        .update_process(
+                            process,
+                            storage::ProcessTrackerUpdate::StatusRetryUpdate {
+                                status: storage::enums::ProcessTrackerStatus::Pending,
+                                retry_count,
+                                schedule_time,
+                            },
+                        )
+                        .await?;
 
-            let connector_name = payout_data
-                .payout_attempt
-                .connector
-                .clone()
-                .ok_or(errors::ProcessTrackerError::MissingRequiredField)?;
-
-            let connector_data = api::ConnectorData::get_payout_connector_by_name(
-                &state.conf.connectors,
-                connector_name.as_str(),
-                api::GetToken::Connector,
-                payout_data.payout_attempt.merchant_connector_id.clone(),
-            )
-            .change_context(core_errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to get the connector data")?;
-
-            Box::pin(payouts::create_payout_retrieve(
-                state,
-                &platform,
-                HeaderPayload::default(),
-                &connector_data,
-                &mut payout_data,
-            ))
-            .await?;
-
-            let dimensions = dimension_state::Dimensions::new()
-                .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
-                .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
-                .with_connector(connector_data.connector_name);
-
-            if payout_data.payout_attempt.status.is_terminal_status() {
-                Self::process_terminal_task(
-                    state,
-                    &mut payout_data,
-                    &key_store,
-                    &platform,
-                    process,
-                )
-                .await?;
-            } else {
-                Self::retry_payout_sync_task(
-                    state,
-                    payout_data.payouts.payout_id,
-                    process,
-                    &dimensions,
-                )
-                .await?;
-            }
-
-            Ok(())
+                    Ok(())
+                }
+                _ => Err(error.into()),
+            },
         }
-        .await;
-
-        lock_action.free_lock_action(state, merchant_id).await?;
-
-        result
     }
 
     async fn error_handler<'a>(
