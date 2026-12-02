@@ -3419,6 +3419,36 @@
             }
           },
           {
+            "name": "fetch_raw_detail",
+            "in": "query",
+            "description": "Return authorized raw credentials. Masked retrieval does not consume an Apple Pay cryptogram.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "force_sync",
+            "in": "query",
+            "description": "Request an Account Updater check when authorized.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "payment_method_token",
+            "in": "query",
+            "description": "Temporary transaction token returned by create or session confirm. It must resolve to this payment method; an authorized raw read consumes its Apple Pay cryptogram once.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "X-Profile-Id",
             "in": "header",
             "description": "Profile ID associated to the payment method",
@@ -3514,6 +3544,36 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "fetch_raw_detail",
+            "in": "query",
+            "description": "Return authorized raw credentials. Masked retrieval does not consume an Apple Pay cryptogram.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "force_sync",
+            "in": "query",
+            "description": "Request an Account Updater check when authorized.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "payment_method_token",
+            "in": "query",
+            "description": "Temporary transaction token returned by create or session confirm. It must resolve to this payment method; an authorized raw read consumes its Apple Pay cryptogram once.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           },
           {
@@ -25755,6 +25815,12 @@
           "force_sync": {
             "type": "boolean",
             "description": "Trigger an Account Updater check for the stored payment method."
+          },
+          "payment_method_token": {
+            "type": "string",
+            "description": "Temporary transaction token used to retrieve an Apple Pay cryptogram once.\nThe token must resolve to the payment method selected by the path.",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
           }
         }
       },
