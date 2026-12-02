@@ -61,9 +61,11 @@ describe("Wallet Mandate tests", () => {
       );
 
       if (shouldContinue) shouldContinue = should_continue_further(data);
-    });
+      // Merged with the redirection step: a Cypress retry of this block must
+      // redo the confirm too, since the redirect URL it produces is single-use
+      // and a retry that only re-visited it would always get a 401.
+      if (!shouldContinue) return;
 
-    it("handle-wallet-redirection-test", () => {
       const expected_redirection = fixtures.confirmBody["return_url"];
       const payment_method_type = globalState.get("paymentMethodType");
 
