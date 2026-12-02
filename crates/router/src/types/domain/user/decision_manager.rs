@@ -97,8 +97,7 @@ impl SPTFlow {
     ) -> UserResult<Secret<String>> {
         // Mark sign-in tokens of users holding an internal role
         let is_internal =
-            utils::user_role::user_holds_internal_role(state, next_flow.user.get_user_id())
-                .await?;
+            utils::user_role::user_holds_internal_role(state, next_flow.user.get_user_id()).await?;
 
         auth::SinglePurposeToken::new_token(
             next_flow.user.get_user_id().to_string(),
