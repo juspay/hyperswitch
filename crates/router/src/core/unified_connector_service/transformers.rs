@@ -4844,17 +4844,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5057,17 +5057,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5166,17 +5166,17 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceCaptureResponse,
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5248,17 +5248,17 @@ impl transformers::ForeignTryFrom<payments_grpc::CustomerServiceCreateResponse>
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5343,17 +5343,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5481,17 +5481,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5573,17 +5573,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -7760,17 +7760,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8182,17 +8182,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8272,17 +8272,17 @@ impl transformers::ForeignTryFrom<payments_grpc::PaymentMethodServiceTokenizeRes
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8339,17 +8339,17 @@ impl transformers::ForeignTryFrom<payments_grpc::PaymentServiceIncrementalAuthor
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8421,17 +8421,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -9032,17 +9032,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -9367,17 +9367,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -9783,17 +9783,17 @@ impl transformers::ForeignTryFrom<(payments_grpc::RefundResponse, RefundStatus)>
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -10153,17 +10153,17 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceVoidResponse, At
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -10216,7 +10216,7 @@ impl
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             merchant_access_token_id: Some(router_data.connector_request_reference_id.clone()),
-            // depricated field we have to remove this/ Default to unspecified connector
+            // deprecated field we have to remove this/ Default to unspecified connector
             connector: 0_i32,
             metadata: None,
             connector_feature_data: None,
