@@ -2271,6 +2271,12 @@ impl MerchantConnectorAccount {
                         .route(web::delete().to(connector_delete)),
                 )
                 .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/rotate",
+                    )
+                    .route(web::post().to(connector_webhook_token_rotate)),
+                )
+                .service(
                     web::resource("/{merchant_id}/connectors/webhooks/{merchant_connector_id}")
                         .route(web::post().to(connector_webhook_register))
                         .route(web::get().to(retrieve_connector_webhook)),

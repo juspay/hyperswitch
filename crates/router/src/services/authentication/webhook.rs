@@ -102,8 +102,9 @@ fn verify_token(
     expected: Option<uuid::Uuid>,
 ) -> RouterResult<()> {
     match (mode, presented, expected) {
-        (ConnectorWebhookTokenMode::Legacy, _, _)
-        | (ConnectorWebhookTokenMode::Migration, None, _) => Ok(()),
+        (ConnectorWebhookTokenMode::Legacy | ConnectorWebhookTokenMode::Migration, None, _) => {
+            Ok(())
+        }
         (_, Some(presented), Some(expected))
             if uuid::Uuid::parse_str(presented).ok() == Some(expected) =>
         {
@@ -147,9 +148,10 @@ mod tests {
             Some(token)
         )
         .is_ok());
-        assert!(verify_token(ConnectorWebhookTokenMode::Legacy, Some(&wrong), None).is_ok());
+        assert!(verify_token(ConnectorWebhookTokenMode::Legacy, None, None).is_ok());
         assert!(verify_token(ConnectorWebhookTokenMode::Migration, None, None).is_ok());
         for mode in [
+            ConnectorWebhookTokenMode::Legacy,
             ConnectorWebhookTokenMode::Migration,
             ConnectorWebhookTokenMode::Enforced,
         ] {
@@ -183,6 +185,20 @@ mod tests {
                 errors::ApiErrorResponse::WebhookAuthenticationFailed
             ));
             assert!(format!("{error:?}").contains(reason));
+        }
+    }
+
+    #[test]
+    fn rotation_rejects_the_previous_token() {
+        let old_token = uuid::Uuid::nil();
+        let new_token = uuid::Uuid::parse_str("12345678-1234-4234-8234-123456789abc").unwrap();
+        for mode in [
+            ConnectorWebhookTokenMode::Legacy,
+            ConnectorWebhookTokenMode::Migration,
+            ConnectorWebhookTokenMode::Enforced,
+        ] {
+            assert!(verify_token(mode, Some(&old_token.to_string()), Some(new_token)).is_err());
+            assert!(verify_token(mode, Some(&new_token.to_string()), Some(new_token)).is_ok());
         }
     }
 }

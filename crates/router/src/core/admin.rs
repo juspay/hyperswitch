@@ -2793,6 +2793,8 @@ pub async fn create_connector(
     processor: domain::Processor,
     auth_profile_id: Option<id_type::ProfileId>,
 ) -> RouterResponse<api_models::admin::MerchantConnectorResponse> {
+    #[cfg(feature = "v1")]
+    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
     if let Some(details) = &req.connector_webhook_details {
         details
             .validate()
@@ -2962,7 +2964,21 @@ pub async fn create_connector(
         ),
     );
 
-    let mca_response = mca.foreign_try_into()?;
+    #[cfg(feature = "v1")]
+    let webhook_url = {
+        use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
+
+        mca.get_webhook_url(&state.base_url, webhook_token_mode)
+            .map(Secret::new)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to build webhook URL")?
+    };
+    let mca_response: api_models::admin::MerchantConnectorResponse = mca.foreign_try_into()?;
+    #[cfg(feature = "v1")]
+    let mca_response = api_models::admin::MerchantConnectorResponse {
+        webhook_url: Some(webhook_url),
+        ..mca_response
+    };
     Ok(service_api::ApplicationResponse::Json(mca_response))
 }
 
@@ -3061,6 +3077,70 @@ pub async fn retrieve_connector(
 
     Ok(service_api::ApplicationResponse::Json(
         mca.foreign_try_into()?,
+    ))
+}
+
+#[cfg(feature = "v1")]
+pub async fn rotate_connector_webhook_token(
+    state: SessionState,
+    processor: domain::Processor,
+    profile_id: Option<id_type::ProfileId>,
+    merchant_connector_id: id_type::MerchantConnectorAccountId,
+) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
+    use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
+
+    let mode = state.connector_webhook_token_config().await?.mode;
+    let key_store = processor.get_key_store();
+    let account = state
+        .accounts_store
+        .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
+            processor.get_account().get_id(),
+            &merchant_connector_id,
+            key_store,
+        )
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
+            id: merchant_connector_id.get_string_repr().to_string(),
+        })?;
+    core_utils::validate_profile_id_from_auth_layer(profile_id, &account)?;
+
+    let token = common_utils::generate_uuid_v4();
+    let encrypted_token: common_utils::crypto::Encryptable<Secret<serde_json::Value>> =
+        domain_types::crypto_operation(
+            &(&state).into(),
+            type_name!(domain::MerchantConnectorAccount),
+            domain_types::CryptoOperation::Encrypt(Secret::new(serde_json::Value::String(
+                token.to_string(),
+            ))),
+            km_types::Identifier::Merchant(key_store.merchant_id.clone()),
+            key_store.key.peek(),
+        )
+        .await
+        .and_then(|value| value.try_into_operation())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to encrypt webhook token")?;
+    let update = domain::MerchantConnectorAccountUpdate::WebhookTokenUpdate {
+        webhook_token: encrypted_token.map(|_| Secret::new(token)),
+    };
+    let account = state
+        .accounts_store
+        .update_merchant_connector_account(
+            account,
+            behaviour::ForeignInto::foreign_into(update),
+            key_store,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to update webhook token")?;
+    let webhook_url = account
+        .get_webhook_url(&state.base_url, mode)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to build webhook URL")?;
+
+    Ok(service_api::ApplicationResponse::Json(
+        api_models::admin::MerchantConnectorWebhookTokenResponse {
+            webhook_url: Secret::new(webhook_url),
+        },
     ))
 }
 

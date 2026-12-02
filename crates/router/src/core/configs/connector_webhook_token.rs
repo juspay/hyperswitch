@@ -19,9 +19,10 @@ pub struct ConnectorWebhookTokenConfig {
     pub mode: ConnectorWebhookTokenMode,
 }
 
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorWebhookTokenMode {
+    #[default]
     Legacy,
     Migration,
     Enforced,
@@ -58,7 +59,7 @@ impl ConnectorWebhookTokenConfig {
             .attach_printable("Failed to fetch connector_webhook_token config")?;
         let Some(value) = config.as_ref().map(|config| config.config.as_str()) else {
             return Ok(Self {
-                mode: ConnectorWebhookTokenMode::Legacy,
+                mode: ConnectorWebhookTokenMode::default(),
             });
         };
         serde_json::from_str(value)

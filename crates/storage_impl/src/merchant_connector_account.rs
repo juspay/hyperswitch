@@ -1741,8 +1741,17 @@ impl MerchantConnectorAccountInterface for MockDb {
             .iter_mut()
             .find(|account| account.merchant_connector_id == this.merchant_connector_id)
             .map(|a| {
-                let updated =
-                    merchant_connector_account.create_merchant_connector_account(a.clone());
+                let updated = if let Some(token) = merchant_connector_account.webhook_token.clone()
+                {
+                    let mut updated = a.clone();
+                    updated.webhook_token = Some(token);
+                    updated.modified_at = merchant_connector_account
+                        .modified_at
+                        .unwrap_or(updated.modified_at);
+                    updated
+                } else {
+                    merchant_connector_account.create_merchant_connector_account(a.clone())
+                };
                 *a = updated.clone();
                 updated
             })
@@ -2211,6 +2220,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details: None,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                webhook_token: None,
             },
             domain::MerchantConnectorAccountUpdate::ConnectorWalletDetailsUpdate {
                 connector_wallets_details,
@@ -2236,6 +2246,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details: None,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                webhook_token: None,
             },
             domain::MerchantConnectorAccountUpdate::ConnectorWebhookRegisterationUpdate {
                 connector_webhook_registration_details,
@@ -2263,6 +2274,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                webhook_token: None,
             },
             domain::MerchantConnectorAccountUpdate::ApplePayCertificateCacheUpdate {
                 apple_pay_certificates,
@@ -2289,6 +2301,12 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details: None,
                 apple_pay_certificates,
                 apple_pay_certificates_encrypted,
+                webhook_token: None,
+            },
+            domain::MerchantConnectorAccountUpdate::WebhookTokenUpdate { webhook_token } => Self {
+                webhook_token: Some(Encryption::from(webhook_token)),
+                modified_at: Some(common_utils::date_time::now()),
+                ..Default::default()
             },
         }
     }

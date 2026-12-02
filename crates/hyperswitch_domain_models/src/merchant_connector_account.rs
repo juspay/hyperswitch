@@ -550,6 +550,9 @@ pub enum MerchantConnectorAccountUpdate {
         connector_webhook_details: Option<pii::SecretSerdeValue>,
         metadata: Option<pii::SecretSerdeValue>,
     },
+    WebhookTokenUpdate {
+        webhook_token: Encryptable<Secret<uuid::Uuid>>,
+    },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<Value>,
         apple_pay_certificates_encrypted: Option<Encryption>,
