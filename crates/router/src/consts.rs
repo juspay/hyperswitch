@@ -1,5 +1,6 @@
 pub mod oidc;
 pub mod opensearch;
+pub mod proxy;
 #[cfg(feature = "olap")]
 pub mod user;
 pub mod user_role;

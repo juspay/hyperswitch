@@ -16,7 +16,8 @@ use hyperswitch_masking::Maskable;
 use reqwest::header::HeaderName;
 use serde_json::Value;
 
-use super::body::{ProxyBody, BODY_HEADERS};
+use super::body::ProxyBody;
+use crate::consts::proxy::BODY_HEADERS;
 
 mod encrypt;
 mod serialize;
@@ -39,9 +40,12 @@ pub enum TransformError {
     /// A field is encrypted by more than one step.
     #[error("A field is encrypted more than once")]
     DuplicateField,
-    /// A key cannot be decoded or parsed, or is too weak.
+    /// A key cannot be decoded or parsed for its scheme.
     #[error("Invalid transformation key")]
     InvalidKey,
+    /// A key is shorter than its scheme accepts.
+    #[error("Transformation key is too short for its scheme")]
+    WeakKey,
     /// A signed message references a header that is not in the request.
     #[error("Signed message references a header that is not in the request")]
     MissingHeader,
@@ -200,8 +204,9 @@ fn validate_order(steps: &[ProxyTransformInstruction]) -> Result<(), TransformEr
     })
 }
 
-/// Each field is encrypted at most once: a second encryption would take the first one's
-/// ciphertext as its plaintext, which is too long for the key, and fail after the vault read.
+/// Each field is encrypted at most once: a second step would encrypt the first one's ciphertext,
+/// so the connector would receive a doubly encrypted value. With an asymmetric scheme such as
+/// RSA, it would also fail after the vault read, as that ciphertext is too long for the key.
 fn validate_encrypt_fields(steps: &[ProxyTransformInstruction]) -> Result<(), TransformError> {
     let fields: Vec<&str> = steps
         .iter()

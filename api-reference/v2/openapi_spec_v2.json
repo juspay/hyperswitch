@@ -31694,7 +31694,7 @@
             "properties": {
               "header": {
                 "type": "string",
-                "description": "Name of a request header whose value is signed"
+                "description": "Name of a request header whose value is signed. `Content-Length` signs the length of the\nbody that is sent, which the proxy computes, as the caller's value no longer matches the\nchanged body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked."
               }
             }
           },
@@ -31823,7 +31823,7 @@
               },
               "key": {
                 "type": "string",
-                "description": "Base64-encoded DER public key in SubjectPublicKeyInfo (SPKI) format"
+                "description": "The base64-encoded encryption key: the public key for an asymmetric scheme, or the secret\nkey for a symmetric one. `rsa_oaep_sha256` takes a DER SubjectPublicKeyInfo (SPKI) RSA\npublic key of at least 2048 bits."
               },
               "encoding": {
                 "$ref": "#/components/schemas/ProxyEncoding"

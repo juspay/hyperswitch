@@ -9,6 +9,7 @@ use common_utils::{
 use hyperswitch_masking::{Mask, PeekInterface, Secret};
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
+use crate::consts::proxy::{CONTENT_LENGTH, TRANSFER_ENCODING};
 
 /// A signing algorithm with its key, checked when the algorithm is built.
 pub trait Signing: std::fmt::Debug + Send + Sync {
@@ -61,16 +62,14 @@ impl EncodedAlgorithm<Box<dyn Signing>> {
     }
 }
 
-/// Headers the proxy drops without setting them again, so a signature over their values would
-/// not match what is sent.
-const UNSIGNABLE_HEADERS: [&str; 2] = ["content-length", "transfer-encoding"];
-
 /// A part of the signed message. Header values are read before the vault is read, as they do
 /// not change.
 #[derive(Debug)]
 enum Part {
     Text(Secret<String>),
     Body,
+    /// The length of the body that is sent, as the decimal Content-Length value
+    BodyLength,
 }
 
 /// Signs the concatenated message parts and writes the signature to `header`.
@@ -82,8 +81,8 @@ pub struct SignStep {
 }
 
 impl SignStep {
-    /// The message must not be empty, every header in it must be in the request and sent as it
-    /// is, and the key must be valid for the scheme.
+    /// The message must not be empty, every header in it except Content-Length must be in the
+    /// request and sent as it is, and the key must be valid for the scheme.
     pub fn new(
         message: &[ProxyMessagePart],
         scheme: ProxySignScheme,
@@ -100,13 +99,13 @@ impl SignStep {
         message
             .iter()
             .map(|part| match part {
+                ProxyMessagePart::Header(name) if name.eq_ignore_ascii_case(CONTENT_LENGTH) => {
+                    Ok(Part::BodyLength)
+                }
                 ProxyMessagePart::Header(name) => {
-                    when(
-                        UNSIGNABLE_HEADERS
-                            .iter()
-                            .any(|unsignable| name.eq_ignore_ascii_case(unsignable)),
-                        || Err(TransformError::InvalidMessage),
-                    )?;
+                    when(name.eq_ignore_ascii_case(TRANSFER_ENCODING), || {
+                        Err(TransformError::InvalidMessage)
+                    })?;
                     headers
                         .get(name)
                         .map_err(|_| TransformError::ConflictingHeader)?
@@ -130,12 +129,14 @@ impl Step for SignStep {
             Body::Bytes(bytes) => Ok(bytes),
             Body::Json(_) => Err(TransformError::InvalidOrder),
         }?;
+        let length = bytes.len().to_string();
         let message: Vec<u8> = self
             .message
             .iter()
             .flat_map(|part| match part {
                 Part::Text(text) => text.peek().as_bytes(),
                 Part::Body => bytes.as_slice(),
+                Part::BodyLength => length.as_bytes(),
             })
             .copied()
             .collect();
