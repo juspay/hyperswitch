@@ -7,6 +7,7 @@ use hyperswitch_masking::Maskable;
 use serde_json::Value;
 
 use super::transform::{TransformError, TransformOutput, ValidatedPlan};
+use crate::consts::proxy::BODY_HEADERS;
 
 mod json;
 mod placeholder;
@@ -46,9 +47,6 @@ pub enum ProxyBodyError {
     #[error(transparent)]
     Transform(#[from] TransformError),
 }
-
-/// Headers the proxy sets itself, as interpolation and transformation change the body.
-pub(super) const BODY_HEADERS: [&str; 3] = ["content-type", "content-length", "transfer-encoding"];
 
 impl ProxyBody {
     /// The connector body for the declared Content-Type: JSON, also when none is declared,

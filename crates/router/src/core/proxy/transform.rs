@@ -16,7 +16,8 @@ use hyperswitch_masking::Maskable;
 use reqwest::header::HeaderName;
 use serde_json::Value;
 
-use super::body::{ProxyBody, BODY_HEADERS};
+use super::body::ProxyBody;
+use crate::consts::proxy::BODY_HEADERS;
 
 mod encrypt;
 mod serialize;

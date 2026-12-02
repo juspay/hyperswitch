@@ -9,6 +9,7 @@ use common_utils::{
 use hyperswitch_masking::{Mask, PeekInterface, Secret};
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
+use crate::consts::proxy::{CONTENT_LENGTH, TRANSFER_ENCODING};
 
 /// A signing algorithm with its key, checked when the algorithm is built.
 pub trait Signing: std::fmt::Debug + Send + Sync {
@@ -60,13 +61,6 @@ impl EncodedAlgorithm<Box<dyn Signing>> {
             .map(|signature| self.encode(&signature))
     }
 }
-
-/// The caller's Content-Length is dropped, as the body changes; the HTTP client sends the final
-/// body's length instead, so that length is what a signed Content-Length covers.
-const CONTENT_LENGTH: &str = "content-length";
-
-/// The body is sent with a known length, never chunked, so there is no Transfer-Encoding to sign.
-const TRANSFER_ENCODING: &str = "transfer-encoding";
 
 /// A part of the signed message. Header values are read before the vault is read, as they do
 /// not change.

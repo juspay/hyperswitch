@@ -7,9 +7,7 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::Value;
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
-
-/// The smallest RSA modulus accepted, the minimum PCI DSS treats as strong cryptography.
-const MIN_RSA_KEY_BITS: usize = 2048;
+use crate::consts::proxy::MIN_RSA_KEY_BITS;
 
 /// An encryption algorithm with its key, checked when the algorithm is built.
 pub trait Encryption: std::fmt::Debug + Send + Sync {
@@ -20,23 +18,26 @@ pub trait Encryption: std::fmt::Debug + Send + Sync {
 /// RSA-OAEP with SHA-256 for the hash and MGF1, and no label.
 #[derive(Debug)]
 struct RsaOaepSha256 {
-    /// DER public key in SubjectPublicKeyInfo format
-    public_key: Vec<u8>,
+    /// The parsed public key, checked once and reused for every encryption
+    public_key: crypto::RsaOaepSha256PublicKey,
 }
 
 impl RsaOaepSha256 {
-    /// The key must be an RSA public key of at least 2048 bits.
+    /// The key must be a DER SubjectPublicKeyInfo RSA public key of at least 2048 bits.
     fn new(public_key: Vec<u8>) -> Result<Self, TransformError> {
-        let bits =
-            crypto::rsa_public_key_bits(&public_key).map_err(|_| TransformError::InvalidKey)?;
-        when(bits < MIN_RSA_KEY_BITS, || Err(TransformError::WeakKey))?;
+        let public_key = crypto::RsaOaepSha256PublicKey::from_der(&public_key)
+            .map_err(|_| TransformError::InvalidKey)?;
+        when(public_key.bits() < MIN_RSA_KEY_BITS, || {
+            Err(TransformError::WeakKey)
+        })?;
         Ok(Self { public_key })
     }
 }
 
 impl Encryption for RsaOaepSha256 {
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, TransformError> {
-        crypto::encrypt_rsa_oaep_sha256(&self.public_key, plaintext)
+        self.public_key
+            .encrypt(plaintext)
             .map_err(|_| TransformError::Failed)
     }
 }
