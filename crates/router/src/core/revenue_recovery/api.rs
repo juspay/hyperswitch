@@ -308,6 +308,23 @@ fn validate_recovery_amounts(
     }
 }
 
+/// Checks that a `failure` transaction carries `error`, as recording saves the card's last failure
+/// from it.
+fn validate_recovery_error_details(
+    request: &api_models::payments::RecoveryPaymentsCreate,
+) -> RouterResult<()> {
+    use common_types::payments::RecoveryTransactionStatus;
+
+    match (request.transaction_status, request.error.as_ref()) {
+        (RecoveryTransactionStatus::Failure, None) => {
+            Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                message: "`error` is required when `transaction_status` is `failure`".to_owned(),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub async fn custom_revenue_recovery_core(
     state: SessionState,
     req_state: ReqState,
@@ -317,6 +334,7 @@ pub async fn custom_revenue_recovery_core(
     request_body: Secret<String>,
 ) -> RouterResponse<payments_api::RecoveryPaymentsCreateResponse> {
     validate_recovery_amounts(&request)?;
+    validate_recovery_error_details(&request)?;
     validate_customer_information(&request)?;
     validate_payment_method_data(&request)?;
 
@@ -665,4 +683,47 @@ fn validate_customer_information(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod recovery_error_details_tests {
+    use super::validate_recovery_error_details;
+
+    fn recovery_request(
+        transaction_status: &str,
+        error: Option<serde_json::Value>,
+    ) -> api_models::payments::RecoveryPaymentsCreate {
+        let mut request = serde_json::json!({
+            "amount_details": {"currency": "USD", "order_amount": 6540},
+            "merchant_reference_id": "inv_1",
+            "transaction_status": transaction_status,
+            "payment_method_type": "card",
+            "payment_method_sub_type": "credit",
+            "transaction_created_at": "2026-11-30T10:00:00Z",
+            "billing_started_at": "2026-11-30T10:00:00Z",
+            "connector_customer_id": "cus_1",
+            "connector_transaction_id": "txn_1",
+        });
+        if let (Some(error), Some(fields)) = (error, request.as_object_mut()) {
+            fields.insert("error".to_owned(), error);
+        }
+        serde_json::from_value(request).expect("request reads")
+    }
+
+    #[test]
+    fn a_failure_without_its_error_is_refused() {
+        assert!(validate_recovery_error_details(&recovery_request("failure", None)).is_err());
+    }
+
+    #[test]
+    fn a_failure_with_its_error_is_accepted() {
+        let error =
+            serde_json::json!({"code": "card_declined", "message": "The card was declined."});
+        assert!(validate_recovery_error_details(&recovery_request("failure", Some(error))).is_ok());
+    }
+
+    #[test]
+    fn a_charge_needs_no_error() {
+        assert!(validate_recovery_error_details(&recovery_request("charged", None)).is_ok());
+    }
 }
