@@ -27,8 +27,8 @@ struct RsaOaepSha256 {
 impl RsaOaepSha256 {
     /// The key must be an RSA public key of at least 2048 bits.
     fn new(public_key: Vec<u8>) -> Result<Self, TransformError> {
-        let bits = crypto::rsa_public_key_bits(&public_key)
-            .map_err(|_| TransformError::InvalidKey)?;
+        let bits =
+            crypto::rsa_public_key_bits(&public_key).map_err(|_| TransformError::InvalidKey)?;
         when(bits < MIN_RSA_KEY_BITS, || Err(TransformError::WeakKey))?;
         Ok(Self { public_key })
     }
