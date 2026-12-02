@@ -691,7 +691,7 @@ impl webhooks::IncomingWebhook for Envoy {
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<api_models::webhooks::ObjectReferenceId, errors::ConnectorError> {
-        let body: envoy::EnvoyNotification = utils::deserialize_xml_to_struct(request.body)?;
+        let body = Self::parse_webhook_notification(request.body)?;
 
         let connector_payout_id = match body {
             envoy::EnvoyNotification::PaymentOutNotification(payload) => {
@@ -718,7 +718,7 @@ impl webhooks::IncomingWebhook for Envoy {
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
         _context: Option<&webhooks::WebhookContext>,
     ) -> CustomResult<api_models::webhooks::IncomingWebhookEvent, errors::ConnectorError> {
-        let body: envoy::EnvoyNotification = utils::deserialize_xml_to_struct(request.body)?;
+        let body = Self::parse_webhook_notification(request.body)?;
 
         match body {
             envoy::EnvoyNotification::PaymentOutNotification(_) => {
@@ -735,7 +735,7 @@ impl webhooks::IncomingWebhook for Envoy {
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, errors::ConnectorError>
     {
-        let body: envoy::EnvoyNotification = utils::deserialize_xml_to_struct(request.body)?;
+        let body = Self::parse_webhook_notification(request.body)?;
 
         Ok(Box::new(body))
     }
@@ -748,7 +748,7 @@ impl webhooks::IncomingWebhook for Envoy {
             common_utils::crypto::Encryptable<hyperswitch_masking::Secret<serde_json::Value>>,
         >,
     ) -> CustomResult<WebhookResponse<serde_json::Value>, errors::ConnectorError> {
-        let body: envoy::EnvoyNotification = utils::deserialize_xml_to_struct(request.body)?;
+        let body = Self::parse_webhook_notification(request.body)?;
 
         let result = match error_kind {
             Some(_) => envoy::EnvoyNotificationResult::Error,
@@ -786,6 +786,15 @@ impl webhooks::IncomingWebhook for Envoy {
             String::from_utf8(response)
                 .change_context(errors::ConnectorError::WebhookResponseEncodingFailed)?,
         ))
+    }
+}
+
+impl Envoy {
+    fn parse_webhook_notification(
+        body: &[u8],
+    ) -> CustomResult<envoy::EnvoyNotification, errors::ConnectorError> {
+        let envelope: envoy::EnvoyNotificationEnvelope = utils::deserialize_xml_to_struct(body)?;
+        Ok(envelope.body.notification)
     }
 }
 
