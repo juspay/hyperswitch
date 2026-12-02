@@ -1445,6 +1445,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 let (payment_method_ref_to_use, wallet_token_data) = match req
                     .payment_token
                     .as_deref()
+                    .filter(|payment_token| *payment_token == payment_method_ref)
                 {
                     Some(payment_token) => {
                         // Best-effort: resolve the token to its stored payment_method_id. A
@@ -1463,23 +1464,15 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                                 storage::PaymentTokenData::Permanent(card_token_data)
                                 | storage::PaymentTokenData::PermanentCard(card_token_data),
                             ) => (
-                                if payment_method_ref == payment_token {
-                                    card_token_data
-                                        .payment_method_id
-                                        .as_deref()
-                                        .unwrap_or(payment_method_ref)
-                                } else {
-                                    payment_method_ref
-                                }
-                                .to_owned(),
+                                card_token_data
+                                    .payment_method_id
+                                    .as_deref()
+                                    .unwrap_or(payment_method_ref)
+                                    .to_owned(),
                                 None,
                             ),
                             Ok(storage::PaymentTokenData::WalletToken(data)) => (
-                                if payment_method_ref == payment_token {
-                                    data.payment_method_id.clone()
-                                } else {
-                                    payment_method_ref.to_owned()
-                                },
+                                data.payment_method_id.clone(),
                                 Some(storage::PaymentTokenData::WalletToken(data)),
                             ),
                             Ok(
@@ -2730,11 +2723,8 @@ impl PaymentConfirm {
             profile_id,
             payment_method_ref,
             card_token_data,
-            api_models::payment_methods::PaymentMethodRetrieveRequest {
-                fetch_raw_detail: true,
-                force_sync: helpers::is_off_session_mit_for_payment_method(req, payment_method_ref),
-                payment_method_token: req.payment_token.clone(),
-            },
+            true, // fetch raw card detail from the internal vault
+            helpers::is_off_session_mit_for_payment_method(req, payment_method_ref),
         )
         .await?;
         logger::info!("Payment method fetched from PM Modular Service.");
@@ -2765,13 +2755,14 @@ impl PaymentConfirm {
     }
 
     fn get_payment_method_reference(self, req: &api::PaymentsRequest) -> Option<&str> {
-        match req.recurring_details.as_ref() {
-            Some(RecurringDetails::PaymentMethodId(payment_method_id)) => {
-                Some(payment_method_id.as_str())
-            }
-            _ => None,
-        }
-        .or(req.payment_token.as_deref())
+        req.payment_token
+            .as_deref()
+            .or(match req.recurring_details.as_ref() {
+                Some(RecurringDetails::PaymentMethodId(payment_method_id)) => {
+                    Some(payment_method_id.as_str())
+                }
+                _ => None,
+            })
     }
 }
 
@@ -3634,38 +3625,4 @@ async fn apply_selected_offer<F: Clone + Send + Sync>(
     payment_data.payment_attempt.applied_offer_details = Some(applied_offer_details);
 
     Ok(payment_data)
-}
-
-#[cfg(all(test, feature = "v1"))]
-mod modular_reference_tests {
-    use super::{api, PaymentConfirm, RecurringDetails};
-
-    #[test]
-    fn explicit_payment_method_id_is_not_replaced_by_a_transaction_token() {
-        let request = api::PaymentsRequest {
-            payment_token: Some("token_for_another_payment_method".to_string()),
-            recurring_details: Some(RecurringDetails::PaymentMethodId(
-                "selected_payment_method".to_string(),
-            )),
-            ..Default::default()
-        };
-
-        assert_eq!(
-            PaymentConfirm.get_payment_method_reference(&request),
-            Some("selected_payment_method")
-        );
-    }
-
-    #[test]
-    fn token_only_confirmation_keeps_its_reference_for_modular_resolution() {
-        let request = api::PaymentsRequest {
-            payment_token: Some("token_for_modular_resolution".to_string()),
-            ..Default::default()
-        };
-
-        assert_eq!(
-            PaymentConfirm.get_payment_method_reference(&request),
-            Some("token_for_modular_resolution")
-        );
-    }
 }

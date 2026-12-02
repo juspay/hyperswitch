@@ -2070,37 +2070,20 @@ pub async fn fetch_payment_method_from_modular_service(
     profile_id: &id_type::ProfileId,
     payment_method_id: &str, //Currently PM id is string in v1
     pmd_card_token: Option<domain::CardToken>,
-    // External-vault proxy cards use masked retrieval; normal confirmation needs raw data.
-    query: api_models::payment_methods::PaymentMethodRetrieveRequest,
+    // Whether to ask the modular service for the raw card detail (decrypted PAN from the internal
+    // vault). This must be `false` for the external vault proxy flow — those cards are not stored in
+    // the internal vault, so requesting raw detail yields an "Invalid Vault Response" error; the
+    // external vault token reference is returned regardless. The normal confirm flow uses `true`.
+    fetch_raw_detail: bool,
+    // Whether to have the modular service sync the stored card with the Account Updater first.
+    force_sync: bool,
 ) -> CustomResult<PaymentMethodWithRawData, errors::ApiErrorResponse> {
-    let payment_method_id = if query.payment_method_token.as_deref() == Some(payment_method_id) {
-        // Modular-only tokens may not exist in the payment server's token store.
-        // Resolve the PM identity without reading transaction credentials first.
-        let lookup_request = RetrievePaymentMethodV1Request {
-            payment_method_id: api_models::payment_methods::PaymentMethodId {
-                payment_method_id: payment_method_id.to_owned(),
-            },
-            modular_service_prefix: state.conf.micro_services.payment_methods_prefix.0.clone(),
-            query: api_models::payment_methods::PaymentMethodRetrieveRequest {
-                fetch_raw_detail: false,
-                force_sync: false,
-                payment_method_token: None,
-            },
-        };
-        retrieve_pm_modular_service_call(
-            state,
-            platform.get_processor().get_account().get_id(),
-            profile_id,
-            lookup_request,
-        )
-        .await?
-        .payment_method_id
-    } else {
-        payment_method_id.to_owned()
-    };
     let payment_method_fetch_req = RetrievePaymentMethodV1Request {
-        payment_method_id: api_models::payment_methods::PaymentMethodId { payment_method_id },
-        query,
+        payment_method_id: api_models::payment_methods::PaymentMethodId {
+            payment_method_id: payment_method_id.to_owned(),
+        },
+        fetch_raw_detail,
+        force_sync,
         modular_service_prefix: state.conf.micro_services.payment_methods_prefix.0.clone(),
     };
 

@@ -511,11 +511,8 @@ impl ExternalVaultPayout<'_> {
             profile_id,
             &saved_payment_method.payment_method_id,
             None,
-            api_models::payment_methods::PaymentMethodRetrieveRequest {
-                fetch_raw_detail: false,
-                force_sync: false,
-                payment_method_token: None,
-            },
+            false,
+            false,
         )
         .await?;
         // Use saved vault/status: the modular transformer defaults both on its reconstructed row.

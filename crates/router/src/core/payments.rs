@@ -11385,12 +11385,9 @@ impl PaymentEligibilityData {
                 platform,
                 profile_id,
                 payment_method_id.as_str(),
-                None, // CVC is not collected during the eligibility check
-                api_models::payment_methods::PaymentMethodRetrieveRequest {
-                    fetch_raw_detail: true,
-                    force_sync: false,
-                    payment_method_token: None,
-                },
+                None,  // CVC is not collected during the eligibility check
+                true,  // fetch raw card detail from the internal vault
+                false, // an eligibility check is not a payment
             )
             .await
             .change_context(errors::ApiErrorResponse::PaymentMethodNotFound)
@@ -11436,12 +11433,9 @@ impl PaymentEligibilityData {
                         platform,
                         profile_id,
                         payment_method.get_id(),
-                        None, // CVC is not collected during the eligibility check
-                        api_models::payment_methods::PaymentMethodRetrieveRequest {
-                            fetch_raw_detail: true,
-                            force_sync: false,
-                            payment_method_token: None,
-                        },
+                        None,  // CVC is not collected during the eligibility check
+                        true,  // fetch raw card detail from the internal vault
+                        false, // an eligibility check is not a payment
                     )
                     .await
                     .change_context(errors::ApiErrorResponse::PaymentMethodNotFound)

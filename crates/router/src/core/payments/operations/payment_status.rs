@@ -521,11 +521,8 @@ async fn get_tracker_for_sync<
                     &profile_id,
                     payment_method_id,
                     None,
-                    api_models::payment_methods::PaymentMethodRetrieveRequest {
-                        fetch_raw_detail: false,
-                        force_sync: false,
-                        payment_method_token: None,
-                    },
+                    false,
+                    false,
                 ))
                 .await
                 {

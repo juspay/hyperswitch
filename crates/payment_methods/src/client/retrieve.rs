@@ -1,8 +1,6 @@
 //! Retrieve payment method flow types and models.
 
-use api_models::payment_methods::{
-    NetworkTokenResponse, PaymentMethodId, PaymentMethodRetrieveRequest,
-};
+use api_models::payment_methods::{NetworkTokenResponse, PaymentMethodId};
 use common_utils::{id_type, request::Method};
 use hyperswitch_interfaces::micro_service::{MicroserviceClientError, MicroserviceClientErrorKind};
 use time::PrimitiveDateTime;
@@ -20,7 +18,8 @@ pub struct RetrievePaymentMethod;
 pub struct RetrievePaymentMethodV1Request {
     pub payment_method_id: PaymentMethodId,
     pub modular_service_prefix: String,
-    pub query: PaymentMethodRetrieveRequest,
+    pub fetch_raw_detail: bool,
+    pub force_sync: bool,
 }
 /// V1-facing retrieve response payload.
 #[derive(Clone, Debug)]
@@ -115,17 +114,10 @@ impl RetrievePaymentMethod {
         &self,
         request: &RetrievePaymentMethodV1Request,
     ) -> Vec<(&'static str, String)> {
-        let mut params = vec![
-            (
-                "fetch_raw_detail",
-                request.query.fetch_raw_detail.to_string(),
-            ),
-            ("force_sync", request.query.force_sync.to_string()),
-        ];
-        if let Some(token) = request.query.payment_method_token.as_ref() {
-            params.push(("payment_method_token", token.clone()));
-        }
-        params
+        vec![
+            ("fetch_raw_detail", request.fetch_raw_detail.to_string()),
+            ("force_sync", request.force_sync.to_string()),
+        ]
     }
 }
 

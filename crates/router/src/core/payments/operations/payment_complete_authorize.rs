@@ -524,16 +524,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                     .get_required_value("profile_id")?;
                 Some(
                     Box::pin(pm_transformers::fetch_payment_method_from_modular_service(
-                        state,
-                        platform,
-                        profile_id,
-                        pm_id,
-                        None,
-                        api_models::payment_methods::PaymentMethodRetrieveRequest {
-                            fetch_raw_detail: false,
-                            force_sync: false,
-                            payment_method_token: None,
-                        },
+                        state, platform, profile_id, pm_id, None, false, false,
                     ))
                     .await?
                     .payment_method,

@@ -6481,6 +6481,7 @@ pub async fn retrieve_payment_method(
     let (storage_type, pm_token_data_opt) =
         resolve_storage_type_from_token(&state, &payment_method_id_or_token.payment_method_id)
             .await?;
+    let is_retrieval_token = pm_token_data_opt.is_some();
 
     // 2. Fetch payment method record based on resolved storage type
     let (storage_type, payment_method) = fetch_payment_method_by_storage(
@@ -6508,22 +6509,6 @@ pub async fn retrieve_payment_method(
                 .attach_printable("Payment method is redacted"))
         },
     )?;
-
-    if let Some(token) = request.payment_method_token.as_ref() {
-        let (_, token_data) = resolve_storage_type_from_token(&state, token).await?;
-        let token_payment_method_id = match token_data {
-            Some(storage::PaymentTokenData::PermanentCard(card)) => Some(card.payment_method_id),
-            Some(storage::PaymentTokenData::BankDebit(bank_debit)) => {
-                Some(bank_debit.payment_method_id)
-            }
-            Some(storage::PaymentTokenData::WalletToken(wallet)) => Some(wallet.payment_method_id),
-            _ => None,
-        };
-        when(
-            token_payment_method_id.as_ref() != Some(&payment_method.id),
-            || Err(report!(errors::ApiErrorResponse::PaymentMethodNotFound)),
-        )?;
-    }
 
     let raw_payment_method_access = get_raw_payment_method_data_fetch_access(
         &state,
@@ -6701,10 +6686,10 @@ pub async fn retrieve_payment_method(
                 },
             )) = &mut raw_payment_method_data
             {
-                if let Some(token) = request.payment_method_token.as_ref() {
+                if is_retrieval_token {
                     let cryptogram_data = vault::consume_apple_pay_cryptogram(
                         &state,
-                        token,
+                        &payment_method_id_or_token.payment_method_id,
                         platform.get_provider().get_key_store(),
                     )
                     .await?;
@@ -6783,7 +6768,6 @@ pub async fn retrieve_payment_method_olap(
         payment_methods::PaymentMethodRetrieveRequest {
             fetch_raw_detail: false,
             force_sync: false,
-            payment_method_token: None,
         },
     ))
     .await?
