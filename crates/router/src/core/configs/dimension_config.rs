@@ -996,6 +996,50 @@ impl DatabaseBackedConfig for RevenueRecoveryAttemptAbAlgorithm {
     const KEY: &'static str = "revenue_recovery_attempt_ab_algorithm";
 }
 
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_DELTA_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode,
+    targeting_key = crate::workflows::revenue_recovery::RetryDecisionTargetingKey
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryDeltaEnabled {
+    const KEY: &'static str = "revenue_recovery_delta_enabled";
+}
+
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_DELTA_ALGORITHM,
+    output = common_enums::RevenueRecoveryDeltaAlgorithm,
+    default = common_enums::RevenueRecoveryDeltaAlgorithm::DailyPooled,
+    string_enum = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode,
+    targeting_key = crate::workflows::revenue_recovery::RetryDecisionTargetingKey
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryDeltaAlgorithm {
+    const KEY: &'static str = "revenue_recovery_delta_algorithm";
+}
+
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_SCORE_WEIGHTS,
+    output = crate::workflows::revenue_recovery::ScoreWeights,
+    default = crate::workflows::revenue_recovery::ScoreWeights::default(),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode,
+    targeting_key = crate::workflows::revenue_recovery::RetryDecisionTargetingKey
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryScoreWeights {
+    const KEY: &'static str = "revenue_recovery_score_weights";
+}
+
 config! {
     superposition_key = RECOVERY_GRACE_PERIOD_DAYS,
     output = i64,

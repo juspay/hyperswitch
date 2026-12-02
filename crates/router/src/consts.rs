@@ -506,6 +506,12 @@ pub mod superposition {
     /// Which retry implementation inside the `Smart` arm a retry decision runs under attempt-level
     /// A/B routing.
     pub const REVENUE_RECOVERY_ATTEMPT_AB_ALGORITHM: &str = "revenue_recovery.attempt_ab_algorithm";
+    /// Whether a retry decision mixes a delta algorithm into the calendar, per error code.
+    pub const REVENUE_RECOVERY_DELTA_ENABLED: &str = "revenue_recovery.delta_enabled";
+    /// Which delta algorithm a retry decision mixes into the calendar, per error code.
+    pub const REVENUE_RECOVERY_DELTA_ALGORITHM: &str = "revenue_recovery.delta_algorithm";
+    /// The calendar's and the delta's weights for a retry decision, per error code.
+    pub const REVENUE_RECOVERY_SCORE_WEIGHTS: &str = "revenue_recovery.score_weights";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";
     /// Total retries an invoice is allowed across its whole recovery lifecycle
