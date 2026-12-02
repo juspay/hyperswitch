@@ -3,11 +3,23 @@ import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 
+const DEFAULT_WEBHOOK_PAYMENT_FLOW = {
+  authenticationType: "no_three_ds",
+  confirmConfigKey: "No3DSAutoCapture",
+};
+
+const CONNECTOR_WEBHOOK_PAYMENT_FLOWS = {
+  // Noon's no-3DS configuration is disabled, so use its enabled 3DS flow.
+  noon: {
+    authenticationType: "three_ds",
+    confirmConfigKey: "3DSAutoCapture",
+  },
+};
+
 let globalState;
 let connector;
 let expectedIntentStatus;
-let authenticationType;
-let confirmConfigKey;
+let paymentFlow;
 
 describe("Payment Webhook Tests", () => {
   before("seed global state", function () {
@@ -17,11 +29,9 @@ describe("Payment Webhook Tests", () => {
       .then((state) => {
         globalState = new State(state);
         connector = globalState.get("connectorId");
-        const useThreeDSFlow = connector === "noon";
-        authenticationType = useThreeDSFlow ? "three_ds" : "no_three_ds";
-        confirmConfigKey = useThreeDSFlow
-          ? "3DSAutoCapture"
-          : "No3DSAutoCapture";
+        paymentFlow =
+          CONNECTOR_WEBHOOK_PAYMENT_FLOWS[connector] ||
+          DEFAULT_WEBHOOK_PAYMENT_FLOW;
 
         if (
           utils.shouldIncludeConnector(
@@ -75,7 +85,7 @@ describe("Payment Webhook Tests", () => {
       cy.createPaymentIntentTest(
         fixtures.createPaymentBody,
         data,
-        authenticationType,
+        paymentFlow.authenticationType,
         "automatic",
         globalState
       );
@@ -86,9 +96,11 @@ describe("Payment Webhook Tests", () => {
     });
 
     it("Confirm payment", () => {
+      // getConnectorDetails returns this connector's expected request/response
+      // and fills any missing configuration from Commons.
       const data = getConnectorDetails(globalState.get("connectorId"))[
         "card_pm"
-      ][confirmConfigKey];
+      ][paymentFlow.confirmConfigKey];
 
       cy.confirmCallTest(fixtures.confirmBody, data, true, globalState).then(
         () => {
