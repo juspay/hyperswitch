@@ -492,6 +492,10 @@ pub trait ConnectorSpecifications {
     fn is_pre_authorize_cancel_supported(&self, _current_flow: CurrentFlowInfo) -> bool {
         false
     }
+    /// Check if the connector supports revoking a payment-method-scoped connector token.
+    fn is_connector_mandate_revoke_supported(&self, _current_flow: CurrentFlowInfo) -> bool {
+        false
+    }
     /// Check if connector should be called for UpdatePostConfirm
     fn should_call_connector_for_update_post_confirm(
         &self,
@@ -596,10 +600,14 @@ pub trait ConnectorSpecifications {
         Some(false)
     }
 
-    /// Whether MIT payments may proceed when the selected connector mandate is inactive.
+    /// Whether MIT payments may proceed for the selected connector-mandate status.
     /// `None` keeps the existing permissive behaviour for connectors that have not opted in to
     /// connector-mandate-status validation.
-    fn should_allow_mit_when_connector_mandate_status_is_inactive(&self) -> Option<bool> {
+    fn should_allow_mit(
+        &self,
+        _mandate_status: enums::ConnectorMandateStatus,
+        _current_flow: CurrentFlowInfo,
+    ) -> Option<bool> {
         None
     }
 
@@ -965,8 +973,40 @@ pub trait UasAuthenticationV2:
 {
 }
 
+/// Connector-driven decision for the payment-method pre-call tokenization step.
+///
+/// `enabled` controls whether the connector tokenization flow (e.g. Datatrans
+/// `POST /v1/aliases/tokenize`) runs before Authorize / SetupMandate, and
+/// `long_lived_token` controls whether the resulting connector token is stored for
+/// later reuse. This governs the pre-call token only; persisting a mandate alias
+/// returned by a successful payment / setup is a separate flow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConnectorTokenizationDecision {
+    /// Store the resulting connector token for future use when enabled.
+    pub long_lived_token: bool,
+    /// Call the connector's tokenization flow. An explicit `enabled: false` skips
+    /// the connector tokenization call.
+    pub enabled: bool,
+}
+
 /// trait ConnectorValidation
 pub trait ConnectorValidation: ConnectorCommon + ConnectorSpecifications {
+    /// Override connector tokenization eligibility (and pre-call token lifetime) for
+    /// this request, based on the payment-method data.
+    ///
+    /// The TOML-based `[tokenization]` rules will be deprecated as connectors migrate
+    /// to this hook. Return `None` to use those rules during migration. Return `Some`
+    /// to override eligibility and token lifetime for the request. An explicit
+    /// `enabled: false` skips the connector tokenization call.
+    fn get_connector_tokenization_override(
+        &self,
+        _payment_method: PaymentMethod,
+        _payment_method_type: Option<PaymentMethodType>,
+        _payment_method_data: Option<&PaymentMethodData>,
+    ) -> Option<ConnectorTokenizationDecision> {
+        None
+    }
+
     /// Validate, the payment request against the connector supported features
     fn validate_connector_against_payment_request(
         &self,
