@@ -1,9 +1,9 @@
-use common_enums::{CardNetwork, CardType, StandardisedCode};
+use common_enums::{CardNetwork, StandardisedCode};
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
-    payments::payment_attempt::PaymentAttempt,
+    payments::{payment_attempt::PaymentAttempt, PaymentIntent},
     revenue_recovery::{
-        retry_stats_cluster_key::{Dim, RetryStatsClusterKey},
+        retry_stats_cluster_key::RetryStatsClusterKey,
         retry_stats_document::{EventSlots, StatsDelta},
     },
 };
@@ -23,55 +23,60 @@ pub struct RetryOutcomeEvent {
 }
 
 impl RetryOutcomeEvent {
-    /// Method-agnostic core: build an event from already-resolved dimensions.
-    fn build(
-        error_code_dim: Dim<StandardisedCode>,
-        card_type_dim: Dim<CardType>,
-        issuer_dim: Dim<String>,
-        success: bool,
-        created_at: PrimitiveDateTime,
-    ) -> Self {
-        let slots = EventSlots::from_utc(created_at);
-        let delta = StatsDelta::for_event(slots, success);
-
-        Self {
-            key: RetryStatsClusterKey::leaf(error_code_dim, card_type_dim, issuer_dim),
-            delta,
-            success,
-        }
-    }
-
-    /// Build an event from the retry's freshly resolved attempt and the previous
-    /// attempt's standardised error code, resolved once at ingestion time (see
+    /// Build an event from the retry's freshly resolved attempt, the invoice it ran for and the
+    /// previous attempt's standardised error code, resolved once at ingestion time (see
     /// [`resolve_standardised_error_code`]) and carried on the workflow tracking data, so
     /// the recorder never re-reads the previous attempt from the payments store. A `None`
     /// code maps to the `Unknown` error-code dimension.
     pub fn from_attempt(
         payment_attempt: &PaymentAttempt,
+        payment_intent: &PaymentIntent,
         standardised_error_code: Option<StandardisedCode>,
         success: bool,
     ) -> Self {
-        Self::from_retry_outcome(payment_attempt.created_at, standardised_error_code, success)
+        Self::build(
+            RetryStatsClusterKey::from_payment_attempt(
+                standardised_error_code,
+                payment_intent,
+                payment_attempt,
+            ),
+            payment_attempt.created_at,
+            success,
+        )
     }
 
-    /// Build an event from when a retry ran, the previous attempt's standardised error code and
-    /// whether the retry succeeded. A `None` code maps to the `Unknown` error-code dimension.
+    /// Build an event from when a transaction ran, its invoice as the transaction left it, the
+    /// previous attempt's standardised error code and whether the transaction succeeded. A `None`
+    /// code maps to the `Unknown` error-code dimension.
     pub fn from_retry_outcome(
         created_at: PrimitiveDateTime,
+        payment_intent: &PaymentIntent,
         standardised_error_code: Option<StandardisedCode>,
         success: bool,
     ) -> Self {
-        let error_code_dim = match standardised_error_code {
-            Some(code) => Dim::Val(code),
-            None => Dim::Unknown,
-        };
         Self::build(
-            error_code_dim,
-            Dim::Unknown,
-            Dim::Unknown,
-            success,
+            RetryStatsClusterKey::from_payment_intent(standardised_error_code, payment_intent),
             created_at,
+            success,
         )
+    }
+
+    fn build(key: RetryStatsClusterKey, created_at: PrimitiveDateTime, success: bool) -> Self {
+        Self {
+            key,
+            delta: StatsDelta::for_event(EventSlots::from_utc(created_at), success),
+            success,
+        }
+    }
+
+    /// The same outcome under the error code alone, or `None` when it is already recorded there.
+    pub fn to_error_code_event(&self) -> Option<Self> {
+        let key = self.key.to_error_code_key();
+        (key != self.key).then(|| Self {
+            key,
+            delta: self.delta.clone(),
+            success: self.success,
+        })
     }
 }
 

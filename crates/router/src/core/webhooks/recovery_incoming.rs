@@ -1043,6 +1043,7 @@ impl RevenueRecoveryAttempt {
         if recovery_attempt.attempt_status.is_terminal_status() && is_on_invoice_card {
             retry_stats::RetryOutcomeEvent::from_retry_outcome(
                 recovery_attempt.created_at,
+                &recorded_payment_intent,
                 payment_intent
                     .feature_metadata
                     .as_ref()

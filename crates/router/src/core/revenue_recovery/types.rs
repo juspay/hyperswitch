@@ -164,6 +164,7 @@ impl RevenueRecoveryPaymentIntentStatus {
                 // Record the psync-resolved retry outcome into revenue_recovery_retry_stats.
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     &payment_attempt,
+                    payment_intent,
                     prev_attempt_error_code,
                     true,
                 )
@@ -312,6 +313,7 @@ impl RevenueRecoveryPaymentIntentStatus {
 
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     &payment_attempt,
+                    payment_intent,
                     prev_attempt_error_code,
                     false,
                 )
@@ -901,6 +903,7 @@ impl Action {
             Self::TerminalFailure(payment_attempt) => {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     payment_attempt,
+                    payment_intent,
                     prev_attempt_error_code,
                     false,
                 )
@@ -921,6 +924,7 @@ impl Action {
             Self::SuccessfulPayment(payment_attempt) => {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     payment_attempt,
+                    payment_intent,
                     prev_attempt_error_code,
                     true,
                 )
@@ -1202,6 +1206,7 @@ impl Action {
                 // finish the current psync task
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     payment_attempt,
+                    payment_intent,
                     prev_attempt_error_code,
                     false,
                 )
@@ -1221,6 +1226,7 @@ impl Action {
                 // finish the current psync task
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     payment_attempt,
+                    payment_intent,
                     prev_attempt_error_code,
                     true,
                 )
