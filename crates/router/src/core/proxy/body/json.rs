@@ -1,5 +1,5 @@
-//! JSON bodies: placeholders are resolved inside string values, and an unfiltered placeholder
-//! that is a whole value keeps the vault value's JSON type.
+//! JSON bodies: placeholders are resolved inside string values, and a placeholder without a
+//! modifier that is a whole value keeps the vault value's JSON type.
 
 use serde_json::Value;
 
@@ -28,7 +28,7 @@ pub(super) fn resolve(item: &Value, vault: &Value) -> Result<Value, ProxyBodyErr
     match item {
         Value::String(text) => match parse_placeholder(text)? {
             Some((placeholder, consumed))
-                if consumed == text.len() && placeholder.filter.is_none() =>
+                if consumed == text.len() && placeholder.modifier.is_none() =>
             {
                 value(vault, placeholder.field)
             }

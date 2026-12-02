@@ -386,8 +386,9 @@ pub mod core {
             content_type: &ContentType,
         ) -> error_stack::Result<InjectorResponse, InjectorError>;
 
-        /// Whether the vault runs transformation instructions. Others reject them, as sending
-        /// the request without its encryption or signature would be wrong.
+        /// Whether this vault can run transformation instructions (encrypting fields, signing
+        /// the body). Only the Hyperswitch vault can; for any other vault, the injector rejects a
+        /// request that has them, as sending it without its encryption or signature would fail.
         fn supports_transformation(&self) -> bool {
             false
         }

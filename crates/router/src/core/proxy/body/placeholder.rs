@@ -1,4 +1,4 @@
-//! `{{$field}}` and `{{$field | filter}}` placeholder parsing and vault field lookup, shared by
+//! `{{$field}}` and `{{$field | modifier}}` placeholder parsing and vault field lookup, shared by
 //! every body format.
 
 use common_utils::{date_time, fp_utils::when};
@@ -6,10 +6,10 @@ use serde_json::Value;
 
 use super::ProxyBodyError;
 
-/// A function applied to a vault value before it is written, as `{{$field | filter}}`.
+/// A function applied to a vault value before it is written, as `{{$field | modifier}}`.
 #[derive(Clone, Copy, Debug, strum::EnumString)]
 #[strum(serialize_all = "snake_case")]
-pub enum Filter {
+pub enum Modifier {
     /// The value's length in UTF-8 bytes, such as the field lengths a connector needs next to an
     /// encrypted block.
     ByteLength,
@@ -18,8 +18,8 @@ pub enum Filter {
     ExpYear4,
 }
 
-impl Filter {
-    /// The filtered value; `None` when the value is not valid input for the filter.
+impl Modifier {
+    /// The modified value; `None` when the value is not valid input for the modifier.
     fn apply(self, value: &str) -> Option<String> {
         match self {
             Self::ByteLength => Some(value.len().to_string()),
@@ -35,13 +35,13 @@ impl Filter {
     }
 }
 
-/// A parsed placeholder: the vault field and an optional filter.
+/// A parsed placeholder: the vault field and an optional modifier.
 #[derive(Debug)]
 pub struct Placeholder<'a> {
     /// The vault field name
     pub field: &'a str,
-    /// The filter applied to the field's value
-    pub filter: Option<Filter>,
+    /// The modifier applied to the field's value
+    pub modifier: Option<Modifier>,
 }
 
 /// Depth-first lookup of a vault field by name, through nested objects and arrays.
@@ -55,7 +55,7 @@ pub fn find_field<'a>(vault: &'a Value, field: &str) -> Option<&'a Value> {
     }
 }
 
-/// The value of a placeholder embedded in text, after its filter.
+/// The value of a placeholder embedded in text, after its modifier.
 fn scalar(vault: &Value, placeholder: &Placeholder<'_>) -> Result<String, ProxyBodyError> {
     let field = placeholder.field;
     let text = match find_field(vault, field) {
@@ -64,11 +64,11 @@ fn scalar(vault: &Value, placeholder: &Placeholder<'_>) -> Result<String, ProxyB
         Some(Value::Bool(b)) => Ok(b.to_string()),
         _ => Err(ProxyBodyError::InvalidField(field.to_owned())),
     }?;
-    match placeholder.filter {
+    match placeholder.modifier {
         None => Ok(text),
-        Some(filter) => filter
+        Some(modifier) => modifier
             .apply(&text)
-            .ok_or_else(|| ProxyBodyError::InvalidFilterInput(field.to_owned())),
+            .ok_or_else(|| ProxyBodyError::InvalidModifierInput(field.to_owned())),
     }
 }
 
@@ -79,11 +79,11 @@ pub(super) fn value(vault: &Value, field: &str) -> Result<Value, ProxyBodyError>
         .ok_or_else(|| ProxyBodyError::InvalidField(field.to_owned()))
 }
 
-/// Parse a `{{$field}}` or `{{$field | filter}}` placeholder at the start of `input`.
+/// Parse a `{{$field}}` or `{{$field | modifier}}` placeholder at the start of `input`.
 ///
 /// Returns the placeholder and the number of bytes consumed, `None` when `input` does not
 /// start with a placeholder, and an error for a malformed one such as `{{$}}` or one with an
-/// unknown filter.
+/// unknown modifier.
 pub fn parse_placeholder(input: &str) -> Result<Option<(Placeholder<'_>, usize)>, ProxyBodyError> {
     input
         .strip_prefix("{{")
@@ -91,10 +91,10 @@ pub fn parse_placeholder(input: &str) -> Result<Option<(Placeholder<'_>, usize)>
         .map(|rest| -> Result<_, ProxyBodyError> {
             let end = rest.find("}}").ok_or(ProxyBodyError::InvalidPlaceholder)?;
             let inner = &rest[..end];
-            let (field, filter) = inner
+            let (field, modifier) = inner
                 .split_once('|')
-                .map_or((inner, None), |(field, filter)| {
-                    (field, Some(filter.trim()))
+                .map_or((inner, None), |(field, modifier)| {
+                    (field, Some(modifier.trim()))
                 });
             let field = field
                 .trim()
@@ -104,10 +104,10 @@ pub fn parse_placeholder(input: &str) -> Result<Option<(Placeholder<'_>, usize)>
                 field.is_empty() || !field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
                 || Err(ProxyBodyError::InvalidPlaceholder),
             )?;
-            let filter = filter
+            let modifier = modifier
                 .map(|name| name.parse().map_err(|_| ProxyBodyError::InvalidPlaceholder))
                 .transpose()?;
-            Ok((Placeholder { field, filter }, end + 4))
+            Ok((Placeholder { field, modifier }, end + 4))
         })
         .transpose()
 }
