@@ -668,6 +668,7 @@ async fn get_outgoing_webhook_content_and_event_type(
                     Ok(payments_response)
                 }
                 ApplicationResponse::StatusOk
+                | ApplicationResponse::StatusCode(_)
                 | ApplicationResponse::TextPlain(_)
                 | ApplicationResponse::JsonForRedirection(_)
                 | ApplicationResponse::Form(_)
@@ -699,16 +700,14 @@ async fn get_outgoing_webhook_content_and_event_type(
                 all_keys_required: None,
             };
 
-            let (refund, _) = Box::pin(refund_retrieve_core_with_refund_id(
-                state,
-                platform.clone(),
-                None,
-                request,
-            ))
+            let (refund, _, merchant_order_reference_id) = Box::pin(
+                refund_retrieve_core_with_refund_id(state, platform.clone(), None, request),
+            )
             .await?;
             let event_type: Option<EventType> = refund.refund_status.into();
             logger::debug!(current_resource_status=%refund.refund_status);
-            let refund_response = RefundResponse::foreign_from(refund);
+            let refund_response =
+                RefundResponse::foreign_from((refund, None, merchant_order_reference_id));
 
             Ok((
                 OutgoingWebhookContent::RefundDetails(Box::new(refund_response)),
@@ -730,6 +729,7 @@ async fn get_outgoing_webhook_content_and_event_type(
                         Ok(dispute_response)
                     }
                     ApplicationResponse::StatusOk
+                    | ApplicationResponse::StatusCode(_)
                     | ApplicationResponse::TextPlain(_)
                     | ApplicationResponse::JsonForRedirection(_)
                     | ApplicationResponse::Form(_)
@@ -763,6 +763,7 @@ async fn get_outgoing_webhook_content_and_event_type(
                     Ok(mandate_response)
                 }
                 ApplicationResponse::StatusOk
+                | ApplicationResponse::StatusCode(_)
                 | ApplicationResponse::TextPlain(_)
                 | ApplicationResponse::JsonForRedirection(_)
                 | ApplicationResponse::Form(_)
@@ -788,11 +789,9 @@ async fn get_outgoing_webhook_content_and_event_type(
         #[cfg(feature = "payouts")]
         diesel_models::enums::EventClass::Payouts => {
             let payout_id = tracking_data.primary_object_id.clone();
-            let request = payout_models::PayoutRequest::PayoutActionRequest(
-                payout_models::PayoutActionRequest {
-                    payout_id: id_type::PayoutId::try_from(std::borrow::Cow::Owned(payout_id))?,
-                },
-            );
+            let request = payouts::PayoutRequest::Webhook(payout_models::PayoutActionRequest {
+                payout_id: id_type::PayoutId::try_from(std::borrow::Cow::Owned(payout_id))?,
+            });
 
             let payout_data = Box::pin(payouts::make_payout_data(
                 &state,

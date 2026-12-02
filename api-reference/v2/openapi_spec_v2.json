@@ -13123,6 +13123,14 @@
               }
             ],
             "nullable": true
+          },
+          "rapyd": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RapydConnectorMetadata"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -15359,6 +15367,11 @@
           "payment_id": {
             "type": "string",
             "description": "The identifier for payment_intent"
+          },
+          "merchant_order_reference_id": {
+            "type": "string",
+            "description": "Merchant's order reference for the associated payment.",
+            "nullable": true
           },
           "attempt_id": {
             "type": "string",
@@ -29586,43 +29599,6 @@
           "other"
         ]
       },
-      "PayoutRequest": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "PayoutActionRequest"
-            ],
-            "properties": {
-              "PayoutActionRequest": {
-                "$ref": "#/components/schemas/PayoutActionRequest"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "PayoutCreateRequest"
-            ],
-            "properties": {
-              "PayoutCreateRequest": {
-                "$ref": "#/components/schemas/PayoutCreateRequest"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "PayoutRetrieveRequest"
-            ],
-            "properties": {
-              "PayoutRetrieveRequest": {
-                "$ref": "#/components/schemas/PayoutRetrieveRequest"
-              }
-            }
-          }
-        ]
-      },
       "PayoutRetrieveBody": {
         "type": "object",
         "properties": {
@@ -31866,6 +31842,17 @@
           "applied": {
             "type": "boolean",
             "description": "Whether Rapid Dispute Resolution has been applied"
+          }
+        }
+      },
+      "RapydConnectorMetadata": {
+        "type": "object",
+        "description": "Rapyd-specific metadata supplied with a payment request.",
+        "properties": {
+          "ewallet": {
+            "type": "string",
+            "description": "Destination wallet sent as ewallet in the Rapyd payment request.",
+            "nullable": true
           }
         }
       },
