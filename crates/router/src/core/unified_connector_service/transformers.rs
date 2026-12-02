@@ -3610,7 +3610,7 @@ impl
             .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?;
         let payment_method_token = match router_data.request.payment_method_data {
             hyperswitch_domain_models::payment_method_data::PaymentMethodData::Card(_)
-                if connector.setup_mandate_accepts_raw_card() =>
+                if connector.setup_mandate_requires_raw_card() =>
             {
                 None
             }

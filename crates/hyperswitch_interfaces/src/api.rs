@@ -700,7 +700,7 @@ pub trait ConnectorSpecifications {
     }
 
     /// Whether card setup requires raw card data even when a connector token exists.
-    fn setup_mandate_accepts_raw_card(&self) -> bool {
+    fn setup_mandate_requires_raw_card(&self) -> bool {
         false
     }
 

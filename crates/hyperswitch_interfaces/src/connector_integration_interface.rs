@@ -948,10 +948,10 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
-    fn setup_mandate_accepts_raw_card(&self) -> bool {
+    fn setup_mandate_requires_raw_card(&self) -> bool {
         match self {
-            Self::Old(connector) => connector.setup_mandate_accepts_raw_card(),
-            Self::New(connector) => connector.setup_mandate_accepts_raw_card(),
+            Self::Old(connector) => connector.setup_mandate_requires_raw_card(),
+            Self::New(connector) => connector.setup_mandate_requires_raw_card(),
         }
     }
 

@@ -7344,7 +7344,7 @@ where
         is_retry_payment,
         should_continue_further,
     );
-    let should_continue = match router_data
+    let should_continue_further = match router_data
         .create_order_at_connector(state, &connector, should_continue_further, &gateway_context)
         .await?
     {
@@ -7356,25 +7356,19 @@ where
             // Set the response in routerdata response to carry forward
             router_data
                 .update_router_data_with_create_order_response(create_order_response.clone());
-            create_order_response.create_order_result.ok().map(|_| ())
+            create_order_response.should_continue_further
         }
-        // If create order is not required, then we can proceed with further processing
-        None => Some(()),
+        None => should_continue_further,
     };
 
     // In case of authorize flow, pre-task and post-tasks are being called in build request
     // if we do not want to proceed further, then the function will return Ok(None, false)
-    let (connector_request, should_continue_further) = match should_continue {
-        Some(_) => {
-            router_data
-                .build_flow_specific_connector_request(
-                    state,
-                    &connector,
-                    call_connector_action.clone(),
-                )
-                .await?
-        }
-        None => (None, false),
+    let (connector_request, should_continue_further) = if should_continue_further {
+        router_data
+            .build_flow_specific_connector_request(state, &connector, call_connector_action.clone())
+            .await?
+    } else {
+        (None, false)
     };
 
     Ok(ConnectorServiceIntermediateState {

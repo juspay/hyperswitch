@@ -703,7 +703,7 @@ impl ConnectorSpecifications for Paynearme {
         false
     }
 
-    fn setup_mandate_accepts_raw_card(&self) -> bool {
+    fn setup_mandate_requires_raw_card(&self) -> bool {
         true
     }
 
