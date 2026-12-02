@@ -128,6 +128,7 @@ where
                         Flow::PayoutLinkInitiate,
                         Flow::PayoutsUpdate,
                         Flow::PayoutsCancel,
+                        Flow::IncomingWebhookReceive,
                     ],
                 )
                 .switch()?;
