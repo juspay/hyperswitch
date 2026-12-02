@@ -2315,6 +2315,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        webhook_token: None,
                     },
                 ),
             ),
@@ -2478,7 +2479,6 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
             FromRequestEncryptableMerchantConnectorAccount::from_encryptable(encrypted_data)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed while decrypting connector account details")?;
-
         let feature_metadata = self
             .feature_metadata
             .as_ref()
@@ -2664,6 +2664,9 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        webhook_token: Some(Secret::new(serde_json::Value::String(
+                            common_utils::generate_uuid_v4().to_string(),
+                        ))),
                     },
                 ),
             ),
@@ -2679,6 +2682,19 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
             FromRequestEncryptableMerchantConnectorAccount::from_encryptable(encrypted_data)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed while decrypting connector account details")?;
+        let webhook_token = encrypted_data
+            .webhook_token
+            .map(|token| {
+                let token_value = token
+                    .peek()
+                    .as_str()
+                    .and_then(|token| uuid::Uuid::parse_str(token).ok())
+                    .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+                Ok::<_, errors::ApiErrorResponse>(token.map(|_| Secret::new(token_value)))
+            })
+            .transpose()?
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Encrypted merchant connector account webhook token is missing")?;
 
         Ok(domain::MerchantConnectorAccount {
             merchant_id: business_profile.merchant_id.clone(),
@@ -2704,6 +2720,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 }
                 None => None,
             },
+            webhook_token: Some(webhook_token),
             profile_id: business_profile.get_id().to_owned(),
             applepay_verified_domains: None,
             pm_auth_config: self.pm_auth_config.clone(),

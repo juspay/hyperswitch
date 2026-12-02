@@ -1489,6 +1489,7 @@ impl MerchantConnectorAccountInterface for MockDb {
             created_at: common_utils::date_time::now(),
             modified_at: common_utils::date_time::now(),
             connector_webhook_details: t.connector_webhook_details,
+            webhook_token: t.webhook_token.map(Encryption::from),
             profile_id: Some(t.profile_id),
             applepay_verified_domains: t.applepay_verified_domains,
             pm_auth_config: t.pm_auth_config,
@@ -1903,6 +1904,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             created_at: self.created_at,
             modified_at: self.modified_at,
             connector_webhook_details: self.connector_webhook_details,
+            webhook_token: self.webhook_token.map(Encryption::from),
             profile_id: Some(self.profile_id),
             applepay_verified_domains: self.applepay_verified_domains,
             pm_auth_config: self.pm_auth_config,
@@ -1934,6 +1936,7 @@ impl Conversion for domain::MerchantConnectorAccount {
                         connector_account_details: other.connector_account_details,
                         additional_merchant_data: other.additional_merchant_data,
                         connector_wallets_details: other.connector_wallets_details,
+                        webhook_token: other.webhook_token,
                         apple_pay_certificates_encrypted: other.apple_pay_certificates_encrypted,
                     },
                 ),
@@ -1952,6 +1955,20 @@ impl Conversion for domain::MerchantConnectorAccount {
                 .change_context(ValidationError::InvalidValue {
                     message: "Failed while decrypting connector account details".to_string(),
                 })?;
+        let decrypted_webhook_token = decrypted_data
+            .webhook_token
+            .map(|token| {
+                let token_value = token
+                    .peek()
+                    .as_str()
+                    .and_then(|token| uuid::Uuid::parse_str(token).ok())
+                    .ok_or(ValidationError::InvalidValue {
+                        message: "Merchant connector account webhook token is not a valid UUID"
+                            .to_string(),
+                    })?;
+                Ok::<_, ValidationError>(token.map(|_| Secret::new(token_value)))
+            })
+            .transpose()?;
 
         Ok(Self {
             merchant_id: other.merchant_id,
@@ -1972,6 +1989,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             created_at: other.created_at,
             modified_at: other.modified_at,
             connector_webhook_details: other.connector_webhook_details,
+            webhook_token: decrypted_webhook_token,
             profile_id: other
                 .profile_id
                 .ok_or(ValidationError::MissingRequiredField {
@@ -2011,6 +2029,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             created_at: now,
             modified_at: now,
             connector_webhook_details: self.connector_webhook_details,
+            webhook_token: self.webhook_token.map(Encryption::from),
             profile_id: Some(self.profile_id),
             applepay_verified_domains: self.applepay_verified_domains,
             pm_auth_config: self.pm_auth_config,
@@ -2091,7 +2110,6 @@ impl Conversion for domain::MerchantConnectorAccount {
                 .change_context(ValidationError::InvalidValue {
                     message: "Failed while decrypting connector account details".to_string(),
                 })?;
-
         Ok(Self {
             id: other.id,
             merchant_id: other.merchant_id,

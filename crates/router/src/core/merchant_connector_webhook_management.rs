@@ -24,6 +24,8 @@ use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
 use storage_impl::behaviour::ForeignInto;
 use transformers as configure_connector_webhook_flow;
 
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 use crate::{
     consts,
     core::{
@@ -272,12 +274,10 @@ pub async fn register_connector_webhook(
                 "Initiating connector webhook registration"
             );
 
-            let merchant_connector_id = mca.merchant_connector_id.get_string_repr();
-            let webhook_url = helpers::create_webhook_url(
-                webhook_base_url,
-                &mca.merchant_id,
-                merchant_connector_id,
-            );
+            let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
+            let webhook_url = mca
+                .get_webhook_url(webhook_base_url, webhook_token_mode)
+                .ok_or(errors::ApiErrorResponse::InternalServerError)?;
             let scoped_request = ConnectorWebhookRegisterRequest {
                 scope: identifier.clone(),
                 base_url: base_url

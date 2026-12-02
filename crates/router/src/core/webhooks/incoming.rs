@@ -83,6 +83,7 @@ pub async fn incoming_webhooks_wrapper(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
 ) -> RouterResponse<serde_json::Value> {
     let (webhook_response, webhooks_response_tracker, serialized_req) =
         Box::pin(incoming_webhooks_core(
@@ -93,6 +94,7 @@ pub async fn incoming_webhooks_wrapper(
             connector_name_or_mca_id,
             body.clone(),
             is_relay_webhook,
+            merchant_connector_account,
         ))
         .await?;
 
@@ -182,13 +184,18 @@ async fn incoming_webhooks_core(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
 ) -> errors::RouterResult<(
     WebhookResponse<serde_json::Value>,
     WebhookResponseTracker,
     common_utils::pii::SecretSerdeValue,
 )> {
-    let merchant_connector_account =
-        validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?;
+    let merchant_connector_account = match merchant_connector_account {
+        Some(account) => Some(account),
+        None => {
+            validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?
+        }
+    };
 
     // Initial setup and metrics
     metrics::WEBHOOK_INCOMING_COUNT.add(
