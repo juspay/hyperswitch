@@ -688,6 +688,7 @@ async fn get_retry_time_for_error_code(
     prev_attempt_error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
+    decision_inputs: RetryDecisionInputs,
 ) -> Option<time::PrimitiveDateTime> {
     let Some(error_code) = prev_attempt_error_code else {
         crate::routes::metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
@@ -708,6 +709,7 @@ async fn get_retry_time_for_error_code(
         remaining_grace_days,
         remaining_budget,
         RetryModelVariant::from(algorithm),
+        Some(decision_inputs),
     )
     .await
     .map(common_utils::date_time::convert_to_pdt)
@@ -841,7 +843,8 @@ async fn get_ab_routed_retry_time(
     prev_attempt_id: &id_type::GlobalAttemptId,
     remaining_grace_days: u32,
     remaining_budget: u32,
-    // Needed only to assign an implementation to an invoice that arrives without one
+    // Needed only to assign an implementation to an invoice that arrives without one, and to read
+    // the failed attempt when the card holds no failure
     merchant_context: pcr_storage_types::RecoveryMerchantContext<'_>,
     ab_dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
 ) -> (
@@ -862,12 +865,33 @@ async fn get_ab_routed_retry_time(
     )
     .await;
 
+    let delta_mix = if RetryModelVariant::from(algorithm).selection == DaySelection::PerTick {
+        resolve_delta_mix_inputs(
+            state,
+            ab_dimensions,
+            prev_attempt_error_code,
+            &RetryDecisionTargetingKey::new(assignment_level, &payment_intent.id, prev_attempt_id),
+        )
+        .await
+    } else {
+        None
+    };
+    let last_failure_at = if delta_mix.is_some() {
+        get_card_last_failure_at(state, payment_intent, prev_attempt_id, merchant_context).await
+    } else {
+        None
+    };
+
     let schedule_time = get_retry_time_for_error_code(
         state,
         algorithm,
         prev_attempt_error_code,
         remaining_grace_days,
         remaining_budget,
+        RetryDecisionInputs {
+            last_failure_at,
+            delta_mix,
+        },
     )
     .await;
 
@@ -882,6 +906,132 @@ async fn get_ab_routed_retry_time(
     );
 
     (schedule_time, algorithm)
+}
+
+/// When the invoice's card last failed, from the card's record. A card that holds no failure, last
+/// written before failures were stored on cards, takes the time of the failed attempt this
+/// decision is for.
+#[cfg(feature = "v2")]
+async fn get_card_last_failure_at(
+    state: &SessionState,
+    payment_intent: &PaymentIntent,
+    prev_attempt_id: &id_type::GlobalAttemptId,
+    merchant_context: pcr_storage_types::RecoveryMerchantContext<'_>,
+) -> Option<time::PrimitiveDateTime> {
+    let card_last_failure_at =
+        match payment_intent.extract_connector_customer_id_from_payment_intent() {
+            Ok(connector_customer_id) => RedisTokenManager::get_previous_attempt_details(
+                state,
+                &connector_customer_id,
+                get_invoice_payment_processor_token(payment_intent).as_deref(),
+            )
+            .await
+            .map(|failure| failure.attempted_at),
+            Err(error) => {
+                logger::warn!(
+                    ?error,
+                    "the invoice has no connector customer, so its card's record cannot be read"
+                );
+                None
+            }
+        };
+
+    match card_last_failure_at {
+        Some(last_failure_at) => Some(last_failure_at),
+        None => state
+            .store
+            .find_payment_attempt_by_id(
+                &hyperswitch_domain_models::platform::ProcessorKeyStore::from_untagged(
+                    merchant_context.key_store.clone(),
+                ),
+                prev_attempt_id,
+                hyperswitch_domain_models::platform::ProcessorStorageScheme::postgres_only()
+                    .retag(merchant_context.merchant_account.storage_scheme),
+            )
+            .await
+            .inspect_err(|error| {
+                logger::warn!(
+                    ?error,
+                    prev_attempt_id = %prev_attempt_id.get_string_repr(),
+                    "the card holds no failure and the failed attempt cannot be read, so the \
+                     card's last failure is unknown"
+                );
+            })
+            .ok()
+            .map(|attempt| attempt.created_at),
+    }
+}
+
+/// The error code's delta algorithm and weights, or `None` when the delta does not run: it is not
+/// enabled for the error code, or its weight is 0. Weights that are not usable fall back to
+/// `ScoreWeights::default()`, the calendar alone.
+#[cfg(feature = "v2")]
+async fn resolve_delta_mix_inputs(
+    state: &SessionState,
+    profile_dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    error_code: Option<common_enums::StandardisedCode>,
+    targeting_key: &RetryDecisionTargetingKey,
+) -> Option<DeltaMixInputs> {
+    let dimensions = crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode::new(
+        profile_dimensions.clone(),
+        error_code,
+    );
+    if !dimensions
+        .get_revenue_recovery_delta_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            Some(targeting_key),
+        )
+        .await
+    {
+        return None;
+    }
+
+    let algorithm = dimensions
+        .get_revenue_recovery_delta_algorithm(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            Some(targeting_key),
+        )
+        .await;
+
+    let weights = dimensions
+        .get_revenue_recovery_score_weights(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            Some(targeting_key),
+        )
+        .await
+        .usable()
+        .unwrap_or_else(|| {
+            logger::warn!(
+                ?error_code,
+                "delta mix: the weights set for this error code are not usable, so the default \
+                 weights apply"
+            );
+            ScoreWeights::default()
+        });
+    if weights.delta <= 0.0 {
+        logger::warn!(
+            ?error_code,
+            ?algorithm,
+            "delta mix: a delta algorithm is chosen for this error code but its weight is 0, so \
+             the calendar runs alone"
+        );
+        return None;
+    }
+
+    logger::info!(
+        ?error_code,
+        ?algorithm,
+        ?weights,
+        "delta mix: resolved the algorithm and the weights"
+    );
+    Some(DeltaMixInputs {
+        algorithm,
+        weights,
+        min_retries: state.conf.revenue_recovery.delta_min_retries.0,
+    })
 }
 
 /// When a retry runs, as the algorithm decides it. Which card it is made with is decided apart
@@ -919,7 +1069,8 @@ pub(crate) struct RetryTimingParams<'a> {
     pub remaining_budget: u32,
     // Needed only to resolve the A/B gate
     pub provider_merchant_id: hyperswitch_domain_models::platform::ProviderMerchantId,
-    // Needed only to assign an implementation to an invoice that arrives without one
+    // Needed only to assign an implementation to an invoice that arrives without one, and to read
+    // the failed attempt when the card holds no failure
     pub merchant_context: pcr_storage_types::RecoveryMerchantContext<'a>,
 }
 
@@ -1023,15 +1174,43 @@ pub(crate) async fn get_retry_timing(
                 } else {
                     let time = match prev_attempt_error_code {
                         // Not enrolled in A/B routing, so this runs the baseline pairing.
-                        Some(error_code) => compute_model_retry_time(
-                            state,
-                            error_code,
-                            remaining_grace_days,
-                            remaining_budget,
-                            RetryModelVariant::default(),
-                        )
-                        .await
-                        .map(common_utils::date_time::convert_to_pdt),
+                        Some(error_code) => {
+                            let delta_mix = resolve_delta_mix_inputs(
+                                state,
+                                &ab_dimensions,
+                                Some(error_code),
+                                &RetryDecisionTargetingKey::new(
+                                    assignment_level,
+                                    &payment_intent.id,
+                                    prev_attempt_id,
+                                ),
+                            )
+                            .await;
+                            let last_failure_at = if delta_mix.is_some() {
+                                get_card_last_failure_at(
+                                    state,
+                                    payment_intent,
+                                    prev_attempt_id,
+                                    merchant_context,
+                                )
+                                .await
+                            } else {
+                                None
+                            };
+                            compute_model_retry_time(
+                                state,
+                                error_code,
+                                remaining_grace_days,
+                                remaining_budget,
+                                RetryModelVariant::default(),
+                                Some(RetryDecisionInputs {
+                                    last_failure_at,
+                                    delta_mix,
+                                }),
+                            )
+                            .await
+                            .map(common_utils::date_time::convert_to_pdt)
+                        }
                         // Counted here as well as on the A/B branch: the condition is the same,
                         // and with A/B off this is the branch every invoice takes, so counting it
                         // only there would read zero exactly when it matters.
@@ -1217,7 +1396,8 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
     provider_merchant_id: hyperswitch_domain_models::platform::ProviderMerchantId,
     remaining_grace_days: u32,
     remaining_budget: u32,
-    // Needed only to assign an implementation to an invoice that arrives without one
+    // Needed only to assign an implementation to an invoice that arrives without one, and to read
+    // the failed attempt when the card holds no failure
     revenue_recovery_payment_data: &pcr_storage_types::RevenueRecoveryPaymentData,
 ) -> CustomResult<
     (
@@ -2105,6 +2285,8 @@ enum DayAxis {
     Dow,
     Dom,
     Tie,
+    /// The delta's share was mixed into this day's weight.
+    Mixed,
 }
 
 #[cfg(feature = "v2")]
@@ -2114,8 +2296,104 @@ impl DayAxis {
             Self::Dow => "dow",
             Self::Dom => "dom",
             Self::Tie => "tie",
+            Self::Mixed => "mixed",
         }
     }
+}
+
+/// The calendar's and the delta's weights for an error code, read from
+/// `revenue_recovery.score_weights`.
+#[cfg(feature = "v2")]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScoreWeights {
+    pub calendar: f64,
+    pub delta: f64,
+}
+
+#[cfg(feature = "v2")]
+impl ScoreWeights {
+    /// The weights, or `None` when they are not usable: both finite and non-negative, and not both
+    /// zero.
+    fn usable(self) -> Option<Self> {
+        let usable = [self.calendar, self.delta]
+            .iter()
+            .all(|weight| weight.is_finite() && *weight >= 0.0)
+            && self.calendar + self.delta > 0.0;
+        usable.then_some(self)
+    }
+}
+
+/// The calendar alone, used when an error code sets no usable weights.
+#[cfg(feature = "v2")]
+impl Default for ScoreWeights {
+    fn default() -> Self {
+        Self {
+            calendar: 1.0,
+            delta: 0.0,
+        }
+    }
+}
+
+/// What a retry decision's delta configs are bucketed on: the invoice for a decision at the invoice
+/// level, the failed attempt for one at the attempt level, so an experiment on them splits traffic
+/// the way the decision's A/B arm is split.
+#[cfg(feature = "v2")]
+#[derive(Clone, Debug)]
+pub enum RetryDecisionTargetingKey {
+    Invoice(id_type::GlobalPaymentId),
+    Attempt(id_type::GlobalAttemptId),
+}
+
+#[cfg(feature = "v2")]
+impl RetryDecisionTargetingKey {
+    /// The key of a retry decision on `payment_id`'s failed attempt `prev_attempt_id`, at
+    /// `assignment_level`.
+    pub fn new(
+        assignment_level: common_enums::RevenueRecoveryAlgorithmAssignmentLevel,
+        payment_id: &id_type::GlobalPaymentId,
+        prev_attempt_id: &id_type::GlobalAttemptId,
+    ) -> Self {
+        match assignment_level {
+            common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice => {
+                Self::Invoice(payment_id.clone())
+            }
+            common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Attempt => {
+                Self::Attempt(prev_attempt_id.clone())
+            }
+        }
+    }
+}
+
+#[cfg(feature = "v2")]
+impl id_type::TargetingKey for RetryDecisionTargetingKey {
+    fn targeting_key_value(&self) -> &str {
+        match self {
+            Self::Invoice(payment_id) => payment_id.get_string_repr(),
+            Self::Attempt(attempt_id) => attempt_id.get_string_repr(),
+        }
+    }
+}
+
+/// What a retry decision reads besides the cluster stats.
+#[cfg(feature = "v2")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RetryDecisionInputs {
+    /// When the invoice's card last failed. `None` leaves every day without a delta score.
+    pub last_failure_at: Option<time::PrimitiveDateTime>,
+    /// The delta mixed into the calendar under the per-tick walk, when the error code enables one.
+    pub delta_mix: Option<DeltaMixInputs>,
+}
+
+/// What mixing the time since the card's last failure into the calendar reads besides the
+/// cluster stats.
+#[cfg(feature = "v2")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeltaMixInputs {
+    pub algorithm: common_enums::RevenueRecoveryDeltaAlgorithm,
+    pub weights: ScoreWeights,
+    /// Fewest pooled retries a day needs for a delta score
+    pub min_retries: u64,
 }
 
 /// Why `pick_index` landed on the index it returned — so the caller can attribute the pick honestly
@@ -2318,6 +2596,77 @@ fn combine_day_weight(
         DayCombine::MaxAtScore => softmax(&maxed),
     };
     (weights, winners)
+}
+
+/// The delta's shares of the window under `inputs`' algorithm, or `None` when it gives none: the
+/// card's last failure is unknown, or fewer than two days are scored.
+#[cfg(feature = "v2")]
+fn delta_day_shares(
+    delta_hours: &[SlotCounter; SlotFamily::DELTA_HOURS_SLOT_COUNT],
+    inputs: &DeltaMixInputs,
+    last_failure_at: Option<time::PrimitiveDateTime>,
+    decision_date: time::Date,
+    grace_days: u32,
+) -> Option<Vec<f64>> {
+    let last_failure_at = last_failure_at?;
+    match inputs.algorithm {
+        common_enums::RevenueRecoveryDeltaAlgorithm::DailyPooled => {
+            let scores: Vec<Option<f64>> = delta_day_scores(
+                delta_hours,
+                last_failure_at,
+                decision_date,
+                grace_days,
+                inputs.min_retries,
+                u32::MAX,
+            )
+            .iter()
+            .map(|day| day.score)
+            .collect();
+            delta_shares(&scores)
+        }
+    }
+}
+
+/// The delta's shares of the window from its day scores: their softmax, with an unscored day at 0.
+/// `None` when it scored fewer than two days, since a lone scored day has no other day to rank
+/// against and scores 0 as well.
+#[cfg(feature = "v2")]
+fn delta_shares(scores: &[Option<f64>]) -> Option<Vec<f64>> {
+    (scores.iter().flatten().count() >= 2).then(|| {
+        softmax(
+            &scores
+                .iter()
+                .map(|score| score.unwrap_or(0.0))
+                .collect::<Vec<_>>(),
+        )
+    })
+}
+
+/// The per-day weighted average of the calendar's and the delta's shares of the window.
+#[cfg(feature = "v2")]
+fn mix_calendar_and_delta(calendar: &[f64], delta: &[f64], weights: ScoreWeights) -> Vec<f64> {
+    let total = weights.calendar + weights.delta;
+    if total <= 0.0 {
+        return calendar.to_vec();
+    }
+    calendar
+        .iter()
+        .zip(delta)
+        .map(|(calendar_share, delta_share)| {
+            (weights.calendar * calendar_share + weights.delta * delta_share) / total
+        })
+        .collect()
+}
+
+/// `weights` scaled to sum to 1, or unchanged when they sum to 0.
+#[cfg(feature = "v2")]
+fn normalise(weights: &[f64]) -> Vec<f64> {
+    let total: f64 = weights.iter().sum();
+    if total > 0.0 {
+        weights.iter().map(|weight| weight / total).collect()
+    } else {
+        weights.to_vec()
+    }
 }
 
 /// Per-day values → inclusion probabilities. Exact optimum of
@@ -2653,6 +3002,8 @@ fn hours_until(from: time::PrimitiveDateTime, to: time::PrimitiveDateTime) -> i6
 ///                `grace_days - 1` future days, capped at 31.
 /// * `default_hour` fallback hour-of-day (UTC) used when the cluster has no usable hour history
 ///                (from `revenue_recovery.default_retry_hour_utc` config).
+/// * `decision_inputs` the card's last failure time and the error code's delta algorithm and
+///                weights, mixed in only under the per-tick walk
 ///
 /// The window starts on the **NEXT day** (failure day + 1), never on the failure day itself — the
 /// charge just failed today, so a same-day retry is low value. That is also what keeps the result
@@ -2666,6 +3017,7 @@ fn hours_until(from: time::PrimitiveDateTime, to: time::PrimitiveDateTime) -> i6
 /// result as it stands, rather than bounding it by the cascading ladder.
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
+#[allow(clippy::too_many_arguments)]
 pub fn compute_predicted_retry_time(
     stats: &StatsDocument,
     budget: u32,
@@ -2674,6 +3026,7 @@ pub fn compute_predicted_retry_time(
     variant: RetryModelVariant,
     exploration_floor: f64,
     tie_tolerance: f64,
+    decision_inputs: Option<&RetryDecisionInputs>,
 ) -> Option<time::OffsetDateTime> {
     // `grace_days` COUNTS the failure day (today), which we never retry on — so the retriable window
     // is the `grace_days - 1` future days [failure_day + 1 .. failure_day + grace_days - 1]. When that
@@ -2728,11 +3081,33 @@ pub fn compute_predicted_retry_time(
         tie_tolerance = tie_tolerance,
         combine = ?variant.combine,
         selection = ?variant.selection,
+        decision_inputs = ?decision_inputs,
         "retry model: decision start"
     );
 
-    let (day_weights, winners) =
+    let (calendar_weights, calendar_winners) =
         combine_day_weight(&dates, &dow_scores, &dom_scores, variant.combine);
+    let last_failure_at = decision_inputs.and_then(|inputs| inputs.last_failure_at);
+    let delta = decision_inputs
+        .and_then(|inputs| inputs.delta_mix)
+        .filter(|_| variant.selection == DaySelection::PerTick)
+        .and_then(|delta_mix| {
+            delta_day_shares(
+                &stats.delta_hours,
+                &delta_mix,
+                last_failure_at,
+                now.date(),
+                grace_days,
+            )
+            .map(|shares| (delta_mix.weights, shares))
+        });
+    let (day_weights, winners) = match delta {
+        Some((weights, delta)) => (
+            mix_calendar_and_delta(&normalise(&calendar_weights), &delta, weights),
+            vec![DayAxis::Mixed; dates.len()],
+        ),
+        None => (calendar_weights, calendar_winners),
+    };
 
     // Per-candidate-day scores: the day-of-week and day-of-month signals plus the combined weight the
     // pick is about to run on. Zipped (not indexed) over the parallel vectors.
@@ -2816,6 +3191,7 @@ pub async fn compute_model_retry_time(
     remaining_grace_days: u32,
     remaining_budget: u32,
     variant: RetryModelVariant,
+    decision_inputs: Option<RetryDecisionInputs>,
 ) -> Option<time::OffsetDateTime> {
     // The store builds the cluster key and parses the stored document internally. A missing cluster
     // and a failed lookup both decline, but they are different problems, so they are logged apart —
@@ -2865,6 +3241,7 @@ pub async fn compute_model_retry_time(
         variant,
         state.conf.revenue_recovery.exploration_floor.resolve(),
         state.conf.revenue_recovery.tie_tolerance.resolve(),
+        decision_inputs.as_ref(),
     );
 
     // Every reason the model itself declines (empty grace window, spent budget, a sampler that
@@ -3127,6 +3504,7 @@ mod retry_model_tests {
                         variant,
                         EXPLORATION_FLOOR,
                         TIE_TOLERANCE,
+                        None,
                     )
                     .expect("grace > 1 => Some");
                     let last = (before + time::Duration::days(i64::from(grace) + 1)).date();
@@ -3155,6 +3533,7 @@ mod retry_model_tests {
                 variant,
                 EXPLORATION_FLOOR,
                 TIE_TOLERANCE,
+                None,
             )
             .expect("grace 2 => Some");
             assert!(
@@ -3178,7 +3557,8 @@ mod retry_model_tests {
                 DEFAULT_RETRY_HOUR,
                 variant,
                 EXPLORATION_FLOOR,
-                TIE_TOLERANCE
+                TIE_TOLERANCE,
+                None
             )
             .is_none());
             assert!(compute_predicted_retry_time(
@@ -3188,7 +3568,8 @@ mod retry_model_tests {
                 DEFAULT_RETRY_HOUR,
                 variant,
                 EXPLORATION_FLOOR,
-                TIE_TOLERANCE
+                TIE_TOLERANCE,
+                None
             )
             .is_none());
         }
@@ -3206,7 +3587,8 @@ mod retry_model_tests {
                 DEFAULT_RETRY_HOUR,
                 variant,
                 EXPLORATION_FLOOR,
-                TIE_TOLERANCE
+                TIE_TOLERANCE,
+                None
             )
             .is_none());
             assert!(compute_predicted_retry_time(
@@ -3217,6 +3599,7 @@ mod retry_model_tests {
                 variant,
                 EXPLORATION_FLOOR,
                 TIE_TOLERANCE,
+                None,
             )
             .is_none());
         }
@@ -3268,6 +3651,7 @@ mod retry_model_tests {
                 RetryModelVariant::default(),
                 EXPLORATION_FLOOR,
                 TIE_TOLERANCE,
+                None,
             )
             .expect("grace > 1 => Some");
             assert!(dt.date() > before.date() && dt.hour() < 24);
@@ -3293,6 +3677,7 @@ mod retry_model_tests {
             RetryModelVariant::default(),
             EXPLORATION_FLOOR,
             TIE_TOLERANCE,
+            None,
         )
         .expect("grace > 1 => Some");
         let last = (before + time::Duration::days(i64::from(MAX_GRACE_DAYS) + 1)).date();
@@ -3427,6 +3812,90 @@ mod retry_model_tests {
                 ladder: pcr::schedule::StaticLadderRole::Standby,
             }
         );
+    }
+
+    #[test]
+    fn delta_algorithms_and_score_weights_are_read_and_unusable_weights_rejected() {
+        use common_enums::RevenueRecoveryDeltaAlgorithm as Delta;
+        assert_eq!(Delta::DailyPooled.to_string(), "daily_pooled");
+        assert_eq!(
+            "daily_pooled".parse::<Delta>().ok(),
+            Some(Delta::DailyPooled)
+        );
+        assert!("off".parse::<Delta>().is_err());
+
+        let read = |configured: serde_json::Value| {
+            serde_json::from_value::<ScoreWeights>(configured)
+                .ok()
+                .and_then(ScoreWeights::usable)
+        };
+        assert_eq!(
+            read(serde_json::json!({"calendar": 0.7, "delta": 0.3})),
+            Some(ScoreWeights {
+                calendar: 0.7,
+                delta: 0.3,
+            })
+        );
+        for configured in [
+            serde_json::json!({"calendar": 1}),
+            serde_json::json!({"calendar": -0.1, "delta": 1.1}),
+            serde_json::json!({"calendar": 0, "delta": 0}),
+        ] {
+            assert_eq!(read(configured.clone()), None, "{configured}");
+        }
+    }
+
+    #[test]
+    fn delta_configs_are_bucketed_like_the_decisions_arm() {
+        let payment_id = id_type::GlobalPaymentId::try_from(std::borrow::Cow::from(
+            "0a_pay_01926c58bc6e77c09e809964e72af8c8",
+        ))
+        .expect("valid payment id");
+        let attempt_id = id_type::GlobalAttemptId::try_from(std::borrow::Cow::from(
+            "0a_att_01926c58bc6e77c09e809964e72af8c8",
+        ))
+        .expect("valid attempt id");
+        let key = |level| {
+            id_type::TargetingKey::targeting_key_value(&RetryDecisionTargetingKey::new(
+                level,
+                &payment_id,
+                &attempt_id,
+            ))
+            .to_string()
+        };
+
+        assert_eq!(
+            key(common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice),
+            payment_id.get_string_repr()
+        );
+        assert_eq!(
+            key(common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Attempt),
+            attempt_id.get_string_repr()
+        );
+    }
+
+    #[test]
+    fn calendar_and_delta_shares_are_averaged_by_weight() {
+        let delta =
+            delta_shares(&[Some(0.0), Some(1.0), Some(3.0), None, None]).unwrap_or_default();
+        let expected_delta = softmax(&[0.0, 1.0, 3.0, 0.0, 0.0]);
+        let mixed = mix_calendar_and_delta(
+            &[0.2; 5],
+            &delta,
+            ScoreWeights {
+                calendar: 0.6,
+                delta: 0.2,
+            },
+        );
+
+        assert_eq!(mixed.len(), 5);
+        for ((day, weight), delta_share) in mixed.iter().enumerate().zip(&expected_delta) {
+            assert!(
+                approx(*weight, 0.75 * 0.2 + 0.25 * delta_share, 1e-12),
+                "day {day}"
+            );
+        }
+        assert_eq!(delta_shares(&[Some(2.0), None, None]), None);
     }
 
     #[test]

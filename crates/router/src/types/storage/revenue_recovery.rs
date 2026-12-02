@@ -191,6 +191,10 @@ pub struct RevenueRecoverySettings {
     /// equally. `ROUTER__REVENUE_RECOVERY__TIE_TOLERANCE`. See [`TieTolerance`] before raising it.
     #[serde(default)]
     pub tie_tolerance: TieTolerance,
+    /// Fewest pooled retries a day needs for a delta score.
+    /// `ROUTER__REVENUE_RECOVERY__DELTA_MIN_RETRIES`.
+    #[serde(default)]
+    pub delta_min_retries: DeltaMinRetries,
 }
 
 /// Redis distributed-lock settings for revenue-recovery retry-stats recording
@@ -311,6 +315,16 @@ impl TieTolerance {
             "revenue_recovery.tie_tolerance is negative or not finite; using the default"
         );
         fallback
+    }
+}
+
+/// Fewest pooled retries a day needs for a delta score; 100 when not configured.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct DeltaMinRetries(pub u64);
+
+impl Default for DeltaMinRetries {
+    fn default() -> Self {
+        Self(100)
     }
 }
 
