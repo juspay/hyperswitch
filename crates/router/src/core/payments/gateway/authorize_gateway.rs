@@ -163,26 +163,12 @@ where
                         .attach_printable("Failed to deserialize UCS response")?;
 
                     let router_data_response = match ucs_data.router_data_response {
-                        Ok((mut response, status)) => {
-                            if let types::PaymentsResponseData::TransactionResponse {
-                                connector_response_reference_id,
-                                ..
-                            } = &mut response
-                            {
-                                if connector_response_reference_id.is_none() {
-                                    connector_response_reference_id
-                                        .clone_from(&router_data.request.order_id);
-                                }
-                            }
+                        Ok((response, status)) => {
                             router_data.status = status;
                             Ok(response)
                         }
-                        Err(mut err) => {
+                        Err(err) => {
                             logger::debug!("Error in UCS router data response");
-                            if err.connector_response_reference_id.is_none() {
-                                err.connector_response_reference_id
-                                    .clone_from(&router_data.request.order_id);
-                            }
                             if let Some(attempt_status) = err.attempt_status {
                                 router_data.status = attempt_status;
                             }
