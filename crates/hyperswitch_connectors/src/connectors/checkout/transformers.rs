@@ -1,3 +1,4 @@
+use api_models::sender::SenderDetails;
 use common_enums::{
     enums::{self, AttemptStatus, PaymentChannel},
     CountryAlpha2,
@@ -42,8 +43,9 @@ use crate::{
     },
     unimplemented_payment_method,
     utils::{
-        self, CardData, PaymentsAuthorizeRequestData, PaymentsCaptureRequestData,
-        PaymentsSyncRequestData, RouterData as OtherRouterData, WalletData as OtherWalletData,
+        self, CardData, IndividualSenderDetailsData, PaymentsAuthorizeRequestData,
+        PaymentsCaptureRequestData, PaymentsSyncRequestData, RouterData as OtherRouterData,
+        SenderAddressDetailsData, SenderDetailsData, WalletData as OtherWalletData,
     },
 };
 
@@ -123,6 +125,7 @@ impl TryFrom<&TokenizationRouterData> for TokenRequest {
                 | WalletData::AmazonPayRedirect(_)
                 | WalletData::Paysera(_)
                 | WalletData::Skrill(_)
+                | WalletData::Neteller(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::MomoRedirect(_)
                 | WalletData::KakaoPayRedirect(_)
@@ -141,6 +144,7 @@ impl TryFrom<&TokenizationRouterData> for TokenRequest {
                 | WalletData::SamsungPay(_)
                 | WalletData::TwintRedirect {}
                 | WalletData::VippsRedirect {}
+                | WalletData::WeroRedirect {}
                 | WalletData::TouchNGoRedirect(_)
                 | WalletData::WeChatPayRedirect(_)
                 | WalletData::CashappQr(_)
@@ -234,6 +238,7 @@ pub struct CardSource {
     pub cvv: Option<Secret<String>>,
     pub billing_address: Option<CheckoutAddress>,
     pub account_holder: Option<CheckoutAccountHolderDetails>,
+    pub stored: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -274,6 +279,7 @@ pub struct DecryptedWalletToken {
     expiry_month: Secret<String>,
     expiry_year: Secret<String>,
     pub billing_address: Option<CheckoutAddress>,
+    stored: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -338,6 +344,37 @@ pub enum CheckoutPaymentType {
     Recurring,
 }
 
+impl From<Option<MitCategory>> for CheckoutPaymentType {
+    fn from(mit_category: Option<MitCategory>) -> Self {
+        match mit_category {
+            Some(MitCategory::Installment) => Self::Installment,
+            Some(MitCategory::Recurring | MitCategory::Subscription) => Self::Recurring,
+            Some(MitCategory::Unscheduled | MitCategory::Resubmission) | None => Self::Unscheduled,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct CheckoutConnectorMetadataObject {
+    pub connector_client_id: Option<Secret<String>>,
+}
+
+impl TryFrom<&Option<common_utils::pii::SecretSerdeValue>> for CheckoutConnectorMetadataObject {
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        meta_data: &Option<common_utils::pii::SecretSerdeValue>,
+    ) -> Result<Self, Self::Error> {
+        match meta_data {
+            Some(metadata) => utils::to_connector_meta_from_secret::<Self>(Some(metadata.clone()))
+                .change_context(errors::ConnectorError::InvalidConnectorConfig {
+                    config: "metadata",
+                }),
+            None => Ok(Self::default()),
+        }
+    }
+}
+
 pub struct CheckoutAuthType {
     pub(super) api_key: Secret<String>,
     pub(super) processing_channel_id: Secret<String>,
@@ -346,8 +383,8 @@ pub struct CheckoutAuthType {
 
 #[derive(Debug, Serialize)]
 pub struct ReturnUrl {
-    pub success_url: Option<String>,
-    pub failure_url: Option<String>,
+    pub success_url: Option<Secret<String>>,
+    pub failure_url: Option<Secret<String>>,
 }
 
 #[skip_serializing_none]
@@ -411,20 +448,19 @@ pub struct CheckoutBillingDescriptor {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CheckoutSenderType {
-    Individual,
-}
-
-#[skip_serializing_none]
-#[derive(Debug, Serialize)]
-pub struct CheckoutSender {
-    #[serde(rename = "type")]
-    pub sender_type: CheckoutSenderType,
-    pub first_name: Secret<String>,
-    pub last_name: Secret<String>,
-    pub address: CheckoutAddress,
-    pub date_of_birth: Secret<time::Date>,
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum CheckoutSender {
+    Individual {
+        first_name: Secret<String>,
+        last_name: Secret<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        date_of_birth: Option<Secret<time::Date>>,
+        address: CheckoutAddress,
+    },
+    Corporate {
+        company_name: Secret<String>,
+        address: CheckoutAddress,
+    },
 }
 
 #[skip_serializing_none]
@@ -450,7 +486,7 @@ fn get_checkout_recipient_account_number(
     let unsupported = |identifier: &str| {
         error_stack::report!(errors::ConnectorError::NotSupported {
             message: format!("{identifier} as a recipient account identifier"),
-            connector: "checkout",
+            connector: "checkout".into(),
         })
     };
 
@@ -474,9 +510,22 @@ fn get_checkout_recipient_account_number(
         },
         RecipientAccount::Card { card_number } => Ok(Secret::new(card_number.get_card_no())),
         RecipientAccount::Phone { phone_number } => Ok(phone_number.clone()),
-        RecipientAccount::Wallet { .. } => Err(unsupported("wallet_id")),
+        RecipientAccount::Wallet { wallet_id } => Ok(wallet_id.clone()),
         RecipientAccount::Email { .. } => Err(unsupported("email")),
         RecipientAccount::SocialNetwork { .. } => Err(unsupported("social_network_id")),
+    }
+}
+
+fn get_checkout_aft_state(
+    state: Option<Secret<String>>,
+    country: CountryAlpha2,
+    field_name: &'static str,
+) -> Result<Option<Secret<String>>, error_stack::Report<errors::ConnectorError>> {
+    match country {
+        CountryAlpha2::US | CountryAlpha2::CA => Ok(Some(
+            state.ok_or_else(utils::missing_field_err(field_name))?,
+        )),
+        _ => Ok(state),
     }
 }
 
@@ -496,6 +545,10 @@ fn build_checkout_recipient(
         .as_ref()
         .ok_or_else(utils::missing_field_err("recipient_details.account"))
         .and_then(get_checkout_recipient_account_number)?;
+
+    let country = address.country.ok_or_else(utils::missing_field_err(
+        "recipient_details.address.country",
+    ))?;
 
     Ok(CheckoutRecipient {
         first_name: address
@@ -525,42 +578,75 @@ fn build_checkout_recipient(
                     .clone()
                     .ok_or_else(utils::missing_field_err("recipient_details.address.city"))?,
             ),
-            state: Some(
-                address
-                    .state
-                    .clone()
-                    .ok_or_else(utils::missing_field_err("recipient_details.address.state"))?,
-            ),
+            state: get_checkout_aft_state(
+                address.state.clone(),
+                country,
+                "recipient_details.address.state",
+            )?,
             zip: Some(
                 address
                     .zip
                     .clone()
                     .ok_or_else(utils::missing_field_err("recipient_details.address.zip"))?,
             ),
-            country: Some(address.country.ok_or_else(utils::missing_field_err(
-                "recipient_details.address.country",
-            ))?),
+            country: Some(country),
         },
+    })
+}
+
+fn build_checkout_sender_address(
+    address: &api_models::payments::AddressDetails,
+) -> Result<CheckoutAddress, error_stack::Report<errors::ConnectorError>> {
+    let country = address.get_sender_country()?;
+
+    Ok(CheckoutAddress {
+        address_line1: Some(address.get_sender_line1()?),
+        address_line2: address.line2.clone(),
+        city: Some(address.get_sender_city()?),
+        state: get_checkout_aft_state(
+            address.state.clone(),
+            country,
+            "sender_details.address.state",
+        )?,
+        zip: Some(address.get_sender_zip()?),
+        country: Some(country),
     })
 }
 
 fn build_checkout_sender(
     router_data: &PaymentsAuthorizeRouterData,
 ) -> Result<CheckoutSender, error_stack::Report<errors::ConnectorError>> {
-    Ok(CheckoutSender {
-        sender_type: CheckoutSenderType::Individual,
-        first_name: router_data.get_billing_first_name()?,
-        last_name: router_data.get_billing_last_name()?,
-        date_of_birth: router_data.get_customer_date_of_birth()?,
-        address: CheckoutAddress {
-            address_line1: Some(router_data.get_billing_line1()?),
-            address_line2: router_data.get_optional_billing_line2(),
-            city: Some(router_data.get_billing_city()?),
-            state: Some(router_data.get_billing_state()?),
-            zip: Some(router_data.get_billing_zip()?),
-            country: Some(router_data.get_billing_country()?),
-        },
-    })
+    // The sender details are filled in from the billing address of the payment method in core,
+    // so any field missing here is missing from both.
+    let sender_details = router_data
+        .request
+        .sender_details
+        .as_ref()
+        .ok_or_else(utils::missing_field_err("sender_details"))?;
+
+    let address = build_checkout_sender_address(sender_details.get_sender_address()?)?;
+
+    match sender_details {
+        SenderDetails::Individual(individual) => Ok(CheckoutSender::Individual {
+            first_name: individual.get_sender_first_name()?,
+            last_name: individual.get_sender_last_name()?,
+            // For backward compatibility, fall back to the customer's date of birth, which was
+            // the only source of the sender's date of birth before sender details were added.
+            // The error names the sender field, since that is where the merchant should send it.
+            date_of_birth: Some(
+                individual
+                    .date_of_birth
+                    .clone()
+                    .or_else(|| router_data.get_optional_customer_date_of_birth())
+                    .ok_or_else(utils::missing_field_err("sender_details.date_of_birth"))?,
+            ),
+            address,
+        }),
+        SenderDetails::Corporate(corporate) => Ok(CheckoutSender::Corporate {
+            company_name: corporate.company_name.clone(),
+            address,
+        }),
+    }
 }
 
 #[skip_serializing_none]
@@ -631,6 +717,8 @@ pub struct CheckoutThreeDS {
     cryptogram: Option<Secret<String>>,
     xid: Option<String>,
     version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<enums::TransactionStatus>,
     challenge_indicator: CheckoutChallengeIndicator,
 }
 
@@ -751,12 +839,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
         ) {
             CheckoutPaymentType::Moto
         } else if item.router_data.request.is_mandate_payment() {
-            match item.router_data.request.mit_category {
-                Some(MitCategory::Installment) => CheckoutPaymentType::Installment,
-                Some(MitCategory::Recurring) => CheckoutPaymentType::Recurring,
-                Some(MitCategory::Unscheduled) | None => CheckoutPaymentType::Unscheduled,
-                _ => CheckoutPaymentType::Unscheduled,
-            }
+            CheckoutPaymentType::from(item.router_data.request.mit_category)
         } else {
             CheckoutPaymentType::Regular
         };
@@ -801,6 +884,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                         first_name,
                         last_name,
                     }),
+                    stored: Some(false),
                 });
                 Ok((
                     payment_source,
@@ -832,13 +916,13 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                             let expiry_month = google_pay_decrypted_data
                                 .get_expiry_month()
                                 .change_context(errors::ConnectorError::InvalidDataFormat {
-                                    field_name: "payment_method_data.card.card_exp_month",
+                                    field_name: "payment_method_data.card.card_exp_month".into(),
                                 })?;
 
                             let expiry_year = google_pay_decrypted_data
                                 .get_four_digit_expiry_year()
                                 .change_context(errors::ConnectorError::InvalidDataFormat {
-                                    field_name: "payment_method_data.card.card_exp_year",
+                                    field_name: "payment_method_data.card.card_exp_year".into(),
                                 })?;
 
                             match (
@@ -867,6 +951,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                                     cvv: None,
                                     billing_address: billing_details,
                                     account_holder: None,
+                                    stored: Some(false),
                                 }),
                             }
                         }
@@ -899,7 +984,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                         PaymentMethodToken::ApplePayDecrypt(decrypt_data) => {
                             let exp_month = decrypt_data.get_expiry_month().change_context(
                                 errors::ConnectorError::InvalidDataFormat {
-                                    field_name: "expiration_month",
+                                    field_name: "expiration_month".into(),
                                 },
                             )?;
                             let expiry_year_4_digit = decrypt_data.get_four_digit_expiry_year();
@@ -940,17 +1025,13 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                     source_id: item.router_data.request.connector_mandate_id(),
                     billing_address: billing_details,
                 });
-                let previous_id = Some(
-                    item.router_data
-                        .request
-                        .get_connector_mandate_request_reference_id()?,
-                );
-                let p_type = match item.router_data.request.mit_category {
-                    Some(MitCategory::Installment) => CheckoutPaymentType::Installment,
-                    Some(MitCategory::Recurring) => CheckoutPaymentType::Recurring,
-                    Some(MitCategory::Unscheduled) | None => CheckoutPaymentType::Unscheduled,
-                    _ => CheckoutPaymentType::Unscheduled,
-                };
+                let previous_id = item
+                    .router_data
+                    .request
+                    .get_connector_mandate_request_reference_id()
+                    .attach_printable("connector_mandate_request_reference_id not found")
+                    .ok();
+                let p_type = CheckoutPaymentType::from(item.router_data.request.mit_category);
                 Ok((mandate_source, previous_id, Some(true), p_type, None))
             }
             PaymentMethodData::CardDetailsForNetworkTransactionId(ccard) => {
@@ -966,6 +1047,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                         first_name,
                         last_name,
                     }),
+                    stored: Some(true),
                 });
 
                 let previous_id = Some(
@@ -976,12 +1058,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                         .attach_printable("Checkout unable to find NTID for MIT")?,
                 );
 
-                let p_type = match item.router_data.request.mit_category {
-                    Some(MitCategory::Installment) => CheckoutPaymentType::Installment,
-                    Some(MitCategory::Recurring) => CheckoutPaymentType::Recurring,
-                    Some(MitCategory::Unscheduled) | None => CheckoutPaymentType::Unscheduled,
-                    _ => CheckoutPaymentType::Unscheduled,
-                };
+                let p_type = CheckoutPaymentType::from(item.router_data.request.mit_category);
                 Ok((payment_source, previous_id, Some(true), p_type, None))
             }
             PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
@@ -995,18 +1072,13 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                         .attach_printable("Checkout unable to find NTID for MIT")?,
                 );
 
-                let p_type = match item.router_data.request.mit_category {
-                    Some(MitCategory::Installment) => CheckoutPaymentType::Installment,
-                    Some(MitCategory::Recurring) => CheckoutPaymentType::Recurring,
-                    Some(MitCategory::Unscheduled) | None => CheckoutPaymentType::Unscheduled,
-                    _ => CheckoutPaymentType::Unscheduled,
-                };
+                let p_type = CheckoutPaymentType::from(item.router_data.request.mit_category);
 
                 let token_type = match network_token_data.token_source {
                     Some(common_types::payments::TokenSource::ApplePay) => "applepay".to_string(),
                     Some(common_types::payments::TokenSource::GooglePay) => "googlepay".to_string(),
                     None => Err(errors::ConnectorError::MissingRequiredField {
-                        field_name: "token_source",
+                        field_name: "token_source".into(),
                     })?,
                 };
 
@@ -1020,6 +1092,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                     expiry_month: exp_month,
                     expiry_year: expiry_year_4_digit,
                     billing_address: billing_details,
+                    stored: Some(true),
                 });
 
                 Ok((
@@ -1092,12 +1165,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                         .attach_printable("Checkout unable to find NTID for MIT")?,
                 );
 
-                let p_type = match item.router_data.request.mit_category {
-                    Some(MitCategory::Installment) => CheckoutPaymentType::Installment,
-                    Some(MitCategory::Recurring) => CheckoutPaymentType::Recurring,
-                    Some(MitCategory::Unscheduled) | None => CheckoutPaymentType::Unscheduled,
-                    _ => CheckoutPaymentType::Unscheduled,
-                };
+                let p_type = CheckoutPaymentType::from(item.router_data.request.mit_category);
 
                 let payment_source = PaymentSource::NetworkToken(Box::new(NetworkTokenSource {
                     source_type: "network_token".to_string(),
@@ -1130,6 +1198,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                 cryptogram: Some(auth.cavv.clone()),
                 xid: auth.threeds_server_transaction_id.clone(),
                 version: auth.message_version.clone().map(|v| v.to_string()),
+                status: auth.transaction_status.clone(),
                 challenge_indicator: CheckoutChallengeIndicator::NoPreference,
             }
         } else {
@@ -1141,6 +1210,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                     cryptogram: None,
                     xid: None,
                     version: None,
+                    status: None,
                     challenge_indicator,
                 },
                 enums::AuthenticationType::NoThreeDs => CheckoutThreeDS {
@@ -1150,6 +1220,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                     cryptogram: None,
                     xid: None,
                     version: None,
+                    status: None,
                     challenge_indicator: CheckoutChallengeIndicator::NoPreference,
                 },
             }
@@ -1161,13 +1232,15 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
                 .request
                 .router_return_url
                 .as_ref()
-                .map(|return_url| format!("{return_url}?status=success")),
+                .map(|return_url| utils::append_url_query_param(return_url, "status", "success"))
+                .transpose()?,
             failure_url: item
                 .router_data
                 .request
                 .router_return_url
                 .as_ref()
-                .map(|return_url| format!("{return_url}?status=failure")),
+                .map(|return_url| utils::append_url_query_param(return_url, "status", "failure"))
+                .transpose()?,
         };
 
         let connector_auth = &item.router_data.connector_auth_type;
@@ -1510,6 +1583,66 @@ pub struct Source {
     avs_check: Option<String>,
     cvv_check: Option<String>,
     payment_account_reference: Option<String>,
+    /// The card's funding type
+    card_type: Option<CheckoutCardType>,
+    /// The card's category
+    card_category: Option<CheckoutCardCategory>,
+    /// The name of the card issuer
+    issuer: Option<String>,
+    /// The country of the card issuer
+    issuer_country: Option<CountryAlpha2>,
+    /// The card's product/subtype, e.g. "Visa Classic"
+    product_type: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CheckoutCardType {
+    Credit,
+    Debit,
+    Prepaid,
+    Charge,
+    #[serde(rename = "DEFERRED DEBIT")]
+    DeferredDebit,
+}
+
+impl From<CheckoutCardType> for common_enums::FundingSource {
+    fn from(card_type: CheckoutCardType) -> Self {
+        match card_type {
+            CheckoutCardType::Credit => Self::Credit,
+            CheckoutCardType::Debit => Self::Debit,
+            CheckoutCardType::Prepaid => Self::Prepaid,
+            CheckoutCardType::Charge => Self::ChargeCard,
+            CheckoutCardType::DeferredDebit => Self::DeferredDebit,
+        }
+    }
+}
+
+impl From<CheckoutCardType> for common_enums::CardType {
+    fn from(card_type: CheckoutCardType) -> Self {
+        match card_type {
+            CheckoutCardType::Credit => Self::Credit,
+            CheckoutCardType::Debit | CheckoutCardType::DeferredDebit => Self::Debit,
+            CheckoutCardType::Prepaid => Self::Prepaid,
+            CheckoutCardType::Charge => Self::ChargeCard,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CheckoutCardCategory {
+    Consumer,
+    Commercial,
+}
+
+impl From<CheckoutCardCategory> for common_enums::CardSegmentType {
+    fn from(card_category: CheckoutCardCategory) -> Self {
+        match card_category {
+            CheckoutCardCategory::Consumer => Self::Consumer,
+            CheckoutCardCategory::Commercial => Self::Commercial,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
@@ -1585,6 +1718,18 @@ impl TryFrom<PaymentsResponseRouterData<PaymentsResponse>> for PaymentsAuthorize
         ));
 
         if status == AttemptStatus::Failure {
+            let network_advice_code = item
+                .response
+                .processing
+                .as_ref()
+                .and_then(|processing| processing.partner_merchant_advice_code.as_ref())
+                .cloned();
+            let network_decline_code = item
+                .response
+                .processing
+                .as_ref()
+                .and_then(|processing| processing.partner_response_code.as_ref())
+                .cloned();
             let error_response = ErrorResponse {
                 status_code: item.http_code,
                 code: item
@@ -1600,8 +1745,8 @@ impl TryFrom<PaymentsResponseRouterData<PaymentsResponse>> for PaymentsAuthorize
                 attempt_status: None,
                 connector_transaction_id: Some(item.response.id.clone()),
                 connector_response_reference_id: None,
-                network_advice_code: None,
-                network_decline_code: None,
+                network_advice_code,
+                network_decline_code,
                 network_error_message: None,
                 connector_metadata: None,
             };
@@ -1729,12 +1874,13 @@ impl
             .response
             .processing
             .as_ref()
-            .and_then(|processing| {
-                processing
-                    .partner_merchant_advice_code
-                    .as_ref()
-                    .or(processing.partner_response_code.as_ref())
-            })
+            .and_then(|processing| processing.partner_merchant_advice_code.as_ref())
+            .cloned();
+        let network_decline_code = item
+            .response
+            .processing
+            .as_ref()
+            .and_then(|processing| processing.partner_response_code.as_ref())
             .cloned();
         let error_response = if status == AttemptStatus::Failure {
             Some(ErrorResponse {
@@ -1753,7 +1899,7 @@ impl
                 connector_transaction_id: Some(item.response.id.clone()),
                 connector_response_reference_id: None,
                 network_advice_code,
-                network_decline_code: None,
+                network_decline_code,
                 network_error_message: None,
                 connector_metadata: None,
             })
@@ -1772,6 +1918,13 @@ impl
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: Some(item.response.id.clone()),
             });
+
+        let additional_information = convert_to_additional_payment_method_connector_response(
+            item.response.source.as_ref(),
+            item.response.auth_code.clone(),
+            item.data.request.payment_method_type,
+        )
+        .map(ConnectorResponseData::with_additional_payment_method_data);
 
         let payments_response_data = PaymentsResponseData::TransactionResponse {
             resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
@@ -1801,6 +1954,7 @@ impl
                 Some(err) => Err(err),
                 None => Ok(payments_response_data),
             },
+            connector_response: additional_information,
             ..item.data
         })
     }
@@ -1825,6 +1979,18 @@ impl TryFrom<PaymentsSyncResponseRouterData<PaymentsResponse>> for PaymentsSyncR
             prev_status,
         ));
         let error_response = if status == AttemptStatus::Failure {
+            let network_advice_code = item
+                .response
+                .processing
+                .as_ref()
+                .and_then(|processing| processing.partner_merchant_advice_code.as_ref())
+                .cloned();
+            let network_decline_code = item
+                .response
+                .processing
+                .as_ref()
+                .and_then(|processing| processing.partner_response_code.as_ref())
+                .cloned();
             Some(ErrorResponse {
                 status_code: item.http_code,
                 code: item
@@ -1840,8 +2006,8 @@ impl TryFrom<PaymentsSyncResponseRouterData<PaymentsResponse>> for PaymentsSyncR
                 attempt_status: None,
                 connector_transaction_id: Some(item.response.id.clone()),
                 connector_response_reference_id: None,
-                network_advice_code: None,
-                network_decline_code: None,
+                network_advice_code,
+                network_decline_code,
                 network_error_message: None,
                 connector_metadata: None,
             })
@@ -1945,10 +2111,12 @@ pub struct PaymentVoidResponse {
 
 impl From<&PaymentVoidResponse> for AttemptStatus {
     fn from(item: &PaymentVoidResponse) -> Self {
-        if item.status == 202 {
+        // HTTP 202 only accepts the void; a webhook or PSync confirms its outcome.
+        // HTTP 200 confirms the payment was already voided. Non-2xx uses the error path.
+        if item.status == 200 {
             Self::Voided
         } else {
-            Self::VoidFailed
+            Self::Pending
         }
     }
 }
@@ -1961,7 +2129,9 @@ impl TryFrom<PaymentsCancelResponseRouterData<PaymentVoidResponse>> for Payments
         let response = &item.response;
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(response.action_id.clone()),
+                resource_id: ResponseId::ConnectorTransactionId(
+                    item.data.request.connector_transaction_id.clone(),
+                ),
                 redirection_data: Box::new(None),
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
@@ -2047,7 +2217,9 @@ impl TryFrom<PaymentsCaptureResponseRouterData<PaymentCaptureResponse>>
         let connector_meta = serde_json::json!(CheckoutMeta {
             psync_flow: CheckoutPaymentIntent::Capture,
         });
-        let (status, amount_captured) = if item.http_code == 202 {
+        // HTTP 202 only accepts the capture, so do not report captured funds yet.
+        // HTTP 200 confirms the payment was already captured.
+        let (status, amount_captured) = if item.http_code == 200 {
             (
                 AttemptStatus::Charged,
                 Some(item.data.request.amount_to_capture),
@@ -2116,10 +2288,12 @@ pub struct CheckoutRefundResponse {
 
 impl From<&CheckoutRefundResponse> for enums::RefundStatus {
     fn from(item: &CheckoutRefundResponse) -> Self {
-        if item.status == 202 {
+        // HTTP 202 is asynchronous; RSync or a webhook determines the final outcome.
+        // HTTP 200 confirms the payment was already refunded. Non-2xx uses the error path.
+        if item.status == 200 {
             Self::Success
         } else {
-            Self::Failure
+            Self::Pending
         }
     }
 }
@@ -2588,6 +2762,11 @@ impl TryFrom<&webhooks::IncomingWebhookRequestDetails<'_>> for PaymentsResponse 
                 avs_check: src.avs_check.clone(),
                 cvv_check: src.cvv_check.clone(),
                 payment_account_reference: src.payment_account_reference.clone(),
+                card_type: src.card_type.clone(),
+                card_category: src.card_category.clone(),
+                issuer: src.issuer.clone(),
+                issuer_country: src.issuer_country,
+                product_type: src.product_type.clone(),
             }),
             scheme_id: None,
             processing: None,
@@ -2658,10 +2837,51 @@ fn convert_to_additional_payment_method_connector_response(
 ) -> Option<AdditionalPaymentMethodConnectorResponse> {
     match payment_method_type {
         Some(enums::PaymentMethodType::GooglePay) => {
-            Some(AdditionalPaymentMethodConnectorResponse::GooglePay { auth_code })
+            Some(AdditionalPaymentMethodConnectorResponse::GooglePay {
+                auth_code,
+                payment_checks: source.map(|code| {
+                    serde_json::json!({
+                        "avs_result": code.avs_check,
+                        "card_validation_result": code.cvv_check,
+                    })
+                }),
+                device_pan_bin: None,
+                card_bin: None,
+                card_subtype: source.and_then(|source| source.product_type.clone()),
+                card_segment_type: source
+                    .and_then(|source| source.card_category.clone())
+                    .map(common_enums::CardSegmentType::from),
+                funding_source: source
+                    .and_then(|source| source.card_type.clone())
+                    .map(common_enums::FundingSource::from),
+                card_type: source
+                    .and_then(|source| source.card_type.as_ref())
+                    .map(|card_type| common_enums::CardType::from(card_type.clone())),
+                issuer_name: source.and_then(|source| source.issuer.clone()),
+                issuer_country: source.and_then(|source| source.issuer_country),
+            })
         }
         Some(enums::PaymentMethodType::ApplePay) => {
-            Some(AdditionalPaymentMethodConnectorResponse::ApplePay { auth_code })
+            Some(AdditionalPaymentMethodConnectorResponse::ApplePay {
+                auth_code,
+                payment_checks: source.map(|code| {
+                    serde_json::json!({
+                        "avs_result": code.avs_check,
+                        "card_validation_result": code.cvv_check,
+                    })
+                }),
+                device_pan_bin: None,
+                card_bin: None,
+                card_subtype: source.and_then(|source| source.product_type.clone()),
+                card_segment_type: source
+                    .and_then(|source| source.card_category.clone())
+                    .map(common_enums::CardSegmentType::from),
+                funding_source: source
+                    .and_then(|source| source.card_type.clone())
+                    .map(common_enums::FundingSource::from),
+                issuer_name: source.and_then(|source| source.issuer.clone()),
+                issuer_country: source.and_then(|source| source.issuer_country),
+            })
         }
         _ => {
             let payment_checks = source.map(|code| {
@@ -2677,6 +2897,13 @@ fn convert_to_additional_payment_method_connector_response(
                 card_network: None,
                 domestic_network: None,
                 auth_code,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
             })
         }
     }

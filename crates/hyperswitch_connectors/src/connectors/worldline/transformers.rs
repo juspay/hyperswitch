@@ -126,7 +126,7 @@ pub struct RedirectPaymentMethod {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RedirectionData {
-    pub return_url: Option<String>,
+    pub return_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -440,7 +440,7 @@ fn build_customer_info(
 ) -> Result<Customer, error_stack::Report<errors::ConnectorError>> {
     let (billing, address) =
         get_address(billing_address).ok_or(errors::ConnectorError::MissingRequiredField {
-            field_name: "billing.address.country",
+            field_name: "billing.address.country".into(),
         })?;
 
     let number_with_country_code = billing.phone.as_ref().and_then(|phone| {

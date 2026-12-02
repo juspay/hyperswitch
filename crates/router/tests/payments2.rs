@@ -13,7 +13,6 @@ use router::{
 };
 use time::macros::datetime;
 use tokio::sync::oneshot;
-use uuid::Uuid;
 
 #[test]
 fn connector_list() {
@@ -57,17 +56,15 @@ async fn payments_create_core() {
             || {},
         )
         .unwrap();
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
         .await
         .unwrap();
 
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
         .await
         .unwrap();
@@ -108,6 +105,9 @@ async fn payments_create_core() {
                 card_issuer: None,
                 card_network: None,
                 card_type: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
                 card_issuing_country: None,
                 card_issuing_country_code: None,
                 bank_code: None,
@@ -135,6 +135,8 @@ async fn payments_create_core() {
     let expected_response = api::PaymentsResponse {
         payment_id,
         applied_offer: None,
+        payment_method_list: None,
+        session_tokens: None,
         status: api_enums::IntentStatus::Succeeded,
         amount: MinorUnit::new(6540),
         amount_capturable: MinorUnit::new(0),
@@ -158,10 +160,12 @@ async fn payments_create_core() {
         attempts: None,
         captures: None,
         mandate_data: None,
+        customer_acceptance: None,
         setup_future_usage: None,
         off_session: None,
         capture_on: None,
         capture_method: None,
+        capture_method_applied: None,
         payment_method: None,
         payment_method_data: None,
         payment_token: None,
@@ -243,6 +247,7 @@ async fn payments_create_core() {
         billing_descriptor: None,
         is_account_funded_transaction: None,
         recipient_details: None,
+        sender_details: None,
         partner_merchant_identifier_details: None,
         payment_method_tokenization_details: None,
         error_details: None,
@@ -253,6 +258,8 @@ async fn payments_create_core() {
         connector_customer_id: None,
         sender_payment_instrument_id: None,
         payment_account_reference: None,
+        enable_avs_check: None,
+        enable_account_name_verification: None,
     };
 
     let expected_response =
@@ -296,7 +303,7 @@ async fn payments_create_core() {
 //         redis_conn: connection::redis_connection(&conf).await,
 //     };
 //
-//     let customer_id = format!("cust_{}", Uuid::new_v4());
+//     let customer_id = format!("cust_{}", common_utils::generate_uuid_v4());
 //     let merchant_id = "jarnura".to_string();
 //     let payment_id = "pay_mbabizu24mvu3mela5njyhpit10".to_string();
 //     let customer_data = api::CreateCustomerRequest {
@@ -375,22 +382,20 @@ async fn payments_create_core_adyen_no_redirect() {
         )
         .unwrap();
 
-    let customer_id = format!("cust_{}", Uuid::new_v4());
+    let customer_id = format!("cust_{}", common_utils::generate_uuid_v4());
     let merchant_id = id_type::MerchantId::try_from(Cow::from("juspay_merchant")).unwrap();
     let payment_id =
         id_type::PaymentId::try_from(Cow::Borrowed("pay_mbabizu24mvu3mela5njyhpit10")).unwrap();
 
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
         .await
         .unwrap();
 
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
         .await
         .unwrap();
@@ -428,6 +433,9 @@ async fn payments_create_core_adyen_no_redirect() {
                 card_issuer: None,
                 card_network: None,
                 card_type: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
                 card_issuing_country: None,
                 card_issuing_country_code: None,
                 nick_name: Some(hyperswitch_masking::Secret::new("nick_name".into())),
@@ -456,6 +464,8 @@ async fn payments_create_core_adyen_no_redirect() {
         api::PaymentsResponse {
             payment_id: payment_id.clone(),
             applied_offer: None,
+            payment_method_list: None,
+            session_tokens: None,
             status: api_enums::IntentStatus::Processing,
             amount: MinorUnit::new(6540),
             amount_capturable: MinorUnit::new(0),
@@ -479,10 +489,12 @@ async fn payments_create_core_adyen_no_redirect() {
             attempts: None,
             captures: None,
             mandate_data: None,
+            customer_acceptance: None,
             setup_future_usage: None,
             off_session: None,
             capture_on: None,
             capture_method: None,
+            capture_method_applied: None,
             payment_method: None,
             payment_method_data: None,
             payment_token: None,
@@ -563,6 +575,7 @@ async fn payments_create_core_adyen_no_redirect() {
             billing_descriptor: None,
             is_account_funded_transaction: None,
             recipient_details: None,
+            sender_details: None,
             partner_merchant_identifier_details: None,
             payment_method_tokenization_details: None,
             error_details: None,
@@ -574,6 +587,8 @@ async fn payments_create_core_adyen_no_redirect() {
             connector_customer_id: None,
             sender_payment_instrument_id: None,
             payment_account_reference: None,
+            enable_avs_check: None,
+            enable_account_name_verification: None,
         },
         vec![],
     ));

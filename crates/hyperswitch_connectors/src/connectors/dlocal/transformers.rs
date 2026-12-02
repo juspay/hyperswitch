@@ -86,7 +86,7 @@ pub struct DlocalPaymentsRequest {
     pub card: Option<Card>,
     pub order_id: String,
     pub three_dsecure: Option<ThreeDSecureReqData>,
-    pub callback_url: Option<String>,
+    pub callback_url: Option<Secret<String>>,
     pub description: Option<String>,
 }
 
@@ -108,7 +108,7 @@ impl TryFrom<&DlocalRouterData<&types::PaymentsAuthorizeRouterData>> for DlocalP
                 .get_customer_document_details()?
                 .map(|details| details.document_number)
                 .ok_or(errors::ConnectorError::MissingRequiredField {
-                    field_name: "customer.document_details.document_number",
+                    field_name: "customer.document_details.document_number".into(),
                 })?,
         };
         let order_id = item.router_data.connector_request_reference_id.clone();

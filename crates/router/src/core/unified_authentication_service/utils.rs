@@ -138,6 +138,7 @@ pub fn construct_uas_router_data<F: Clone, Req, Res>(
         payment_method_status: None,
         connector_response: None,
         integrity_check: Ok(()),
+        accept_amount_mismatch: None,
         additional_merchant_data: None,
         header_payload: None,
         connector_mandate_request_reference_id: None,
@@ -256,7 +257,7 @@ pub async fn external_authentication_update_trackers<F: Clone, Req>(
                     .map(common_utils::ext_traits::Encode::encode_to_value)
                     .transpose()
                     .change_context(ApiErrorResponse::InvalidDataValue {
-                        field_name: "browser_information",
+                        field_name: "browser_information".into(),
                     })?;
                 Ok(
                     hyperswitch_domain_models::authentication::AuthenticationUpdate::PreAuthenticationUpdate {
@@ -491,7 +492,7 @@ pub fn authenticate_authentication_client_secret_and_check_expiry(
         .clone()
         .get_required_value("authentication_client_secret")
         .change_context(ApiErrorResponse::MissingRequiredField {
-            field_name: "client_secret",
+            field_name: "client_secret".into(),
         })
         .attach_printable("client secret not found in db")?;
 
@@ -529,7 +530,7 @@ pub async fn get_auth_multi_token_from_external_vault<F, Req>(
                 let external_vault_mca_id = external_vault_details.vault_connector_id.clone();
 
                 let merchant_connector_account_details = state
-                    .store
+                    .accounts_store
                     .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                         platform.get_processor().get_account().get_id(),
                         &external_vault_mca_id,
@@ -592,6 +593,9 @@ fn get_vault_details(
                     card_issuer: None,
                     card_network: None,
                     card_type: None,
+                    card_subtype: None,
+                    card_segment_type: None,
+                    funding_source: None,
                     card_issuing_country: None,
                     card_issuing_country_code: None,
                     card_holder_name: None,
@@ -623,7 +627,7 @@ fn get_vault_details(
             )
         }
         (None, None) => Err(ApiErrorResponse::MissingRequiredField {
-            field_name: "Either Card or Network Token details",
+            field_name: "Either Card or Network Token details".into(),
         }
         .into()),
     }
@@ -706,6 +710,7 @@ pub fn construct_uas_webhook_router_data<F: Clone, Req, Res>(
         payment_method_status: None,
         connector_response: None,
         integrity_check: Ok(()),
+        accept_amount_mismatch: None,
         additional_merchant_data: None,
         header_payload: None,
         connector_mandate_request_reference_id: None,

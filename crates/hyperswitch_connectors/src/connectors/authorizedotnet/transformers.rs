@@ -18,21 +18,26 @@ use hyperswitch_domain_models::{
         AdditionalPaymentMethodConnectorResponse, ConnectorAuthType, ConnectorResponseData,
         ErrorResponse, RouterData,
     },
-    router_flow_types::RSync,
-    router_request_types::{ResponseId, SurchargeDetails},
+    router_flow_types::{
+        payments::{PostCaptureVoid, Void},
+        RSync,
+    },
+    router_request_types::{
+        PaymentsCancelData, PaymentsCancelPostCaptureData, ResponseId, SurchargeDetails,
+    },
     router_response_types::{
         ConnectorCustomerResponseData, MandateReference, PaymentsResponseData, RedirectForm,
         RefundsResponseData,
     },
     types::{
-        ConnectorCustomerRouterData, PaymentsAuthorizeRouterData, PaymentsCancelRouterData,
-        PaymentsCaptureRouterData, PaymentsCompleteAuthorizeRouterData, PaymentsSyncRouterData,
-        RefundsRouterData, SetupMandateRouterData,
+        ConnectorCustomerRouterData, PaymentsAuthorizeRouterData,
+        PaymentsCancelPostCaptureRouterData, PaymentsCancelRouterData, PaymentsCaptureRouterData,
+        PaymentsCompleteAuthorizeRouterData, PaymentsSyncRouterData, RefundsRouterData,
+        SetupMandateRouterData,
     },
 };
 use hyperswitch_interfaces::errors;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, StrongSecret};
-use rand::distributions::{Alphanumeric, DistString};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,7 +54,7 @@ const MAX_ID_LENGTH: usize = 20;
 const ADDRESS_MAX_LENGTH: usize = 60;
 
 fn get_random_string() -> String {
-    Alphanumeric.sample_string(&mut rand::thread_rng(), MAX_ID_LENGTH)
+    common_utils::generate_random_alphanumeric_string(MAX_ID_LENGTH)
 }
 
 #[derive(Debug, Serialize)]
@@ -128,8 +133,8 @@ enum PaymentDetails {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PayPalDetails {
-    pub success_url: Option<String>,
-    pub cancel_url: Option<String>,
+    pub success_url: Option<Secret<String>>,
+    pub cancel_url: Option<Secret<String>>,
 }
 
 #[derive(Serialize, Debug, Deserialize)]
@@ -163,6 +168,8 @@ struct TransactionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     bill_to: Option<BillTo>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    retail: Option<RetailDetails>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     user_fields: Option<UserFields>,
     #[serde(skip_serializing_if = "Option::is_none")]
     surcharge: Option<Surcharge>,
@@ -170,6 +177,47 @@ struct TransactionRequest {
     processing_options: Option<ProcessingOptions>,
     #[serde(skip_serializing_if = "Option::is_none")]
     subsequent_auth_information: Option<SubsequentAuthInformation>,
+}
+
+/// Retail details sent to Authorize.net to indicate the market type of the transaction.
+/// If the `retail` element is sent, both `marketType` and `deviceType` are required.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RetailDetails {
+    market_type: MarketType,
+    device_type: DeviceType,
+}
+
+#[derive(Debug, Serialize)]
+enum MarketType {
+    /// Mail Order / Telephone Order
+    #[serde(rename = "1")]
+    Moto,
+}
+
+#[derive(Debug, Serialize)]
+enum DeviceType {
+    #[serde(rename = "1")]
+    Unknown,
+}
+
+impl RetailDetails {
+    fn from_payment_channel(
+        payment_channel: Option<&common_enums::PaymentChannel>,
+    ) -> Option<Self> {
+        match payment_channel {
+            Some(
+                common_enums::PaymentChannel::MailOrder
+                | common_enums::PaymentChannel::TelephoneOrder,
+            ) => Some(Self {
+                market_type: MarketType::Moto,
+                device_type: DeviceType::Unknown,
+            }),
+            Some(common_enums::PaymentChannel::Ecommerce)
+            | Some(common_enums::PaymentChannel::Other(_))
+            | None => None,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -502,7 +550,7 @@ impl TryFrom<&SetupMandateRouterData> for CreateCustomerPaymentProfileRequest {
                         .payment_data
                         .get_encrypted_apple_pay_payment_data_mandatory()
                         .change_context(errors::ConnectorError::MissingRequiredField {
-                            field_name: "Apple pay encrypted data",
+                            field_name: "Apple pay encrypted data".into(),
                         })?;
 
                     Ok(PaymentProfile {
@@ -521,6 +569,7 @@ impl TryFrom<&SetupMandateRouterData> for CreateCustomerPaymentProfileRequest {
                 | WalletData::Paysera(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::Skrill(_)
+                | WalletData::Neteller(_)
                 | WalletData::MomoRedirect(_)
                 | WalletData::KakaoPayRedirect(_)
                 | WalletData::GoPayRedirect(_)
@@ -539,6 +588,7 @@ impl TryFrom<&SetupMandateRouterData> for CreateCustomerPaymentProfileRequest {
                 | WalletData::SamsungPay(_)
                 | WalletData::TwintRedirect {}
                 | WalletData::VippsRedirect {}
+                | WalletData::WeroRedirect {}
                 | WalletData::TouchNGoRedirect(_)
                 | WalletData::WeChatPayRedirect(_)
                 | WalletData::WeChatPayQr(_)
@@ -1003,6 +1053,8 @@ impl
                     zip: address.zip.clone(),
                     country: address.country,
                 }),
+            // MIT via network transaction id is merchant-initiated, not MOTO
+            retail: None,
             user_fields: match item.router_data.request.metadata.clone() {
                 Some(metadata) => Some(UserFields {
                     user_field: Vec::<UserField>::foreign_try_from(metadata)?,
@@ -1098,6 +1150,8 @@ impl
             },
             customer: None,
             bill_to: None,
+            // MIT via connector mandate (customer profile) is merchant-initiated, not MOTO
+            retail: None,
             user_fields: match item.router_data.request.metadata.clone() {
                 Some(metadata) => Some(UserFields {
                     user_field: Vec::<UserField>::foreign_try_from(metadata)?,
@@ -1129,7 +1183,7 @@ impl
         if item.router_data.is_three_ds() {
             return Err(errors::ConnectorError::NotSupported {
                 message: "3DS flow".to_string(),
-                connector: "Authorizedotnet",
+                connector: "Authorizedotnet".into(),
             }
             .into());
         };
@@ -1213,6 +1267,9 @@ impl
                     zip: address.zip.clone(),
                     country: address.country,
                 }),
+            retail: RetailDetails::from_payment_channel(
+                item.router_data.request.payment_channel.as_ref(),
+            ),
             user_fields: match item.router_data.request.metadata.clone() {
                 Some(metadata) => Some(UserFields {
                     user_field: Vec::<UserField>::foreign_try_from(metadata)?,
@@ -1318,6 +1375,8 @@ impl
                     zip: address.zip.clone(),
                     country: address.country,
                 }),
+            // Wallet payments are customer-authenticated on device, so always ecommerce
+            retail: None,
             user_fields: match item.router_data.request.metadata.clone() {
                 Some(metadata) => Some(UserFields {
                     user_field: Vec::<UserField>::foreign_try_from(metadata)?,
@@ -1336,6 +1395,26 @@ impl TryFrom<&PaymentsCancelRouterData> for CancelOrCaptureTransactionRequest {
     fn try_from(item: &PaymentsCancelRouterData) -> Result<Self, Self::Error> {
         let transaction_request = TransactionVoidOrCaptureRequest {
             amount: None, //amount is not required for void
+            transaction_type: TransactionType::Void,
+            ref_trans_id: item.request.connector_transaction_id.to_string(),
+        };
+
+        let merchant_authentication = AuthorizedotnetAuthType::try_from(&item.connector_auth_type)?;
+
+        Ok(Self {
+            create_transaction_request: AuthorizedotnetPaymentCancelOrCaptureRequest {
+                merchant_authentication,
+                transaction_request,
+            },
+        })
+    }
+}
+
+impl TryFrom<&PaymentsCancelPostCaptureRouterData> for CancelOrCaptureTransactionRequest {
+    type Error = error_stack::Report<errors::ConnectorError>;
+    fn try_from(item: &PaymentsCancelPostCaptureRouterData) -> Result<Self, Self::Error> {
+        let transaction_request = TransactionVoidOrCaptureRequest {
+            amount: None, //amount is not accepted for void post capture
             transaction_type: TransactionType::Void,
             ref_trans_id: item.request.connector_transaction_id.to_string(),
         };
@@ -1616,6 +1695,13 @@ fn convert_to_additional_payment_method_connector_response(
                 card_network: None,
                 domestic_network: None,
                 auth_code: None,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
             })
         }
     }
@@ -1668,7 +1754,7 @@ impl<F, T>
                     })
                     .transpose()
                     .change_context(errors::ConnectorError::MissingRequiredField {
-                        field_name: "connector_metadata",
+                        field_name: "connector_metadata".into(),
                     })?;
 
                 let connector_response_data =
@@ -1740,12 +1826,24 @@ impl<F, T>
     }
 }
 
-impl<F, T> TryFrom<ResponseRouterData<F, AuthorizedotnetVoidResponse, T, PaymentsResponseData>>
-    for RouterData<F, T, PaymentsResponseData>
+impl
+    TryFrom<
+        ResponseRouterData<
+            Void,
+            AuthorizedotnetVoidResponse,
+            PaymentsCancelData,
+            PaymentsResponseData,
+        >,
+    > for PaymentsCancelRouterData
 {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
-        item: ResponseRouterData<F, AuthorizedotnetVoidResponse, T, PaymentsResponseData>,
+        item: ResponseRouterData<
+            Void,
+            AuthorizedotnetVoidResponse,
+            PaymentsCancelData,
+            PaymentsResponseData,
+        >,
     ) -> Result<Self, Self::Error> {
         let prev_status = item.data.status;
         match &item.response.transaction_response {
@@ -1778,7 +1876,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, AuthorizedotnetVoidResponse, T, Payment
                     })
                     .transpose()
                     .change_context(errors::ConnectorError::MissingRequiredField {
-                        field_name: "connector_metadata",
+                        field_name: "connector_metadata".into(),
                     })?;
                 Ok(Self {
                     status,
@@ -1901,7 +1999,7 @@ fn get_refund_metadata(
         (Some(payment_detail), _) => Ok(payment_detail),
         (_, Some(payment_detail)) => Ok(payment_detail),
         (None, None) => Err(errors::ConnectorError::MissingRequiredField {
-            field_name: "payment_details",
+            field_name: "payment_details".into(),
         }
         .into()),
     }
@@ -2416,7 +2514,7 @@ impl TryFrom<AuthorizedotnetWebhookObjectId> for AuthorizedotnetSyncResponse {
 
 fn get_wallet_data(
     wallet_data: &WalletData,
-    return_url: &Option<String>,
+    return_url: &Option<Secret<String>>,
 ) -> CustomResult<PaymentDetails, errors::ConnectorError> {
     match wallet_data {
         WalletData::GooglePay(_) => Ok(PaymentDetails::OpaqueData(WalletDetails {
@@ -2428,7 +2526,7 @@ fn get_wallet_data(
                 .payment_data
                 .get_encrypted_apple_pay_payment_data_mandatory()
                 .change_context(errors::ConnectorError::MissingRequiredField {
-                    field_name: "Apple pay encrypted data",
+                    field_name: "Apple pay encrypted data".into(),
                 })?;
             Ok(PaymentDetails::OpaqueData(WalletDetails {
                 data_descriptor: WalletMethod::Applepay,
@@ -2446,6 +2544,7 @@ fn get_wallet_data(
         | WalletData::AmazonPayRedirect(_)
         | WalletData::Paysera(_)
         | WalletData::Skrill(_)
+        | WalletData::Neteller(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::MomoRedirect(_)
         | WalletData::KakaoPayRedirect(_)
@@ -2463,6 +2562,7 @@ fn get_wallet_data(
         | WalletData::SamsungPay(_)
         | WalletData::TwintRedirect {}
         | WalletData::VippsRedirect {}
+        | WalletData::WeroRedirect {}
         | WalletData::TouchNGoRedirect(_)
         | WalletData::WeChatPayRedirect(_)
         | WalletData::WeChatPayQr(_)
@@ -2549,12 +2649,12 @@ impl TryFrom<&AuthorizedotnetRouterData<&PaymentsCompleteAuthorizeRouterData>>
             Some(enums::CaptureMethod::ManualMultiple) => {
                 Err(errors::ConnectorError::NotSupported {
                     message: enums::CaptureMethod::ManualMultiple.to_string(),
-                    connector: "authorizedotnet",
+                    connector: "authorizedotnet".into(),
                 })
             }
             Some(enums::CaptureMethod::Scheduled) => Err(errors::ConnectorError::NotSupported {
                 message: enums::CaptureMethod::Scheduled.to_string(),
-                connector: "authorizedotnet",
+                connector: "authorizedotnet".into(),
             }),
         }?;
         let transaction_request = TransactionConfirmRequest {
@@ -2573,6 +2673,94 @@ impl TryFrom<&AuthorizedotnetRouterData<&PaymentsCompleteAuthorizeRouterData>>
                 merchant_authentication,
                 transaction_request,
             },
+        })
+    }
+}
+
+impl AuthorizedotnetVoidResponse {
+    fn transaction_errors(&self) -> Option<&Vec<ErrorMessage>> {
+        self.transaction_response
+            .as_ref()
+            .and_then(|transaction| transaction.errors.as_ref())
+            .filter(|errors| !errors.is_empty())
+    }
+
+    pub fn get_post_capture_void_status(&self) -> common_enums::PostCaptureVoidStatus {
+        if self.messages.result_code != ResultCode::Ok || self.transaction_errors().is_some() {
+            common_enums::PostCaptureVoidStatus::Failed
+        } else {
+            match self
+                .transaction_response
+                .as_ref()
+                .map(|transaction| &transaction.response_code)
+            {
+                Some(AuthorizedotnetVoidStatus::Approved) => {
+                    common_enums::PostCaptureVoidStatus::Succeeded
+                }
+                Some(AuthorizedotnetVoidStatus::HeldForReview) => {
+                    common_enums::PostCaptureVoidStatus::Pending
+                }
+                _ => common_enums::PostCaptureVoidStatus::Failed,
+            }
+        }
+    }
+}
+
+impl
+    TryFrom<
+        ResponseRouterData<
+            PostCaptureVoid,
+            AuthorizedotnetVoidResponse,
+            PaymentsCancelPostCaptureData,
+            PaymentsResponseData,
+        >,
+    > for PaymentsCancelPostCaptureRouterData
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<
+            PostCaptureVoid,
+            AuthorizedotnetVoidResponse,
+            PaymentsCancelPostCaptureData,
+            PaymentsResponseData,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let post_capture_void_status = item.response.get_post_capture_void_status();
+        let description = if post_capture_void_status == common_enums::PostCaptureVoidStatus::Failed
+        {
+            let messages = item
+                .response
+                .transaction_errors()
+                .map(|errors| {
+                    errors
+                        .iter()
+                        .map(|error| error.error_text.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_else(|| {
+                    item.response
+                        .messages
+                        .message
+                        .iter()
+                        .map(|message| message.text.clone())
+                        .collect()
+                });
+            Some(messages.join(", "))
+        } else {
+            None
+        };
+
+        Ok(Self {
+            response: Ok(PaymentsResponseData::PostCaptureVoidResponse {
+                post_capture_void_status,
+                connector_reference_id: item
+                    .response
+                    .transaction_response
+                    .map(|transaction| transaction.transaction_id),
+                description,
+            }),
+            ..item.data
         })
     }
 }

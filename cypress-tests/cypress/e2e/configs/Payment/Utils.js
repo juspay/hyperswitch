@@ -31,20 +31,23 @@ import { connectorDetails as datatransConnectorDetails } from "./Datatrans.js";
 import { connectorDetails as deutschebankConnectorDetails } from "./Deutschebank.js";
 import { connectorDetails as dlocalConnectorDetails } from "./Dlocal.js";
 import { connectorDetails as elavonConnectorDetails } from "./Elavon.js";
+import { connectorDetails as elavonPgConnectorDetails } from "./ElavonPg.js";
 import { connectorDetails as facilitapayConnectorDetails } from "./Facilitapay.js";
 import { connectorDetails as finixConnectorDetails } from "./Finix.js";
 import { connectorDetails as fiservConnectorDetails } from "./Fiserv.js";
-import { connectorDetails as fiservemeaConnectorDetails } from "./Fiservemea.js";
 import { connectorDetails as fiservcommercehubConnectorDetails } from "./Fiservcommercehub.js";
+import { connectorDetails as fiservemeaConnectorDetails } from "./Fiservemea.js";
 import { connectorDetails as fiuuConnectorDetails } from "./Fiuu.js";
 import { connectorDetails as forteConnectorDetails } from "./Forte.js";
 import { connectorDetails as getnetConnectorDetails } from "./Getnet.js";
 import { connectorDetails as gigadatConnectorDetails } from "./Gigadat.js";
+import { connectorDetails as givepaymentsConnectorDetails } from "./Givepayments.js";
 import { connectorDetails as globalpayConnectorDetails } from "./Globalpay.js";
 import { connectorDetails as globepayConnectorDetails } from "./Globepay.js";
 import { connectorDetails as helcimConnectorDetails } from "./Helcim.js";
 import { connectorDetails as hipayConnectorDetails } from "./Hipay.js";
 import { connectorDetails as iatapayConnectorDetails } from "./Iatapay.js";
+import { connectorDetails as ilixiumConnectorDetails } from "./Ilixium.js";
 import { connectorDetails as inespayConnectorDetails } from "./Inespay.js";
 import { connectorDetails as itaubankConnectorDetails } from "./ItauBank.js";
 import { connectorDetails as jpmorganConnectorDetails } from "./Jpmorgan.js";
@@ -83,6 +86,8 @@ import { connectorDetails as staxConnectorDetails } from "./Stax.js";
 import { connectorDetails as stripeConnectorDetails } from "./Stripe.js";
 import { connectorDetails as stripeconnectConnectorDetails } from "./StripeConnect.js";
 import { connectorDetails as tesouroConnectorDetails } from "./Tesouro.js";
+import { connectorDetails as truelayerConnectorDetails } from "./Truelayer.js";
+import { connectorDetails as trustlyConnectorDetails } from "./Trustly.js";
 import { connectorDetails as trustpayConnectorDetails } from "./Trustpay.js";
 import { connectorDetails as trustpaymentsConnectorDetails } from "./TrustPayments.js";
 import { connectorDetails as tsysConnectorDetails } from "./Tsys.js";
@@ -123,6 +128,7 @@ const connectorDetails = {
   datatrans: datatransConnectorDetails,
   deutschebank: deutschebankConnectorDetails,
   elavon: elavonConnectorDetails,
+  elavon_pg: elavonPgConnectorDetails,
   facilitapay: facilitapayConnectorDetails,
   fiserv: fiservConnectorDetails,
   fiservemea: fiservemeaConnectorDetails,
@@ -131,12 +137,14 @@ const connectorDetails = {
   finix: finixConnectorDetails,
   forte: forteConnectorDetails,
   getnet: getnetConnectorDetails,
+  givepayments: givepaymentsConnectorDetails,
   gigadat: gigadatConnectorDetails,
   globalpay: globalpayConnectorDetails,
   globepay: globepayConnectorDetails,
   helcim: helcimConnectorDetails,
   hipay: hipayConnectorDetails,
   iatapay: iatapayConnectorDetails,
+  ilixium: ilixiumConnectorDetails,
   inespay: inespayConnectorDetails,
   itaubank: itaubankConnectorDetails,
   jpmorgan: jpmorganConnectorDetails,
@@ -173,9 +181,11 @@ const connectorDetails = {
   stax: staxConnectorDetails,
   stripe: stripeConnectorDetails,
   stripeconnect: stripeconnectConnectorDetails,
+  truelayer: truelayerConnectorDetails,
   trustpay: trustpayConnectorDetails,
   tesouro: tesouroConnectorDetails,
   trustpayments: trustpaymentsConnectorDetails,
+  trustly: trustlyConnectorDetails,
   tsys: tsysConnectorDetails,
   tsys_transit: tsysTransitConnectorDetails,
   volt: voltConnectorDetails,
@@ -532,9 +542,11 @@ export const CONNECTOR_LISTS = {
       "forte",
       "globalpay",
       "gigadat",
+      "ilixium",
       "jpmorgan",
       "loonio",
       "mifinity",
+      "moneris",
       "nexinets",
       "nexixpay",
       "nmi",
@@ -545,6 +557,7 @@ export const CONNECTOR_LISTS = {
       "paypal",
       "stax",
       "stripeconnect",
+      "tesouro",
       "wellsfargo",
       "worldpayxml",
       "finix",
@@ -573,7 +586,7 @@ export const CONNECTOR_LISTS = {
     // asserted as an expected error either — skip these save-card-confirm
     // tests in 40-ExternalVault.cy.js until the connector-service side
     // adds a fallback.
-    EXTERNAL_VAULT: ["fiservcommercehub"],
+    EXTERNAL_VAULT: ["fiservcommercehub", "ilixium", "finix", "payu"],
     // Connectors that never return a `connector_mandate_id` on the payments
     // response. Recurring payments for them go through connector agnostic MIT,
     // so the "connector_mandate_id must not be null" assertion is skipped
@@ -587,6 +600,7 @@ export const CONNECTOR_LISTS = {
   INCLUDE: {
     // Tracking extension to other connectors: #13520
     SPLIT_PAYMENTS: ["stripeconnect", "payloadconnect"],
+    PROCESSING_METHOD_ID: ["payload"],
     MANDATES_USING_NTID_PROXY: ["cybersource", "checkout"],
     // Card and mandate flows of 54-TsysTransitMandates. The mandates need a
     // profile with connector agnostic MIT enabled, which keeps them out of the
@@ -599,9 +613,20 @@ export const CONNECTOR_LISTS = {
       // "stripe",
     ],
     DDC_RACE_CONDITION: ["worldpay"],
+    CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
+    VOID_PAYMENT_SYNC: ["zift"],
+    POST_CAPTURE_VOID: ["authorizedotnet"],
     CONNECTOR_TESTING_DATA: ["adyen", "airwallex", "braintree", "noon"],
     // ucs connectors
-    UCS_CONNECTORS: ["authorizedotnet", "fiservcommercehub"],
+    UCS_CONNECTORS: [
+      "authorizedotnet",
+      "fiservcommercehub",
+      "givepayments",
+      "ilixium",
+      "stripe",
+      "truelayer",
+      "trustly",
+    ],
     OVERCAPTURE: ["adyen"],
     IFRAME_REDIRECTION: [
       "adyen",
@@ -757,7 +782,7 @@ export const CONNECTOR_LISTS = {
     PAYJUSTNOWINSTORE: ["payjustnowinstore"],
     AUTH_SERVICE_ELIGIBILITY: ["stripe", "cybersource"],
     VAULT_TOKENIZATION: ["stripe"],
-    STEP_UP_AUTH: ["cybersource"],
+    STEP_UP_AUTH: ["cybersource", "peachpayments"],
     PARTIAL_AUTH: ["nuvei", "checkout", "worldpayvantiv"],
     PAYMENT_RESPONSE_HASH: ["stripe"],
     MULTIPLE_CAPTURE: ["adyen", "checkout"],
@@ -778,7 +803,7 @@ export const CONNECTOR_LISTS = {
     CARD_TESTING_GUARD: ["bankofamerica"],
     CLEAR_PAN_RETRY: ["bankofamerica"],
     L2L3DATA: ["checkout", "nuvei", "stripe", "worldpayvantiv"],
-    REFUND_MANUAL_UPDATE: ["bankofamerica", "cybersource"],
+    REFUND_MANUAL_UPDATE: ["stripe"],
     REFUND_TYPE: ["stripe", "adyen", "checkout"],
     MANUAL_PAYMENT_UPDATE: ["stripe"],
     CRYPTO_PAYMENT: ["bitpay", "coingate", "cryptopay"],
@@ -795,7 +820,6 @@ export const CONNECTOR_LISTS = {
       "globalpay",
       "nexinets",
       "nmi",
-      "nuvei",
       "paypal",
       "powertranz",
       "shift4",
@@ -811,6 +835,22 @@ export const CONNECTOR_LISTS = {
     CLIENT_SESSION_VALIDATION: ["stripe"],
     WEBHOOK_CONFIG: ["stripe"],
     REQUIRES_CVV: ["bankofamerica"],
+    PAYMENT_ACCOUNT_REFERENCE: ["stripe", "checkout"],
+    AUTH_CODE: ["checkout", "worldpayxml"],
+    ZERO_AUTH_MANDATE: ["peachpayments"],
+    BLOCK_IMPLICIT_CUSTOMER_CREATION: ["adyen"],
+    ERROR_ON_REQUIRES_ACTION: ["stripe"],
+    AUTO_FALLBACK_CAPTURE_METHOD: [
+      "trustpay",
+      "cryptopay",
+      "facilitapay",
+      "payjustnow",
+      "placetopay",
+      "iatapay",
+    ],
+    AFT_PURPOSE_OF_PAYMENT: ["checkout"],
+    AFT_FUNDING_TRANSACTION_TYPE: ["worldpayxml"],
+    PEACHPAYMENTS_CONNECTOR_METADATA: ["peachpayments"],
     // Add more inclusion lists
   },
 };

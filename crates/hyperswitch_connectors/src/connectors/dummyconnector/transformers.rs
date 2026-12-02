@@ -88,7 +88,7 @@ pub struct DummyConnectorPaymentsRequest<const T: u8> {
     amount: MinorUnit,
     currency: Currency,
     payment_method_data: DummyPaymentMethodData,
-    return_url: Option<String>,
+    return_url: Option<Secret<String>>,
     connector: DummyConnectors,
 }
 
@@ -117,7 +117,7 @@ impl TryFrom<UpiCollectData> for DummyConnectorUpi {
     fn try_from(value: UpiCollectData) -> Result<Self, Self::Error> {
         Ok(Self::UpiCollect(DummyConnectorUpiCollect {
             vpa_id: value.vpa_id.ok_or(ConnectorError::MissingRequiredField {
-                field_name: "vpa_id",
+                field_name: "vpa_id".into(),
             })?,
         }))
     }

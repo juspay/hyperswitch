@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use common_utils::{self, errors::CustomResult, fp_utils};
 use error_stack::ResultExt;
 use hyperswitch_masking::PeekInterface;
-use router_env::{instrument, tracing};
+use router_env::instrument;
 
 use crate::{
     core::errors::{self, RouterResponse, StorageErrorExt},
@@ -35,14 +35,16 @@ pub async fn list_initial_delivery_attempts(
     // to them. Events are filtered by `initiator_merchant_id = merchant_id`
     // (with a fallback on `merchant_id` column for rows created before the
     // initiator column existed).
-    let key_store = store
+    let key_store = state
+        .accounts_store
         .get_merchant_key_store_by_merchant_id(&merchant_id, master_key)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
     // Validate the profile_id if provided.
     if let Some(ref profile_id) = profile_id {
-        store
+        state
+            .accounts_store
             .find_business_profile_by_merchant_id_profile_id(&key_store, &merchant_id, profile_id)
             .await
             .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
@@ -270,7 +272,8 @@ pub async fn list_delivery_attempts(
     // scoped by the unique `initial_attempt_id`, so no merchant filter is
     // required in the query — but we verify ownership below to prevent a
     // merchant from reading another merchant's event chain.
-    let key_store = store
+    let key_store = state
+        .accounts_store
         .get_merchant_key_store_by_merchant_id(&merchant_id, master_key)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
@@ -292,16 +295,39 @@ pub async fn list_delivery_attempts(
         ))
         .attach_printable("No delivery attempts found with the specified `initial_attempt_id`")
     } else {
+        // All events in a delivery attempt chain share an `initial_attempt_id`, and therefore the
+        // same business profile, so a single lookup covers the whole list.
+        let sensitive_header_names = match events
+            .first()
+            .and_then(|event| event.business_profile_id.clone())
+        {
+            Some(business_profile_id) => state
+                .accounts_store
+                .find_business_profile_by_profile_id(&key_store, &business_profile_id)
+                .await
+                .inspect_err(|error| {
+                    router_env::logger::error!(
+                        ?error,
+                        "Failed to find business profile for webhook event delivery attempts, \
+                         redacting all webhook header values"
+                    )
+                })
+                .ok()
+                .and_then(|business_profile| business_profile.get_sensitive_webhook_header_names()),
+            None => None,
+        };
+
         Ok(ApplicationResponse::Json(
             events
                 .into_iter()
                 .map(|event| {
-                    api::webhook_events::EventRetrieveResponse::try_from(
+                    api::webhook_events::EventRetrieveResponse::foreign_try_from((
                         domain::EventWithDeliverySuccessSource {
                             event,
                             source: domain::DeliverySuccessSource::ListDeliveryAttempts,
                         },
-                    )
+                        sensitive_header_names.as_ref(),
+                    ))
                 })
                 .collect::<Result<Vec<_>, _>>()?,
         ))
@@ -320,7 +346,8 @@ pub async fn retry_delivery_attempt(
 
     // The calling merchant is the webhook recipient, so their keystore was used
     // to encrypt the original event. Use it for decryption.
-    let key_store = store
+    let key_store = state
+        .accounts_store
         .get_merchant_key_store_by_merchant_id(&merchant_id, master_key)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
@@ -360,7 +387,8 @@ pub async fn retry_delivery_attempt(
         .get_required_value("business_profile_id")
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to read business profile ID from event to retry")?;
-    let business_profile = store
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(&key_store, &business_profile_id)
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -417,6 +445,8 @@ pub async fn retry_delivery_attempt(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse webhook event request information")?;
 
+    let sensitive_header_names = business_profile.get_sensitive_webhook_header_names();
+
     Box::pin(super::outgoing::trigger_webhook_and_raise_event(
         state.clone(),
         business_profile,
@@ -438,12 +468,13 @@ pub async fn retry_delivery_attempt(
         .to_not_found_response(errors::ApiErrorResponse::EventNotFound)?;
 
     Ok(ApplicationResponse::Json(
-        api::webhook_events::EventRetrieveResponse::try_from(
+        api::webhook_events::EventRetrieveResponse::foreign_try_from((
             domain::EventWithDeliverySuccessSource {
                 event: updated_event,
                 source: domain::DeliverySuccessSource::ListDeliveryAttempts,
             },
-        )?,
+            sensitive_header_names.as_ref(),
+        ))?,
     ))
 }
 

@@ -26,7 +26,6 @@ use diesel_models::{
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::api::ApplicationResponse;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use rand::distributions::{Alphanumeric, DistString};
 use time::PrimitiveDateTime;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -450,12 +449,11 @@ impl NewUserMerchant {
     }
 
     pub async fn check_if_already_exists_in_db(&self, state: SessionState) -> UserResult<()> {
+        let merchant_id = self.get_merchant_id();
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         if state
-            .store
-            .get_merchant_key_store_by_merchant_id(
-                &self.get_merchant_id(),
-                &state.store.get_master_key().to_vec().into(),
-            )
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
             .await
             .is_ok()
         {
@@ -546,18 +544,19 @@ impl NewUserMerchant {
             return Err(UserErrors::InternalServerError.into());
         };
 
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let merchant_key_store = state
-            .store
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(
                 &merchant_account_response.merchant_id,
-                &state.store.get_master_key().to_vec().into(),
+                &key_store_master_key,
             )
             .await
             .change_context(UserErrors::InternalServerError)
             .attach_printable("Failed to retrieve merchant key store by merchant_id")?;
 
         let merchant_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(
                 &merchant_account_response.merchant_id,
                 &merchant_key_store,
@@ -594,18 +593,19 @@ impl NewUserMerchant {
             ..Default::default()
         };
 
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let merchant_key_store = state
-            .store
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(
                 &merchant_account_response.id,
-                &state.store.get_master_key().to_vec().into(),
+                &key_store_master_key,
             )
             .await
             .change_context(UserErrors::InternalServerError)
             .attach_printable("Failed to retrieve merchant key store by merchant_id")?;
 
         let merchant_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(
                 &merchant_account_response.id,
                 &merchant_key_store,
@@ -693,16 +693,23 @@ impl TryFrom<user_api::SignUpWithMerchantIdRequest> for NewUserMerchant {
     }
 }
 
-impl TryFrom<(user_api::CreateInternalUserRequest, id_type::OrganizationId)> for NewUserMerchant {
+impl
+    TryFrom<(
+        user_api::CreateInternalUserRequest,
+        id_type::OrganizationId,
+        id_type::MerchantId,
+    )> for NewUserMerchant
+{
     type Error = error_stack::Report<UserErrors>;
 
     fn try_from(
-        value: (user_api::CreateInternalUserRequest, id_type::OrganizationId),
+        (request, org_id, merchant_id): (
+            user_api::CreateInternalUserRequest,
+            id_type::OrganizationId,
+            id_type::MerchantId,
+        ),
     ) -> UserResult<Self> {
-        let merchant_id = id_type::MerchantId::get_internal_user_merchant_id(
-            consts::user_role::INTERNAL_USER_MERCHANT_ID,
-        );
-        let new_organization = NewUserOrganization::from(value);
+        let new_organization = NewUserOrganization::from((request, org_id));
 
         Ok(Self {
             company_name: None,
@@ -930,12 +937,10 @@ impl NewUser {
                         platform_merchant_id: merchant_id.clone(),
                     };
 
+                let organization_id = self.new_merchant.new_organization.get_organization_id();
                 state
                     .accounts_store
-                    .update_organization_by_org_id(
-                        &self.new_merchant.new_organization.get_organization_id(),
-                        org_update,
-                    )
+                    .update_organization_by_org_id(&organization_id, org_update)
                     .await
                     .change_context(UserErrors::InternalServerError)
                     .attach_printable("Failed to update organization with platform_merchant_id")?;
@@ -998,10 +1003,11 @@ impl NewUser {
 // runs live (collides with the record-phase user, rolling signup back).
 #[cfg_attr(
     feature = "deja",
-    deja::id(component = "router::user", operation = "generate_user_id", codec = SerdeCodec,)
+    deja::id(component = "router::user", operation = "generate_user_id", codec = SerdeCodec,
+        on_miss = { use common_utils::synth_shape::Synthesize as _; __deja_miss.uuid().to_string() },)
 )]
 fn generate_user_id() -> String {
-    uuid::Uuid::new_v4().to_string()
+    common_utils::generate_uuid_v4().to_string()
 }
 
 impl TryFrom<NewUser> for storage_user::UserNew {
@@ -1035,22 +1041,31 @@ impl TryFrom<NewUser> for storage_user::UserNew {
     }
 }
 
-impl TryFrom<user_api::SignUpWithMerchantIdRequest> for NewUser {
+impl TryFrom<(user_api::SignUpWithMerchantIdRequest, bool)> for NewUser {
     type Error = error_stack::Report<UserErrors>;
 
-    fn try_from(value: user_api::SignUpWithMerchantIdRequest) -> UserResult<Self> {
+    fn try_from(
+        (value, accept_password): (user_api::SignUpWithMerchantIdRequest, bool),
+    ) -> UserResult<Self> {
         let email = value.email.clone().try_into()?;
         let name = UserName::new(value.name.clone())?;
-        let password = NewUserPassword {
-            password: UserPassword::new(value.password.clone())?,
-            is_temporary: false,
-        };
+        let password = value
+            .password
+            .clone()
+            .filter(|_| accept_password)
+            .map(|password| {
+                UserPassword::new(password).map(|password| NewUserPassword {
+                    password,
+                    is_temporary: false,
+                })
+            })
+            .transpose()?;
         let new_merchant = NewUserMerchant::try_from(value)?;
 
         Ok(Self {
             name,
             email,
-            password: Some(password),
+            password,
             new_merchant,
         })
     }
@@ -1094,24 +1109,30 @@ impl TryFrom<user_api::ConnectAccountRequest> for NewUser {
     }
 }
 
-impl TryFrom<(user_api::CreateInternalUserRequest, id_type::OrganizationId)> for NewUser {
+impl
+    TryFrom<(
+        user_api::CreateInternalUserRequest,
+        id_type::OrganizationId,
+        id_type::MerchantId,
+    )> for NewUser
+{
     type Error = error_stack::Report<UserErrors>;
 
     fn try_from(
-        (value, org_id): (user_api::CreateInternalUserRequest, id_type::OrganizationId),
+        (value, org_id, merchant_id): (
+            user_api::CreateInternalUserRequest,
+            id_type::OrganizationId,
+            id_type::MerchantId,
+        ),
     ) -> UserResult<Self> {
         let email = value.email.clone().try_into()?;
         let name = UserName::new(value.name.clone())?;
-        let password = NewUserPassword {
-            password: UserPassword::new(value.password.clone())?,
-            is_temporary: false,
-        };
-        let new_merchant = NewUserMerchant::try_from((value, org_id))?;
+        let new_merchant = NewUserMerchant::try_from((value, org_id, merchant_id))?;
 
         Ok(Self {
             name,
             email,
-            password: Some(password),
+            password: None,
             new_merchant,
         })
     }
@@ -1177,15 +1198,10 @@ impl UserFromStorage {
         self.0.user_id.as_str()
     }
 
-    pub fn compare_password(&self, candidate: &Secret<String>) -> UserResult<()> {
-        if let Some(password) = self.0.password.as_ref() {
-            match password::is_correct_password(candidate, password) {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(UserErrors::InvalidCredentials.into()),
-                Err(e) => Err(e),
-            }
-        } else {
-            Err(UserErrors::InvalidCredentials.into())
+    pub fn compare_password(&self, candidate: &Secret<String>) -> UserResult<bool> {
+        match self.0.password.as_ref() {
+            Some(password) => password::is_correct_password(candidate, password),
+            None => Ok(false),
         }
     }
 
@@ -1384,19 +1400,58 @@ pub struct RecoveryCodes(pub Vec<Secret<String>>);
 
 impl RecoveryCodes {
     pub fn generate_new() -> Self {
-        let mut rand = rand::thread_rng();
-        let recovery_codes = (0..consts::user::RECOVERY_CODES_COUNT)
+        Self(
+            Self::generate_new_inner()
+                .into_iter()
+                .map(Secret::new)
+                .collect(),
+        )
+    }
+
+    // deja: the codes are drawn from the RNG, so a replay cannot reproduce the
+    // stored row or the response unless the draw is recorded. Returns plain
+    // `String`s on purpose: masking::Secret serializes lossily to "***", which
+    // would record a useless masked value -- same reason as
+    // `generate_password_hash_inner`. The caller re-wraps immediately.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::id(
+            component = "router::user",
+            operation = "generate_recovery_codes",
+            codec = SerdeCodec,
+            // Codes shaped as the body builds them: two alphanumeric halves joined
+            // by a hyphen. One carved draw keeps the codes distinct.
+            on_miss = {
+                use common_utils::synth_shape::Synthesize as _;
+                __deja_miss
+                    .alphanumeric_words(
+                        consts::user::RECOVERY_CODES_COUNT,
+                        consts::user::RECOVERY_CODE_LENGTH,
+                    )
+                    .into_iter()
+                    .map(|word| {
+                        let (head, tail) =
+                            word.split_at(consts::user::RECOVERY_CODE_LENGTH / 2);
+                        format!("{head}-{tail}")
+                    })
+                    .collect()
+            },
+        )
+    )]
+    fn generate_new_inner() -> Vec<String> {
+        (0..consts::user::RECOVERY_CODES_COUNT)
             .map(|_| {
-                let code_part_1 =
-                    Alphanumeric.sample_string(&mut rand, consts::user::RECOVERY_CODE_LENGTH / 2);
-                let code_part_2 =
-                    Alphanumeric.sample_string(&mut rand, consts::user::RECOVERY_CODE_LENGTH / 2);
+                let code_part_1 = common_utils::generate_random_alphanumeric_string(
+                    consts::user::RECOVERY_CODE_LENGTH / 2,
+                );
+                let code_part_2 = common_utils::generate_random_alphanumeric_string(
+                    consts::user::RECOVERY_CODE_LENGTH / 2,
+                );
 
-                Secret::new(format!("{code_part_1}-{code_part_2}"))
+                format!("{code_part_1}-{code_part_2}")
             })
-            .collect::<Vec<_>>();
-
-        Self(recovery_codes)
+            .collect()
     }
 
     pub fn get_hashed(&self) -> UserResult<Vec<Secret<String>>> {
@@ -1566,5 +1621,34 @@ where
             .insert_user_role(new_v2_role)
             .await
             .change_context(UserErrors::InternalServerError)
+    }
+}
+
+#[cfg(test)]
+mod recovery_codes_tests {
+    use std::collections::HashSet;
+
+    use super::RecoveryCodes;
+    use crate::consts;
+
+    // deja: `generate_new_inner` draws `RECOVERY_CODES_COUNT` codes from the
+    // RNG. "eight strings of the right length and charset" is the property a
+    // replay's shape assertions would naturally catch; pairwise distinctness
+    // is not visible from either code's shape alone. If a replay ever served
+    // the same recorded draw to two of the eight slots -- the same shape a
+    // fork-numbering collision takes -- two of a user's recovery codes would
+    // authenticate identically, and a test asserting only format or length
+    // would not notice.
+    #[test]
+    fn recovery_codes_are_pairwise_distinct() {
+        let codes = RecoveryCodes::generate_new_inner();
+        assert_eq!(codes.len(), consts::user::RECOVERY_CODES_COUNT);
+
+        let unique: HashSet<&String> = codes.iter().collect();
+        assert_eq!(
+            unique.len(),
+            codes.len(),
+            "two of the generated recovery codes are identical: {codes:?}"
+        );
     }
 }

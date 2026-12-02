@@ -352,6 +352,8 @@ pub enum PaymentMethodUpdate {
         network_transaction_link_id: Option<String>,
         status: Option<storage_enums::PaymentMethodStatus>,
         payment_method_data: Option<Encryption>,
+        payment_method_type: Option<storage_enums::PaymentMethodType>,
+        scheme: Option<String>,
         last_modified_by: Option<String>,
     },
     // Compatibility-only update used by modular-compat PT.
@@ -402,6 +404,7 @@ pub enum PaymentMethodUpdate {
         last_modified_by: Option<String>,
     },
     GenericUpdate {
+        last_used_at: Option<PrimitiveDateTime>,
         payment_method_data: Option<Encryption>,
         status: Option<storage_enums::PaymentMethodStatus>,
         locker_id: Option<String>,
@@ -410,7 +413,7 @@ pub enum PaymentMethodUpdate {
         network_token_requestor_reference_id: Option<String>,
         network_token_locker_id: Option<String>,
         network_token_payment_method_data: Option<Encryption>,
-        locker_fingerprint_id: Option<String>,
+        locker_fingerprint_id: Option<Option<String>>,
         connector_mandate_details: Box<Option<CommonMandateReference>>,
         external_vault_source: Option<common_utils::id_type::MerchantConnectorAccountId>,
         network_transaction_id: Option<Secret<String>>,
@@ -423,7 +426,7 @@ pub enum PaymentMethodUpdate {
     },
     StatusAndFingerprintUpdate {
         status: Option<storage_enums::PaymentMethodStatus>,
-        locker_fingerprint_id: Option<String>,
+        locker_fingerprint_id: Option<Option<String>>,
         last_modified_by: Option<String>,
     },
     // Compatibility-only update used by modular backward-compat inline/PT.
@@ -468,7 +471,7 @@ pub struct PaymentMethodUpdateInternal {
     network_token_requestor_reference_id: Option<String>,
     network_token_locker_id: Option<String>,
     network_token_payment_method_data: Option<Encryption>,
-    locker_fingerprint_id: Option<String>,
+    locker_fingerprint_id: Option<Option<String>>,
     external_vault_source: Option<common_utils::id_type::MerchantConnectorAccountId>,
     last_modified_by: Option<String>,
     customer_details: Option<Encryption>,
@@ -960,6 +963,8 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_transaction_link_id,
                 status,
                 payment_method_data,
+                payment_method_type,
+                scheme,
                 last_modified_by,
             } => Self {
                 metadata: None,
@@ -975,11 +980,11 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_transaction_link_id,
                 updated_by: None,
                 payment_method_issuer: None,
-                payment_method_type: None,
+                payment_method_type,
                 last_modified: common_utils::date_time::now(),
                 network_token_locker_id: None,
                 network_token_payment_method_data: None,
-                scheme: None,
+                scheme,
                 payment_method_data,
                 last_modified_by,
                 customer_details: None,
@@ -1215,6 +1220,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::GenericUpdate {
+                last_used_at,
                 payment_method_data,
                 status,
                 locker_id,
@@ -1231,7 +1237,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 last_modified_by,
             } => Self {
                 payment_method_data,
-                last_used_at: None,
+                last_used_at,
                 status,
                 locker_id,
                 payment_method: None,

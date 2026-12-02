@@ -143,9 +143,13 @@ pub enum ApiEventsType {
         profile_acquirer_id: id_type::ProfileAcquirerId,
     },
     ThreeDsDecisionRule,
-    Chat,
     Oidc,
     CardIssuers,
+    #[cfg(feature = "v1")]
+    TelephoneOrder {
+        payment_id: Option<id_type::PaymentId>,
+        payment_method_id: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

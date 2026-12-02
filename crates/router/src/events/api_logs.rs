@@ -3,7 +3,6 @@ pub use common_utils::events::{ApiEventMetric, ApiEventsType};
 use common_utils::impl_api_event_type;
 use router_env::{types::FlowMetric, RequestId};
 use serde::Serialize;
-use time::OffsetDateTime;
 
 use super::EventType;
 #[cfg(feature = "dummy_connector")]
@@ -73,7 +72,7 @@ impl ApiEvent {
             tenant_id,
             merchant_id,
             api_flow: api_flow.to_string(),
-            created_at_timestamp: OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000,
+            created_at_timestamp: common_utils::date_time::now_unix_timestamp_millis(),
             request_id: request_id.to_string(),
             latency,
             status_code,
@@ -90,7 +89,7 @@ impl ApiEvent {
                 .headers()
                 .get("user-agent")
                 .and_then(|user_agent_value| user_agent_value.to_str().ok().map(ToOwned::to_owned)),
-            url_path: http_req.path().to_string(),
+            url_path: router_env::request_path::path_for_telemetry(http_req).into_owned(),
             event_type,
             hs_latency,
             http_method: http_method.to_string(),

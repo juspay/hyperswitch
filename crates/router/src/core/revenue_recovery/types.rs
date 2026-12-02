@@ -228,7 +228,7 @@ impl RevenueRecoveryPaymentIntentStatus {
                     state,
                     &payment_attempt,
                     payment_intent,
-                    &revenue_recovery_payment_data.billing_mca,
+                    revenue_recovery_payment_data,
                 )
                 .await
                 .change_context(errors::RecoveryError::RecordBackToBillingConnectorFailed)
@@ -354,13 +354,12 @@ impl RevenueRecoveryPaymentIntentStatus {
                 )
                 .await;
 
-                let reopened_standardised_error_code =
-                    retry_stats::events::resolve_standardised_error_code_from_attempt(
-                        state,
-                        &psync_response.payment_attempt,
-                        revenue_recovery_metadata.get_card_network(),
-                    )
-                    .await;
+                // Written with the failed status by the payments core.
+                let reopened_standardised_error_code = psync_response
+                    .payment_attempt
+                    .error
+                    .as_ref()
+                    .and_then(|error| error.standardised_code);
                 Box::pin(reopen_calculate_workflow_on_payment_failure(
                     state,
                     &process_tracker,
@@ -761,14 +760,13 @@ impl Action {
     )
     .await;
 
-                        // Reopen calculate workflow on payment failure
-                        let reopened_standardised_error_code =
-                            retry_stats::events::resolve_standardised_error_code_from_attempt(
-                                state,
-                                &payment_data.payment_attempt,
-                                revenue_recovery_metadata.get_card_network(),
-                            )
-                            .await;
+                        // Reopen calculate workflow on payment failure. The code was written with
+                        // the failed status by the payments core.
+                        let reopened_standardised_error_code = payment_data
+                            .payment_attempt
+                            .error
+                            .as_ref()
+                            .and_then(|error| error.standardised_code);
                         Box::pin(reopen_calculate_workflow_on_payment_failure(
                             state,
                             process,
@@ -817,6 +815,20 @@ impl Action {
         let db = &*state.store;
         match self {
             Self::SyncPayment(payment_attempt) => {
+                let static_ladder_progress =
+                    serde_json::from_value::<pcr::RevenueRecoveryWorkflowTrackingData>(
+                        execute_task_process.tracking_data.clone(),
+                    )
+                    .map_err(|error| {
+                        logger::warn!(
+                            ?error,
+                            process_id = %execute_task_process.id,
+                            "Failed to read the ladder position off the execute workflow"
+                        );
+                    })
+                    .ok()
+                    .and_then(|tracking_data| tracking_data.static_ladder_progress);
+
                 // Carry the failed attempt's pre-resolved standardised error code into the
                 // PSYNC task it schedules.
                 revenue_recovery_core::insert_psync_pcr_task_to_pt(
@@ -833,6 +845,7 @@ impl Action {
                     storage::ProcessTrackerRunner::PassiveRecoveryWorkflow,
                     revenue_recovery_payment_data.retry_algorithm,
                     state.conf.application_source,
+                    static_ladder_progress,
                 )
                 .await
                 .change_context(errors::RecoveryError::ProcessTrackerFailure)
@@ -878,7 +891,7 @@ impl Action {
                 Box::pin(revenue_recovery_core::api::update_payment_intent_api(
                     state,
                     payment_intent.id.clone(),
-                    revenue_recovery_payment_data,
+                    revenue_recovery_payment_data.get_merchant_context(),
                     payment_update_req,
                 ))
                 .await
@@ -928,7 +941,7 @@ impl Action {
                     state,
                     payment_attempt,
                     payment_intent,
-                    &revenue_recovery_payment_data.billing_mca,
+                    revenue_recovery_payment_data,
                 )
                 .await
                 .change_context(errors::RecoveryError::RecordBackToBillingConnectorFailed)
@@ -995,7 +1008,7 @@ impl Action {
         let used_token = get_payment_processor_token_id_from_payment_attempt(&payment_attempt);
 
         match response {
-            Ok(_payment_data) => match payment_intent.status.foreign_into() {
+            Ok(payment_data) => match payment_intent.status.foreign_into() {
                 RevenueRecoveryPaymentIntentStatus::Succeeded => {
                     let connector_customer_id = payment_intent
                         .extract_connector_customer_id_from_payment_intent()
@@ -1072,21 +1085,13 @@ impl Action {
                     .await;
 
                     // Reopen calculate workflow on payment failure
-                    let card_network = payment_intent
-                        .feature_metadata
+                    // The synced attempt, not the `payment_attempt` passed in: that copy predates
+                    // the sync, so it lacks the code written with the sync's status update.
+                    let reopened_standardised_error_code = payment_data
+                        .payment_attempt
+                        .error
                         .as_ref()
-                        .and_then(|feature_metadata| {
-                            feature_metadata.payment_revenue_recovery_metadata.clone()
-                        })
-                        .and_then(|metadata| metadata.convert_back().get_card_network());
-
-                    let reopened_standardised_error_code =
-                        retry_stats::events::resolve_standardised_error_code_from_attempt(
-                            state,
-                            &payment_attempt,
-                            card_network,
-                        )
-                        .await;
+                        .and_then(|error| error.standardised_code);
                     Box::pin(reopen_calculate_workflow_on_payment_failure(
                         state,
                         process,
@@ -1236,7 +1241,7 @@ impl Action {
                     state,
                     payment_attempt,
                     payment_intent,
-                    &revenue_recovery_payment_data.billing_mca,
+                    revenue_recovery_payment_data,
                 )
                 .await
                 .change_context(errors::RecoveryError::RecordBackToBillingConnectorFailed)
@@ -1288,13 +1293,18 @@ impl Action {
     pub(crate) async fn decide_retry_failure_action(
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
-        pt: storage::ProcessTracker,
+        _pt: storage::ProcessTracker,
         revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
         payment_attempt: &PaymentAttempt,
         payment_intent: &PaymentIntent,
     ) -> RecoveryResult<Self> {
         let db = &*state.store;
-        let next_retry_count = pt.retry_count + 1;
+        let total_retry_count = payment_intent
+            .get_revenue_recovery_retry_count()
+            .ok_or(errors::RecoveryError::ValueNotFound)
+            .attach_printable(
+                "Failed to get the retry count from the payment intent's revenue recovery metadata",
+            )?;
         let error_message = payment_attempt
             .error
             .as_ref()
@@ -1303,6 +1313,10 @@ impl Action {
             .error
             .as_ref()
             .map(|details| details.code.clone());
+        let network_decline_code = payment_attempt
+            .error
+            .as_ref()
+            .and_then(|details| details.network_decline_code.clone());
         let connector_name = payment_attempt
             .connector
             .clone()
@@ -1315,8 +1329,8 @@ impl Action {
             consts::DEFAULT_SUBFLOW_STR,
             error_code,
             error_message,
-            None, // issuer_error_code not available in recovery context
-            None, // card_network
+            network_decline_code,
+            payment_attempt.extract_card_network(),
         )
         .await;
         let is_hard_decline = gsm_record
@@ -1329,7 +1343,7 @@ impl Action {
             .get_schedule_time_based_on_retry_type(
                 state,
                 merchant_id,
-                next_retry_count,
+                u32::from(total_retry_count),
                 payment_attempt,
                 payment_intent,
                 is_hard_decline,
@@ -1382,6 +1396,7 @@ pub async fn reopen_calculate_workflow_on_payment_failure(
         billing_mca_id: old_tracking_data.billing_mca_id.clone(),
         invoice_scheduled_time: old_tracking_data.invoice_scheduled_time,
         static_ladder_progress: old_tracking_data.static_ladder_progress,
+        payment_processor_token: None,
     };
 
     let tracking_data = serde_json::to_value(new_tracking_data)
@@ -1405,6 +1420,14 @@ pub async fn reopen_calculate_workflow_on_payment_failure(
         .attach_printable("Failed to find CALCULATE_WORKFLOW process tracker")?;
 
     match calculate_process {
+        Some(process) if process.business_status == business_status::CANCELLED => {
+            logger::info!(
+                payment_id = %id.get_string_repr(),
+                process_tracker_id = %process_tracker_id,
+                current_status = %process.business_status,
+                "CALCULATE_WORKFLOW was cancelled, not reopening it on payment failure"
+            );
+        }
         Some(process) => {
             logger::info!(
                 payment_id = %id.get_string_repr(),
@@ -1548,9 +1571,20 @@ async fn record_back_to_billing_connector(
     state: &SessionState,
     payment_attempt: &PaymentAttempt,
     payment_intent: &PaymentIntent,
-    billing_mca: &merchant_connector_account::MerchantConnectorAccount,
+    revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
 ) -> RecoveryResult<()> {
     logger::info!("Entering record_back_to_billing_connector");
+
+    let billing_mca = &revenue_recovery_payment_data.billing_mca;
+    let connector = billing_mca.connector_name;
+    let invoice_record_back_config = &state.conf.billing_connectors_invoice_record_back;
+    if !invoice_record_back_config.is_connector_eligible(connector) {
+        logger::info!(
+            %connector,
+            "Skipping invoice record-back because the billing connector is not eligible"
+        );
+        return Ok(());
+    }
 
     let connector_name = billing_mca.connector_name.to_string();
     let connector_data = api_types::ConnectorData::get_connector_by_name(
@@ -1587,7 +1621,7 @@ async fn record_back_to_billing_connector(
     .change_context(errors::RecoveryError::RecordBackToBillingConnectorFailed)
     .attach_printable("Failed while handling response of record back to billing connector")?;
 
-    match response.response {
+    let record_back_response = match response.response {
         Ok(response) => Ok(response),
         error @ Err(_) => {
             router_env::logger::error!(?error);
@@ -1595,7 +1629,74 @@ async fn record_back_to_billing_connector(
                 .attach_printable("Failed while recording back to billing connector")
         }
     }?;
+
+    persist_billing_connector_transaction_id(
+        state,
+        payment_attempt,
+        revenue_recovery_payment_data,
+        record_back_response.connector_transaction_id.as_deref(),
+    )
+    .await;
+
     Ok(())
+}
+
+/// Merge the billing connector's transaction id into the attempt's feature metadata.
+///
+/// Failure is logged, never propagated: the payment succeeded and the billing connector
+/// recorded it. Losing the id degrades a future dispute refund; it does not invalidate
+/// anything that already happened.
+async fn persist_billing_connector_transaction_id(
+    state: &SessionState,
+    payment_attempt: &PaymentAttempt,
+    revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
+    connector_transaction_id: Option<&str>,
+) {
+    let Some(connector_transaction_id) = connector_transaction_id else {
+        return;
+    };
+
+    // Merge rather than replace: attempt_triggered_by and charge_id must survive.
+    let Some(mut feature_metadata) = payment_attempt.feature_metadata.clone() else {
+        logger::warn!(
+            "No feature metadata on the attempt; cannot store the billing connector transaction id"
+        );
+        return;
+    };
+    let Some(revenue_recovery) = feature_metadata.revenue_recovery.as_mut() else {
+        logger::warn!(
+            "No revenue recovery metadata on the attempt; cannot store the billing connector transaction id"
+        );
+        return;
+    };
+    revenue_recovery.billing_connector_transaction_id = Some(connector_transaction_id.to_string());
+
+    let processor_account = domain::ProcessorMerchantAccount::from_untagged(
+        revenue_recovery_payment_data.merchant_account.clone(),
+    );
+    let processor_key_store =
+        domain::ProcessorKeyStore::from_untagged(revenue_recovery_payment_data.key_store.clone());
+    let storage_scheme = processor_account.get_storage_scheme();
+    let update = hyperswitch_domain_models::payments::payment_attempt::PaymentAttemptUpdate::RecordBackUpdate {
+        feature_metadata: Some(feature_metadata),
+        updated_by: storage_scheme.inner().to_string(),
+    };
+
+    if let Err(error) = state
+        .store
+        .update_payment_attempt(
+            &processor_key_store,
+            payment_attempt.clone(),
+            update,
+            storage_scheme,
+        )
+        .await
+    {
+        logger::error!(
+            ?error,
+            "Failed to persist the billing connector transaction id on the payment attempt"
+        );
+    }
 }
 
 pub fn construct_invoice_record_back_router_data(
@@ -1703,7 +1804,7 @@ impl RevenueRecoveryOutgoingWebhook {
                 .change_context(errors::RecoveryError::InvalidTask)
                 .attach_printable("Failed to resolve webhook recipient for revenue recovery")?;
 
-                create_event_and_trigger_outgoing_webhook(
+                Box::pin(create_event_and_trigger_outgoing_webhook(
                     state.clone(),
                     platform.clone(),
                     event_status,
@@ -1713,7 +1814,7 @@ impl RevenueRecoveryOutgoingWebhook {
                     outgoing_webhook_content,
                     payment_intent.created_at,
                     webhook_recipient,
-                )
+                ))
                 .await
                 .change_context(errors::RecoveryError::InvalidTask)
                 .attach_printable("Failed to send out going webhook")?;

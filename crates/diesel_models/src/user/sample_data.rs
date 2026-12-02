@@ -244,6 +244,7 @@ impl PaymentAttemptBatchNew {
             currency: self.currency,
             save_to_locker: self.save_to_locker,
             connector: self.connector,
+            account_information: None,
             error_message: self.error_message,
             offer_amount: self.offer_amount,
             surcharge_amount: self.surcharge_amount,
@@ -329,9 +330,11 @@ impl PaymentAttemptBatchNew {
             installment_data: None,
             external_surcharge_details: None,
             applied_offer_details: None,
+            applied_overrides: None,
             payment_account_reference: None,
             sender_payment_instrument_id: None,
             external_threeds_authentication_type: None,
+            active_frm_id: None,
         }
     }
 }

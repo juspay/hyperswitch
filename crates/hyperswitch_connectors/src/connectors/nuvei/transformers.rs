@@ -49,7 +49,7 @@ use hyperswitch_domain_models::{
 };
 use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    errors::{self},
+    errors,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_env::env::{self, Env};
@@ -60,15 +60,14 @@ use url::Url;
 use crate::{types::PayoutsResponseRouterData, utils::PayoutsData as _};
 use crate::{
     types::{
-        PaymentsPreAuthenticateResponseRouterData, PaymentsPreprocessingResponseRouterData,
-        RefundsResponseRouterData, ResponseRouterData,
+        PaymentsPreAuthenticateResponseRouterData, RefundsResponseRouterData, ResponseRouterData,
     },
     utils::{
         self, convert_amount, missing_field_err, AddressData, AddressDetailsData,
         BrowserInformationData, CardData, ForeignTryFrom, NetworkTokenData as _,
         PaymentsAuthorizeRequestData, PaymentsCancelRequestData,
         PaymentsCompleteAuthorizeRequestData, PaymentsPreAuthenticateRequestData,
-        PaymentsPreProcessingRequestData, PaymentsSetupMandateRequestData, RouterData as _,
+        PaymentsSetupMandateRequestData, RouterData as _,
     },
 };
 
@@ -133,7 +132,7 @@ impl TryFrom<(&types::PaymentsPreAuthenticateRouterData, String)>
             .ok_or_else(missing_field_err("browser_info"))?;
 
         let return_url = match env::which() {
-            Env::Development => "https://example.com".to_string(),
+            Env::Development => "https://example.com".to_string().into(),
             _ => item
                 .request
                 .router_return_url
@@ -158,7 +157,9 @@ impl TryFrom<(&types::PaymentsPreAuthenticateRouterData, String)>
             payment_option: CardPaymentOption {
                 card: Card {
                     card_number: Some(card.card_number),
-                    card_holder_name: item.get_optional_billing_full_name(),
+                    card_holder_name: card
+                        .card_holder_name
+                        .or_else(|| item.get_optional_billing_full_name()),
                     expiration_month: Some(card.card_exp_month),
                     expiration_year: Some(card.card_exp_year),
                     cvv: Some(card.card_cvc),
@@ -179,74 +180,6 @@ impl TryFrom<(&types::PaymentsPreAuthenticateRouterData, String)>
     }
 }
 
-impl TryFrom<(&types::PaymentsPreProcessingRouterData, String)> for NuveiThreeDSInitPaymentRequest {
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        (item, session_token): (&types::PaymentsPreProcessingRouterData, String),
-    ) -> Result<Self, Self::Error> {
-        let currency = item.request.get_currency()?;
-        let connector_auth: NuveiAuthType = NuveiAuthType::try_from(&item.connector_auth_type)?;
-        let amount = item.request.get_minor_amount().to_nuvei_amount(currency)?;
-        let payment_method_data = item.request.get_payment_method_data()?.clone();
-        let card = match payment_method_data {
-            PaymentMethodData::Card(card) => card,
-            _ => Err(errors::ConnectorError::NotImplemented(
-                utils::get_unimplemented_payment_method_error_message("nuvei"),
-            ))?,
-        };
-
-        let browser_info = item
-            .request
-            .browser_info
-            .clone()
-            .ok_or_else(missing_field_err("browser_info"))?;
-
-        let return_url = match env::which() {
-            Env::Development => "https://example.com".to_string(),
-            _ => item
-                .request
-                .router_return_url
-                .clone()
-                .ok_or_else(missing_field_err("return_url"))?,
-        };
-
-        let billing_address = item.get_billing().ok().map(|billing| billing.into());
-        let client_unique_id = get_valid_client_unique_id(
-            item.connector_request_reference_id.clone(),
-            "client_unique_id",
-        )?;
-
-        Ok(Self {
-            session_token: session_token.into(),
-            merchant_id: connector_auth.merchant_id,
-            merchant_site_id: connector_auth.merchant_site_id,
-            client_request_id: item.connector_request_reference_id.clone().into(),
-            client_unique_id,
-            amount,
-            currency,
-            payment_option: CardPaymentOption {
-                card: Card {
-                    card_number: Some(card.card_number),
-                    card_holder_name: item.get_optional_billing_full_name(),
-                    expiration_month: Some(card.card_exp_month),
-                    expiration_year: Some(card.card_exp_year),
-                    cvv: Some(card.card_cvc),
-                    ..Default::default()
-                },
-            },
-            device_details: DeviceDetails {
-                ip_address: browser_info.get_ip_address()?,
-            },
-            user_token_id: item.customer_id.clone(),
-            billing_address,
-            url_details: UrlDetails {
-                success_url: return_url.clone(),
-                failure_url: return_url.clone(),
-                pending_url: return_url,
-            },
-        })
-    }
-}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NuveiSessionRequest {
@@ -353,7 +286,7 @@ where
 
         fp_utils::when(session_token.is_empty(), || {
             Err(errors::ConnectorError::MissingRequiredField {
-                field_name: "session_token",
+                field_name: "session_token".into(),
             })
         })?;
 
@@ -562,9 +495,9 @@ pub struct ThreeD {
     pub method_completion_ind: Option<MethodCompletion>,
     pub browser_details: Option<BrowserDetails>,
     #[serde(rename = "notificationURL")]
-    pub notification_url: Option<String>,
+    pub notification_url: Option<Secret<String>>,
     #[serde(rename = "merchantURL")]
-    pub merchant_url: Option<String>,
+    pub merchant_url: Option<Secret<String>>,
     pub acs_url: Option<String>,
     pub c_req: Option<Secret<String>>,
     pub external_mpi: Option<ExternalMpi>,
@@ -1117,7 +1050,9 @@ where
     let payment_option: PaymentOption = PaymentOption {
         card: Some(Card {
             card_number: Some(data.card_number),
-            card_holder_name: data.card_holder_name,
+            card_holder_name: data
+                .card_holder_name
+                .or_else(|| router_data.get_optional_billing_full_name()),
             expiration_month: Some(data.card_exp_month),
             expiration_year: Some(data.card_exp_year),
             ..Default::default() // CVV should be disabled by nuvei
@@ -1204,7 +1139,7 @@ where
         let base = NuveiPaymentBaseRequest::try_from((item, session_token))?;
 
         let return_url = match env::which() {
-            Env::Development => "https://example.com".to_string(),
+            Env::Development => "https://example.com".to_string().into(),
             _ => item.request.get_return_url_required()?,
         };
 
@@ -1326,8 +1261,9 @@ where
     let additional_params = match item.request.is_customer_initiated_mandate_payment() {
         true => Some(V2AdditionalParams {
             rebill_expiry: Some(
-                time::OffsetDateTime::now_utc()
-                    .replace_year(time::OffsetDateTime::now_utc().year() + 5)
+                date_time::now()
+                    .assume_utc()
+                    .replace_year(date_time::now().assume_utc().year() + 5)
                     .map_err(|_| errors::ConnectorError::DateFormattingFailed)?
                     .date()
                     .format(&time::macros::format_description!("[year][month][day]"))
@@ -1379,7 +1315,10 @@ where
         payment_option: PaymentOption::from(NuveiCardDetails {
             card: card_details.clone(),
             three_d,
-            card_holder_name: item.get_optional_billing_full_name(),
+            card_holder_name: card_details
+                .card_holder_name
+                .clone()
+                .or_else(|| item.get_optional_billing_full_name()),
             stored_credentials: item.request.get_is_stored_credential(),
         }),
         is_moto: item.request.get_is_moto(),
@@ -1416,7 +1355,10 @@ where
                 card_number: Some(cards::CardNumber::from(
                     network_token_data.decrypted_token.clone(),
                 )),
-                card_holder_name: network_token_data.card_holder_name.clone(),
+                card_holder_name: network_token_data
+                    .card_holder_name
+                    .clone()
+                    .or_else(|| item.get_optional_billing_full_name()),
                 expiration_month: Some(network_token_data.token_exp_month.clone()),
                 expiration_year: Some(network_token_data.token_exp_year.clone()),
                 ..Default::default()
@@ -1459,9 +1401,12 @@ impl TryFrom<(&types::PaymentsCompleteAuthorizeRouterData, Secret<String>)>
         let request_data = match item.request.payment_method_data.clone() {
             Some(PaymentMethodData::Card(card)) => Ok(Self {
                 payment_option: PaymentOption::from(NuveiCardDetails {
+                    card_holder_name: card
+                        .card_holder_name
+                        .clone()
+                        .or_else(|| item.get_optional_billing_full_name()),
                     card,
                     three_d: None,
-                    card_holder_name: item.get_optional_billing_full_name(),
                     stored_credentials: StoredCredentialMode::get_optional_stored_credential(
                         item.request.is_stored_credential,
                     ),
@@ -1787,7 +1732,7 @@ pub struct NuveiPayoutMethodData {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NuveiPayoutUrlDetails {
-    pub notification_url: String,
+    pub notification_url: Secret<String>,
 }
 
 #[cfg(feature = "payouts")]
@@ -1828,18 +1773,26 @@ pub struct NuveiPayoutErrorResponse {
 }
 
 #[cfg(feature = "payouts")]
-impl TryFrom<api_models::payouts::PayoutMethodData> for NuveiPayoutMethodData {
+impl
+    TryFrom<(
+        api_models::payouts::PayoutMethodData,
+        Option<Secret<String>>,
+    )> for NuveiPayoutMethodData
+{
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
-        payout_method_data: api_models::payouts::PayoutMethodData,
+        (payout_method_data, billing_full_name): (
+            api_models::payouts::PayoutMethodData,
+            Option<Secret<String>>,
+        ),
     ) -> Result<Self, Self::Error> {
         match payout_method_data {
             api_models::payouts::PayoutMethodData::Card(card_data) => {
                 let card_data = Some(NuveiPayoutCardData {
                     card_number: card_data.card_number,
-                    card_holder_name: card_data.card_holder_name.ok_or(
+                    card_holder_name: card_data.card_holder_name.or(billing_full_name).ok_or(
                         errors::ConnectorError::MissingRequiredField {
-                            field_name: "card_holder_name",
+                            field_name: "card_holder_name".into(),
                         },
                     )?,
                     expiration_month: card_data.expiry_month,
@@ -1902,12 +1855,15 @@ impl<F> TryFrom<&types::PayoutsRouterData<F>> for NuveiPayoutRequest {
 
         let payout_method_data = item.get_payout_method_data()?;
 
-        let payout_method_data: NuveiPayoutMethodData = payout_method_data.try_into()?;
+        let payout_method_data = NuveiPayoutMethodData::try_from((
+            payout_method_data,
+            item.get_optional_billing_full_name(),
+        ))?;
 
         let customer_details = item.request.get_customer_details()?;
 
         let url_details = NuveiPayoutUrlDetails {
-            notification_url: item.request.get_webhook_url()?,
+            notification_url: item.request.get_webhook_url()?.into(),
         };
 
         Ok(Self {
@@ -1919,7 +1875,7 @@ impl<F> TryFrom<&types::PayoutsRouterData<F>> for NuveiPayoutRequest {
             currency: item.request.destination_currency.to_string(),
             user_token_id: customer_details.customer_id.clone().ok_or(
                 errors::ConnectorError::MissingRequiredField {
-                    field_name: "customer_id",
+                    field_name: "customer_id".into(),
                 },
             )?,
             time_stamp,
@@ -2343,12 +2299,12 @@ impl
             .browser_info
             .as_ref()
             .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
-                field_name: "browser_info",
+                field_name: "browser_info".into(),
             })?
             .ip_address
             .as_ref()
             .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
-                field_name: "browser_info.ip_address",
+                field_name: "browser_info.ip_address".into(),
             })?
             .to_string();
         let response = &item.response;
@@ -2466,9 +2422,9 @@ fn process_nuvei_payment_response(
             .and_then(|card| card.three_d)
             .and_then(|three_ds| three_ds.acs_url.zip(three_ds.c_req))
             .map(|(base_url, creq)| RedirectForm::Form {
-                endpoint: base_url,
+                endpoint: base_url.into(),
                 method: Method::Post,
-                form_fields: std::collections::HashMap::from([("creq".to_string(), creq.expose())]),
+                form_fields: std::collections::HashMap::from([("creq".to_string(), creq)]),
             }),
     };
 
@@ -2927,38 +2883,6 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<NuveiPaymentsResponse>>
     }
 }
 
-impl TryFrom<PaymentsPreprocessingResponseRouterData<NuveiPaymentsResponse>>
-    for types::PaymentsPreProcessingRouterData
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: PaymentsPreprocessingResponseRouterData<NuveiPaymentsResponse>,
-    ) -> Result<Self, Self::Error> {
-        let response = item.response;
-        let is_enrolled_for_3ds = response
-            .clone()
-            .payment_option
-            .and_then(|po| po.card)
-            .and_then(|c| c.three_d)
-            .and_then(|t| t.v2supported)
-            .map(to_boolean)
-            .unwrap_or_default();
-        Ok(Self {
-            status: get_payment_status(
-                Some(item.data.request.amount),
-                response.transaction_type,
-                response.transaction_status,
-                response.status,
-            ),
-            response: Ok(PaymentsResponseData::ThreeDSEnrollmentResponse {
-                enrolled_v2: is_enrolled_for_3ds,
-                related_transaction_id: response.transaction_id,
-            }),
-            ..item.data
-        })
-    }
-}
-
 impl From<NuveiTransactionStatus> for enums::RefundStatus {
     fn from(item: NuveiTransactionStatus) -> Self {
         match item {
@@ -3078,22 +3002,30 @@ where
         {
             Ok(Self {
                 related_transaction_id: item.request.get_related_transaction_id().clone(),
-                device_details: DeviceDetails {
-                    ip_address: Secret::new(
-                        item.recurring_mandate_payment_data
-                            .as_ref()
-                            .and_then(|r| r.mandate_metadata.as_ref())
-                            .ok_or(errors::ConnectorError::MissingRequiredField {
-                                field_name: "browser_info.ip_address",
-                            })?
-                            .clone()
-                            .expose()
-                            .as_str()
-                            .ok_or(errors::ConnectorError::MissingRequiredField {
-                                field_name: "browser_info.ip_address",
-                            })?
-                            .to_owned(),
-                    ),
+                device_details: match item
+                    .request
+                    .get_browser_info()
+                    .and_then(|browser_info| browser_info.ip_address)
+                {
+                    Some(ip_address) => DeviceDetails {
+                        ip_address: Secret::new(ip_address.to_string()),
+                    },
+                    None => DeviceDetails {
+                        ip_address: Secret::new(
+                            item.recurring_mandate_payment_data
+                                .as_ref()
+                                .and_then(|r| r.mandate_metadata.as_ref())
+                                .ok_or(errors::ConnectorError::MissingRequiredField {
+                                    field_name: "browser_info.ip_address".into(),
+                                })?
+                                .peek()
+                                .as_str()
+                                .ok_or(errors::ConnectorError::MissingRequiredField {
+                                    field_name: "browser_info.ip_address".into(),
+                                })?
+                                .to_owned(),
+                        ),
+                    },
                 },
                 payment_option: PaymentOption {
                     user_payment_option_id: item.request.get_connector_mandate_id().clone(),
@@ -3626,6 +3558,13 @@ fn convert_to_additional_payment_method_connector_response(
             card_network,
             domestic_network: None,
             auth_code: None,
+            processor_card_network: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_type: None,
+            issuer_name: None,
+            issuer_country: None,
         }),
         Err(_) => None,
     }
@@ -3947,7 +3886,7 @@ impl TryFrom<common_enums::CardNetwork> for NuveiCardType {
             common_enums::CardNetwork::DinersClub => Ok(Self::Diners),
             _ => Err(errors::ConnectorError::NotSupported {
                 message: "Card network".to_string(),
-                connector: "nuvei",
+                connector: "nuvei".into(),
             }
             .into()),
         }
@@ -3965,7 +3904,7 @@ impl TryFrom<&utils::CardIssuer> for NuveiCardType {
             utils::CardIssuer::DinersClub => Ok(Self::Diners),
             _ => Err(errors::ConnectorError::NotSupported {
                 message: "Card network".to_string(),
-                connector: "nuvei",
+                connector: "nuvei".into(),
             }
             .into()),
         }
@@ -4027,7 +3966,7 @@ impl From<primitive_wrappers::EnablePartialAuthorizationBool> for PartialApprova
 
 trait NuveiAuthorizePreprocessingCommon {
     fn get_browser_info(&self) -> Option<BrowserInformation>;
-    fn get_complete_authorize_url(&self) -> Option<String>;
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>>;
     fn get_related_transaction_id(&self) -> Option<String> {
         None
     }
@@ -4056,7 +3995,7 @@ trait NuveiAuthorizePreprocessingCommon {
     }
     fn get_return_url_required(
         &self,
-    ) -> Result<String, error_stack::Report<errors::ConnectorError>>;
+    ) -> Result<Secret<String>, error_stack::Report<errors::ConnectorError>>;
     fn get_capture_method(&self) -> Option<CaptureMethod>;
     fn get_minor_amount_required(&self) -> MinorUnit;
     fn get_email_required(&self) -> Result<Email, error_stack::Report<errors::ConnectorError>>;
@@ -4104,7 +4043,7 @@ impl NuveiAuthorizePreprocessingCommon for CompleteAuthorizeData {
     }
     fn get_return_url_required(
         &self,
-    ) -> Result<String, error_stack::Report<errors::ConnectorError>> {
+    ) -> Result<Secret<String>, error_stack::Report<errors::ConnectorError>> {
         self.get_router_return_url()
     }
 
@@ -4136,7 +4075,7 @@ impl NuveiAuthorizePreprocessingCommon for CompleteAuthorizeData {
         self.browser_info.clone()
     }
 
-    fn get_complete_authorize_url(&self) -> Option<String> {
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>> {
         self.complete_authorize_url.clone()
     }
 
@@ -4161,7 +4100,7 @@ impl NuveiAuthorizePreprocessingCommon for SetupMandateRequestData {
             _ => None,
         }
     }
-    fn get_complete_authorize_url(&self) -> Option<String> {
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>> {
         self.complete_authorize_url.clone()
     }
 
@@ -4180,7 +4119,7 @@ impl NuveiAuthorizePreprocessingCommon for SetupMandateRequestData {
 
     fn get_return_url_required(
         &self,
-    ) -> Result<String, error_stack::Report<errors::ConnectorError>> {
+    ) -> Result<Secret<String>, error_stack::Report<errors::ConnectorError>> {
         self.get_router_return_url()
     }
 
@@ -4250,7 +4189,7 @@ impl NuveiAuthorizePreprocessingCommon for PaymentsAuthorizeData {
 
     fn get_return_url_required(
         &self,
-    ) -> Result<String, error_stack::Report<errors::ConnectorError>> {
+    ) -> Result<Secret<String>, error_stack::Report<errors::ConnectorError>> {
         self.get_router_return_url()
     }
 
@@ -4258,7 +4197,7 @@ impl NuveiAuthorizePreprocessingCommon for PaymentsAuthorizeData {
         self.capture_method
     }
 
-    fn get_complete_authorize_url(&self) -> Option<String> {
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>> {
         self.complete_authorize_url.clone()
     }
 
@@ -4373,9 +4312,9 @@ pub struct NuveiAmountDetails {
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UrlDetails {
-    pub success_url: String,
-    pub failure_url: String,
-    pub pending_url: String,
+    pub success_url: Secret<String>,
+    pub failure_url: Secret<String>,
+    pub pending_url: Secret<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]

@@ -266,6 +266,10 @@ pub fn mk_app(
 
             server_app = server_app.service(routes::Profile::server(state.clone()));
         }
+        #[cfg(all(feature = "olap", feature = "v1"))]
+        {
+            server_app = server_app.service(routes::HierarchicalResources::server(state.clone()));
+        }
         server_app = server_app
             .service(routes::Payments::server(state.clone()))
             .service(routes::Customers::server(state.clone()))
@@ -300,17 +304,22 @@ pub fn mk_app(
                 .service(routes::Mandates::server(state.clone()))
                 .service(routes::Authentication::server(state.clone()))
                 .service(routes::SdkConfig::server(state.clone()))
-                .service(routes::SuperpositionProxy::server(state.clone()));
+                .service(routes::SuperpositionProxy::server(state.clone()))
+                .service(routes::OfferEngine::server(state.clone()));
         }
     }
 
-    #[cfg(all(feature = "oltp", any(feature = "v1", feature = "v2"),))]
+    #[cfg(all(feature = "oltp", feature = "v2"))]
     {
-        server_app = server_app.service(routes::EphemeralKey::server(state.clone()))
+        server_app = server_app.service(routes::ClientSecret::server(state.clone()))
     }
     #[cfg(all(feature = "oltp", feature = "v1"))]
     {
         server_app = server_app.service(routes::Poll::server(state.clone()))
+    }
+    #[cfg(all(feature = "oltp", feature = "v1"))]
+    {
+        server_app = server_app.service(routes::TelephoneOrder::server(state.clone()))
     }
 
     #[cfg(feature = "olap")]
@@ -321,8 +330,7 @@ pub fn mk_app(
             .service(routes::User::server(state.clone()))
             .service(routes::ApiKeys::server(state.clone()))
             .service(routes::Routing::server(state.clone()))
-            .service(routes::UnifiedConnectorService::server(state.clone()))
-            .service(routes::Chat::server(state.clone()));
+            .service(routes::UnifiedConnectorService::server(state.clone()));
 
         #[cfg(all(feature = "olap", any(feature = "v1", feature = "v2")))]
         {
@@ -354,7 +362,7 @@ pub fn mk_app(
                 .service(routes::ProcessTrackerDeprecated::server(state.clone()))
                 .service(routes::ProcessTracker::server(state.clone()))
                 .service(routes::Gsm::server(state.clone()))
-                .service(routes::RecoveryDataBackfill::server(state.clone()))
+                .service(routes::RevenueRecovery::server(state.clone()))
                 .service(routes::Analytics::server(state.clone()));
         }
     }
@@ -380,7 +388,6 @@ pub fn mk_app(
 
     server_app = server_app.service(routes::Cache::server(state.clone()));
     server_app = server_app.service(routes::Health::server(state.clone()));
-    server_app = server_app.service(routes::OfferEngine::server(state.clone()));
     // Registered at the end because this entry has an empty scope
     #[cfg(feature = "olap")]
     {
@@ -406,6 +413,23 @@ pub async fn start_server(
         errors::ApplicationError::ApiClientError(error.current_context().clone())
     })?);
     let state = Box::pin(AppState::new(conf, tx, api_client, service_name)).await;
+    core::configs::payment_callback::PaymentCallbackConfig::validate_at_startup(&state)
+        .await
+        .map_err(|error| {
+            errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
+        })?;
+
+    // Spawn a thread for collecting metrics at fixed intervals. It has to run against the
+    // caches the state built, not a set of its own.
+    routes::metrics::bg_metrics_collector::spawn_metrics_collector(
+        state
+            .conf
+            .log
+            .telemetry
+            .bg_metrics_collection_interval_in_secs,
+        std::sync::Arc::clone(&state.caches),
+    );
+
     let request_body_limit = server.request_body_limit;
 
     let server_builder =

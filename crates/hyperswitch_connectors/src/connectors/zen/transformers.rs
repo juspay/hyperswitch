@@ -3,7 +3,7 @@ use common_enums::enums;
 use common_utils::{
     errors::CustomResult,
     ext_traits::{OptionExt, ValueExt},
-    pii::{self},
+    pii,
     request::Method,
 };
 use error_stack::ResultExt;
@@ -104,7 +104,7 @@ pub struct CheckoutRequest {
     signature: Option<Secret<String>>,
     specified_payment_channel: ZenPaymentChannels,
     terminal_uuid: Secret<String>,
-    url_redirect: String,
+    url_redirect: Secret<String>,
 }
 
 #[derive(Clone, Debug, Display, Serialize)]
@@ -149,7 +149,7 @@ pub struct ZenPaymentData {
     #[serde(skip_serializing_if = "Option::is_none")]
     card: Option<ZenCardDetails>,
     descriptor: String,
-    return_verify_url: Option<String>,
+    return_verify_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,7 +157,7 @@ pub struct ZenPaymentData {
 pub struct ZenGeneralPaymentData {
     #[serde(rename = "type")]
     payment_type: ZenPaymentTypes,
-    return_url: String,
+    return_url: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -500,6 +500,7 @@ impl
             | WalletData::AmazonPayRedirect(_)
             | WalletData::Paysera(_)
             | WalletData::Skrill(_)
+            | WalletData::Neteller(_)
             | WalletData::MomoRedirect(_)
             | WalletData::KakaoPayRedirect(_)
             | WalletData::GoPayRedirect(_)
@@ -514,6 +515,7 @@ impl
             | WalletData::SamsungPay(_)
             | WalletData::TwintRedirect {}
             | WalletData::VippsRedirect {}
+            | WalletData::WeroRedirect {}
             | WalletData::TouchNGoRedirect(_)
             | WalletData::CashappQr(_)
             | WalletData::SwishQr(_)
@@ -611,7 +613,10 @@ fn get_signature_data(
         "terminaluuid={}",
         checkout_request.terminal_uuid.peek()
     ));
-    signature_data.push(format!("urlredirect={}", checkout_request.url_redirect));
+    signature_data.push(format!(
+        "urlredirect={}",
+        checkout_request.url_redirect.peek()
+    ));
     let signature = signature_data.join("&");
     Ok(signature.to_lowercase())
 }
@@ -659,14 +664,14 @@ fn get_browser_details(
         .screen_height
         .get_required_value("screen_height")
         .change_context(errors::ConnectorError::MissingRequiredField {
-            field_name: "screen_height",
+            field_name: "screen_height".into(),
         })?;
 
     let screen_width = browser_info
         .screen_width
         .get_required_value("screen_width")
         .change_context(errors::ConnectorError::MissingRequiredField {
-            field_name: "screen_width",
+            field_name: "screen_width".into(),
         })?;
 
     let window_size = match (screen_height, screen_width) {

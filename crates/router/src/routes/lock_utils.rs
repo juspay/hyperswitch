@@ -12,7 +12,7 @@ pub enum ApiIdentifier {
     MerchantConnectorWebhookManagement,
     Configs,
     Customers,
-    Ephemeral,
+    ClientSecret,
     Health,
     Mandates,
     PaymentMethods,
@@ -36,7 +36,6 @@ pub enum ApiIdentifier {
     User,
     UserRole,
     ConnectorOnboarding,
-    AiWorkflow,
     Poll,
     ApplePayCertificatesMigration,
     Relay,
@@ -44,6 +43,7 @@ pub enum ApiIdentifier {
     CardNetworkTokenization,
     Hypersense,
     ExternalServiceAuth,
+    OfferEngine,
     PaymentMethodSession,
     ProcessTracker,
     Authentication,
@@ -54,6 +54,7 @@ pub enum ApiIdentifier {
     RecoveryRecovery,
     Superposition,
     CardIssuers,
+    HierarchicalResources,
 }
 
 impl From<Flow> for ApiIdentifier {
@@ -70,6 +71,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::OrganizationRetrieve
             | Flow::OrganizationUpdate
             | Flow::ConvertOrganizationToPlatform => Self::Organization,
+            Flow::HierarchicalResourcesGenerate
+            | Flow::HierarchicalResourcesUpload
+            | Flow::HierarchicalResourcesList
+            | Flow::HierarchicalResourcesLink => Self::HierarchicalResources,
             Flow::RoutingCreateConfig
             | Flow::RoutingLinkConfig
             | Flow::RoutingUnlinkConfig
@@ -87,13 +92,9 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreateDynamicRoutingConfig
             | Flow::UpdateDynamicRoutingConfigs
             | Flow::DecisionManagerUpsertConfig
-            | Flow::RoutingEvaluateRule
-            | Flow::DecisionEngineDiffCounterReset
             | Flow::DecisionEngineRuleMigration
             | Flow::DecisionEngineMigrationStatus
-            | Flow::VolumeSplitOnRoutingType
-            | Flow::DecisionEngineDecideGatewayCall
-            | Flow::DecisionEngineGatewayFeedbackCall => Self::Routing,
+            | Flow::VolumeSplitOnRoutingType => Self::Routing,
             Flow::CreateSubscription
             | Flow::ConfirmSubscription
             | Flow::CreateAndConfirmSubscription
@@ -112,6 +113,10 @@ impl From<Flow> for ApiIdentifier {
             Flow::BatchBlocklistUpload => Self::Blocklist,
             Flow::GetBatchBlocklistJobStatus => Self::Blocklist,
             Flow::ListBatchBlocklistJobs => Self::Blocklist,
+            Flow::GetBlocklistCount => Self::Blocklist,
+            Flow::LookupBlocklistEntry => Self::Blocklist,
+            Flow::CreateBlocklistExport => Self::Blocklist,
+            Flow::CloneBlocklistEntries => Self::Blocklist,
             Flow::MerchantConnectorsCreate
             | Flow::MerchantConnectorsRetrieve
             | Flow::MerchantConnectorsUpdate
@@ -133,9 +138,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CustomersGlobalIdMigration
             | Flow::CustomersList
             | Flow::CustomersListWithConstraints => Self::Customers,
-            Flow::EphemeralKeyCreate | Flow::EphemeralKeyDelete => Self::Ephemeral,
+            Flow::ClientSecretCreate | Flow::ClientSecretDelete => Self::ClientSecret,
             Flow::DeepHealthCheck | Flow::HealthCheck => Self::Health,
             Flow::OfferEngineConnectivityCheck => Self::Health,
+            Flow::OfferEngineBrowseOffers => Self::OfferEngine,
             Flow::MandatesRetrieve | Flow::MandatesRevoke | Flow::MandatesList => Self::Mandates,
             Flow::PaymentMethodsCreate
             | Flow::PaymentMethodsMigrate
@@ -156,7 +162,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::DefaultPaymentMethodsSet
             | Flow::PaymentMethodSave
             | Flow::TotalPaymentMethodCount
-            | Flow::PaymentMethodGetTokenDetails => Self::PaymentMethods,
+            | Flow::PaymentMethodGetTokenDetails
+            | Flow::PaymentMethodsConnectorMandateRevoke => Self::PaymentMethods,
             Flow::PmAuthLinkTokenCreate | Flow::PmAuthExchangeToken => Self::PaymentMethodAuth,
             Flow::PaymentsCreate
             | Flow::PaymentsRetrieve
@@ -171,6 +178,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentsSessionToken
             | Flow::PaymentsStart
             | Flow::PaymentsList
+            | Flow::PlatformPaymentsList
+            | Flow::PlatformPaymentsFilters
             | Flow::PaymentsFilters
             | Flow::PaymentsAggregate
             | Flow::PaymentsRedirect
@@ -182,6 +191,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentsCompleteAuthorize
             | Flow::PaymentsManualUpdate
             | Flow::PaymentsManualStatusUpdate
+            | Flow::PaymentsManualStatusUpdateEligibleStatuses
             | Flow::SessionUpdateTaxCalculation
             | Flow::PaymentsConfirmIntent
             | Flow::PaymentsCreateIntent
@@ -201,12 +211,17 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentsSubmitEligibility
             // PaymentLinkCreate creates a payment intent, so it uses the Payments lock namespace
             | Flow::PaymentLinkCreate
-            | Flow::PaymentsCancelPostCaptureSync => Self::Payments,
+            | Flow::PaymentsCancelPostCaptureSync
+            // A telephone order adapter creates and confirms a payment, so it belongs in the
+            // Payments lock namespace
+            | Flow::TelephoneOrderCharge => Self::Payments,
             Flow::PayoutsCreate
             | Flow::PayoutsRetrieve
             | Flow::PayoutsUpdate
             | Flow::PayoutsCancel
             | Flow::PayoutsFulfill
+            | Flow::PayoutsAccept
+            | Flow::PayoutsReject
             | Flow::PayoutsList
             | Flow::PayoutsFilter
             | Flow::PayoutsAccounts
@@ -218,7 +233,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::RefundsRetrieve
             | Flow::RefundsRetrieveForceSync
             | Flow::RefundsUpdate
+            | Flow::RefundsReverse
             | Flow::RefundsList
+            | Flow::PlatformRefundsList
+            | Flow::PlatformRefundsFilters
             | Flow::RefundsFilters
             | Flow::RefundsAggregate
             | Flow::RefundsManualUpdate => Self::Refunds,
@@ -239,6 +257,8 @@ impl From<Flow> for ApiIdentifier {
             Flow::DisputesRetrieve
             | Flow::DisputesList
             | Flow::DisputesFilters
+            | Flow::PlatformDisputesList
+            | Flow::PlatformDisputesFilters
             | Flow::DisputesEvidenceSubmit
             | Flow::AttachDisputeEvidence
             | Flow::RetrieveDisputeEvidence
@@ -345,8 +365,6 @@ impl From<Flow> for ApiIdentifier {
             | Flow::ListMembersForEntity
             | Flow::LaunchSage => Self::User,
 
-            Flow::GetDataFromHyperswitchAiFlow | Flow::ListAllChatInteractions => Self::AiWorkflow,
-
             Flow::ListRolesV2
             | Flow::ListInvitableRolesAtEntityLevel
             | Flow::ListUpdatableRolesAtEntityLevel
@@ -405,7 +423,8 @@ impl From<Flow> for ApiIdentifier {
 
             Flow::RecoveryDataBackfill
             | Flow::RecoveryRetryStatsMigration
-            | Flow::RevenueRecoveryRedis => Self::RecoveryRecovery,
+            | Flow::RevenueRecoveryRedis
+            | Flow::RevenueRecoveryCancel => Self::RecoveryRecovery,
             Flow::GetSuperpositionSdkConfig
             | Flow::SuperpositionListContexts
             | Flow::SuperpositionListDefaultConfigs

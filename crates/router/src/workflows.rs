@@ -1,3 +1,5 @@
+#[cfg(feature = "olap")]
+pub mod analytics_report;
 #[cfg(feature = "email")]
 pub mod api_key_expiry;
 #[cfg(feature = "payouts")]
@@ -15,6 +17,8 @@ pub mod tokenized_data;
 
 pub mod revenue_recovery;
 
+pub mod recovery_request;
+
 pub mod process_dispute;
 
 pub mod dispute_list;
@@ -31,3 +35,9 @@ pub mod network_tokenization;
 
 #[cfg(feature = "v1")]
 pub mod offer_engine_notify;
+
+#[cfg(feature = "v1")]
+pub mod blocklist_export;
+
+#[cfg(feature = "v1")]
+pub mod blocklist_profile_clone;

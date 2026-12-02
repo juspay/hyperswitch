@@ -1,9 +1,8 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
+#[cfg(feature = "v2")]
+use diesel::PgExpressionMethods;
 #[cfg(feature = "v1")]
 use diesel::Table;
-use diesel::{
-    associations::HasTable, debug_query, pg::Pg, BoolExpressionMethods, ExpressionMethods, QueryDsl,
-};
+use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
 use error_stack::ResultExt;
 
 use super::generics;
@@ -157,13 +156,9 @@ impl PaymentMethod {
             ),
         );
 
-        router_env::logger::debug!(query = %debug_query::<Pg, _>(&filter).to_string());
-
-        generics::db_metrics::track_database_call::<<Self as HasTable>::Table, _, _>(
-            conn.request_id(),
-            conn.event_emitter(),
+        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
             generics::db_metrics::DatabaseOperation::Count,
-            filter.get_result_async::<i64>(conn.raw_connection()),
+            filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
@@ -181,13 +176,9 @@ impl PaymentMethod {
                 .and(dsl::status.eq(status.to_owned())),
         );
 
-        router_env::logger::debug!(query = %debug_query::<Pg, _>(&query).to_string());
-
-        generics::db_metrics::track_database_call::<<Self as HasTable>::Table, _, _>(
-            conn.request_id(),
-            conn.event_emitter(),
+        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
             generics::db_metrics::DatabaseOperation::Count,
-            query.get_result_async::<i64>(conn.raw_connection()),
+            query,
         )
         .await
         .change_context(errors::DatabaseError::Others)
@@ -241,7 +232,7 @@ impl PaymentMethod {
         conn: &DatabaseConnectionWithContext<'_>,
         payment_method: payment_method::PaymentMethodUpdateInternal,
     ) -> StorageResult<Self> {
-        match generics::generic_update_with_unique_predicate_get_result::<
+        match Box::pin(generics::generic_update_with_unique_predicate_get_result::<
             <Self as HasTable>::Table,
             _,
             _,
@@ -250,7 +241,7 @@ impl PaymentMethod {
             conn,
             dsl::payment_method_id.eq(self.payment_method_id.to_owned()),
             payment_method,
-        )
+        ))
         .await
         {
             Err(error) => match error.current_context() {
@@ -279,8 +270,18 @@ impl PaymentMethod {
         conn: &DatabaseConnectionWithContext<'_>,
         id: &common_utils::id_type::GlobalPaymentMethodId,
     ) -> StorageResult<Self> {
-        generics::generic_find_one::<<Self as HasTable>::Table, _, _>(conn, pm_id.eq(id.to_owned()))
-            .await
+        generics::generic_filter::<<Self as HasTable>::Table, _, _, Self>(
+            conn,
+            pm_id.eq(id.to_owned()),
+            Some(1),
+            None,
+            Some(dsl::created_at.desc()),
+        )
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| error_stack::report!(errors::DatabaseError::NotFound))
+        .attach_printable("Error finding payment method by id")
     }
 
     pub async fn find_by_global_customer_id_merchant_id_statuses(
@@ -323,6 +324,27 @@ impl PaymentMethod {
         .await
     }
 
+    pub async fn find_by_auxiliary_fingerprint_id_and_status(
+        conn: &DatabaseConnectionWithContext<'_>,
+        customer_id: &common_utils::id_type::GlobalCustomerId,
+        merchant_id: &common_utils::id_type::MerchantId,
+        auxiliary_fingerprint_id: &str,
+        status: storage_enums::PaymentMethodStatus,
+    ) -> StorageResult<Vec<Self>> {
+        generics::generic_filter::<<Self as HasTable>::Table, _, _, _>(
+            conn,
+            dsl::customer_id
+                .eq(customer_id.to_owned())
+                .and(dsl::merchant_id.eq(merchant_id.to_owned()))
+                .and(dsl::auxiliary_fingerprint_id.eq(auxiliary_fingerprint_id.to_owned()))
+                .and(dsl::status.eq(status)),
+            None,
+            None,
+            Some(dsl::created_at.desc()),
+        )
+        .await
+    }
+
     pub async fn find_by_global_customer_id(
         conn: &DatabaseConnectionWithContext<'_>,
         customer_id: &common_utils::id_type::GlobalCustomerId,
@@ -338,17 +360,25 @@ impl PaymentMethod {
         .await
     }
 
-    pub async fn update_with_id(
+    pub async fn update_with_id_and_locker_fingerprint_id(
         self,
         conn: &DatabaseConnectionWithContext<'_>,
         payment_method: payment_method::PaymentMethodUpdateInternal,
     ) -> StorageResult<Self> {
+        let locker_fingerprint_id = self.locker_fingerprint_id.clone();
+
         match generics::generic_update_with_unique_predicate_get_result::<
             <Self as HasTable>::Table,
             _,
             _,
             _,
-        >(conn, pm_id.eq(self.id.to_owned()), payment_method)
+        >(
+            conn,
+            pm_id
+                .eq(self.id.to_owned())
+                .and(dsl::locker_fingerprint_id.is_not_distinct_from(locker_fingerprint_id)),
+            payment_method,
+        )
         .await
         {
             Err(error) => match error.current_context() {
@@ -381,13 +411,9 @@ impl PaymentMethod {
                 .and(dsl::status.eq(status.to_owned())),
         );
 
-        router_env::logger::debug!(query = %debug_query::<Pg, _>(&query).to_string());
-
-        generics::db_metrics::track_database_call::<<Self as HasTable>::Table, _, _>(
-            conn.request_id(),
-            conn.event_emitter(),
+        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
             generics::db_metrics::DatabaseOperation::Count,
-            query.get_result_async::<i64>(conn.raw_connection()),
+            query,
         )
         .await
         .change_context(errors::DatabaseError::Others)
