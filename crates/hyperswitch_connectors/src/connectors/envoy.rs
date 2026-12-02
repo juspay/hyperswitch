@@ -674,6 +674,31 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Envoy {
 
 #[async_trait::async_trait]
 impl webhooks::IncomingWebhook for Envoy {
+    #[cfg(feature = "payouts")]
+    fn get_payout_webhook_details(
+        &self,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
+    ) -> CustomResult<api_models::webhooks::PayoutWebhookUpdate, errors::ConnectorError> {
+        let body = Self::parse_webhook_notification(request.body)?;
+
+        let error_reason = match body {
+            envoy::EnvoyNotification::PaymentOutReversalNotification(payload) => payload
+                .reversal_info
+                .credit
+                .and_then(|credit| credit.reversal_reason)
+                .and_then(|reason| {
+                    let reason = reason.trim().to_string();
+                    (!reason.is_empty()).then_some(reason)
+                }),
+            envoy::EnvoyNotification::PaymentOutNotification(_) => None,
+        };
+
+        Ok(api_models::webhooks::PayoutWebhookUpdate {
+            error_message: error_reason,
+            error_code: None,
+        })
+    }
+
     async fn verify_webhook_source(
         &self,
         _request: &webhooks::IncomingWebhookRequestDetails<'_>,

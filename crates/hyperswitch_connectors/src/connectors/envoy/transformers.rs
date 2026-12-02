@@ -761,7 +761,7 @@ pub struct PaymentOutReversalNotification {
 #[serde(rename_all = "camelCase")]
 pub struct ReversalInfo {
     pub original_payment_info: OriginalPaymentInfo,
-    credit: Option<Credit>,
+    pub credit: Option<Credit>,
     debit: Option<Debit>,
 }
 
@@ -775,7 +775,7 @@ pub struct Credit {
     posting_date: String,
     credit_currency: Option<Currency>,
     credit_amount: FloatMajorUnit,
-    reversal_reason: Option<String>,
+    pub reversal_reason: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
