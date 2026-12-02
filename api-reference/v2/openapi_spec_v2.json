@@ -16350,6 +16350,14 @@
             "description": "When the transaction this state was last saved for was made. A transaction made before it is\nout of date and only recorded.",
             "example": "2022-09-10T10:11:12.000Z",
             "nullable": true
+          },
+          "next_retry_algorithm": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryABAlgorithm"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -23702,6 +23710,14 @@
             "type": "string",
             "description": "Id of the recovery request that recorded this transaction, for a transaction the merchant\nreported on a profile whose retries it triggers.",
             "example": "revenue_recovery_6JkQbHp7Wbq3cXUtvTqV",
+            "nullable": true
+          },
+          "retry_algorithm": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryABAlgorithm"
+              }
+            ],
             "nullable": true
           }
         }
