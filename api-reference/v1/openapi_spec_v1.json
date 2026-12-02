@@ -3462,6 +3462,59 @@
         ]
       }
     },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Generate or rotate a merchant connector webhook token.",
+        "description": "Replaces any existing token immediately. Update the connector's configured\nwebhook URL with the URL returned by this endpoint.",
+        "operationId": "Rotate Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token generated or rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/account/{account_id}/webhooks/{merchant_connector_id}": {
       "post": {
         "tags": [
@@ -29580,6 +29633,11 @@
               }
             ],
             "nullable": true
+          },
+          "webhook_url": {
+            "type": "string",
+            "description": "Tokenized webhook URL, returned only when the connector account is created.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -29737,6 +29795,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "MerchantConnectorWebhookTokenResponse": {
+        "type": "object",
+        "required": [
+          "webhook_url"
+        ],
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "description": "The new webhook URL. Treat it as a secret."
+          }
+        }
       },
       "MerchantCountryCode": {
         "type": "string",
