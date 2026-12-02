@@ -58,7 +58,9 @@ use crate::{
             helpers::{
                 get_ucs_config_source, get_ucs_enabled_mode_from_superposition,
                 is_config_flag_enabled, is_googlepay_predecrypted_flow_supported,
-                should_execute_based_on_rollout, should_execute_based_on_rollout_with_precedence,
+                should_execute_based_on_rollout,
+                should_execute_based_on_rollout_from_superposition,
+                should_execute_based_on_rollout_with_precedence,
                 should_execute_based_on_rollout_with_precedence_from_superposition,
                 MerchantConnectorAccountType, ProxyOverride, RolloutExecutionResult,
                 WebhookRolloutConfig, WebhookRolloutExecutionResult,
@@ -1858,25 +1860,18 @@ pub async fn should_call_unified_connector_service_for_webhooks(
 
     let flow_name = "Webhooks";
 
-    // Check UCS availability using idiomatic helper
-    let ucs_availability = check_ucs_availability(state).await;
-
-    let rollout_key = format!(
-        "{}_{}_{}_{}",
-        consts::UCS_ROLLOUT_PERCENT_CONFIG_PREFIX,
-        merchant_id,
-        connector_name,
-        flow_name
-    );
-
     // For webhooks, there is no previous gateway system to consider (webhooks are stateless)
     let previous_gateway = None;
 
-    let rollout_result = should_execute_based_on_rollout::<
-        WebhookRolloutConfig,
-        WebhookRolloutExecutionResult,
-    >(state, &rollout_key)
-    .await?;
+    let config_source = get_ucs_config_source(state);
+    let (ucs_availability, rollout_result) = match config_source {
+        UcsConfigSource::Database => {
+            should_call_ucs_for_webhooks_via_db(state, processor, connector_name).await?
+        }
+        UcsConfigSource::Superposition => {
+            should_call_ucs_for_webhooks_via_superposition(state, processor, connector_name).await?
+        }
+    };
 
     // Use the same decision logic as payments, with no call_connector_action to consider
     let (gateway_system, execution_path) = if ucs_availability == UcsAvailability::Disabled {
@@ -1892,6 +1887,7 @@ pub async fn should_call_unified_connector_service_for_webhooks(
     };
 
     router_env::logger::info!(
+        ?config_source,
         "Webhook gateway decision: gateway={:?}, execution_path={:?} - merchant_id={}, connector={}, flow={}",
         gateway_system,
         execution_path,
@@ -1901,6 +1897,55 @@ pub async fn should_call_unified_connector_service_for_webhooks(
     );
 
     Ok((execution_path, rollout_result.webhook_flows))
+}
+
+async fn should_call_ucs_for_webhooks_via_db(
+    state: &SessionState,
+    processor: &Processor,
+    connector_name: &str,
+) -> RouterResult<(UcsAvailability, WebhookRolloutExecutionResult)> {
+    let ucs_availability = check_ucs_availability(state).await;
+    let rollout_key = format!(
+        "{}_{}_{}_Webhooks",
+        consts::UCS_ROLLOUT_PERCENT_CONFIG_PREFIX,
+        processor.get_account().get_id().get_string_repr(),
+        connector_name,
+    );
+    let rollout_result = should_execute_based_on_rollout::<
+        WebhookRolloutConfig,
+        WebhookRolloutExecutionResult,
+    >(state, &rollout_key)
+    .await?;
+    Ok((ucs_availability, rollout_result))
+}
+
+async fn should_call_ucs_for_webhooks_via_superposition(
+    state: &SessionState,
+    processor: &Processor,
+    connector_name: &str,
+) -> RouterResult<(UcsAvailability, WebhookRolloutExecutionResult)> {
+    let ucs_availability = check_ucs_availability_from_superposition(state).await;
+    let context = superposition::ConfigContext::new()
+        .with(
+            "organization_id",
+            processor.get_account().get_org_id().get_string_repr(),
+        )
+        .with(
+            "processor_merchant_id",
+            processor.get_account().get_id().get_string_repr(),
+        )
+        .with("connector", connector_name)
+        .with("flow_name", "Webhooks");
+    let rollout_result = should_execute_based_on_rollout_from_superposition::<
+        WebhookRolloutConfig,
+        WebhookRolloutExecutionResult,
+    >(
+        state,
+        consts::superposition::UCS_ROLLOUT_CONFIG,
+        Some(&context),
+    )
+    .await?;
+    Ok((ucs_availability, rollout_result))
 }
 
 /// On a redirect-complete callback the inbound request carries only redirect params, so
@@ -1945,6 +1990,10 @@ pub fn build_unified_connector_service_payment_method(
             ) => {
                 Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::GooglePay.into())
             }
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::PayLater(
+                hyperswitch_domain_models::payment_method_data::PayLaterData::KlarnaRedirect {}
+                | hyperswitch_domain_models::payment_method_data::PayLaterData::KlarnaSdk { .. },
+            ) => Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::Klarna.into()),
             _ => None,
         };
         return Ok(payments_grpc::PaymentMethod {
@@ -2692,6 +2741,13 @@ pub fn build_unified_connector_service_payment_method(
                         payments_grpc::AliPayRedirectWallet {  }
                     )),
                 }),
+                hyperswitch_domain_models::payment_method_data::WalletData::AliPayHkRedirect(
+                    _,
+                ) => Ok(payments_grpc::PaymentMethod {
+                    payment_method: Some(PaymentMethod::AliPayHkRedirect(
+                        payments_grpc::AliPayHkRedirectWallet {  }
+                    )),
+                }),
                 hyperswitch_domain_models::payment_method_data::WalletData::RevolutPay(
                     _,
                 ) => Ok(payments_grpc::PaymentMethod {
@@ -3112,7 +3168,7 @@ pub fn build_unified_connector_service_auth_metadata_without_mca(
     metadata: Option<&serde_json::Value>,
 ) -> CustomResult<ConnectorAuthMetadata, UnifiedConnectorServiceError> {
     let connector_config =
-        connector_config::build_connector_config_header(connector, auth_type, metadata)
+        connector_config::build_connector_config_header(connector, auth_type, metadata, None)
             .change_context(UnifiedConnectorServiceError::FailedToObtainAuthType)
             .attach_printable("Failed to build connector config header")?
             .map(Secret::new);
@@ -3187,6 +3243,7 @@ pub fn build_unified_connector_service_auth_metadata(
     #[cfg(feature = "v2")] merchant_connector_account: MerchantConnectorAccountTypeDetails,
     processor_merchant_id: &id_type::MerchantId,
     connector_name: String,
+    connector_account_identifiers: Option<&connector_config::ConnectorAccountIdentifiers>,
 ) -> CustomResult<ConnectorAuthMetadata, UnifiedConnectorServiceError> {
     #[cfg(feature = "v1")]
     let auth_type: ConnectorAuthType = merchant_connector_account
@@ -3213,6 +3270,7 @@ pub fn build_unified_connector_service_auth_metadata(
         connector,
         &auth_type,
         merchant_account_metadata_value.as_ref(),
+        connector_account_identifiers,
     )
     .change_context(UnifiedConnectorServiceError::FailedToObtainAuthType)
     .attach_printable("Failed to build connector config header")?
@@ -4428,6 +4486,11 @@ pub fn build_webhook_secrets_from_merchant_connector_account(
                 .change_context(UnifiedConnectorServiceError::FailedToObtainAuthType)
                 .attach_printable("Failed to parse MerchantConnectorWebhookDetails")?;
 
+            webhook_details
+                .validate()
+                .map_err(|_| UnifiedConnectorServiceError::FailedToObtainAuthType)
+                .attach_printable("MerchantConnectorWebhookDetails contains a blank secret")?;
+
             // Build gRPC WebhookSecrets from parsed details
             Ok(Some(payments_grpc::WebhookSecrets {
                 secret: webhook_details.merchant_secret.expose().to_string(),
@@ -5089,6 +5152,7 @@ pub async fn call_unified_connector_service_for_refund_execute(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to build UCS auth metadata for refund execute")?;
@@ -5198,6 +5262,7 @@ pub async fn call_unified_connector_service_for_refund_sync(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to build UCS auth metadata for refund sync")?;
@@ -5293,6 +5358,7 @@ pub async fn call_unified_connector_service_for_refund_void_post_refund(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to build UCS auth metadata for refund reverse")?;
@@ -5388,6 +5454,7 @@ pub async fn call_unified_connector_service_for_surcharge_calculate(
         merchant_connector_account,
         processor.get_account().get_id(),
         connector_name.clone(),
+        None,
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to build UCS auth metadata for surcharge calculate")?;
@@ -5508,6 +5575,7 @@ pub fn build_notify_connector_request(
             merchant_connector_account,
             merchant_id,
             connector_name.clone(),
+            None,
         )
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to build UCS auth metadata for surcharge calculate")?;
@@ -5618,6 +5686,7 @@ pub async fn call_unified_connector_service_for_surcharge_refund_init(
         account,
         processor.get_account().get_id(),
         "interpayments".to_owned(),
+        None,
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)?;
     let headers = state
@@ -5656,6 +5725,7 @@ pub async fn call_unified_connector_service_for_surcharge_refund_complete(
         account,
         merchant_id,
         "interpayments".to_owned(),
+        None,
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)?;
     let headers = state

@@ -57,7 +57,7 @@ use crate::{
     services,
     types::{
         api::{self, ConnectorCallType, PaymentIdTypeExt},
-        domain::{self},
+        domain,
         storage::{self, enums as storage_enums},
         transformers::{ForeignFrom, ForeignInto},
     },
@@ -2886,6 +2886,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
             };
 
         let connector = payment_data.payment_attempt.connector.clone();
+        let account_information = payment_data.payment_attempt.account_information.clone();
         let merchant_connector_id = payment_data.payment_attempt.merchant_connector_id.clone();
         let connector_request_reference_id = payment_data
             .payment_attempt
@@ -3060,6 +3061,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                         capture_method: m_capture_method,
                         browser_info: m_browser_info,
                         connector: m_connector,
+                        account_information,
                         payment_token: m_payment_token,
                         payment_method_data: m_additional_pm_data,
                         payment_method_type,
@@ -3234,6 +3236,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                             .payment_intent
                             .is_account_funded_transaction,
                         recipient_details: payment_data.payment_intent.recipient_details.clone(),
+                        sender_details: payment_data.payment_intent.sender_details.clone(),
                         payment_channel: payment_data.payment_intent.payment_channel,
                         feature_metadata: payment_data.payment_intent.feature_metadata.clone(),
                         tax_status: payment_data.payment_intent.tax_status,
