@@ -998,11 +998,10 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
             Some(RequestIncrementalAuthorization::True)
         ),
         metadata: payment_data.payment_intent.metadata.clone(),
-        authentication_data: payment_data
-            .authentication
-            .as_ref()
-            .map(AuthenticationData::foreign_try_from)
-            .transpose()?,
+        authentication_data: Option::<AuthenticationData>::foreign_try_from((
+            payment_data.authentication.as_ref(),
+            payment_data.external_authentication_data.as_ref(),
+        ))?,
         customer_acceptance: payment_data.customer_acceptance,
         split_payments: None,
         merchant_order_reference_id: None,
@@ -6073,16 +6072,10 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 Some(RequestIncrementalAuthorization::True)
             ),
             metadata: additional_data.payment_data.payment_intent.metadata,
-            authentication_data: payment_data
-                .authentication
-                .as_ref()
-                .map(AuthenticationData::foreign_try_from)
-                .transpose()?
-                .or(payment_data
-                    .external_authentication_data
-                    .as_ref()
-                    .map(AuthenticationData::foreign_try_from)
-                    .transpose()?),
+            authentication_data: Option::<AuthenticationData>::foreign_try_from((
+                payment_data.authentication.as_ref(),
+                payment_data.external_authentication_data.as_ref(),
+            ))?,
             ucs_authentication_data: payment_data
                 .authentication
                 .as_ref()
