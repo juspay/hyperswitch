@@ -14848,7 +14848,7 @@ pub struct RecoveryPaymentsCreate {
     )]
     pub merchant_reference_id: id_type::PaymentReferenceId,
 
-    /// Error details of a failed transaction.
+    /// Error details of a failed transaction. It is required when `transaction_status` is `failure`.
     pub error: Option<ErrorDetails>,
 
     /// Unique identifier assigned by Hyperswitch for the custom billing connector account. The account must belong to the profile passed in the `X-Profile-Id` header. Required under Fully Managed Recovery (`revenue_recovery_trigger_model` is `internal_triggers`), and ignored under Schedule Only Recovery (`external_triggers`).
