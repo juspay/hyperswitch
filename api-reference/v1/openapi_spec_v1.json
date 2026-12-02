@@ -49775,7 +49775,7 @@
               },
               "profile_id": {
                 "type": "string",
-                "description": "The profile to charge against. Absent, the merchant's default profile is used — which a\nmerchant holding more than one profile does not have, because creating a second profile\nunsets it. Those merchants have to name the profile here.",
+                "description": "The profile to charge against. Absent, the merchant's default profile is used — which a\nmerchant with more than one profile does not have, so those have to name it here.",
                 "example": "pro_1234",
                 "nullable": true
               },
