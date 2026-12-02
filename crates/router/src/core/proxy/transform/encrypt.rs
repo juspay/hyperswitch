@@ -2,14 +2,14 @@
 
 use api_models::proxy::{ProxyEncoding, ProxyEncryptScheme};
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, crypto};
-use rsa::{pkcs8::DecodePublicKey, traits::PublicKeyParts, RsaPublicKey};
+use common_utils::{consts::BASE64_ENGINE, crypto, fp_utils::when};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::Value;
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
 
-/// The smallest RSA key accepted: 2048 bits, the minimum PCI DSS treats as strong cryptography.
-const MIN_RSA_KEY_BYTES: usize = 256;
+/// The smallest RSA modulus accepted, the minimum PCI DSS treats as strong cryptography.
+const MIN_RSA_KEY_BITS: usize = 2048;
 
 /// An encryption algorithm with its key, checked when the algorithm is built.
 pub trait Encryption: std::fmt::Debug + Send + Sync {
@@ -27,10 +27,9 @@ struct RsaOaepSha256 {
 impl RsaOaepSha256 {
     /// The key must be an RSA public key of at least 2048 bits.
     fn new(public_key: Vec<u8>) -> Result<Self, TransformError> {
-        RsaPublicKey::from_public_key_der(&public_key)
-            .ok()
-            .filter(|parsed| parsed.size() >= MIN_RSA_KEY_BYTES)
-            .ok_or(TransformError::InvalidKey)?;
+        let bits = crypto::rsa_public_key_bits(&public_key)
+            .map_err(|_| TransformError::InvalidKey)?;
+        when(bits < MIN_RSA_KEY_BITS, || Err(TransformError::WeakKey))?;
         Ok(Self { public_key })
     }
 }
@@ -45,11 +44,12 @@ impl Encryption for RsaOaepSha256 {
 /// The algorithm a scheme names, built with its key.
 fn algorithm(
     scheme: ProxyEncryptScheme,
-    key: Vec<u8>,
+    key: Secret<Vec<u8>>,
 ) -> Result<Box<dyn Encryption>, TransformError> {
     match scheme {
+        // An RSA public key is not secret.
         ProxyEncryptScheme::RsaOaepSha256 => {
-            RsaOaepSha256::new(key).map(|rsa| -> Box<dyn Encryption> { Box::new(rsa) })
+            RsaOaepSha256::new(key.expose()).map(|rsa| -> Box<dyn Encryption> { Box::new(rsa) })
         }
     }
 }
@@ -76,7 +76,7 @@ impl EncryptStep {
     pub fn new(
         field: &str,
         scheme: ProxyEncryptScheme,
-        key: &str,
+        key: &Secret<String>,
         encoding: ProxyEncoding,
         template: &Value,
     ) -> Result<Self, TransformError> {
@@ -85,7 +85,8 @@ impl EncryptStep {
             .filter(|value| value.is_string())
             .ok_or(TransformError::InvalidField)?;
         let key = BASE64_ENGINE
-            .decode(key)
+            .decode(key.peek())
+            .map(Secret::new)
             .map_err(|_| TransformError::InvalidKey)?;
         Ok(Self {
             field: field.to_owned(),

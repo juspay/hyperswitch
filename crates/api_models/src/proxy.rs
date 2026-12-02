@@ -91,8 +91,11 @@ pub enum ProxyTransformInstruction {
         field: String,
         /// The encryption algorithm
         scheme: ProxyEncryptScheme,
-        /// Base64-encoded DER public key in SubjectPublicKeyInfo (SPKI) format
-        key: String,
+        /// The base64-encoded encryption key: the public key for an asymmetric scheme, or the secret
+        /// key for a symmetric one. `rsa_oaep_sha256` takes a DER SubjectPublicKeyInfo (SPKI) RSA
+        /// public key of at least 2048 bits.
+        #[schema(value_type = String)]
+        key: Secret<String>,
         /// The encoding of the ciphertext written to the field
         encoding: ProxyEncoding,
     },
@@ -154,7 +157,9 @@ pub enum ProxyEncoding {
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyMessagePart {
-    /// Name of a request header whose value is signed
+    /// Name of a request header whose value is signed. `Content-Length` signs the length of the
+    /// body that is sent, which the proxy computes, as the caller's value no longer matches the
+    /// changed body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked.
     Header(String),
     /// The serialized body bytes
     Body,

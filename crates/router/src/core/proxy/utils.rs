@@ -181,7 +181,7 @@ impl ProxyRequestWrapper {
             .headers
             .get("content-type")
             .map_err(|_| errors::ApiErrorResponse::InvalidRequestData {
-                message: "Conflicting connector Content-Type headers".into(),
+                message: "Content-Type header is set more than once with different values".into(),
             })?
             .map(|value| {
                 common_utils::request::ConnectorContentType::parse(value).ok_or_else(|| {

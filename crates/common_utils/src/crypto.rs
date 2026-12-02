@@ -1013,6 +1013,14 @@ pub fn encrypt_rsa_oaep_sha256(
         .attach_printable("RSA OAEP encryption failed")
 }
 
+/// The modulus size in bits of a DER SubjectPublicKeyInfo RSA public key.
+pub fn rsa_public_key_bits(public_key_der: &[u8]) -> CustomResult<usize, errors::CryptoError> {
+    rsa::RsaPublicKey::from_public_key_der(public_key_der)
+        .map(|public_key| public_key.n().bits())
+        .change_context(errors::CryptoError::EncodingFailed)
+        .attach_printable("Failed to parse DER public key for RSA")
+}
+
 /// Represents the RSA-PSS-SHA256 signing algorithm
 //
 // deja: NOT seamed — the one nondeterminism source left open here. PSS randomises

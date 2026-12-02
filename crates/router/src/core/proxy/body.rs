@@ -166,10 +166,9 @@ impl<'a> ProxyBodyBuilder<'a, Validated<'a>> {
         headers: Vec<(String, Maskable<String>)>,
     ) -> Result<ProxyBodyBuilder<'a, Prepared>, ProxyBodyError> {
         let bytes = self.body.render(vault)?;
-        let request = assemble(bytes, self.content_type(), url, method, headers, Vec::new());
         Ok(ProxyBodyBuilder {
             body: self.body,
-            state: Prepared(request),
+            state: Prepared::new(bytes, self.content_type(), url, method, headers, Vec::new()),
         })
     }
 
@@ -206,49 +205,52 @@ impl<'a> ProxyBodyBuilder<'a, Transformed<'a>> {
             content_type,
             output,
         } = self.state;
-        let request = assemble(
-            output.body,
-            content_type,
-            url,
-            method,
-            headers,
-            output.headers,
-        );
         ProxyBodyBuilder {
             body: self.body,
-            state: Prepared(request),
+            state: Prepared::new(
+                output.body,
+                content_type,
+                url,
+                method,
+                headers,
+                output.headers,
+            ),
         }
     }
 }
 
-/// The connector request for the final body. The caller's Content-Type, Content-Length and
-/// Transfer-Encoding headers are dropped, as the proxy changes the body; `content_type` is set
-/// again, followed by the headers a transformation added.
-fn assemble(
-    body: Vec<u8>,
-    content_type: &str,
-    url: &str,
-    method: Method,
-    headers: Vec<(String, Maskable<String>)>,
-    added: Vec<(String, Maskable<String>)>,
-) -> Request {
-    let headers = headers
-        .into_iter()
-        .filter(|(name, _)| {
-            !BODY_HEADERS
-                .iter()
-                .any(|blocked| name.eq_ignore_ascii_case(blocked))
-        })
-        .chain([("Content-Type".to_owned(), content_type.to_owned().into())])
-        .chain(added)
-        .collect();
-    RequestBuilder::new()
-        .method(method)
-        .url(url)
-        .attach_default_headers()
-        .headers(headers)
-        .set_body(RequestContent::RawBytes(body))
-        .build()
+impl Prepared {
+    /// The connector request for the final body. The caller's Content-Type, Content-Length and
+    /// Transfer-Encoding headers are dropped, as the proxy changes the body; `content_type` is
+    /// set again, followed by the headers a transformation added.
+    fn new(
+        body: Vec<u8>,
+        content_type: &str,
+        url: &str,
+        method: Method,
+        headers: Vec<(String, Maskable<String>)>,
+        added: Vec<(String, Maskable<String>)>,
+    ) -> Self {
+        let headers = headers
+            .into_iter()
+            .filter(|(name, _)| {
+                !BODY_HEADERS
+                    .iter()
+                    .any(|blocked| name.eq_ignore_ascii_case(blocked))
+            })
+            .chain([("Content-Type".to_owned(), content_type.to_owned().into())])
+            .chain(added)
+            .collect();
+        Self(
+            RequestBuilder::new()
+                .method(method)
+                .url(url)
+                .attach_default_headers()
+                .headers(headers)
+                .set_body(RequestContent::RawBytes(body))
+                .build(),
+        )
+    }
 }
 
 impl ProxyBodyBuilder<'_, Prepared> {
