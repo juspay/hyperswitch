@@ -716,6 +716,9 @@ pub struct CreateOrderRequestData {
     pub router_return_url: Option<Secret<String>>,
     pub setup_mandate_details: Option<mandates::MandateData>,
     pub capture_method: Option<storage_enums::CaptureMethod>,
+    /// Store-for-later intent of the payment this order is created for.
+    /// Connectors that fix an order's reusability at creation time read it.
+    pub setup_future_usage: Option<storage_enums::FutureUsage>,
 }
 
 impl CreateOrderRequestData {
@@ -745,6 +748,7 @@ impl TryFrom<PaymentsAuthorizeData> for CreateOrderRequestData {
             router_return_url: data.router_return_url,
             setup_mandate_details: data.setup_mandate_details,
             capture_method: data.capture_method,
+            setup_future_usage: data.setup_future_usage,
         })
     }
 }
@@ -763,6 +767,7 @@ impl TryFrom<ExternalVaultProxyPaymentsData> for CreateOrderRequestData {
             router_return_url: data.router_return_url,
             setup_mandate_details: data.setup_mandate_details,
             capture_method: data.capture_method,
+            setup_future_usage: data.setup_future_usage,
         })
     }
 }
@@ -781,6 +786,7 @@ impl TryFrom<SetupMandateRequestData> for CreateOrderRequestData {
             router_return_url: data.router_return_url,
             setup_mandate_details: data.setup_mandate_details,
             capture_method: data.capture_method,
+            setup_future_usage: data.setup_future_usage,
         })
     }
 }
