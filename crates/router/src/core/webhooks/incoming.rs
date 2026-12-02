@@ -2221,6 +2221,21 @@ async fn external_authentication_incoming_webhook_flow(
                         .is_ok(),
                         None => false,
                     };
+                // Shares the redirect's payment lock so its PSync cannot overwrite this result.
+                let lock_action = api_locking::LockAction::Hold {
+                    input: api_locking::LockingInput {
+                        unique_locking_key: payment_id.get_string_repr().to_owned(),
+                        api_identifier: lock_utils::ApiIdentifier::Payments,
+                        override_lock_retries: None,
+                    },
+                };
+                lock_action
+                    .clone()
+                    .perform_locking_action(
+                        &state,
+                        platform.get_processor().get_account().get_id().to_owned(),
+                    )
+                    .await?;
                 let payments_response = if is_external_vault_payment {
                     // External-vault-proxy payment: resume through the same proxy confirm
                     // operation the normal confirm flow used (`PaymentExternalVaultProxyConfirm`
@@ -2269,7 +2284,7 @@ async fn external_authentication_incoming_webhook_flow(
                         HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                         None,
                     ))
-                    .await?
+                    .await
                 } else if is_setup_mandate {
                     Box::pin(payments::payments_core::<
                         api::SetupMandate,
@@ -2292,7 +2307,7 @@ async fn external_authentication_incoming_webhook_flow(
                         HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                         None,
                     ))
-                    .await?
+                    .await
                 } else {
                     Box::pin(payments::payments_core::<
                         api::Authorize,
@@ -2315,9 +2330,15 @@ async fn external_authentication_incoming_webhook_flow(
                         HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                         None,
                     ))
-                    .await?
+                    .await
                 };
-                match payments_response {
+                lock_action
+                    .free_lock_action(
+                        &state,
+                        platform.get_processor().get_account().get_id().to_owned(),
+                    )
+                    .await?;
+                match payments_response? {
                     services::ApplicationResponse::JsonWithHeaders((payments_response, _)) => {
                         let payment_id = payments_response.payment_id.clone();
 
