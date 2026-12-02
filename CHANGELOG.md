@@ -4,6 +4,36 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.02.0
+
+### Features
+
+- **connector:**
+  - [GoTyme] Update GoTyme payout connector authentication from `BodyKey` to `HeaderKey`. ([#15375](https://github.com/juspay/hyperswitch/pull/15375)) ([`d8c8f34`](https://github.com/juspay/hyperswitch/commit/d8c8f348cbac9f5a33bac653cfb4f97d280ec3b9))
+  - [Datatrans] enhance wallet payment flows ([#15467](https://github.com/juspay/hyperswitch/pull/15467)) ([`42798dc`](https://github.com/juspay/hyperswitch/commit/42798dc6d3cc281e9e63f3a36083afd8cae3ca9a))
+- **webhooks:** Include merchant order reference in refund and dispute payloads ([#15457](https://github.com/juspay/hyperswitch/pull/15457)) ([`efa2fe4`](https://github.com/juspay/hyperswitch/commit/efa2fe48908b029bf5c759dad9ed84c1fd7e130f))
+
+### Bug Fixes
+
+- **api_models:** Gate connector mandate revoke error models for WASM builds ([#15481](https://github.com/juspay/hyperswitch/pull/15481)) ([`93a06ac`](https://github.com/juspay/hyperswitch/commit/93a06ac740684f18693377fbae41a2aeed44c415))
+- **cards:** Support 19-digit PANs in network detection ([#15422](https://github.com/juspay/hyperswitch/pull/15422)) ([`f23349c`](https://github.com/juspay/hyperswitch/commit/f23349c633a5a90fbc302dde4cdd80481e7f070d))
+- **core:** Preserve original mandate authorization amount during mit ([#15277](https://github.com/juspay/hyperswitch/pull/15277)) ([`d09c160`](https://github.com/juspay/hyperswitch/commit/d09c160698ca4e3f01b9aa11cf39230aa4aa1105))
+- **deps:** Bump connector-service to 2026.12.01.1 to drop quick-xml 0.31 ([#15477](https://github.com/juspay/hyperswitch/pull/15477)) ([`59de976`](https://github.com/juspay/hyperswitch/commit/59de976dd5c8413e1dca01f7a9265375792564d0))
+- **payment-methods:** Request and verify signed JWS fingerprint responses ([#15302](https://github.com/juspay/hyperswitch/pull/15302)) ([`991f6c0`](https://github.com/juspay/hyperswitch/commit/991f6c07b6496c7878c1fe51633573d1f2236154))
+- **payments:** Return connector label from merchant connector account ([#14106](https://github.com/juspay/hyperswitch/pull/14106)) ([`057f297`](https://github.com/juspay/hyperswitch/commit/057f2979f136523f13aa1788b402c8f4f85ad828))
+
+### Refactors
+
+- **payments:** Pin async calls for improved performance ([#15440](https://github.com/juspay/hyperswitch/pull/15440)) ([`a1eb5c8`](https://github.com/juspay/hyperswitch/commit/a1eb5c842e8dc27d58b02973dafbee427065c714))
+
+### Miscellaneous Tasks
+
+- **deps:** Upgrade dependency ([#15468](https://github.com/juspay/hyperswitch/pull/15468)) ([`e99d516`](https://github.com/juspay/hyperswitch/commit/e99d516376bcfd4e3ce23fcecdeb3d2b2d8e9cf5))
+
+**Full Changelog:** [`2026.12.01.1...2026.12.02.0`](https://github.com/juspay/hyperswitch/compare/2026.12.01.1...2026.12.02.0)
+
+- - -
+
 ## 2026.12.01.1
 
 ### Bug Fixes
