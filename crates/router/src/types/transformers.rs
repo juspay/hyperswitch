@@ -755,9 +755,12 @@ impl ForeignTryFrom<api_models::webhooks::IncomingWebhookEvent> for storage_enum
     }
 }
 
-impl ForeignFrom<storage::Dispute> for api_models::disputes::DisputeResponse {
-    fn foreign_from(dispute: storage::Dispute) -> Self {
+impl ForeignFrom<(storage::Dispute, Option<String>)> for api_models::disputes::DisputeResponse {
+    fn foreign_from(
+        (dispute, merchant_order_reference_id): (storage::Dispute, Option<String>),
+    ) -> Self {
         Self {
+            merchant_order_reference_id,
             dispute_id: dispute.dispute_id,
             payment_id: dispute.payment_id,
             attempt_id: dispute.attempt_id,
