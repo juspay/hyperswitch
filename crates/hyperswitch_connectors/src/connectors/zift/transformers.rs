@@ -152,7 +152,7 @@ pub struct ZiftCardPaymentRequest {
     email: Option<Email>,
     amount: StringMinorUnit,
     // Billing postal address fields are intentionally omitted following Zift team guidance
-    // because they caused production failures. The optional email is documented separately.
+    // because they caused production failures.
 }
 // Mandate payment (MIT - Merchant Initiated)
 /// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
@@ -180,7 +180,7 @@ pub struct ZiftMandatePaymentRequest {
     transaction_category_type: TransactionCategoryType,
     sequence_number: i32,
     // Billing postal address fields are intentionally omitted following Zift team guidance
-    // because they caused production failures. The optional email is documented separately.
+    // because they caused production failures.
 }
 
 // External 3DS payment request
