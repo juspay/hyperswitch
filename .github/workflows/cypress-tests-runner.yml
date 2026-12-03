@@ -36,7 +36,7 @@ env:
   RUN_TESTS: ${{ ((github.event_name == 'pull_request') && (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name)) || (github.event_name == 'merge_group')}}
   DEBUG: cypress:cli
   RUST_MIN_STACK: 16777216
-  CONNECTOR_CREDS_S3_SOURCE_FILE_NAME: "0d4d3d30-32c8-4ebc-ad20-8079ca4c5412.json.gpg"
+  CONNECTOR_CREDS_S3_SOURCE_FILE_NAME: "a346f207-c4bc-4af7-879b-783190669cf5.json.gpg"
 
 jobs:
   formatter:
