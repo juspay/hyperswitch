@@ -633,6 +633,7 @@ upper_fetch_limit = 0             # Upper limit for fetching entries from the re
 lower_fetch_limit = 1800          # Lower limit for fetching entries from redis queue (in seconds)
 lock_key = "PRODUCER_LOCKING_KEY" # The following keys defines the producer lock that is created in redis with
 lock_ttl = 160                    # the ttl being the expiry (in seconds)
+# fetch_limit = 1000             # Maximum number of tasks the producer picks up in a single run (no limit when unset)
 
 # Scheduler server configuration
 [scheduler.server]
