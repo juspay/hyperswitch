@@ -23386,6 +23386,11 @@
             "type": "string",
             "description": "The identifier for payment_intent"
           },
+          "merchant_order_reference_id": {
+            "type": "string",
+            "description": "Merchant's order reference for the associated payment.",
+            "nullable": true
+          },
           "attempt_id": {
             "type": "string",
             "description": "The identifier for payment_attempt"
@@ -45714,6 +45719,11 @@
           "payment_id": {
             "type": "string",
             "description": "The payment id against which refund is initiated"
+          },
+          "merchant_order_reference_id": {
+            "type": "string",
+            "description": "Merchant's order reference for the associated payment.",
+            "nullable": true
           },
           "amount": {
             "type": "integer",
