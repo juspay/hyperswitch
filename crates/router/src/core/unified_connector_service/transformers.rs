@@ -1421,6 +1421,7 @@ impl
             unified_connector_service::reconstruct_payment_method_data_for_redirect_completion(
                 router_data.request.payment_method_type,
                 router_data.request.email.clone(),
+                router_data.request.additional_payment_method_data.as_ref(),
             )
         });
 

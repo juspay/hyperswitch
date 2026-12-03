@@ -76,7 +76,7 @@ use hyperswitch_domain_models::{
     payments::{self, payment_intent::CustomerData, ClickToPayMetaData},
     router_data::{AccessToken, FeatureData},
 };
-use hyperswitch_interfaces::api::ConnectorSpecifications;
+use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 #[cfg(feature = "v2")]
 use operations::ValidateStatusForOperation;
@@ -10680,8 +10680,18 @@ where
                 .get_payment_attempt()
                 .setup_future_usage_applied;
 
-            let is_connector_tokenization_enabled =
-                is_payment_method_tokenization_enabled_for_connector(
+            // Connector-specific overrides (e.g. Datatrans Google Pay DPAN routing)
+            // are resolved before the wallet can be replaced by its connector alias.
+            // `None` retains the current per-flow config-based eligibility filters.
+            let is_connector_tokenization_enabled = match connector_data
+                .connector
+                .get_connector_tokenization_override(
+                    payment_method,
+                    payment_method_type,
+                    payment_data.get_payment_method_data(),
+                ) {
+                Some(decision) => decision.enabled,
+                None => is_payment_method_tokenization_enabled_for_connector(
                     state,
                     &connector,
                     payment_method,
@@ -10689,7 +10699,8 @@ where
                     payment_data.get_payment_method_token(),
                     mandate_flow_enabled,
                     payment_data.get_payment_attempt().authentication_type,
-                )?;
+                )?,
+            };
 
             let single_use_token_decision = single_use_token::decide_single_use_token(
                 &connector_data.connector,

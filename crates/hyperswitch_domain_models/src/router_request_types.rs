@@ -1052,6 +1052,9 @@ impl<F> TryFrom<RouterData<F, PaymentsAuthorizeData, response_types::PaymentsRes
 #[derive(Debug, Clone, Serialize)]
 pub struct CompleteAuthorizeData {
     pub payment_method_data: Option<PaymentMethodData>,
+    /// Non-sensitive payment method details stored on the attempt (e.g. wallet card network
+    /// and last4), available when `payment_method_data` is not carried through a redirect.
+    pub additional_payment_method_data: Option<AdditionalPaymentData>,
     pub amount: i64,
     pub email: Option<pii::Email>,
     pub currency: storage_enums::Currency,
