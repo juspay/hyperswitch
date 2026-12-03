@@ -24,3 +24,6 @@ pub const ROLE_ID_RECON_PROFILE_ADMIN: &str = "recon_profile_admin";
 pub const ROLE_ID_RECON_PROFILE_DATA_ENGINEER: &str = "recon_profile_data_engineer";
 pub const ROLE_ID_RECON_PROFILE_OPERATOR: &str = "recon_profile_operator";
 pub const ROLE_ID_RECON_PROFILE_VIEW_ONLY: &str = "recon_profile_view_only";
+
+pub const ROLE_ID_OBSERVABILITY_VIEW_ONLY: &str = "observability_view_only";
+pub const ROLE_ID_OBSERVABILITY_OPERATOR: &str = "observability_operator";

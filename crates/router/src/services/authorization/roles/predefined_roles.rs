@@ -117,6 +117,41 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
             product_type_filter: None,
         },
     );
+    roles.insert(
+        consts::user_role::ROLE_ID_OBSERVABILITY_VIEW_ONLY,
+        RoleInfo {
+            groups: vec![PermissionGroup::AlertsView, PermissionGroup::MonitoringView],
+            role_id: consts::user_role::ROLE_ID_OBSERVABILITY_VIEW_ONLY.to_string(),
+            role_name: "observability_view_only".to_string(),
+            scope: RoleScope::Organization,
+            entity_type: EntityType::Merchant,
+            is_invitable: false,
+            is_deletable: false,
+            is_updatable: false,
+            is_internal: true,
+            product_type_filter: None,
+        },
+    );
+    roles.insert(
+        consts::user_role::ROLE_ID_OBSERVABILITY_OPERATOR,
+        RoleInfo {
+            groups: vec![
+                PermissionGroup::AlertsView,
+                PermissionGroup::AlertsManage,
+                PermissionGroup::MonitoringView,
+                PermissionGroup::MonitoringManage,
+            ],
+            role_id: consts::user_role::ROLE_ID_OBSERVABILITY_OPERATOR.to_string(),
+            role_name: "observability_operator".to_string(),
+            scope: RoleScope::Organization,
+            entity_type: EntityType::Merchant,
+            is_invitable: false,
+            is_deletable: false,
+            is_updatable: false,
+            is_internal: true,
+            product_type_filter: None,
+        },
+    );
     // Tenant Roles
     roles.insert(
         common_utils::consts::ROLE_ID_TENANT_ADMIN,
