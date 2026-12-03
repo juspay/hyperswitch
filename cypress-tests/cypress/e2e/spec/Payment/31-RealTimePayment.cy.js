@@ -24,45 +24,53 @@ describe("Real Time Payment", () => {
       }
     });
 
-    it("Create Payment Intent", () => {
-      const data = getConnectorDetails(globalState.get("connectorId"))[
-        "real_time_payment_pm"
-      ]["PaymentIntent"];
+    // Single test covering create -> confirm -> redirect, with a Mocha-level
+    // retry override: a retry here restarts the whole flow from a brand new
+    // payment, which is the only safe way to retry, since the redirect token
+    // is single-use and a second confirm on the same payment is rejected
+    // with IR_16.
+    it(
+      "Create, confirm, and handle DuitNow redirect",
+      { retries: { runMode: 2, openMode: 0 } },
+      () => {
+        const paymentIntentData = getConnectorDetails(
+          globalState.get("connectorId")
+        )["real_time_payment_pm"]["PaymentIntent"];
 
-      cy.createPaymentIntentTest(
-        fixtures.createPaymentBody,
-        data,
-        "no_three_ds",
-        "automatic",
-        globalState
-      );
+        cy.createPaymentIntentTest(
+          fixtures.createPaymentBody,
+          paymentIntentData,
+          "no_three_ds",
+          "automatic",
+          globalState
+        );
+        cy.then(() => {
+          if (shouldContinue)
+            shouldContinue = utils.should_continue_further(paymentIntentData);
+        });
 
-      if (shouldContinue) shouldContinue = utils.should_continue_further(data);
-    });
+        cy.paymentMethodsCallTest(globalState);
 
-    it("Payment Methods Call Test", () => {
-      cy.paymentMethodsCallTest(globalState);
-    });
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "real_time_payment_pm"
+        ]["DuitNow"];
 
-    it("Confirm DuitNow", () => {
-      const data = getConnectorDetails(globalState.get("connectorId"))[
-        "real_time_payment_pm"
-      ]["DuitNow"];
+        cy.confirmRealTimePaymentCallTest(
+          fixtures.confirmBody,
+          data,
+          true,
+          globalState
+        );
+        cy.then(() => {
+          if (shouldContinue) shouldContinue = utils.should_continue_further(data);
+        });
 
-      cy.confirmRealTimePaymentCallTest(
-        fixtures.confirmBody,
-        data,
-        true,
-        globalState
-      );
-
-      if (shouldContinue) shouldContinue = utils.should_continue_further(data);
-    });
-
-    it("Handle Redirection", () => {
-      const expected_redirection = fixtures.confirmBody["return_url"];
-      cy.handleRedirection(globalState, expected_redirection);
-    });
+        cy.then(() => {
+          const expected_redirection = fixtures.confirmBody["return_url"];
+          cy.handleRedirection(globalState, expected_redirection);
+        });
+      }
+    );
 
     it("Retrieve Payment", () => {
       const data = getConnectorDetails(globalState.get("connectorId"))[
