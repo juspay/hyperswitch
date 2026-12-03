@@ -134,7 +134,7 @@ pub async fn construct_router_data_to_update_calculated_tax<'a, F, T>(
     payment_data: PaymentData<F>,
     connector_id: &str,
     processor: &domain::Processor,
-    merchant_connector_account: &helpers::MerchantConnectorAccountType,
+    merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
 ) -> RouterResult<types::RouterData<F, T, types::PaymentsResponseData>>
 where
@@ -173,7 +173,8 @@ where
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
-        webhook_url: get_merchant_connector_webhook_url(state, merchant_connector_account).await?,
+        merchant_connector_account,
+        webhook_token_mode: state.connector_webhook_token_config().await?.mode,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -2081,7 +2082,7 @@ pub async fn construct_payment_router_data<'a, F, T>(
     connector_id: &str,
     processor: &domain::Processor,
     business_profile: &domain::Profile,
-    merchant_connector_account: &helpers::MerchantConnectorAccountType,
+    merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
     merchant_recipient_data: Option<types::MerchantRecipientData>,
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
     payment_method: Option<common_enums::PaymentMethod>,
@@ -2155,7 +2156,8 @@ where
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
-        webhook_url: get_merchant_connector_webhook_url(state, merchant_connector_account).await?,
+        merchant_connector_account,
+        webhook_token_mode: state.connector_webhook_token_config().await?.mode,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -2506,7 +2508,8 @@ pub async fn construct_payment_router_data_for_update_metadata(
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
-        webhook_url: get_merchant_connector_webhook_url(state, merchant_connector_account).await?,
+        merchant_connector_account,
+        webhook_token_mode: state.connector_webhook_token_config().await?.mode,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -5579,25 +5582,15 @@ impl ForeignFrom<api_models::payments::QrCodeInformation> for api_models::paymen
     }
 }
 
-#[cfg(feature = "v1")]
-async fn get_merchant_connector_webhook_url(
-    state: &SessionState,
-    merchant_connector_account: &helpers::MerchantConnectorAccountType,
-) -> RouterResult<String> {
-    let token_mode = state.connector_webhook_token_config().await?.mode;
-    merchant_connector_account
-        .get_webhook_url(&state.base_url, token_mode)
-        .ok_or(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to build merchant connector webhook URL")
-}
-
 pub struct PaymentAdditionalData<'a, F>
 where
     F: Clone,
 {
     callback_mode: PaymentCallbackMode,
     #[cfg(feature = "v1")]
-    webhook_url: String,
+    merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
+    #[cfg(feature = "v1")]
+    webhook_token_mode: crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode,
     router_base_url: String,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
     connector_name: String,
@@ -5919,7 +5912,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 .clone(),
         );
 
-        let webhook_url = Some(additional_data.webhook_url.clone());
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(
+                    &additional_data.router_base_url,
+                    additional_data.webhook_token_mode,
+                )
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let router_return_url = Some(
             additional_data
                 .connector_callback_urls
@@ -6426,7 +6428,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             .merchant_connector_id
             .as_ref()
             .ok_or(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-        let webhook_url = Some(additional_data.webhook_url.clone());
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(
+                    &additional_data.router_base_url,
+                    additional_data.webhook_token_mode,
+                )
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let connector_intent_metadata = payment_data
             .get_payment_intent()
             .get_connector_metadata_from_intent()
@@ -6578,7 +6589,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             .merchant_connector_id
             .as_ref()
             .ok_or(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-        let webhook_url = Some(additional_data.webhook_url.clone());
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(
+                    &additional_data.router_base_url,
+                    additional_data.webhook_token_mode,
+                )
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let capture_method = payment_data.payment_attempt.get_effective_capture_method();
         Ok(Self {
             amount: Some(amount.get_amount_as_i64()), // This should be removed once we start moving to connector module
@@ -7665,7 +7685,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
             .as_ref()
             .and_then(|customer_data| customer_data.name.clone());
         let amount = payment_data.payment_attempt.get_total_amount();
-        let webhook_url = Some(additional_data.webhook_url.clone());
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(
+                    &additional_data.router_base_url,
+                    additional_data.webhook_token_mode,
+                )
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let complete_authorize_url = Some(
             additional_data
                 .connector_callback_urls
@@ -8892,7 +8921,8 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
-        webhook_url: get_merchant_connector_webhook_url(state, merchant_connector_account).await?,
+        merchant_connector_account,
+        webhook_token_mode: state.connector_webhook_token_config().await?.mode,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),

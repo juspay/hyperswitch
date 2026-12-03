@@ -764,15 +764,11 @@ impl IncomingWebhook for Rapyd {
     fn get_webhook_source_verification_message(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
-        merchant_id: &common_utils::id_type::MerchantId,
+        _merchant_id: &common_utils::id_type::MerchantId,
         connector_webhook_secrets: &api_models::webhooks::ConnectorWebhookSecrets,
     ) -> CustomResult<Vec<u8>, errors::ConnectorError> {
         let host = get_header_key_value("host", request.headers)?;
-        let connector = self.id();
-        let url_path = format!(
-            "https://{host}/webhooks/{}/{connector}",
-            merchant_id.get_string_repr()
-        );
+        let url_path = format!("https://{host}{}", request.uri.path());
         let salt = get_header_key_value("salt", request.headers)?;
         let timestamp = get_header_key_value("timestamp", request.headers)?;
         let stringify_auth = String::from_utf8(connector_webhook_secrets.secret.to_vec())
