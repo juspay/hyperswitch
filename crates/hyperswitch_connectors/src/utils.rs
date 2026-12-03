@@ -2489,8 +2489,8 @@ pub trait PaymentsAuthorizeRequestData {
     fn connector_mandate_id(&self) -> Option<String>;
     fn is_mandate_payment(&self) -> bool;
     fn is_customer_initiated_mandate_payment(&self) -> bool;
-    fn get_webhook_url(&self) -> Result<String, Error>;
-    fn get_optional_webhook_url(&self) -> Option<String>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
+    fn get_optional_webhook_url(&self) -> Option<Secret<String>>;
     fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_wallet(&self) -> bool;
     fn is_card(&self) -> bool;
@@ -2594,12 +2594,12 @@ impl PaymentsAuthorizeRequestData for PaymentsAuthorizeData {
                 .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
                 .is_some()
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
     }
-    fn get_optional_webhook_url(&self) -> Option<String> {
+    fn get_optional_webhook_url(&self) -> Option<Secret<String>> {
         self.webhook_url.clone()
     }
     fn get_router_return_url(&self) -> Result<Secret<String>, Error> {
@@ -2881,7 +2881,7 @@ pub trait PaymentsCaptureRequestData {
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
     fn is_multiple_capture(&self) -> bool;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
 }
 
 impl PaymentsCaptureRequestData for PaymentsCaptureData {
@@ -2898,7 +2898,7 @@ impl PaymentsCaptureRequestData for PaymentsCaptureData {
             .clone()
             .and_then(|browser_info| browser_info.language)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -2982,7 +2982,7 @@ pub trait PaymentsCancelRequestData {
     fn get_currency(&self) -> Result<enums::Currency, Error>;
     fn get_cancellation_reason(&self) -> Result<String, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
 }
 
 impl PaymentsCancelRequestData for PaymentsCancelData {
@@ -3007,7 +3007,7 @@ impl PaymentsCancelRequestData for PaymentsCancelData {
             .clone()
             .and_then(|browser_info| browser_info.language)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -3017,7 +3017,7 @@ impl PaymentsCancelRequestData for PaymentsCancelData {
 pub trait RefundsRequestData {
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
     fn get_connector_refund_id(&self) -> Result<String, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_connector_metadata(&self) -> Result<Value, Error>;
 }
@@ -3030,7 +3030,7 @@ impl RefundsRequestData for RefundsData {
             .get_required_value("connector_refund_id")
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -3058,7 +3058,7 @@ pub trait PaymentsSetupMandateRequestData {
     fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_card(&self) -> bool;
     fn get_return_url(&self) -> Result<Secret<String>, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
     fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error>;
     fn is_auto_capture(&self) -> Result<bool, Error>;
@@ -3087,7 +3087,7 @@ impl PaymentsSetupMandateRequestData for SetupMandateRequestData {
             .clone()
             .ok_or_else(missing_field_err("return_url"))
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -3314,14 +3314,14 @@ impl AddressData for Address {
 }
 
 pub trait PaymentsPreAuthenticateRequestData {
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn is_auto_capture(&self) -> Result<bool, Error>;
     fn get_payment_method_data(&self) -> Result<PaymentMethodData, Error>;
     fn get_minor_amount(&self) -> MinorUnit;
     fn get_currency(&self) -> Result<enums::Currency, Error>;
 }
 impl PaymentsPreAuthenticateRequestData for PaymentsPreAuthenticateData {
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -7378,7 +7378,7 @@ pub trait PayoutsData {
     ) -> Result<hyperswitch_domain_models::router_request_types::CustomerDetails, Error>;
     fn get_vendor_details(&self) -> Result<PayoutVendorAccountDetails, Error>;
     fn get_payout_type(&self) -> Result<enums::PayoutType, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_optional_additional_payout_method_data(
         &self,
@@ -7409,7 +7409,7 @@ impl PayoutsData for hyperswitch_domain_models::router_request_types::PayoutsDat
             .to_owned()
             .ok_or_else(missing_field_err("payout_type"))
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .to_owned()
             .ok_or_else(missing_field_err("webhook_url"))

@@ -43,7 +43,7 @@ pub struct OpennodePaymentsRequest {
     description: String,
     auto_settle: bool,
     success_url: Secret<String>,
-    callback_url: String,
+    callback_url: Secret<String>,
     order_id: String,
 }
 

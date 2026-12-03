@@ -1414,18 +1414,17 @@ pub fn validate_customer_id_mandatory_cases(
     }
 }
 
-#[cfg(feature = "v2")]
 pub fn create_webhook_url(
     router_base_url: &str,
     merchant_id: &id_type::MerchantId,
     merchant_connector_id_or_connector_name: &str,
-) -> String {
-    format!(
+) -> hyperswitch_masking::Secret<String> {
+    hyperswitch_masking::Secret::new(format!(
         "{}/webhooks/{}/{}",
         router_base_url,
         merchant_id.get_string_repr(),
         merchant_connector_id_or_connector_name,
-    )
+    ))
 }
 
 fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult<()> {

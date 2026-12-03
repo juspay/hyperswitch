@@ -102,7 +102,7 @@ pub struct PaymentMethod {
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Notification {
-    pub url: Option<String>,
+    pub url: Option<Secret<String>>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq)]

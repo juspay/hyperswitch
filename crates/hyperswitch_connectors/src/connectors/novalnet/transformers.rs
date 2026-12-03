@@ -182,7 +182,7 @@ pub struct NovalnetPaymentsRequestTransaction {
     currency: common_enums::Currency,
     order_no: String,
     payment_data: Option<NovalNetPaymentData>,
-    hook_url: Option<String>,
+    hook_url: Option<Secret<String>>,
     return_url: Option<Secret<String>>,
     error_return_url: Option<Secret<String>>,
     enforce_3d: Option<i8>, //NOTE: Needed for CREDITCARD, GOOGLEPAY

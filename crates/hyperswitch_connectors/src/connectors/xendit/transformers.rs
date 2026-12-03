@@ -109,7 +109,7 @@ pub struct XenditQrisPaymentsRequestData {
     pub external_id: String,
     #[serde(rename = "type")]
     pub qr_type: QrType,
-    pub callback_url: String,
+    pub callback_url: Secret<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

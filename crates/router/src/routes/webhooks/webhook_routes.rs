@@ -4,6 +4,7 @@ use actix_web::{web, Resource};
 use common_utils::id_type;
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount;
 use hyperswitch_interfaces::configs::MerchantConnectorAccountType;
+use hyperswitch_masking::Secret;
 
 use crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode;
 
@@ -13,7 +14,7 @@ impl ConnectorWebhookRoute {
     pub const SCOPE: &'static str = "/webhooks";
     const CONNECTOR_NAME: &'static str = "{connector_name}";
     const MERCHANT_ID: &'static str = "{merchant_id}";
-    const TOKEN: &'static str = "{token}";
+    const WEBHOOK_TOKEN: &'static str = "{webhook_token}";
     const CONNECTOR_ID: &'static str = "{connector_id}";
     const CONNECTOR_ID_OR_NAME: &'static str = "{connector_id_or_name}";
 
@@ -29,7 +30,7 @@ impl ConnectorWebhookRoute {
         web::resource(Self::token_path(
             Self::CONNECTOR_NAME,
             Self::MERCHANT_ID,
-            Self::TOKEN,
+            Self::WEBHOOK_TOKEN,
             Self::CONNECTOR_ID,
         ))
         .name("connector_webhook")
@@ -53,42 +54,49 @@ impl ConnectorWebhookRoute {
         base_url: &str,
         connector_name: &str,
         merchant_id: &id_type::MerchantId,
-        connector_id: Option<&str>,
+        connector_id: &str,
         token: Option<uuid::Uuid>,
         mode: ConnectorWebhookTokenMode,
-    ) -> Option<String> {
-        let path = match (mode, token, connector_id) {
+    ) -> Option<Secret<String>> {
+        let path = match (mode, token) {
             (
                 ConnectorWebhookTokenMode::Migration | ConnectorWebhookTokenMode::Enforced,
                 Some(token),
-                Some(connector_id),
             ) => Self::token_path(
                 connector_name,
                 merchant_id.get_string_repr(),
                 &token.to_string(),
                 connector_id,
             ),
-            (ConnectorWebhookTokenMode::Enforced, _, _) => return None,
-            _ => Self::legacy_path(
-                merchant_id.get_string_repr(),
-                connector_id.unwrap_or(connector_name),
-            ),
+            (ConnectorWebhookTokenMode::Enforced, None) => return None,
+            (ConnectorWebhookTokenMode::Migration, None)
+            | (ConnectorWebhookTokenMode::Legacy, _) => {
+                Self::legacy_path(merchant_id.get_string_repr(), connector_id)
+            }
         };
-        Some(format!("{base_url}{}{path}", Self::SCOPE))
+        Some(Secret::new(format!("{base_url}{}{path}", Self::SCOPE)))
     }
 }
 
 pub trait MerchantConnectorWebhookUrl {
-    fn get_webhook_url(&self, base_url: &str, mode: ConnectorWebhookTokenMode) -> Option<String>;
+    fn get_webhook_url(
+        &self,
+        base_url: &str,
+        mode: ConnectorWebhookTokenMode,
+    ) -> Option<Secret<String>>;
 }
 
 impl MerchantConnectorWebhookUrl for MerchantConnectorAccount {
-    fn get_webhook_url(&self, base_url: &str, mode: ConnectorWebhookTokenMode) -> Option<String> {
+    fn get_webhook_url(
+        &self,
+        base_url: &str,
+        mode: ConnectorWebhookTokenMode,
+    ) -> Option<Secret<String>> {
         ConnectorWebhookRoute::url(
             base_url,
             &self.connector_name,
             &self.merchant_id,
-            Some(self.get_id().get_string_repr()),
+            self.get_id().get_string_repr(),
             self.get_webhook_token(),
             mode,
         )
@@ -96,7 +104,11 @@ impl MerchantConnectorWebhookUrl for MerchantConnectorAccount {
 }
 
 impl MerchantConnectorWebhookUrl for MerchantConnectorAccountType {
-    fn get_webhook_url(&self, base_url: &str, mode: ConnectorWebhookTokenMode) -> Option<String> {
+    fn get_webhook_url(
+        &self,
+        base_url: &str,
+        mode: ConnectorWebhookTokenMode,
+    ) -> Option<Secret<String>> {
         match self {
             Self::DbVal(account) => account.get_webhook_url(base_url, mode),
             Self::CacheVal(_) => None,

@@ -1567,7 +1567,7 @@ where
     pub merchant_connector_details: Option<common_types::domain::MerchantConnectorAuthDetails>,
     pub external_vault_pmd: Option<payment_method_data::ExternalVaultPaymentMethodData>,
     /// The webhook url of the merchant, to which the connector will send the webhook.
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<hyperswitch_masking::Secret<String>>,
 }
 
 #[cfg(feature = "v2")]

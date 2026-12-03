@@ -202,7 +202,7 @@ pub struct MerchantDetails {
     pub three_ds_requestor_name: Option<String>,
     pub merchant_country_code: Option<MerchantCountryCode>,
     pub notification_url: Option<Secret<url::Url>>,
-    pub webhook_url: Option<url::Url>,
+    pub webhook_url: Option<Secret<url::Url>>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, PartialEq, Deserialize)]

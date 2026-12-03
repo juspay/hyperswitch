@@ -1,4 +1,5 @@
 use actix_web::{http::Method, test as actix_test, web, App};
+use hyperswitch_masking::{ExposeInterface, PeekInterface};
 
 use super::*;
 
@@ -25,79 +26,39 @@ fn url_generation_respects_rollout_mode_and_available_credentials() {
     let token = uuid::Uuid::parse_str("12345678-1234-4234-8234-123456789abc").unwrap();
     let base_url = "https://example.com";
     let legacy_id_url = "https://example.com/webhooks/merchant_1/mca_1";
-    let legacy_name_url = "https://example.com/webhooks/merchant_1/stripe";
     let token_url =
         "https://example.com/webhooks/stripe/merchant_1/token/12345678-1234-4234-8234-123456789abc/mca_1";
 
-    for (mode, connector_id, token, expected) in [
+    for (mode, token, expected) in [
         (
             ConnectorWebhookTokenMode::Legacy,
-            Some("mca_1"),
             Some(token),
             Some(legacy_id_url),
         ),
-        (
-            ConnectorWebhookTokenMode::Legacy,
-            Some("mca_1"),
-            None,
-            Some(legacy_id_url),
-        ),
-        (
-            ConnectorWebhookTokenMode::Legacy,
-            None,
-            Some(token),
-            Some(legacy_name_url),
-        ),
-        (
-            ConnectorWebhookTokenMode::Legacy,
-            None,
-            None,
-            Some(legacy_name_url),
-        ),
+        (ConnectorWebhookTokenMode::Legacy, None, Some(legacy_id_url)),
         (
             ConnectorWebhookTokenMode::Migration,
-            Some("mca_1"),
             Some(token),
             Some(token_url),
         ),
         (
             ConnectorWebhookTokenMode::Migration,
-            Some("mca_1"),
             None,
             Some(legacy_id_url),
         ),
         (
-            ConnectorWebhookTokenMode::Migration,
-            None,
-            Some(token),
-            Some(legacy_name_url),
-        ),
-        (
-            ConnectorWebhookTokenMode::Migration,
-            None,
-            None,
-            Some(legacy_name_url),
-        ),
-        (
             ConnectorWebhookTokenMode::Enforced,
-            Some("mca_1"),
             Some(token),
             Some(token_url),
         ),
-        (
-            ConnectorWebhookTokenMode::Enforced,
-            Some("mca_1"),
-            None,
-            None,
-        ),
-        (ConnectorWebhookTokenMode::Enforced, None, Some(token), None),
-        (ConnectorWebhookTokenMode::Enforced, None, None, None),
+        (ConnectorWebhookTokenMode::Enforced, None, None),
     ] {
         assert_eq!(
-            ConnectorWebhookRoute::url(base_url, "stripe", &merchant, connector_id, token, mode)
-                .as_deref(),
+            ConnectorWebhookRoute::url(base_url, "stripe", &merchant, "mca_1", token, mode)
+                .as_ref()
+                .map(|url| url.peek().as_str()),
             expected,
-            "mode: {mode:?}, connector_id: {connector_id:?}, token: {token:?}"
+            "mode: {mode:?}, token: {token:?}"
         );
     }
 }
@@ -118,9 +79,9 @@ async fn generated_paths_match_registered_routes() {
         ConnectorWebhookTokenMode::Legacy,
         ConnectorWebhookTokenMode::Enforced,
     ] {
-        let path =
-            ConnectorWebhookRoute::url("", "stripe", &merchant, Some("mca_1"), Some(token), mode)
-                .unwrap();
+        let path = ConnectorWebhookRoute::url("", "stripe", &merchant, "mca_1", Some(token), mode)
+            .unwrap()
+            .expose();
         for method in [Method::GET, Method::POST, Method::PUT] {
             let request = actix_test::TestRequest::default()
                 .method(method)

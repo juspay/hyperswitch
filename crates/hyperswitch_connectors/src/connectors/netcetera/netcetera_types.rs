@@ -1257,7 +1257,7 @@ pub struct MerchantData {
     /// If not present in the request it will be filled from the notificationURL configured in the XML or database
     /// configuration.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub results_response_notification_url: Option<String>,
+    pub results_response_notification_url: Option<Secret<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

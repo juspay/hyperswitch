@@ -3000,7 +3000,6 @@ pub async fn create_connector(
         use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 
         mca.get_webhook_url(webhook_base_url, webhook_token_mode)
-            .map(Secret::new)
             .ok_or(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to build webhook URL")?
     };
@@ -3173,9 +3172,7 @@ pub async fn rotate_connector_webhook_token(
         .attach_printable("Failed to build webhook URL")?;
 
     Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::MerchantConnectorWebhookTokenResponse {
-            webhook_url: Secret::new(webhook_url),
-        },
+        api_models::admin::MerchantConnectorWebhookTokenResponse { webhook_url },
     ))
 }
 

@@ -284,7 +284,7 @@ pub async fn register_connector_webhook(
                     .parse::<url::Url>()
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Invalid base_url in webhook registration plan")?,
-                webhook_url: webhook_url
+                webhook_url: hyperswitch_masking::ExposeInterface::expose(webhook_url)
                     .parse::<url::Url>()
                     .map(hyperswitch_masking::Secret::new)
                     .change_context(errors::ApiErrorResponse::InternalServerError)
