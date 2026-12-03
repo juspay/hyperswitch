@@ -1661,7 +1661,7 @@ impl RoutingStage for HybridRoutingStage {
                 .get_string_repr()
                 .to_string();
 
-            if input
+            let outcome = if input
                 .dimensions
                 .get_decision_engine_decide_enabled(input.state.superposition_service.as_ref())
                 .await
@@ -1703,59 +1703,60 @@ impl RoutingStage for HybridRoutingStage {
                     utils::HybridRoutingOutcome::empty()
                 });
 
-                return Ok(RoutingConnectorOutcomeWithApproach {
+                RoutingConnectorOutcomeWithApproach {
                     connectors: outcome.connectors,
                     routing_approach: outcome.routing_approach.into(),
-                });
-            }
-
-            let dynamic_routing_request = self.build_dynamic_routing_request(&input);
-
-            // Under DE cutover, always evaluate the profile's rule on DE; the caller falls back to HS static/default on empty or error.
-            let should_include_static_request = input.state.conf.open_router.static_routing_enabled;
-
-            let static_routing_request = if should_include_static_request {
-                Some(utils::build_static_routing_request_for_hybrid(
-                    input
-                        .business_profile
-                        .get_id()
-                        .get_string_repr()
-                        .to_string(),
-                    payment_id.clone(),
-                    input.backend_input.clone(),
-                    input.fallback_config.to_vec(),
-                )?)
+                }
             } else {
-                None
-            };
+                let dynamic_routing_request = self.build_dynamic_routing_request(&input);
 
-            let outcome = if static_routing_request.is_none() && dynamic_routing_request.is_none() {
-                logger::debug!(
-                    "euclid: hybrid routing skipped since both static and dynamic DE flags are disabled"
-                );
-                RoutingConnectorOutcomeWithApproach::empty()
-            } else {
-                // An unreachable/erroring DE is treated as an empty outcome; the caller falls
-                // back to the HS static result, identical to the static path's handling.
-                let hybrid_outcome = utils::decision_engine_hybrid_routing(
-                    input.state,
-                    input.business_profile,
-                    payment_id,
-                    utils::HybridRoutingRequest {
-                        static_routing_request,
-                        dynamic_routing_request,
-                    },
-                    input.static_connectors.to_vec(),
-                )
-                .await
-                .unwrap_or_else(|error| {
-                    logger::error!(error=?error, "euclid: hybrid DE evaluation failed, treating as unresponsive");
-                    utils::HybridRoutingOutcome::empty()
-                });
+                // Under DE cutover, always evaluate the profile's rule on DE; the caller falls back to HS static/default on empty or error.
+                let should_include_static_request =
+                    input.state.conf.open_router.static_routing_enabled;
 
-                RoutingConnectorOutcomeWithApproach {
-                    connectors: hybrid_outcome.connectors,
-                    routing_approach: hybrid_outcome.routing_approach.into(),
+                let static_routing_request = if should_include_static_request {
+                    Some(utils::build_static_routing_request_for_hybrid(
+                        input
+                            .business_profile
+                            .get_id()
+                            .get_string_repr()
+                            .to_string(),
+                        payment_id.clone(),
+                        input.backend_input.clone(),
+                        input.fallback_config.to_vec(),
+                    )?)
+                } else {
+                    None
+                };
+
+                if static_routing_request.is_none() && dynamic_routing_request.is_none() {
+                    logger::debug!(
+                        "euclid: hybrid routing skipped since both static and dynamic DE flags are disabled"
+                    );
+                    RoutingConnectorOutcomeWithApproach::empty()
+                } else {
+                    // An unreachable/erroring DE is treated as an empty outcome; the caller falls
+                    // back to the HS static result, identical to the static path's handling.
+                    let hybrid_outcome = utils::decision_engine_hybrid_routing(
+                        input.state,
+                        input.business_profile,
+                        payment_id,
+                        utils::HybridRoutingRequest {
+                            static_routing_request,
+                            dynamic_routing_request,
+                        },
+                        input.static_connectors.to_vec(),
+                    )
+                    .await
+                    .unwrap_or_else(|error| {
+                        logger::error!(error=?error, "euclid: hybrid DE evaluation failed, treating as unresponsive");
+                        utils::HybridRoutingOutcome::empty()
+                    });
+
+                    RoutingConnectorOutcomeWithApproach {
+                        connectors: hybrid_outcome.connectors,
+                        routing_approach: hybrid_outcome.routing_approach.into(),
+                    }
                 }
             };
 

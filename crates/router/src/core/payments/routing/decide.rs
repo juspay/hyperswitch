@@ -185,16 +185,17 @@ fn preferred_connector(identifier: String) -> RoutingResult<DecideConnector> {
     let merchant_connector_id = account
         .map(|account| {
             if account.is_empty() {
-                return Err(RoutingError::DecisionEngineValidationError(
+                Err(RoutingError::DecisionEngineValidationError(
                     "preferred connector account must be nonempty".to_string(),
                 )
-                .into());
+                .into())
+            } else {
+                MerchantConnectorAccountId::wrap(account.to_string()).change_context(
+                    RoutingError::DecisionEngineValidationError(
+                        "invalid preferred connector account".to_string(),
+                    ),
+                )
             }
-            MerchantConnectorAccountId::wrap(account.to_string()).change_context(
-                RoutingError::DecisionEngineValidationError(
-                    "invalid preferred connector account".to_string(),
-                ),
-            )
         })
         .transpose()?;
     Ok(DecideConnector {
@@ -353,30 +354,31 @@ pub(super) fn normalize_decide_routing_response(
     response: &DecideResponse,
 ) -> RoutingResult<HybridRoutingOutcome> {
     if response.connectors.is_empty() || response.outcome.kind == "no_connector" {
-        return Ok(HybridRoutingOutcome::empty());
-    }
-    let routing_approach = response
-        .success_rate
-        .as_ref()
-        .filter(|success_rate| success_rate.status == "applied")
-        .and_then(|success_rate| success_rate.approach.as_ref())
-        .map(|approach| {
-            RoutingApproach::from_decision_engine_approach(&approach.to_ascii_uppercase())
+        Ok(HybridRoutingOutcome::empty())
+    } else {
+        let routing_approach = response
+            .success_rate
+            .as_ref()
+            .filter(|success_rate| success_rate.status == "applied")
+            .and_then(|success_rate| success_rate.approach.as_ref())
+            .map(|approach| {
+                RoutingApproach::from_decision_engine_approach(&approach.to_ascii_uppercase())
+            })
+            .unwrap_or_else(|| {
+                if response.outcome.strategy == "rule" {
+                    RoutingApproach::StaticRouting
+                } else {
+                    RoutingApproach::Default
+                }
+            });
+        Ok(HybridRoutingOutcome {
+            connectors: response
+                .connectors
+                .iter()
+                .cloned()
+                .map(RoutableConnectorChoice::from)
+                .collect(),
+            routing_approach,
         })
-        .unwrap_or_else(|| {
-            if response.outcome.strategy == "rule" {
-                RoutingApproach::StaticRouting
-            } else {
-                RoutingApproach::Default
-            }
-        });
-    Ok(HybridRoutingOutcome {
-        connectors: response
-            .connectors
-            .iter()
-            .cloned()
-            .map(RoutableConnectorChoice::from)
-            .collect(),
-        routing_approach,
-    })
+    }
 }
