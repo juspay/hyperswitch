@@ -157,22 +157,15 @@ pub async fn fetch_producer_tasks(
         )
         .await
         .change_context(errors::ProcessTrackerError::ProcessFetchingFailed)?;
-
-    // Pending tasks only get whatever is left of the limit after the new tasks
-    #[allow(clippy::as_conversions)]
-    let remaining_limit = fetch_limit.map(|limit| limit.saturating_sub(new_tasks.len() as i64));
-    let mut pending_tasks = match remaining_limit {
-        Some(0) => Vec::new(),
-        _ => db
-            .find_processes_by_time_status(
-                time_lower_limit,
-                time_upper_limit,
-                ProcessTrackerStatus::Pending,
-                remaining_limit,
-            )
-            .await
-            .change_context(errors::ProcessTrackerError::ProcessFetchingFailed)?,
-    };
+    let mut pending_tasks = db
+        .find_processes_by_time_status(
+            time_lower_limit,
+            time_upper_limit,
+            ProcessTrackerStatus::Pending,
+            fetch_limit,
+        )
+        .await
+        .change_context(errors::ProcessTrackerError::ProcessFetchingFailed)?;
 
     if new_tasks.is_empty() {
         warn!("No new tasks found for producer to schedule");
