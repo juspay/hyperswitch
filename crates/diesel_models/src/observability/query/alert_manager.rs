@@ -1,5 +1,6 @@
 //! Queries against alert-manager state.
 
+pub mod alert_occurrence;
 pub mod alerts_info;
 pub mod blacklist;
 pub mod dictionary;

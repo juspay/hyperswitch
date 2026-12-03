@@ -481,3 +481,23 @@ async fn postgres_repository_replaces_and_lists_dictionary_entries() {
     assert_eq!(listed["entries"].as_array().unwrap().len(), 1);
     assert_eq!(listed["entries"][0]["values_"], "[\"m2\"]");
 }
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemoryStore {
+    async fn insert_alert_occurrences(
+        &self,
+        occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
+    ) -> StorageResult<usize> {
+        Ok(occurrences.len())
+    }
+}
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for FailingStore {
+    async fn insert_alert_occurrences(
+        &self,
+        _occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
+    ) -> StorageResult<usize> {
+        Err(report!(DatabaseError::Others))
+    }
+}

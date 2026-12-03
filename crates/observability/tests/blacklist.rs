@@ -606,3 +606,13 @@ async fn postgres_repository_covers_crud_ordering_and_concurrent_cap() {
     );
     assert_eq!(store.list_blacklist_entries().await.unwrap().len(), 2);
 }
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemoryStore {
+    async fn insert_alert_occurrences(
+        &self,
+        occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
+    ) -> StorageResult<usize> {
+        Ok(occurrences.len())
+    }
+}

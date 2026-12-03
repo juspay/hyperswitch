@@ -586,3 +586,23 @@ async fn postgres_repository_preserves_versions_retention_boundary_and_atomicity
         "cleanup must roll back with the failed multi-row batch"
     );
 }
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemoryStore {
+    async fn insert_alert_occurrences(
+        &self,
+        occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
+    ) -> StorageResult<usize> {
+        Ok(occurrences.len())
+    }
+}
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for FailingStore {
+    async fn insert_alert_occurrences(
+        &self,
+        _occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
+    ) -> StorageResult<usize> {
+        Err(report!(DatabaseError::Others))
+    }
+}
