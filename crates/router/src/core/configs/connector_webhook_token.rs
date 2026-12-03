@@ -28,6 +28,13 @@ pub enum ConnectorWebhookTokenMode {
     Enforced,
 }
 
+impl ConnectorWebhookTokenMode {
+    /// Whether an incoming webhook must present a valid token to be authenticated.
+    pub fn is_token_required(self) -> bool {
+        matches!(self, Self::Enforced)
+    }
+}
+
 impl ConnectorWebhookTokenConfig {
     pub const KEY: &'static str = "connector_webhook_token";
 

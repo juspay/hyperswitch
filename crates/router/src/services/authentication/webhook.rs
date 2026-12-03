@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use common_utils::id_type;
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{PeekInterface, Secret};
+use subtle::ConstantTimeEq;
 
 use super::{AuthenticateAndFetch, AuthenticationType, MerchantIdAuth};
 use crate::{
@@ -101,27 +102,27 @@ fn verify_token(
     presented: Option<&str>,
     expected: Option<uuid::Uuid>,
 ) -> RouterResult<()> {
-    match (mode, presented, expected) {
-        (ConnectorWebhookTokenMode::Legacy | ConnectorWebhookTokenMode::Migration, None, _) => {
-            Ok(())
-        }
-        (_, Some(presented), Some(expected))
-            if uuid::Uuid::parse_str(presented).ok() == Some(expected) =>
-        {
-            Ok(())
-        }
-        (ConnectorWebhookTokenMode::Enforced, None, _) => Err(report!(
+    match (presented, expected) {
+        (None, Some(_) | None) if mode.is_token_required() => Err(report!(
             errors::ApiErrorResponse::WebhookAuthenticationFailed
         )
         .attach_printable("Webhook token is required")),
-        (_, Some(_), None) => Err(
+        (None, Some(_) | None) => Ok(()),
+        (Some(presented), Some(expected))
+            if uuid::Uuid::parse_str(presented)
+                .map(|parsed| bool::from(parsed.as_bytes().ct_eq(expected.as_bytes())))
+                .unwrap_or(false) =>
+        {
+            Ok(())
+        }
+        (Some(_), None) => Err(
             report!(errors::ApiErrorResponse::WebhookAuthenticationFailed)
                 .attach_printable("Webhook token is not configured for connector account"),
         ),
-        (_, Some(_), Some(_)) => Err(report!(
-            errors::ApiErrorResponse::WebhookAuthenticationFailed
-        )
-        .attach_printable("Webhook token is invalid or does not match connector account")),
+        (Some(_), Some(_)) => Err(
+            report!(errors::ApiErrorResponse::WebhookAuthenticationFailed)
+                .attach_printable("Webhook token is invalid or does not match connector account"),
+        ),
     }
 }
 
