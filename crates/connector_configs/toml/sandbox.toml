@@ -6429,7 +6429,6 @@ key1="Client Id"
 api_key="Client Secret"
 
 [santander_payout]
-webhook_url_type="mtls"
 [[santander_payout.bank_transfer]]
   payment_method_type = "pix"
 [[santander_payout.bank_transfer]]
@@ -7953,7 +7952,6 @@ type = "Select"
 options = []
 
 [santander]
-webhook_url_type="mtls"
 [[santander.bank_transfer]]
 payment_method_type = "pix_qr"
 [[santander.bank_transfer]]
@@ -9099,6 +9097,12 @@ key1 = "Username"
   payment_method_type = "ach"
 
 
+[hyperswitch_vault]
+[hyperswitch_vault.connector_auth.SignatureKey]
+  api_key="API Key"
+  key1="Publishable Key"
+  api_secret="Profile ID"
+
 [vgs]
 [vgs.connector_auth.SignatureKey]
   api_key="Client Id"
@@ -9734,15 +9738,12 @@ merchant_secret = "Secret key"
 api_key = "Worldpay License"
 key1 = "Worldpay Merchant ID"
 
-[gotyme_sanlam_payout.connector_auth.BodyKey]
+[gotyme_sanlam_payout.connector_auth.HeaderKey]
 api_key = "API Key"
-key1 = "Profile Id"
 [[gotyme_sanlam_payout.bank_transfer]]
 payment_method_type = "payshap"
 [[gotyme_sanlam_payout.bank_transfer]]
 payment_method_type = "payshap_proxy"
-[gotyme_sanlam_payout.connector_webhook_details]
-merchant_secret="Source verification key"
 
 [paynearme]
 [[paynearme.credit]]
@@ -9965,6 +9966,9 @@ key1 = "Profile ID"
 [elavon_pg.connector_auth.BodyKey]
 api_key="Merchant Alias"
 key1="Secret API Key"
+[elavon_pg.connector_webhook_details]
+merchant_secret="Webhook Shared Secret"
+additional_secret="Webhook Signer ID"
 [[elavon_pg.credit]]
   payment_method_type = "Mastercard"
 [[elavon_pg.credit]]
@@ -10071,7 +10075,7 @@ key1="Secret API Key"
   placeholder = "Enter Allowed Auth Methods"
   required = true
   type = "MultiSelect"
-  options = ["CRYPTOGRAM_3DS"]
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 [[elavon_pg.connector_wallets_details.google_pay]]
   name = "merchant_name"
   label = "Google Pay Merchant Name"
@@ -10114,7 +10118,7 @@ key1="Secret API Key"
   placeholder = "Enter Allowed Auth Methods"
   required = true
   type = "MultiSelect"
-  options = ["CRYPTOGRAM_3DS"]
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
 [mifinity_payout]
 [[mifinity_payout.wallet]]
@@ -10183,3 +10187,51 @@ api_key="API Key"
 key1="API Secret"
 [payhound.connector_webhook_details]
 merchant_secret="Source verification key"
+
+[rapidconnect]
+[rapidconnect.connector_auth.SignatureKey]
+api_key = "Group ID"
+key1 = "Terminal ID"
+api_secret = "TPP ID"
+
+[rapidconnect.metadata.merchant_details.ecommerce.merchant_id]
+name = "merchant_id"
+label = "Ecommerce Merchant ID"
+placeholder = "Enter the Rapid Connect Merchant ID for Ecommerce payments"
+required = true
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.ecommerce.datawire_id]
+name = "datawire_id"
+label = "Ecommerce Datawire ID"
+placeholder = "Enter the Rapid Connect Datawire ID for Ecommerce payments"
+required = true
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.mail_order.merchant_id]
+name = "merchant_id"
+label = "Mail Order Merchant ID"
+placeholder = "Enter the Rapid Connect Merchant ID for Mail Order payments"
+required = false
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.mail_order.datawire_id]
+name = "datawire_id"
+label = "Mail Order Datawire ID"
+placeholder = "Enter the Rapid Connect Datawire ID for Mail Order payments"
+required = false
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.telephone_order.merchant_id]
+name = "merchant_id"
+label = "Telephone Order Merchant ID"
+placeholder = "Enter the Rapid Connect Merchant ID for Telephone Order payments"
+required = false
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.telephone_order.datawire_id]
+name = "datawire_id"
+label = "Telephone Order Datawire ID"
+placeholder = "Enter the Rapid Connect Datawire ID for Telephone Order payments"
+required = false
+type = "Text"
