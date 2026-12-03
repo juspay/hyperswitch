@@ -4,6 +4,21 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.03.0
+
+### Features
+
+- **superposition:** Blocked sensitive keys expose via superposition proxy ([#15454](https://github.com/juspay/hyperswitch/pull/15454)) ([`41e7add`](https://github.com/juspay/hyperswitch/commit/41e7addb85060b1fdde0bf0d2f4271dead9398d2))
+- **webhooks:** Use latest business profile headers on webhook retries ([#15416](https://github.com/juspay/hyperswitch/pull/15416)) ([`1e782ff`](https://github.com/juspay/hyperswitch/commit/1e782ff630dbb501a09233fc0d1b6c6a42a04ed0))
+
+### Performance
+
+- **revenue_recovery:** One gsm lookup per recovery transaction ([#15396](https://github.com/juspay/hyperswitch/pull/15396)) ([`5de1664`](https://github.com/juspay/hyperswitch/commit/5de166454710e98010eb994eefba69f4985d21d5))
+
+**Full Changelog:** [`2026.12.02.0...2026.12.03.0`](https://github.com/juspay/hyperswitch/compare/2026.12.02.0...2026.12.03.0)
+
+- - -
+
 ## 2026.12.02.0
 
 ### Features
