@@ -58,7 +58,8 @@ describe("Real Time Payment", () => {
           globalState
         );
         cy.then(() => {
-          if (shouldContinue) shouldContinue = utils.should_continue_further(data);
+          if (shouldContinue)
+            shouldContinue = utils.should_continue_further(data);
         });
 
         cy.then(() => {
