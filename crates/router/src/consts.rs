@@ -645,6 +645,65 @@ pub mod superposition {
     /// and payment method type). When enabled, a connector-reported payment amount that differs
     /// from the requested amount does not fail the integrity check. Refunds are not affected.
     pub const ACCEPT_PAYMENT_AMOUNT_MISMATCH: &str = "payments.accept_payment_amount_mismatch";
+    /// Deja per-request recording decision key
+    pub const DEJA_RECORD: &str = "deja_record";
+    /// Keys merchants may update via the Superposition proxy; unlisted keys are read-only
+    pub const PROXY_WRITABLE_KEYS: [&str; 51] = [
+        CARD_ISSUER_LIST_MAX_LIMIT,
+        CLIENT_SESSION_VALIDATION_ENABLED,
+        DEJA_RECORD,
+        PRE_FRM_FAILURE_MODE,
+        INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED,
+        OFFER_ENGINE_CREDENTIAL_SOURCE,
+        OFFER_ENGINE_ENABLED,
+        BLOCK_IMPLICIT_CUSTOMER_CREATION,
+        CARD_TESTING_GUARD_CONFIG,
+        NETWORK_TOKEN_FETCH_TIMEOUT_IN_SECS,
+        POLL_CONFIG_EXTERNAL_THREE_DS,
+        SHOULD_CALL_GSM,
+        SHOULD_PERFORM_ELIGIBILITY,
+        SHOULD_PREFER_REQUEST_BILLING_OVER_SAVED_PM_BILLING,
+        SHOULD_STORE_ELIGIBILITY_CHECK_DATA_FOR_AUTHENTICATION,
+        GSM_PAYOUT_CALL,
+        PAYOUT_MAX_AMOUNT,
+        MAX_AUTO_PAYOUT_RETRIES,
+        PAYOUT_MIN_AMOUNT,
+        PAYOUT_BLOCKLIST_GUARD,
+        PAYOUT_FRM_CALL,
+        PAYOUT_TRACKER_MAPPING,
+        PT_MAPPING_ADAPTIVE_RETRIES,
+        PT_MAPPING_DISPUTE_SYNC,
+        PT_MAPPING_OUTGOING_WEBHOOKS,
+        PT_MAPPING_PAYMENT_SYNC,
+        PT_MAPPING_PCR_RETRIES,
+        PT_MAPPING_REFUND_SYNC,
+        PT_MAPPING_OUTGOING_CONNECTOR_WEBHOOKS,
+        PREFERRED_CONNECTORS_ENABLED_PAYMENT_METHOD_TYPES,
+        PREFERRED_CONNECTORS_ROUTING_ENABLED,
+        ROUTING_RESULT_SOURCE,
+        ALLOW_PAYMENT_METHOD_DATA_COLLECTION,
+        MERCHANT_INTEGRATION_TYPE,
+        PAYMENT_METHOD_INTEGRATION_TYPE,
+        SHOULD_CALL_PM_MODULAR_SERVICE,
+        SHOULD_ENABLE_AUTHENTICATION_SERVICE,
+        SHOULD_SCHEDULE_MODULAR_BACKWARD_COMPAT,
+        SHOULD_SCHEDULE_MODULAR_FORWARD_COMPAT,
+        SHOULD_TRIGGER_BACKWARDS_COMPATIBILITY_INLINE,
+        SAVE_WALLET_DECRYPTED_DATA,
+        SHOULD_GENERATE_MERCHANT_SCOPED_PAYMENT_METHOD_FINGERPRINT,
+        SHOULD_PERFORM_SDK_VAULTING,
+        SHOULD_TRIGGER_FINGERPRINT_MIGRATION,
+        INCOMING_WEBHOOK_DISABLED_EVENTS,
+        INCOMING_WEBHOOK_IP_VERIFICATION_ENABLED,
+        UNVERIFIED_WEBHOOK_MERCHANT_CONNECTOR_ACCOUNT_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_MERCHANT_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_PROFILE_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED,
+        UNVERIFIED_WEBHOOK_RATE_LIMIT_WINDOW_IN_SECS,
+    ];
+    /// Key prefixes merchants may update via the Superposition proxy
+    pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 2] =
+        ["dynamic_fields.billing", "dynamic_fields.email"];
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.

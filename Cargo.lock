@@ -2241,7 +2241,7 @@ dependencies = [
  "pem 2.0.1",
  "phonenumber",
  "proptest",
- "quick-xml 0.41.0",
+ "quick-xml",
  "rand 0.8.6",
  "regex",
  "reqwest 0.13.5",
@@ -2311,7 +2311,7 @@ dependencies = [
 [[package]]
 name = "config_patch_derive"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.11.27.1#7d0da8d7bf27e1ae86dd9c6abcba09a3540cb942"
+source = "git+https://github.com/juspay/connector-service?tag=2026.12.01.1#d640cdd04d75640d0346519e507e0f55506b4f33"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3638,7 +3638,7 @@ dependencies = [
  "prost 0.14.3",
  "prost-reflect",
  "prost-types 0.14.3",
- "quick-xml 0.41.0",
+ "quick-xml",
  "reqwest 0.13.5",
  "router_env",
  "rust-grpc-client",
@@ -4246,7 +4246,7 @@ dependencies = [
 [[package]]
 name = "grpc-api-types"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.11.27.1#7d0da8d7bf27e1ae86dd9c6abcba09a3540cb942"
+source = "git+https://github.com/juspay/connector-service?tag=2026.12.01.1#d640cdd04d75640d0346519e507e0f55506b4f33"
 dependencies = [
  "axum 0.8.4",
  "bytes",
@@ -4813,7 +4813,7 @@ dependencies = [
  "openssl",
  "pem 3.0.5",
  "qrcode",
- "quick-xml 0.41.0",
+ "quick-xml",
  "rand 0.8.6",
  "regex",
  "reqwest 0.13.5",
@@ -7004,12 +7004,12 @@ dependencies = [
  "nom 7.1.3",
  "once_cell",
  "postcard",
- "quick-xml 0.41.0",
+ "quick-xml",
  "regex",
  "regex-cache",
  "serde",
  "serde_derive",
- "strum 0.26.3",
+ "strum 0.25.0",
  "thiserror 2.0.12",
 ]
 
@@ -7330,8 +7330,8 @@ version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "343d3bd7056eda839b03204e68deff7d1b13aba7af2b2fd16890697274262ee7"
 dependencies = [
- "heck 0.5.0",
- "itertools 0.11.0",
+ "heck 0.4.1",
+ "itertools 0.10.5",
  "log",
  "multimap",
  "petgraph",
@@ -7352,7 +7352,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d"
 dependencies = [
  "anyhow",
- "itertools 0.11.0",
+ "itertools 0.10.5",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7365,7 +7365,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27c6023962132f4b30eb4c172c91ce92d933da334c59c23cddee82358ddafb0b"
 dependencies = [
  "anyhow",
- "itertools 0.11.0",
+ "itertools 0.10.5",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7471,16 +7471,6 @@ name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
-
-[[package]]
-name = "quick-xml"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1004a344b30a54e2ee58d66a71b32d2db2feb0a31f9a2d302bf0536f15de2a33"
-dependencies = [
- "memchr",
- "serde",
-]
 
 [[package]]
 name = "quick-xml"
@@ -8174,7 +8164,7 @@ dependencies = [
  "payment_methods",
  "pm_auth",
  "prost-types 0.14.3",
- "quick-xml 0.41.0",
+ "quick-xml",
  "rand 0.8.6",
  "rand_chacha 0.3.1",
  "rdkafka",
@@ -8307,7 +8297,7 @@ dependencies = [
 [[package]]
 name = "rust-grpc-client"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.11.27.1#7d0da8d7bf27e1ae86dd9c6abcba09a3540cb942"
+source = "git+https://github.com/juspay/connector-service?tag=2026.12.01.1#d640cdd04d75640d0346519e507e0f55506b4f33"
 dependencies = [
  "grpc-api-types",
 ]
@@ -10892,7 +10882,7 @@ checksum = "ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9"
 [[package]]
 name = "ucs_cards"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.11.27.1#7d0da8d7bf27e1ae86dd9c6abcba09a3540cb942"
+source = "git+https://github.com/juspay/connector-service?tag=2026.12.01.1#d640cdd04d75640d0346519e507e0f55506b4f33"
 dependencies = [
  "bytes",
  "error-stack 0.4.1",
@@ -10908,7 +10898,7 @@ dependencies = [
 [[package]]
 name = "ucs_common_enums"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.11.27.1#7d0da8d7bf27e1ae86dd9c6abcba09a3540cb942"
+source = "git+https://github.com/juspay/connector-service?tag=2026.12.01.1#d640cdd04d75640d0346519e507e0f55506b4f33"
 dependencies = [
  "serde",
  "strum 0.26.3",
@@ -10919,7 +10909,7 @@ dependencies = [
 [[package]]
 name = "ucs_common_utils"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.11.27.1#7d0da8d7bf27e1ae86dd9c6abcba09a3540cb942"
+source = "git+https://github.com/juspay/connector-service?tag=2026.12.01.1#d640cdd04d75640d0346519e507e0f55506b4f33"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -10937,7 +10927,7 @@ dependencies = [
  "nanoid",
  "once_cell",
  "openssl",
- "quick-xml 0.31.0",
+ "quick-xml",
  "rand 0.8.6",
  "regex",
  "reqwest 0.12.28",
@@ -11679,7 +11669,7 @@ version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf221c93e13a30d793f7645a0e7762c55d169dbb0a49671918a2319d289b10bb"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
