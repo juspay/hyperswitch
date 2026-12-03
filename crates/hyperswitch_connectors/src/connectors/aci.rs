@@ -113,6 +113,30 @@ impl Aci {
             .collect())
     }
 
+    /// The [`ErrorResponse`] for a non-2xx ACI response. `creates_transaction` is true for the
+    /// flows whose request creates a new ACI transaction (authorize, mandate setup): there the
+    /// body's `id` is that transaction, so it is kept as the connector transaction id. ACI
+    /// notifies the merchant of a declined transaction too, and the router can only match that
+    /// webhook to the attempt through this id.
+    fn error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut ConnectorEvent>,
+        creates_transaction: bool,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        let response: aci::AciErrorResponse = res
+            .response
+            .parse_struct("AciErrorResponse")
+            .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
+        event_builder.map(|i| i.set_error_response_body(&response));
+        router_env::logger::info!(connector_response=?response);
+        Ok(if creates_transaction {
+            response.into_new_transaction_error_response(res.status_code)
+        } else {
+            response.into_error_response(res.status_code)
+        })
+    }
+
     /// Parses an ACI response body as `R` and maps it onto the flow's router data, failing with
     /// `mapping_error` when the mapping does.
     fn handle<R, F, Req, Resp>(
@@ -228,13 +252,7 @@ impl ConnectorCommon for Aci {
         res: Response,
         event_builder: Option<&mut ConnectorEvent>,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: aci::AciErrorResponse = res
-            .response
-            .parse_struct("AciErrorResponse")
-            .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
-        event_builder.map(|i| i.set_error_response_body(&response));
-        router_env::logger::info!(connector_response=?response);
-        Ok(response.into_error_response(res.status_code))
+        self.error_response(res, event_builder, false)
     }
 }
 
@@ -244,7 +262,9 @@ impl ConnectorValidation for Aci {}
 /// body it sends (a query sends none), whether its headers carry a `Content-Type` (every flow's
 /// do but the 3DS status query's), and the response it parses — named for the parse error, and
 /// mapped onto the flow's router data, a failure of which reports `mapping_error`
-/// (`ResponseHandlingFailed` unless given).
+/// (`ResponseHandlingFailed` unless given). `creates_transaction: true` marks a flow whose
+/// request creates a new ACI transaction, so a non-2xx response keeps the body's `id` as the
+/// connector transaction id (see [`Aci::error_response`]).
 ///
 /// Headers depend on the account alone, never on the request, so `get_headers` cannot fail for
 /// want of an id the URL needs.
@@ -257,6 +277,7 @@ macro_rules! aci_flow {
             $(content_type: $content_type:literal,)?
             parses: $aci_response:ty as $label:literal,
             $(mapping_error: $mapping_error:ident,)?
+            $(creates_transaction: $creates_transaction:literal,)?
         }
     ) => {
         $(#[$doc])*
@@ -342,7 +363,11 @@ macro_rules! aci_flow {
                 res: Response,
                 event_builder: Option<&mut ConnectorEvent>,
             ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-                self.build_error_response(res, event_builder)
+                self.error_response(
+                    res,
+                    event_builder,
+                    aci_flow!(@creates_transaction $($creates_transaction)?),
+                )
             }
         }
     };
@@ -357,6 +382,12 @@ macro_rules! aci_flow {
     };
     (@mapping_error $mapping_error:ident) => {
         errors::ConnectorError::$mapping_error
+    };
+    (@creates_transaction) => {
+        false
+    };
+    (@creates_transaction $creates_transaction:literal) => {
+        $creates_transaction
     };
 }
 
@@ -388,6 +419,7 @@ aci_flow! {
             req,
         )?)?,
         parses: aci::AciPaymentsResponse as "AciPaymentsResponse",
+        creates_transaction: true,
     }
 }
 
@@ -406,6 +438,7 @@ aci_flow! {
         endpoint: |_req| Endpoint::Payments,
         body: |connector, req| connector.setup_mandate_request(req)?,
         parses: aci::AciPaymentsResponse as "AciPaymentsResponse",
+        creates_transaction: true,
     }
 }
 

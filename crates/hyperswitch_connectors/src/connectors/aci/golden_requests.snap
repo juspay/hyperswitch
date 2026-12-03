@@ -4275,7 +4275,9 @@ ErrorResponse {
     ),
     status_code: 400,
     attempt_status: None,
-    connector_transaction_id: None,
+    connector_transaction_id: Some(
+        "8ac7a4a1declined",
+    ),
     connector_response_reference_id: Some(
         "8ac7a4a1declined",
     ),

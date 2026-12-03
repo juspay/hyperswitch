@@ -141,8 +141,9 @@ impl AciErrorResponse {
                 // decline text at all — fall back to the acquirer's human-readable description.
                 .or_else(|| network_codes.error_message.clone()),
             attempt_status: None,
-            // Deliberately NOT populated from `id`. This is the single error handler shared by
-            // every flow, and the router writes this field straight onto
+            // Deliberately NOT populated from `id`. This is the error handler shared by every
+            // flow but the ones that create a transaction (see
+            // `into_new_transaction_error_response`), and the router writes this field straight onto
             // `payment_attempt.connector_transaction_id`. On a Capture/Void/Refund error the body
             // carries that sub-transaction's own id; overwriting the authorization id with it
             // makes the attempt unaddressable, because PSync/Void/Refund all build
@@ -154,6 +155,20 @@ impl AciErrorResponse {
             network_decline_code: None,
             network_error_message: network_codes.error_message,
             connector_metadata: None,
+        }
+    }
+
+    /// The error for a flow whose request creates a new ACI transaction (authorize, mandate
+    /// setup). The body's `id` is then that transaction, not a sub-transaction of an earlier
+    /// one, so it is kept as the connector transaction id, as a 2xx decline already does
+    /// ([`ResultCode::decline`]). Without it the router cannot match ACI's notification for the
+    /// declined transaction to the attempt, and answers it with 404. A request-validation
+    /// failure carries no `id` and still reports none.
+    pub(crate) fn into_new_transaction_error_response(self, status_code: u16) -> ErrorResponse {
+        let connector_transaction_id = self.id.clone();
+        ErrorResponse {
+            connector_transaction_id,
+            ..self.into_error_response(status_code)
         }
     }
 }
@@ -242,6 +257,53 @@ mod tests {
         assert_eq!(error.network_decline_code, None);
         assert_eq!(error.reason.as_deref(), Some("declined"));
         assert_eq!(error.connector_transaction_id.as_deref(), Some("8ac7a4a1"));
+    }
+
+    fn declined_with_http_400(id: Option<&str>) -> AciErrorResponse {
+        AciErrorResponse {
+            result: ResultCode {
+                code: "800.100.151".to_string(),
+                description: "transaction declined (invalid card)".to_string(),
+                ..Default::default()
+            },
+            id: id.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    /// ACI answers most authorization declines with HTTP 400 and notifies the merchant of the
+    /// declined transaction. The router matches that notification on the attempt's connector
+    /// transaction id, so a flow that created the transaction must keep the body's `id`.
+    #[test]
+    fn a_declined_new_transaction_keeps_its_id_as_the_connector_transaction_id() {
+        let error =
+            declined_with_http_400(Some("8ac7a4a1")).into_new_transaction_error_response(400);
+        assert_eq!(error.connector_transaction_id.as_deref(), Some("8ac7a4a1"));
+        assert_eq!(
+            error.connector_response_reference_id.as_deref(),
+            Some("8ac7a4a1")
+        );
+        assert_eq!(error.code, "800.100.151");
+        assert_eq!(error.status_code, 400);
+    }
+
+    /// On a Capture/Void/Refund error the body's `id` is a sub-transaction, which must not
+    /// overwrite the authorization id the attempt is addressed by.
+    #[test]
+    fn other_flows_still_report_no_connector_transaction_id() {
+        let error = declined_with_http_400(Some("8ac7a4a2")).into_error_response(400);
+        assert_eq!(error.connector_transaction_id, None);
+        assert_eq!(
+            error.connector_response_reference_id.as_deref(),
+            Some("8ac7a4a2")
+        );
+    }
+
+    /// A request-validation failure creates no transaction and carries no `id`.
+    #[test]
+    fn a_new_transaction_without_an_id_reports_none() {
+        let error = declined_with_http_400(None).into_new_transaction_error_response(400);
+        assert_eq!(error.connector_transaction_id, None);
     }
 
     /// A response with no `resultDetails` must not panic or fabricate codes.
