@@ -475,22 +475,22 @@ pub async fn upload_file_to_user_theme_storage(
 pub async fn list_all_themes_in_lineage(
     state: SessionState,
     user: UserFromToken,
-    entity_type: EntityType,
+    entity_type: Option<EntityType>,
 ) -> UserResponse<Vec<theme_api::GetThemeResponse>> {
+    let entity_type = entity_type.unwrap_or(EntityType::Tenant);
+
     let user_entity_type = user
         .get_role_info_from_db(&state)
         .await
         .attach_printable("Invalid role_id in JWT")?
         .get_entity_type();
 
-    let token_lineage =
-        theme_utils::get_theme_lineage_from_user_token(&user, &state, &EntityType::Profile).await?;
     let user_lineage =
         theme_utils::get_theme_lineage_from_user_token(&user, &state, &user_entity_type).await?;
 
     let lineage_themes = state
         .store
-        .list_themes_in_lineage(token_lineage)
+        .list_themes_at_and_above_lineage(user_lineage.clone())
         .await
         .change_context(UserErrors::InternalServerError)?
         .into_iter()

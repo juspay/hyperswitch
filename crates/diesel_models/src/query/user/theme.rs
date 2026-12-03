@@ -128,14 +128,14 @@ impl Theme {
         conn: &DatabaseConnectionWithContext<'_>,
         lineage: ThemeLineage,
     ) -> StorageResult<Self> {
-        Self::list_in_lineage(conn, lineage)
+        Self::list_at_and_above_lineage(conn, lineage)
             .await?
             .into_iter()
             .min_by_key(|theme| theme.entity_type)
             .ok_or(report!(DatabaseError::NotFound))
     }
 
-    pub async fn list_in_lineage(
+    pub async fn list_at_and_above_lineage(
         conn: &DatabaseConnectionWithContext<'_>,
         lineage: ThemeLineage,
     ) -> StorageResult<Vec<Self>> {
