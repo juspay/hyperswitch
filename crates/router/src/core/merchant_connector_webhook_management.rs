@@ -240,8 +240,8 @@ pub async fn register_connector_webhook(
             None,
         )
         .await;
-    let webhook_base_url = state
-        .get_webhook_registration_base_url(connector_requires_mtls, mtls_verification_enabled)?;
+    let webhook_base_url =
+        state.get_webhook_base_url(connector_requires_mtls, mtls_verification_enabled)?;
 
     let scope_type = configure_connector_webhook_flow::determine_scope_type(scope);
     let requested = configure_connector_webhook_flow::extract_requested_identifiers(scope);

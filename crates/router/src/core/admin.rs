@@ -2787,6 +2787,34 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
     }
 }
 
+#[cfg(feature = "v1")]
+async fn connector_webhook_base_url(
+    state: &SessionState,
+    connector_name: api_enums::Connector,
+) -> RouterResult<&str> {
+    use hyperswitch_interfaces::api::ConnectorSpecifications;
+
+    use crate::core::webhooks::incoming::get_connector_by_connector_name;
+
+    let connector_name_string = connector_name.to_string();
+    let connector = if api_enums::convert_tax_connector(&connector_name_string).is_some() {
+        api::TaxCalculateConnectorData::get_connector_by_name(&connector_name_string)?.connector
+    } else {
+        get_connector_by_connector_name(state, &connector_name_string, None)?.0
+    };
+
+    let connector_requires_mtls = connector.is_webhook_mtls_required();
+    let mtls_verification_enabled = crate::core::configs::dimension_state::Dimensions::new()
+        .with_connector(connector_name)
+        .get_incoming_webhook_mtls_verification_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    state.get_webhook_base_url(connector_requires_mtls, mtls_verification_enabled)
+}
+
 pub async fn create_connector(
     state: SessionState,
     req: api::MerchantConnectorCreate,
@@ -2883,6 +2911,9 @@ pub async fn create_connector(
     };
     let routable_connector = connector_type_and_connector_enum.get_routable_connector()?;
 
+    #[cfg(feature = "v1")]
+    let webhook_base_url = connector_webhook_base_url(&state, req.connector_name).await?;
+
     // The purpose of this merchant account update is just to update the
     // merchant account `modified_at` field for KGraph cache invalidation
     state
@@ -2968,7 +2999,7 @@ pub async fn create_connector(
     let webhook_url = {
         use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 
-        mca.get_webhook_url(&state.base_url, webhook_token_mode)
+        mca.get_webhook_url(webhook_base_url, webhook_token_mode)
             .map(Secret::new)
             .ok_or(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to build webhook URL")?
@@ -3103,6 +3134,10 @@ pub async fn rotate_connector_webhook_token(
             id: merchant_connector_id.get_string_repr().to_string(),
         })?;
     core_utils::validate_profile_id_from_auth_layer(profile_id, &account)?;
+    let connector_name = api_enums::Connector::from_str(&account.connector_name)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Invalid connector name on merchant connector account")?;
+    let webhook_base_url = connector_webhook_base_url(&state, connector_name).await?;
 
     let token = common_utils::generate_uuid_v4();
     let encrypted_token: common_utils::crypto::Encryptable<Secret<serde_json::Value>> =
@@ -3133,7 +3168,7 @@ pub async fn rotate_connector_webhook_token(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to update webhook token")?;
     let webhook_url = account
-        .get_webhook_url(&state.base_url, mode)
+        .get_webhook_url(webhook_base_url, mode)
         .ok_or(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to build webhook URL")?;
 

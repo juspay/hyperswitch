@@ -191,7 +191,7 @@ impl SessionState {
         self.accounts_store.set_key_manager_state(key_manager_state);
     }
 
-    pub(crate) fn get_webhook_registration_base_url(
+    pub(crate) fn get_webhook_base_url(
         &self,
         connector_requires_mtls: bool,
         mtls_verification_enabled: bool,
