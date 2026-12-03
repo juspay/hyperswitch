@@ -3329,6 +3329,51 @@ function threeDsRedirection(
   connectorId,
   paymentMethodType
 ) {
+  if (connectorId === "iatapay" && paymentMethodType === "duit_now") {
+    // Hyperswitch's own /start callback for this flow responds with a real
+    // 302 (Location header pointing to iatapay's actual sandbox page) but
+    // declares content-type: application/json on that response
+    // (services/api.rs's http_redirect_response). cy.visit() validates
+    // content-type on the FIRST hop before ever following the redirect,
+    // and refuses to proceed regardless of headed/headless mode - it never
+    // reaches iatapay's real page. Resolve the real destination ourselves
+    // via cy.request(), then cy.visit() that directly so the Simulate
+    // button below actually has a page to click it on.
+    cy.request({
+      url: redirectionUrl.href,
+      followRedirect: false,
+      failOnStatusCode: false,
+    }).then((response) => {
+      const location = response.headers?.location;
+      expect(location, "iatapay redirect Location header").to.be.a("string");
+      expect(location, "iatapay redirect Location header").to.not.be.empty;
+
+      cy.visit(location, {
+        failOnStatusCode: false,
+        retryOnNetworkFailure: false,
+        retryOnStatusCodeFailure: false,
+      });
+    });
+
+    cy.log("Starting iatapay RealTimePayment redirection flow for DuitNow");
+
+    cy.get(".iatapay-button.iatapay-button--secondary", {
+      timeout: CONSTANTS.TIMEOUT,
+    })
+      .should("be.visible")
+      .click();
+
+    cy.log("Clicked Simulate button");
+
+    cy.url({ timeout: CONSTANTS.TIMEOUT }).should(
+      "include",
+      expectedUrl.hostname
+    );
+
+    verifyReturnUrl(redirectionUrl, expectedUrl, true);
+    return;
+  }
+
   // Callback URLs are single-use: navigate directly without a probe or retries.
   cy.visit(redirectionUrl.href, {
     failOnStatusCode: false,
@@ -3368,26 +3413,6 @@ function threeDsRedirection(
     cy.log("Submitted OTP");
     // Wait for redirect URL to load
     cy.url({ timeout: CONSTANTS.TIMEOUT }).should("include", expectedUrl);
-
-    verifyReturnUrl(redirectionUrl, expectedUrl, true);
-    return;
-  }
-
-  if (connectorId === "iatapay" && paymentMethodType === "duit_now") {
-    cy.log("Starting iatapay RealTimePayment redirection flow for DuitNow");
-
-    cy.get(".iatapay-button.iatapay-button--secondary", {
-      timeout: CONSTANTS.TIMEOUT,
-    })
-      .should("be.visible")
-      .click();
-
-    cy.log("Clicked Simulate button");
-
-    cy.url({ timeout: CONSTANTS.TIMEOUT }).should(
-      "include",
-      expectedUrl.hostname
-    );
 
     verifyReturnUrl(redirectionUrl, expectedUrl, true);
     return;
