@@ -321,7 +321,10 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                         amount: item.amount.to_owned(),
                         account_type: AccountType::PaymentCard,
                         holder_type: HolderType::Personal,
-                        email: item.router_data.get_optional_billing_email(),
+                        email: item
+                            .router_data
+                            .get_optional_billing_email()
+                            .or_else(|| item.router_data.request.email.clone()),
                         authentication_status,
                         authentication_code: auth_data.ds_trans_id.clone().map(Secret::new),
                         authentication_verification_value: auth_data.cavv.clone(),
@@ -350,7 +353,10 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                         amount: item.amount.to_owned(),
                         account_type: AccountType::PaymentCard,
                         holder_type: HolderType::Personal,
-                        email: item.router_data.get_optional_billing_email(),
+                        email: item
+                            .router_data
+                            .get_optional_billing_email()
+                            .or_else(|| item.router_data.request.email.clone()),
                         csc: card.card_cvc,
                         transaction_code: item.router_data.connector_request_reference_id.clone(),
                     };
@@ -386,7 +392,10 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                     transaction_category_code: TransactionCategoryCode::Ecommerce,
                     holder_name: additional_card_details.get_card_holder_name()?,
                     holder_type: HolderType::Personal,
-                    email: item.router_data.get_optional_billing_email(),
+                    email: item
+                        .router_data
+                        .get_optional_billing_email()
+                        .or_else(|| item.router_data.request.email.clone()),
                     amount: item.amount.to_owned(),
                     transaction_mode_type: TransactionModeType::CardNotPresent,
                     transaction_category_type: TransactionCategoryType::Recurring,
