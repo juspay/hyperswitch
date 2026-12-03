@@ -44,7 +44,6 @@ pub struct MerchantConnectorAccount {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
-    pub webhook_token: Option<Encryption>,
     #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     pub profile_id: Option<id_type::ProfileId>,
@@ -59,6 +58,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_registration_details: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+    pub webhook_token: Option<Encryption>,
 }
 
 #[cfg(feature = "v1")]
@@ -123,6 +123,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_registration_details: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+    pub webhook_token: Option<Encryption>,
     pub feature_metadata: Option<MerchantConnectorAccountFeatureMetadata>,
 }
 

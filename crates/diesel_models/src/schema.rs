@@ -1059,7 +1059,6 @@ diesel::table! {
         created_at -> Timestamp,
         modified_at -> Timestamp,
         connector_webhook_details -> Nullable<Jsonb>,
-        webhook_token -> Nullable<Bytea>,
         frm_config -> Nullable<Array<Nullable<Jsonb>>>,
         #[max_length = 64]
         profile_id -> Nullable<Varchar>,
@@ -1074,6 +1073,7 @@ diesel::table! {
         connector_webhook_registration_details -> Nullable<Jsonb>,
         apple_pay_certificates -> Nullable<Jsonb>,
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        webhook_token -> Nullable<Bytea>,
     }
 }
 

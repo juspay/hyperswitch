@@ -1033,6 +1033,7 @@ diesel::table! {
         connector_webhook_registration_details -> Nullable<Jsonb>,
         apple_pay_certificates -> Nullable<Jsonb>,
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        webhook_token -> Nullable<Bytea>,
         feature_metadata -> Nullable<Jsonb>,
     }
 }

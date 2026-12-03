@@ -1545,6 +1545,7 @@ impl MerchantConnectorAccountInterface for MockDb {
             connector_webhook_registration_details: None,
             apple_pay_certificates: None,
             apple_pay_certificates_encrypted: None,
+            webhook_token: None,
         };
         accounts.push(account.clone());
         account
@@ -2082,6 +2083,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             connector_webhook_registration_details: None,
             apple_pay_certificates: None,
             apple_pay_certificates_encrypted: None,
+            webhook_token: None,
         })
     }
 
