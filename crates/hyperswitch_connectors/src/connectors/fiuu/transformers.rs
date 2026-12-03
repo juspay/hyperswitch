@@ -1161,10 +1161,9 @@ impl TryFrom<&FiuuRouterData<&RefundsRouterData<Execute>>> for FiuuRefundRequest
             ))?,
             notify_url: {
                 let webhook_url = item.router_data.request.get_webhook_url()?;
-                Some(Secret::new(
-                    Url::parse(webhook_url.peek())
-                        .change_context(errors::ConnectorError::RequestEncodingFailed)?,
-                ))
+                Some(Secret::new(Url::parse(webhook_url.peek()).change_context(
+                    errors::ConnectorError::RequestEncodingFailed,
+                )?))
             },
         })
     }

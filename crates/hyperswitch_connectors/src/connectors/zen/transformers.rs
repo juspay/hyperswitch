@@ -583,10 +583,7 @@ fn get_signature_data(
     let mut signature_data = vec![
         format!("amount={}", checkout_request.amount),
         format!("currency={}", checkout_request.currency),
-        format!(
-            "customipnurl={}",
-            checkout_request.custom_ipn_url.peek()
-        ),
+        format!("customipnurl={}", checkout_request.custom_ipn_url.peek()),
     ];
     for index in 0..checkout_request.items.len() {
         let prefix = format!("items[{index}].");

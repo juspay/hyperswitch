@@ -72,9 +72,11 @@ async fn callback_routes_hide_only_the_token() {
 
     for (_, expected) in cases {
         let request = test::TestRequest::get()
-            .uri(&expected
-                .replace("{callback_token}", TOKEN)
-                .replace("{webhook_token}", TOKEN))
+            .uri(
+                &expected
+                    .replace("{callback_token}", TOKEN)
+                    .replace("{webhook_token}", TOKEN),
+            )
             .to_request();
         let response = test::call_service(&app, request).await;
         assert!(response.status().is_success(), "{expected}");
