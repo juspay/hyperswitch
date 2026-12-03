@@ -482,20 +482,54 @@ async fn postgres_repository_replaces_and_lists_toggles() {
 
 #[async_trait::async_trait]
 impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemoryStore {
-    async fn insert_alert_occurrences(
+    async fn insert_alert_occurrence(
         &self,
-        occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
-    ) -> StorageResult<usize> {
-        Ok(occurrences.len())
+        occurrence: observability::domain_models::alert_occurrence::AlertOccurrence,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Ok(occurrence)
+    }
+
+    async fn find_alert_occurrence(
+        &self,
+        _id: String,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_occurrences(
+        &self,
+        _rule_id: Option<String>,
+        _cursor: Option<observability::domain_models::alert_occurrence::AlertOccurrenceCursor>,
+        _direction: observability::domain_models::alert_occurrence::CursorDirection,
+        _limit: u16,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrencePage> {
+        Err(report!(DatabaseError::Others))
     }
 }
 
 #[async_trait::async_trait]
 impl observability::db::alert_occurrence::AlertOccurrenceInterface for FailingStore {
-    async fn insert_alert_occurrences(
+    async fn insert_alert_occurrence(
         &self,
-        _occurrences: Vec<observability::domain_models::alert_occurrence::AlertOccurrence>,
-    ) -> StorageResult<usize> {
+        _occurrence: observability::domain_models::alert_occurrence::AlertOccurrence,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn find_alert_occurrence(
+        &self,
+        _id: String,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_occurrences(
+        &self,
+        _rule_id: Option<String>,
+        _cursor: Option<observability::domain_models::alert_occurrence::AlertOccurrenceCursor>,
+        _direction: observability::domain_models::alert_occurrence::CursorDirection,
+        _limit: u16,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrencePage> {
         Err(report!(DatabaseError::Others))
     }
 }
