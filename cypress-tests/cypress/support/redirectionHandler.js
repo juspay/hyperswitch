@@ -3071,8 +3071,7 @@ function bankRedirectRedirection(
               case "bluecode":
                 cy.log("Handling Bluecode redirect flow");
 
-                // Calida's hosted page has been slow to render on integ, so
-                // these use the full TIMEOUT rather than a fraction of it.
+                // full TIMEOUT, not a fraction of it: Calida's hosted page has been slow to render on integ
                 cy.contains("body", /Open your Bluecode compatible App/i, {
                   timeout: constants.TIMEOUT,
                 }).should("be.visible");

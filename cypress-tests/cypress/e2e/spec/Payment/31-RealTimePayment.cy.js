@@ -24,11 +24,7 @@ describe("Real Time Payment", () => {
       }
     });
 
-    // Single test covering create -> confirm -> redirect, with a Mocha-level
-    // retry override: a retry here restarts the whole flow from a brand new
-    // payment, which is the only safe way to retry, since the redirect token
-    // is single-use and a second confirm on the same payment is rejected
-    // with IR_16.
+    // retries restart from a fresh payment, since the redirect token is single-use and a second confirm gets IR_16
     it(
       "Create, confirm, and handle DuitNow redirect",
       { retries: { runMode: 2, openMode: 0 } },

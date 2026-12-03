@@ -46,13 +46,7 @@ describe("Wallet tests", () => {
       }
     });
 
-    // Single test covering create -> confirm -> redirect, with a Mocha-level
-    // retry override: a retry here restarts the whole flow from a brand new
-    // payment, which is the only safe way to retry, since the redirect token
-    // is single-use and a second confirm on the same payment is rejected
-    // with IR_16. (Cypress's own command-retry, as opposed to Mocha's test
-    // retry, must not fire inside this test, so no assertion is chained
-    // directly off a command's returned chainable here.)
+    // retries restart from a fresh payment, since the redirect token is single-use and a second confirm gets IR_16
     it(
       "Create, confirm, and handle Bluecode redirect",
       { retries: { runMode: 2, openMode: 0 } },
