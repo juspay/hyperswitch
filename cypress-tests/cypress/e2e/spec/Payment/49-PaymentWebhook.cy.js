@@ -6,6 +6,7 @@ import { payment_methods_enabled } from "../../configs/Payment/Commons";
 let globalState;
 let connector;
 let expectedIntentStatus;
+let webhookUrl;
 
 describe("Payment Webhook Tests", () => {
   before("seed global state", function () {
@@ -52,7 +53,9 @@ describe("Payment Webhook Tests", () => {
       connectorBody,
       payment_methods_enabled,
       globalState
-    );
+    ).then((response) => {
+      webhookUrl = response.body.webhook_url;
+    });
   });
 
   context("NoThreeDS Manual payment flow test", () => {
@@ -120,7 +123,12 @@ describe("Payment Webhook Tests", () => {
       // Extract webhook configuration for the specified connector
       const webhookConfig = getConnectorDetails(connector)["webhook"];
 
-      cy.IncomingWebhookTest(globalState, webhookBody, webhookConfig);
+      cy.IncomingWebhookTest(
+        globalState,
+        webhookBody,
+        webhookConfig,
+        webhookUrl
+      );
     });
 
     it("Retrieve Payment Call Test", () => {
