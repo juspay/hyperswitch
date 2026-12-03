@@ -8065,6 +8065,8 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             })
             .flatten();
 
+        let additional_payment_method_data = payment_data.payment_attempt.get_payment_method_data();
+
         Ok(Self {
             setup_future_usage: payment_data
                 .payment_attempt
@@ -8073,6 +8075,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             off_session: is_off_session,
             setup_mandate_details: payment_data.setup_mandate.clone(),
             confirm: payment_data.payment_attempt.confirm,
+            additional_payment_method_data,
             statement_descriptor_suffix: payment_data.payment_intent.statement_descriptor_suffix,
             capture_method: payment_data.payment_attempt.get_effective_capture_method(),
             amount: amount.get_amount_as_i64(), // need to change once we move to connector module
