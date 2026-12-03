@@ -56,10 +56,17 @@ pub struct Notification {
     pub message: String,
 }
 
+pub struct Breach {
+    pub current: f64,
+    pub threshold: f64,
+    pub description: String,
+}
+
 pub enum RuleRun {
     Evaluated {
         level: AlertEvaluationLevel,
         labels: BTreeMap<String, String>,
+        breach: Option<Breach>,
         notification: Option<Notification>,
     },
     Failed {
