@@ -1729,12 +1729,6 @@ impl PaymentAttempt {
             .and_then(|card_info| card_info.card_network)
     }
 
-    /// Issuer of the card, as stored on the attempt's payment method data.
-    pub fn extract_card_issuer(&self) -> Option<String> {
-        self.extract_additional_card_info()
-            .and_then(|card_info| card_info.card_issuer)
-    }
-
     /// Funding type of the card, as stored on the attempt's payment method data.
     pub fn extract_card_type(&self) -> Option<String> {
         self.extract_additional_card_info()

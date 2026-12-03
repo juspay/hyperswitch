@@ -6,7 +6,7 @@ use common_enums::{
 };
 use router_env::logger;
 
-use crate::payments::{payment_attempt::PaymentAttempt, PaymentIntent};
+use crate::payments::PaymentIntent;
 
 /// Layout version prefixed to every persisted cluster key. Bump this whenever
 /// the key layout changes (segment order, segment count, escaping rules) so
@@ -303,56 +303,34 @@ impl RetryStatsClusterKey {
         }
     }
 
-    /// Build the key of an invoice: the previous failure's error code, and the invoice's billing
-    /// country, card and connector as they are saved on its payment intent.
-    pub fn from_payment_intent(
+    /// Build the key of a card on an invoice: the previous failure's error code, the invoice's
+    /// billing country and payment method subtype, and the card's issuer and funding type. The
+    /// card network and the PSP are not used yet, and are always `Unknown`.
+    pub fn for_card(
         error_code: Option<StandardisedCode>,
         payment_intent: &PaymentIntent,
+        card_issuer: Option<&str>,
+        card_type: Option<&str>,
     ) -> Self {
-        let recovery_metadata = payment_intent
-            .feature_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref());
-        let card_info = recovery_metadata
-            .and_then(|metadata| metadata.billing_connector_payment_method_details.as_ref())
-            .map(|details| match details {
-                diesel_models::types::BillingConnectorPaymentMethodDetails::Card(card) => card,
-            });
         let country = payment_intent
             .billing_address
             .as_ref()
             .and_then(|address| address.get_inner().address.as_ref())
             .and_then(|details| details.country);
+        let payment_method_subtype = payment_intent
+            .feature_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
+            .map(|metadata| metadata.payment_method_subtype);
 
         Self {
             error_code: error_code.into(),
-            card_network: card_info.and_then(|card| card.card_network.clone()).into(),
-            psp: recovery_metadata.map(|metadata| metadata.connector).into(),
+            card_network: Dim::Unknown,
+            psp: Dim::Unknown,
             country: country.into(),
-            issuer_name: Dim::from_event_value(
-                card_info.and_then(|card| card.card_issuer.as_deref()),
-            ),
-            payment_method_subtype: recovery_metadata
-                .map(|metadata| metadata.payment_method_subtype)
-                .into(),
-            card_type: Dim::from_card_type(card_info.and_then(|card| card.card_type.as_deref())),
-        }
-    }
-
-    /// Build the key of a retry made on an invoice: like [`Self::from_payment_intent`], with the
-    /// card and connector the retry was made with, which card switching can change.
-    pub fn from_payment_attempt(
-        error_code: Option<StandardisedCode>,
-        payment_intent: &PaymentIntent,
-        payment_attempt: &PaymentAttempt,
-    ) -> Self {
-        Self {
-            card_network: payment_attempt.extract_card_network().into(),
-            psp: Dim::from_event_value(payment_attempt.connector.as_deref()),
-            issuer_name: Dim::from_event_value(payment_attempt.extract_card_issuer().as_deref()),
-            payment_method_subtype: payment_attempt.payment_method_subtype.into(),
-            card_type: Dim::from_card_type(payment_attempt.extract_card_type().as_deref()),
-            ..Self::from_payment_intent(error_code, payment_intent)
+            issuer_name: Dim::from_event_value(card_issuer),
+            payment_method_subtype: payment_method_subtype.into(),
+            card_type: Dim::from_card_type(card_type),
         }
     }
 

@@ -12,8 +12,14 @@ use time::PrimitiveDateTime;
 
 use crate::{
     consts,
-    core::{payments::helpers, revenue_recovery::types::REVENUE_RECOVERY},
+    core::{
+        payments::helpers,
+        revenue_recovery::types::{
+            get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
+        },
+    },
     routes::SessionState,
+    types::storage::revenue_recovery_redis_operation::RedisTokenManager,
 };
 
 pub struct RetryOutcomeEvent {
@@ -27,38 +33,47 @@ impl RetryOutcomeEvent {
     /// previous attempt's standardised error code, resolved once at ingestion time (see
     /// [`resolve_standardised_error_code`]) and carried on the workflow tracking data, so
     /// the recorder never re-reads the previous attempt from the payments store. A `None`
-    /// code maps to the `Unknown` error-code dimension.
-    pub fn from_attempt(
+    /// code maps to the `Unknown` error-code dimension. The card is the one the retry was made
+    /// with.
+    pub async fn from_attempt(
+        state: &SessionState,
         payment_attempt: &PaymentAttempt,
         payment_intent: &PaymentIntent,
         standardised_error_code: Option<StandardisedCode>,
         success: bool,
     ) -> Self {
-        Self::build(
-            RetryStatsClusterKey::from_payment_attempt(
-                standardised_error_code,
-                payment_intent,
-                payment_attempt,
-            ),
+        let payment_processor_token =
+            get_payment_processor_token_id_from_payment_attempt(payment_attempt);
+        Self::from_retry_outcome(
+            state,
             payment_attempt.created_at,
+            payment_intent,
+            payment_processor_token.as_deref(),
+            standardised_error_code,
             success,
         )
+        .await
     }
 
-    /// Build an event from when a transaction ran, its invoice as the transaction left it, the
+    /// Build an event from when a transaction ran, its invoice, the card it was made with, the
     /// previous attempt's standardised error code and whether the transaction succeeded. A `None`
     /// code maps to the `Unknown` error-code dimension.
-    pub fn from_retry_outcome(
+    pub async fn from_retry_outcome(
+        state: &SessionState,
         created_at: PrimitiveDateTime,
         payment_intent: &PaymentIntent,
+        payment_processor_token: Option<&str>,
         standardised_error_code: Option<StandardisedCode>,
         success: bool,
     ) -> Self {
-        Self::build(
-            RetryStatsClusterKey::from_payment_intent(standardised_error_code, payment_intent),
-            created_at,
-            success,
+        let key = get_cluster_key_for_card(
+            state,
+            standardised_error_code,
+            payment_intent,
+            payment_processor_token,
         )
+        .await;
+        Self::build(key, created_at, success)
     }
 
     fn build(key: RetryStatsClusterKey, created_at: PrimitiveDateTime, success: bool) -> Self {
@@ -78,6 +93,49 @@ impl RetryOutcomeEvent {
             success: self.success,
         })
     }
+}
+
+/// The cluster key of a card on an invoice, with the card's issuer and funding type read from
+/// its record in redis. A card without a record there has both as `Unknown`.
+pub async fn get_cluster_key_for_card(
+    state: &SessionState,
+    standardised_error_code: Option<StandardisedCode>,
+    payment_intent: &PaymentIntent,
+    payment_processor_token: Option<&str>,
+) -> RetryStatsClusterKey {
+    let connector_customer_id = payment_intent
+        .extract_connector_customer_id_from_payment_intent()
+        .ok();
+    let card = match (connector_customer_id, payment_processor_token) {
+        (Some(connector_customer_id), Some(payment_processor_token)) => {
+            RedisTokenManager::get_payment_processor_token_using_token_id(
+                state,
+                &connector_customer_id,
+                payment_processor_token,
+            )
+            .await
+            .map_err(|error| {
+                logger::warn!(
+                    ?error,
+                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+                     recording issuer and card type as Unknown"
+                );
+            })
+            .ok()
+            .flatten()
+        }
+        _ => None,
+    };
+    let card_details = card
+        .as_ref()
+        .map(|card| &card.payment_processor_token_details);
+
+    RetryStatsClusterKey::for_card(
+        standardised_error_code,
+        payment_intent,
+        card_details.and_then(|details| details.card_issuer.as_deref()),
+        card_details.and_then(|details| details.card_type.as_deref()),
+    )
 }
 
 /// Resolve the standardised error code from an attempt

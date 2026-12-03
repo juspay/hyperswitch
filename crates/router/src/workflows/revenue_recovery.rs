@@ -25,8 +25,6 @@ use external_services::{
     date_time, grpc_client::revenue_recovery::recovery_decider_client as external_grpc_client,
 };
 #[cfg(feature = "v2")]
-use hyperswitch_domain_models::revenue_recovery::retry_stats_cluster_key::RetryStatsClusterKey;
-#[cfg(feature = "v2")]
 use hyperswitch_domain_models::revenue_recovery::retry_stats_document::{
     SlotCounter, StatsDocument,
 };
@@ -2573,7 +2571,24 @@ pub async fn compute_model_retry_time(
     // and a failed lookup both decline, but they are different problems, so they are logged apart —
     // a cluster with no history yet is the ordinary reason this path produces no time.
     let store = state.store.get_revenue_recovery_retry_stats_store();
-    let cluster_key = RetryStatsClusterKey::from_payment_intent(Some(error_code), payment_intent);
+    // The invoice's card, as the card the retry is made with is chosen after its time.
+    let invoice_card = payment_intent
+        .feature_metadata
+        .as_ref()
+        .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
+        .map(|metadata| {
+            metadata
+                .billing_connector_payment_details
+                .payment_processor_token
+                .clone()
+        });
+    let cluster_key = crate::core::revenue_recovery::retry_stats::events::get_cluster_key_for_card(
+        state,
+        Some(error_code),
+        payment_intent,
+        invoice_card.as_deref(),
+    )
+    .await;
     let cluster_record = store
         .find_revenue_recovery_retry_stats_by_cluster_key(&cluster_key)
         .await
