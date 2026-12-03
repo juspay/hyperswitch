@@ -13,7 +13,7 @@ use hyperswitch_interfaces::{
 use unified_connector_service_client::payments as payments_grpc;
 
 use crate::{
-    core::{payments::gateway::context::RouterGatewayContext, unified_connector_service},
+    core::{payouts::gateway::context::RouterGatewayContext, unified_connector_service},
     routes::SessionState,
     services::logger,
     types::{self, transformers::ForeignTryFrom},
@@ -58,11 +58,13 @@ where
         RouterData<Self, types::PayoutsData, types::PayoutsResponseData>,
         ConnectorError,
     > {
+        let rollout_settings = context.rollout_settings();
+        let external_vault_proxy_metadata = context.payout_external_vault_proxy_metadata(state)?;
         let merchant_connector_account = context.merchant_connector_account;
+        let connector_account_identifiers = context.connector_account_identifiers;
         let processor = &context.processor;
         let lineage_ids = context.lineage_ids;
         let header_payload = context.header_payload;
-        let unified_connector_service_execution_mode = context.execution_mode;
         let client = state
             .grpc_client
             .unified_connector_service_client
@@ -75,6 +77,7 @@ where
                 merchant_connector_account,
                 processor.get_account().get_id(),
                 router_data.connector.clone(),
+                connector_account_identifiers.as_ref(),
             )
             .change_context(ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to construct request metadata")?;
@@ -92,8 +95,10 @@ where
             .map(ucs_types::UcsResourceId::PayoutAttempt);
 
         let grpc_headers = state
-            .get_grpc_headers_ucs(unified_connector_service_execution_mode)
-            .external_vault_proxy_metadata(None)
+            .get_grpc_headers_ucs(rollout_settings.execution_mode)
+            .payment_method(Some(router_data.payment_method))
+            .payment_method_type(router_data.payment_method_type)
+            .external_vault_proxy_metadata(external_vault_proxy_metadata)
             .merchant_reference_id(merchant_reference_id)
             .resource_id(resource_id)
             .lineage_ids(lineage_ids);
@@ -110,7 +115,7 @@ where
                 state,
                 granular_payout_get_request,
                 grpc_headers,
-                unified_connector_service_execution_mode,
+                rollout_settings,
                 |mut router_data, granular_payout_get_request, grpc_headers| async move {
                     let response = match Box::pin(client.payout_get(
                         granular_payout_get_request,

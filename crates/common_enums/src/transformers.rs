@@ -1876,6 +1876,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::PixAutomaticoQr => Self::BankTransfer,
             PaymentMethodType::Payshap => Self::BankTransfer,
             PaymentMethodType::PayshapProxy => Self::BankTransfer,
+            PaymentMethodType::Ted => Self::BankTransfer,
             PaymentMethodType::Pse => Self::BankTransfer,
             PaymentMethodType::LocalBankTransfer => Self::BankTransfer,
             PaymentMethodType::PayBright => Self::PayLater,
@@ -1921,6 +1922,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::OpenBankingPIS => Self::OpenBanking,
             PaymentMethodType::DirectCarrierBilling => Self::MobilePayment,
             PaymentMethodType::RevolutPay => Self::Wallet,
+            PaymentMethodType::Wero => Self::Wallet,
             PaymentMethodType::IndonesianBankTransfer => Self::BankTransfer,
             PaymentMethodType::OpenBanking => Self::BankRedirect,
             PaymentMethodType::NetworkToken => Self::NetworkToken,
@@ -2201,6 +2203,7 @@ impl From<PayoutStatus> for Option<EventType> {
             // Terminal refusal (e.g. VoP no-match) Contrast with `Ineligible` below,
             // which is non-terminal and intentionally emits no webhook.
             PayoutStatus::NotPermitted => Some(EventType::PayoutNotPermitted),
+            PayoutStatus::RequiresReview => Some(EventType::PayoutReviewRequired),
             PayoutStatus::Ineligible
             | PayoutStatus::Pending
             | PayoutStatus::RequiresCreation

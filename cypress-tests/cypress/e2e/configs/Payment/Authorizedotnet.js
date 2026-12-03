@@ -281,6 +281,58 @@ export const connectorDetails = {
         },
       },
     },
+    PostCaptureVoidFull: {
+      Request: {},
+      Response: {
+        status: 200,
+        connectorReferenceIdRequired: true,
+        body: {
+          status: "succeeded",
+          amount: 6000,
+          amount_received: 6000,
+          amount_capturable: 0,
+          "state_metadata.post_capture_void.status": "succeeded",
+          "state_metadata.post_capture_void.description": null,
+        },
+      },
+    },
+    PostCaptureVoidPartial: {
+      Request: {},
+      Response: {
+        status: 200,
+        connectorReferenceIdRequired: true,
+        body: {
+          status: "partially_captured",
+          amount: 6000,
+          amount_received: 2000,
+          amount_capturable: 0,
+          "state_metadata.post_capture_void.status": "succeeded",
+          "state_metadata.post_capture_void.description": null,
+        },
+      },
+    },
+    PostCaptureVoidUncaptured: {
+      Request: {},
+      Response: {
+        status: 400,
+        body: {
+          "error.code": "IR_16",
+          "error.message":
+            "You cannot cancel_post_capture this payment because it has status requires_payment_method",
+        },
+      },
+    },
+    PostCaptureVoidDuplicate: {
+      Request: {},
+      Response: {
+        status: 400,
+        body: {
+          "error.code": "IR_16",
+          "error.message":
+            "Multiple post capture void requests are not allowed for a payment",
+        },
+      },
+    },
     Void: {
       Request: {},
       Response: {
@@ -398,6 +450,7 @@ export const connectorDetails = {
     },
     MandateSingleUseNo3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -416,6 +469,7 @@ export const connectorDetails = {
     },
     MandateSingleUseNo3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -433,6 +487,7 @@ export const connectorDetails = {
     },
     MandateMultiUseNo3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -451,6 +506,7 @@ export const connectorDetails = {
     },
     MandateMultiUseNo3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -510,7 +566,7 @@ export const connectorDetails = {
       },
     },
     MITAutoCapture: {
-      Request: {},
+      Request: { amount: 6000 },
       Response: {
         status: 200,
         body: {
@@ -520,6 +576,7 @@ export const connectorDetails = {
     },
     MITAutoCaptureWithCustomerAcceptance: {
       Request: {
+        amount: 6000,
         customer_acceptance: {
           acceptance_type: "offline",
           accepted_at: "1963-05-03T04:07:52.723Z",
@@ -537,7 +594,7 @@ export const connectorDetails = {
       },
     },
     MITManualCapture: {
-      Request: {},
+      Request: { amount: 6000 },
       Response: {
         status: 200,
         body: {
@@ -547,6 +604,7 @@ export const connectorDetails = {
     },
     ZeroAuthMandate: {
       Request: {
+        amount: 0,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -578,6 +636,7 @@ export const connectorDetails = {
     },
     ZeroAuthConfirmPayment: {
       Request: {
+        amount: 0,
         payment_type: "setup_mandate",
         payment_method: "card",
         payment_method_type: "credit",
@@ -715,6 +774,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandateNo3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -733,6 +793,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandateNo3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -751,6 +812,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandate3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,
@@ -774,6 +836,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandate3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,

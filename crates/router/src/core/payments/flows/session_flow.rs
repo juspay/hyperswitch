@@ -12,7 +12,6 @@ use common_utils::{
 use error_stack::{Report, ResultExt};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::PaymentIntentData;
-use hyperswitch_interfaces::api::gateway;
 use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface};
 
 use super::{ConstructFlowSpecificData, Feature};
@@ -22,10 +21,8 @@ use crate::{
         configs::dimension_state,
         errors::{self, ConnectorErrorExt, RouterResult},
         payments::{
-            self, access_token, customers,
-            gateway::context as gateway_context,
-            helpers::{self},
-            transformers, PaymentData,
+            self, access_token, callback_urls::ConnectorCallbackUrls, customers, gateway,
+            gateway::context as gateway_context, helpers, transformers, PaymentData,
         },
     },
     headers, logger,
@@ -54,6 +51,7 @@ impl
         merchant_connector_account: &domain::MerchantConnectorAccountTypeDetails,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
+        _connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<types::PaymentsSessionRouterData> {
         Box::pin(transformers::construct_payment_router_data_for_sdk_session(
             state,
@@ -80,11 +78,13 @@ impl
         state: &routes::SessionState,
         connector_id: &str,
         processor: &domain::Processor,
+        business_profile: &domain::Profile,
         merchant_connector_account: &helpers::MerchantConnectorAccountType,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
         payment_method: Option<common_enums::PaymentMethod>,
         payment_method_type: Option<common_enums::PaymentMethodType>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<types::PaymentsSessionRouterData> {
         fp_utils::when(merchant_connector_account.is_disabled(), || {
             Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -98,11 +98,13 @@ impl
             self.clone(),
             connector_id,
             processor,
+            business_profile,
             merchant_connector_account,
             merchant_recipient_data,
             header_payload,
             payment_method,
             payment_method_type,
+            connector_callback_urls,
         ))
         .await
     }
@@ -527,8 +529,7 @@ async fn create_applepay_session_token(
             header_payload.browser_name.clone(),
             header_payload.x_client_platform.clone(),
         ) {
-            (Some(common_enums::BrowserName::Safari), Some(common_enums::ClientPlatform::Web))
-            | (None, None) => {
+            (_, Some(common_enums::ClientPlatform::Web)) | (None, None) => {
                 let apple_pay_session_request = apple_pay_session_request_optional
                     .attach_printable("Failed to obtain apple pay session request")?;
                 let applepay_session_request = build_apple_pay_session_request(
@@ -603,7 +604,7 @@ async fn create_applepay_session_token(
                     .flatten()
             }
             _ => {
-                logger::debug!("Skipping apple pay session call based on the browser name");
+                logger::debug!("Skipping apple pay session call for non-web client platforms");
                 None
             }
         };
@@ -978,16 +979,14 @@ fn create_apple_pay_session_response(
                 header_payload.browser_name,
                 header_payload.x_client_platform,
             ) {
-                (
-                    Some(common_enums::BrowserName::Safari),
-                    Some(common_enums::ClientPlatform::Web),
-                )
-                | (None, None) => Ok(types::PaymentsSessionRouterData {
-                    response: Ok(types::PaymentsResponseData::SessionResponse {
-                        session_token: payment_types::SessionToken::NoSessionTokenReceived,
-                    }),
-                    ..router_data.clone()
-                }),
+                (_, Some(common_enums::ClientPlatform::Web)) | (None, None) => {
+                    Ok(types::PaymentsSessionRouterData {
+                        response: Ok(types::PaymentsResponseData::SessionResponse {
+                            session_token: payment_types::SessionToken::NoSessionTokenReceived,
+                        }),
+                        ..router_data.clone()
+                    })
+                }
                 _ => Ok(types::PaymentsSessionRouterData {
                     response: Ok(types::PaymentsResponseData::SessionResponse {
                         session_token: payment_types::SessionToken::ApplePay(Box::new(
@@ -1537,7 +1536,7 @@ where
         call_connector_action: payments::CallConnectorAction,
         business_profile: &domain::Profile,
         header_payload: hyperswitch_domain_models::payments::HeaderPayload,
-        gateway_context: payments::gateway::context::RouterGatewayContext,
+        gateway_context: gateway_context::RouterGatewayContext,
     ) -> RouterResult<Self>;
 }
 
@@ -1739,7 +1738,7 @@ impl RouterDataSession for types::PaymentsSessionRouterData {
         call_connector_action: payments::CallConnectorAction,
         business_profile: &domain::Profile,
         header_payload: hyperswitch_domain_models::payments::HeaderPayload,
-        gateway_context: payments::gateway::context::RouterGatewayContext,
+        gateway_context: gateway_context::RouterGatewayContext,
     ) -> RouterResult<Self> {
         match connector.get_token {
             api::GetToken::GpayMetadata => {
