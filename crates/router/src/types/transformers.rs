@@ -1564,6 +1564,7 @@ impl ForeignFrom<&api_models::payouts::Bank> for api_enums::PaymentMethodType {
             api_models::payouts::Bank::Payshap(_) => Self::Payshap,
             api_models::payouts::Bank::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::Bank::Ted(_) => Self::Ted,
+            api_models::payouts::Bank::LocalBankTransfer(_) => Self::LocalBankTransfer,
         }
     }
 }
@@ -1583,6 +1584,7 @@ impl ForeignFrom<&api_models::payouts::BankTransfer> for api_enums::PaymentMetho
             api_models::payouts::BankTransfer::Payshap(_) => Self::Payshap,
             api_models::payouts::BankTransfer::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::BankTransfer::Ted(_) => Self::Ted,
+            api_models::payouts::BankTransfer::LocalBankTransfer(_) => Self::LocalBankTransfer,
         }
     }
 }

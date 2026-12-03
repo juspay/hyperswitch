@@ -7648,6 +7648,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransfer"
+          },
+          {
+            "$ref": "#/components/schemas/LocalBankTransferPayout"
           }
         ],
         "description": "Deprecated - Use `BankTransfer` instead"
@@ -7680,6 +7683,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransferAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/LocalBankTransferAdditionalData"
           }
         ],
         "description": "Masked payout method details for bank payout method"
@@ -9750,6 +9756,27 @@
                     "type": "string",
                     "enum": [
                       "ted"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LocalBankTransferPayout"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "payout_method_type"
+                ],
+                "properties": {
+                  "payout_method_type": {
+                    "type": "string",
+                    "enum": [
+                      "local_bank_transfer"
                     ]
                   }
                 }
@@ -28558,7 +28585,8 @@
           "worldpayxml",
           "envoy",
           "itaubank",
-          "santander"
+          "santander",
+          "d24"
         ]
       },
       "PayoutCreatePayoutLinkConfig": {

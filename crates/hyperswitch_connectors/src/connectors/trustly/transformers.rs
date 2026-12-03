@@ -564,6 +564,7 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for RegisterAccountRe
                     })
                 }
                 BankTransfer::Sepa(_)
+                | BankTransfer::LocalBankTransfer(_)
                 | BankTransfer::Ach(_)
                 | BankTransfer::Bacs(_)
                 | BankTransfer::Pix(_)
@@ -752,6 +753,7 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for AccountPayoutRequ
                     })
                 }
                 BankTransfer::Sepa(_)
+                | BankTransfer::LocalBankTransfer(_)
                 | BankTransfer::Ach(_)
                 | BankTransfer::Bacs(_)
                 | BankTransfer::Pix(_)

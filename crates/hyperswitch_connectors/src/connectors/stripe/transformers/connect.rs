@@ -469,6 +469,13 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientAccountCreateRe
                 }))
             }
             api_models::payouts::PayoutMethodData::BankTransfer(bank) => match bank {
+                api_models::payouts::BankTransfer::LocalBankTransfer(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "Local bank transfer payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
+                }
                 api_models::payouts::BankTransfer::Ach(bank_details) => {
                     Ok(Self::Bank(RecipientBankAccountRequest {
                         external_account_object: "bank_account".to_string(),

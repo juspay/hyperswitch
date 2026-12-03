@@ -98,6 +98,8 @@ pub enum BankAdditionalData {
     OpenBanking(Box<OpenBankingAdditionalData>),
     /// Additional data for TED bank transfer payout method
     Ted(Box<TedBankTransferAdditionalData>),
+    /// Additional data for local bank transfer payouts
+    LocalBankTransfer(Box<LocalBankTransferAdditionalData>),
 }
 
 #[cfg(feature = "diesel")]
@@ -307,6 +309,48 @@ pub struct TedBankTransferAdditionalData {
     pub account_holder_name: Option<Secret<String>>,
 }
 
+/// Masked payout method details for a local bank transfer.
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct LocalBankTransferAdditionalData {
+    /// The country where the beneficiary's bank account is held.
+    #[schema(value_type = Option<common_enums::CountryAlpha2>, example = "BR")]
+    pub bank_country_code: Option<common_enums::CountryAlpha2>,
+
+    /// The D24 bank code for the beneficiary's bank.
+    #[schema(value_type = Option<String>, example = "033")]
+    pub bank_code: Option<String>,
+
+    /// The masked beneficiary bank account number or Pix key.
+    #[schema(value_type = Option<String>)]
+    pub bank_account_number: Option<MaskedBankAccount>,
+
+    /// The masked beneficiary bank branch identifier.
+    #[schema(value_type = Option<String>)]
+    pub bank_branch: Option<MaskedBankAccount>,
+
+    /// The beneficiary's bank account type.
+    #[schema(value_type = Option<common_enums::BankType>)]
+    pub bank_account_type: Option<common_enums::BankType>,
+
+    /// The beneficiary's first or full name.
+    #[schema(value_type = Option<String>)]
+    pub account_holder_name: Option<Secret<String>>,
+
+    /// The beneficiary's surname when required by the destination country.
+    #[schema(value_type = Option<String>)]
+    pub beneficiary_lastname: Option<Secret<String>>,
+
+    /// The beneficiary's identity document number.
+    #[schema(value_type = Option<String>)]
+    pub document_id: Option<MaskedBankAccount>,
+
+    /// The destination country-specific identity document type.
+    #[schema(value_type = Option<String>)]
+    pub document_type: Option<String>,
+}
+
 /// Masked payout method details for Trustly bank transfer payout method
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
@@ -503,6 +547,7 @@ impl From<&AdditionalPayoutMethodData> for common_enums::PaymentMethodType {
                 BankAdditionalData::Payshap(_) => Self::Payshap,
                 BankAdditionalData::PayshapProxy(_) => Self::PayshapProxy,
                 BankAdditionalData::Ted(_) => Self::Ted,
+                BankAdditionalData::LocalBankTransfer(_) => Self::LocalBankTransfer,
             },
             AdditionalPayoutMethodData::Wallet(wallet) => match **wallet {
                 WalletAdditionalData::ApplePayDecrypt(_) => Self::ApplePay,

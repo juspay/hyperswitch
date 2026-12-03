@@ -770,6 +770,10 @@ pub struct TokenizedBankSensitiveValues {
     pub tax_id: Option<hyperswitch_masking::Secret<String>>,
     pub bank_number: Option<hyperswitch_masking::Secret<String>>,
     pub account_holder_name: Option<hyperswitch_masking::Secret<String>>,
+    pub bank_branch: Option<hyperswitch_masking::Secret<String>>,
+    pub beneficiary_lastname: Option<hyperswitch_masking::Secret<String>>,
+    pub document_id: Option<hyperswitch_masking::Secret<String>>,
+    pub document_type: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -805,6 +809,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: b.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Bacs(b) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(b.bank_account_number.to_owned()),
@@ -819,6 +827,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: b.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Sepa(b) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -833,6 +845,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: b.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Pix(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: bank_details.bank_account_number.to_owned(),
@@ -847,6 +863,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: bank_details.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Trustly(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: bank_details.account_number.to_owned(),
@@ -861,6 +881,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: None,
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::OpenBanking(open_banking_details) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -875,6 +899,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: Some(open_banking_details.account_holder_name.clone()),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Payshap(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(bank_details.bank_account_number.clone()),
@@ -889,6 +917,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: bank_details.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::PayshapProxy(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -903,6 +935,10 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: None,
                 cellphone: bank_details.cellphone.clone(),
                 shap_id: bank_details.shap_id.clone(),
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Ted(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(bank_details.bank_account_number.clone()),
@@ -917,6 +953,28 @@ impl Vaultable for api::BankPayout {
                 account_holder_name: bank_details.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
+            },
+            Self::LocalBankTransfer(data) => TokenizedBankSensitiveValues {
+                bank_account_number: data.bank_account_number.clone(),
+                bank_routing_number: None,
+                bic: None,
+                bank_sort_code: None,
+                iban: None,
+                pix_key: None,
+                tax_id: None,
+                bank_number: None,
+                emv: None,
+                account_holder_name: data.account_holder_name.clone(),
+                cellphone: None,
+                shap_id: None,
+                bank_branch: data.bank_branch.clone(),
+                beneficiary_lastname: data.beneficiary_lastname.clone(),
+                document_id: data.document_id.clone(),
+                document_type: data.document_type.clone(),
             },
         };
 
@@ -1029,6 +1087,17 @@ impl Vaultable for api::BankPayout {
                 bank_code: bank_details.bank_code.clone(),
                 bank_account_type: bank_details.bank_account_type,
                 payout_method_type: Some(PaymentMethodType::Ted),
+            },
+            Self::LocalBankTransfer(data) => TokenizedBankInsensitiveValues {
+                customer_id,
+                bank_name: None,
+                bank_country_code: data.bank_country_code,
+                bank_city: None,
+                bank_branch: None,
+                ispb: None,
+                bank_code: data.bank_code.clone(),
+                bank_account_type: data.bank_account_type,
+                payout_method_type: Some(PaymentMethodType::LocalBankTransfer),
             },
         };
 
@@ -1143,6 +1212,27 @@ impl Vaultable for api::BankPayout {
                     ispb: bank_insensitive_data.ispb,
                 })
             }
+            (
+                ban,
+                None,
+                None,
+                None,
+                None,
+                None,
+                _,
+                _,
+                Some(PaymentMethodType::LocalBankTransfer),
+            ) => Self::LocalBankTransfer(payouts::LocalBankTransferPayout {
+                bank_country_code: bank_insensitive_data.bank_country_code,
+                bank_code: bank_insensitive_data.bank_code,
+                bank_account_number: ban,
+                bank_branch: bank_sensitive_data.bank_branch,
+                bank_account_type: bank_insensitive_data.bank_account_type,
+                account_holder_name: bank_sensitive_data.account_holder_name,
+                beneficiary_lastname: bank_sensitive_data.beneficiary_lastname,
+                document_id: bank_sensitive_data.document_id,
+                document_type: bank_sensitive_data.document_type,
+            }),
             _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
         };
 
@@ -1175,6 +1265,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: b.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Bacs(b) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(b.bank_account_number.to_owned()),
@@ -1189,6 +1283,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: b.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Sepa(b) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -1203,6 +1301,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: b.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Pix(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(bank_details.bank_account_number.to_owned()),
@@ -1217,6 +1319,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: bank_details.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::PixKey(pix_key_details) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -1231,6 +1337,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: None,
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::PixEmv(pix_emv_details) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -1245,6 +1355,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: None,
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Trustly(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: bank_details.bank_account_number.to_owned(),
@@ -1259,6 +1373,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: None,
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::OpenBanking(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -1273,6 +1391,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: Some(bank_details.account_holder_name.clone()),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Payshap(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(bank_details.bank_account_number.clone()),
@@ -1287,6 +1409,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: bank_details.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::PayshapProxy(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: None,
@@ -1301,6 +1427,10 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: None,
                 cellphone: bank_details.cellphone.clone(),
                 shap_id: bank_details.shap_id.clone(),
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
             },
             Self::Ted(bank_details) => TokenizedBankSensitiveValues {
                 bank_account_number: Some(bank_details.bank_account_number.clone()),
@@ -1315,6 +1445,28 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: bank_details.account_holder_name.clone(),
                 cellphone: None,
                 shap_id: None,
+                bank_branch: None,
+                beneficiary_lastname: None,
+                document_id: None,
+                document_type: None,
+            },
+            Self::LocalBankTransfer(data) => TokenizedBankSensitiveValues {
+                bank_account_number: data.bank_account_number.clone(),
+                bank_routing_number: None,
+                bic: None,
+                bank_sort_code: None,
+                cellphone: None,
+                shap_id: None,
+                iban: None,
+                pix_key: None,
+                emv: None,
+                tax_id: None,
+                bank_number: None,
+                account_holder_name: data.account_holder_name.clone(),
+                bank_branch: data.bank_branch.clone(),
+                beneficiary_lastname: data.beneficiary_lastname.clone(),
+                document_id: data.document_id.clone(),
+                document_type: data.document_type.clone(),
             },
         };
 
@@ -1452,6 +1604,17 @@ impl Vaultable for api::BankTransferPayout {
                 bank_code: bank_details.bank_code.clone(),
                 bank_account_type: bank_details.bank_account_type,
                 payout_method_type: Some(PaymentMethodType::Ted),
+            },
+            Self::LocalBankTransfer(data) => TokenizedBankInsensitiveValues {
+                customer_id,
+                bank_name: None,
+                bank_country_code: data.bank_country_code,
+                bank_city: None,
+                bank_branch: None,
+                ispb: None,
+                bank_code: data.bank_code.clone(),
+                bank_account_type: data.bank_account_type,
+                payout_method_type: Some(PaymentMethodType::LocalBankTransfer),
             },
         };
 
@@ -1607,6 +1770,19 @@ impl Vaultable for api::BankTransferPayout {
                 account_holder_name: bank_sensitive_data.account_holder_name,
                 ispb: bank_insensitive_data.ispb,
             }),
+            Some(PaymentMethodType::LocalBankTransfer) => {
+                Self::LocalBankTransfer(payouts::LocalBankTransferPayout {
+                    bank_country_code: bank_insensitive_data.bank_country_code,
+                    bank_code: bank_insensitive_data.bank_code,
+                    bank_account_number: bank_sensitive_data.bank_account_number,
+                    bank_branch: bank_sensitive_data.bank_branch,
+                    bank_account_type: bank_insensitive_data.bank_account_type,
+                    account_holder_name: bank_sensitive_data.account_holder_name,
+                    beneficiary_lastname: bank_sensitive_data.beneficiary_lastname,
+                    document_id: bank_sensitive_data.document_id,
+                    document_type: bank_sensitive_data.document_type,
+                })
+            }
             _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
         };
 
