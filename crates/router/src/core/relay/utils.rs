@@ -4,11 +4,8 @@ use common_utils::{ext_traits::OptionExt, id_type};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{router_data::ErrorResponse, types};
 
-#[cfg(feature = "v2")]
-use crate::core::payments;
-#[cfg(feature = "v1")]
-use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 use crate::{
+    core::payments,
     db::{
         domain,
         errors::{self, RouterResult},
@@ -33,17 +30,8 @@ pub async fn construct_relay_refund_router_data<F>(
 
     let connector_name = &connector_account.get_connector_name_as_string();
 
-    #[cfg(feature = "v1")]
-    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
-    #[cfg(feature = "v1")]
-    let webhook_url = Some(
-        connector_account
-            .get_webhook_url(&state.base_url, webhook_token_mode)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?,
-    );
-    #[cfg(feature = "v2")]
     let webhook_url = Some(payments::helpers::create_webhook_url(
-        &state.base_url,
+        &state.base_url.clone(),
         merchant_id,
         connector_account.get_id().get_string_repr(),
     ));
@@ -191,17 +179,8 @@ pub async fn construct_relay_capture_router_data(
 
     let connector_name = &connector_account.get_connector_name_as_string();
 
-    #[cfg(feature = "v1")]
-    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
-    #[cfg(feature = "v1")]
-    let webhook_url = Some(
-        connector_account
-            .get_webhook_url(&state.base_url, webhook_token_mode)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?,
-    );
-    #[cfg(feature = "v2")]
     let webhook_url = Some(payments::helpers::create_webhook_url(
-        &state.base_url,
+        &state.base_url.clone(),
         merchant_id,
         connector_account.get_id().get_string_repr(),
     ));
@@ -481,17 +460,8 @@ pub async fn construct_relay_void_router_data(
 
     let connector_name = &connector_account.get_connector_name_as_string();
 
-    #[cfg(feature = "v1")]
-    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
-    #[cfg(feature = "v1")]
-    let webhook_url = Some(
-        connector_account
-            .get_webhook_url(&state.base_url, webhook_token_mode)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?,
-    );
-    #[cfg(feature = "v2")]
     let webhook_url = Some(payments::helpers::create_webhook_url(
-        &state.base_url,
+        &state.base_url.clone(),
         merchant_id,
         connector_account.get_id().get_string_repr(),
     ));
