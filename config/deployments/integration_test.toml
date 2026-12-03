@@ -1025,6 +1025,7 @@ payjustnow = { country = "ZA", currency = "ZAR" }
 payjustnow = { country = "ZA", currency = "ZAR" }
 
 [temp_locker_enable_config]
+elavon.payment_method = "card"
 ilixium.payment_method = "card"
 bluesnap.payment_method = "card"
 nuvei.payment_method = "card"

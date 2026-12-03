@@ -612,6 +612,7 @@ paysafe= { long_lived_token = false, payment_method = "card,wallet" ,payment_met
 elavon_pg = { long_lived_token = false, payment_method = "card", flow = "mandates" }
 
 [temp_locker_enable_config]
+elavon = { payment_method = "card" }
 saferpay = { payment_method = "card" }
 globalpayments_heartland = { payment_method = "card" }
 ilixium = { payment_method = "card" }
