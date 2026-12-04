@@ -4,7 +4,7 @@ pub use api_models::superposition_proxy::{
     PaginatedListResponse, ResolveConfigExplanationResponse, ResolveConfigResponse,
 };
 use async_trait::async_trait;
-use common_utils::events::ApiEventMetric;
+use common_utils::{events::ApiEventMetric, fp_utils};
 use external_services::superposition::{
     context_put_from_request, create_context_output_to_struct, doc_map_to_json, document_to_value,
     get_default_config_output_to_struct, get_dimension_output_to_struct,
@@ -19,10 +19,38 @@ use external_services::superposition::{
 };
 
 use crate::{
+    consts::superposition as superposition_consts,
     core::errors::{self, RouterResponse},
     services::{authentication::UserFromToken, ApplicationResponse},
     SessionState,
 };
+
+/// Whether merchants may update `key` through the proxy
+fn is_writable_key(key: &str) -> bool {
+    superposition_consts::PROXY_WRITABLE_KEYS.contains(&key)
+        || superposition_consts::PROXY_WRITABLE_KEY_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+}
+
+/// Rejects overrides on keys merchants may not update, naming those keys
+fn validate_writable_override_keys<'a>(
+    keys: impl IntoIterator<Item = &'a String>,
+) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
+    let mut forbidden_keys = keys
+        .into_iter()
+        .map(String::as_str)
+        .filter(|key| !is_writable_key(key))
+        .collect::<Vec<_>>();
+    forbidden_keys.sort_unstable();
+    fp_utils::when(!forbidden_keys.is_empty(), || {
+        Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: format!("superposition config keys: {}", forbidden_keys.join(", ")),
+            }
+        ))
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
 #[strum(serialize_all = "snake_case")]
@@ -611,6 +639,12 @@ impl SuperpositionProxyFlow for ContextPutRequest {
             .map(|context_put| doc_map_to_json(context_put.context()))
             .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
         validate_superposition_context_body(&context_json, auth)?;
+        validate_writable_override_keys(
+            input
+                .get_request()
+                .iter()
+                .flat_map(|context_put| context_put.r#override().keys()),
+        )?;
 
         let output = input
             .send_with(state.superposition_service.superposition_sdk_client())
