@@ -623,15 +623,14 @@ pub async fn get_token_pm_type_mandate_details(
                         }
                     }
                     RecurringDetails::MandateId(mandate_id) => {
-                        let (mandate_generic_data, mandate) =
-                            Box::pin(get_token_for_recurring_mandate(
-                                state,
-                                request,
-                                platform,
-                                mandate_id.to_owned(),
-                            ))
-                            .await?;
-                        fetched_mandate = Some(mandate);
+                        let mandate_generic_data = Box::pin(get_token_for_recurring_mandate(
+                            state,
+                            request,
+                            platform,
+                            mandate_id.to_owned(),
+                        ))
+                        .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
 
                         (
                             mandate_generic_data.token,
@@ -724,11 +723,11 @@ pub async fn get_token_pm_type_mandate_details(
                 },
                 None => {
                     if let Some(mandate_id) = request.mandate_id.clone() {
-                        let (mandate_generic_data, mandate) = Box::pin(
-                            get_token_for_recurring_mandate(state, request, platform, mandate_id),
-                        )
+                        let mandate_generic_data = Box::pin(get_token_for_recurring_mandate(
+                            state, request, platform, mandate_id,
+                        ))
                         .await?;
-                        fetched_mandate = Some(mandate);
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
                         (
                             mandate_generic_data.token,
                             mandate_generic_data.payment_method,
@@ -911,7 +910,7 @@ pub async fn get_token_for_recurring_mandate(
     req: &api::PaymentsRequest,
     platform: &domain::Platform,
     mandate_id: String,
-) -> RouterResult<(MandateGenericData, storage::Mandate)> {
+) -> RouterResult<MandateGenericData> {
     let db = &*state.store;
 
     let mandate = db
@@ -1026,43 +1025,37 @@ pub async fn get_token_for_recurring_mandate(
             }
         };
 
-        Ok((
-            MandateGenericData {
-                token: Some(token),
-                payment_method: payment_method.get_payment_method_type(),
-                recurring_mandate_payment_data: Some(RecurringMandatePaymentData {
-                    payment_method_type,
-                    original_payment_authorized_amount,
-                    original_payment_authorized_currency,
-                    mandate_metadata: None,
-                }),
-                payment_method_type: payment_method.get_payment_method_subtype(),
-                mandate_connector: Some(mandate_connector_details),
-                mandate_data: None,
-                payment_method_info: Some(payment_method),
-                fetched_mandate: None,
-            },
-            mandate,
-        ))
+        Ok(MandateGenericData {
+            token: Some(token),
+            payment_method: payment_method.get_payment_method_type(),
+            recurring_mandate_payment_data: Some(RecurringMandatePaymentData {
+                payment_method_type,
+                original_payment_authorized_amount,
+                original_payment_authorized_currency,
+                mandate_metadata: None,
+            }),
+            payment_method_type: payment_method.get_payment_method_subtype(),
+            mandate_connector: Some(mandate_connector_details),
+            mandate_data: None,
+            payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
+        })
     } else {
-        Ok((
-            MandateGenericData {
-                token: None,
-                payment_method: payment_method.get_payment_method_type(),
-                recurring_mandate_payment_data: Some(RecurringMandatePaymentData {
-                    payment_method_type,
-                    original_payment_authorized_amount,
-                    original_payment_authorized_currency,
-                    mandate_metadata: None,
-                }),
-                payment_method_type: payment_method.get_payment_method_subtype(),
-                mandate_connector: Some(mandate_connector_details),
-                mandate_data: None,
-                payment_method_info: Some(payment_method),
-                fetched_mandate: None,
-            },
-            mandate,
-        ))
+        Ok(MandateGenericData {
+            token: None,
+            payment_method: payment_method.get_payment_method_type(),
+            recurring_mandate_payment_data: Some(RecurringMandatePaymentData {
+                payment_method_type,
+                original_payment_authorized_amount,
+                original_payment_authorized_currency,
+                mandate_metadata: None,
+            }),
+            payment_method_type: payment_method.get_payment_method_subtype(),
+            mandate_connector: Some(mandate_connector_details),
+            mandate_data: None,
+            payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
+        })
     }
 }
 
