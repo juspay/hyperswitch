@@ -7,6 +7,8 @@ pub mod batch_retrieve;
 pub mod cards;
 #[cfg(feature = "v1")]
 pub mod client;
+#[cfg(feature = "v1")]
+pub mod connector_mandate_revoke;
 pub mod migration;
 pub mod network_tokenization;
 pub mod surcharge_decision_configs;
@@ -1376,16 +1378,6 @@ fn decrypt_google_pay_for_vault(
     let data = resource_data
         .get("data")
         .get_required_value("Google Pay resource data")?;
-    let mode = data
-        .get("mode")
-        .get_required_value("Google Pay resource mode")?;
-    <api_models::hierarchical_resources::GooglePayResourceMode as serde::Deserialize>::deserialize(
-        mode,
-    )
-    .change_context(errors::ApiErrorResponse::InvalidRequestData {
-        message: "The linked Google Pay resource is not configured for direct mode".to_string(),
-    })
-    .attach_printable("Failed to parse linked Google Pay resource mode")?;
     when(
         data.get("protocol_version")
             .and_then(serde_json::Value::as_str)
