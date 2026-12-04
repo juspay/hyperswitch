@@ -2266,6 +2266,7 @@ async fn external_authentication_incoming_webhook_flow(
                         external_vault_req,
                         services::api::AuthFlow::Merchant,
                         payments::CallConnectorAction::Trigger,
+                        None,
                         HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                         None,
                     ))
