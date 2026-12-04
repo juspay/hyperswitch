@@ -4540,14 +4540,10 @@ where
 
         let routed_through = payment_attempt.connector.clone();
 
-        let connector_label = routed_through.as_ref().and_then(|connector_name| {
-            core_utils::get_connector_label(
-                payment_intent.business_country,
-                payment_intent.business_label.as_ref(),
-                payment_attempt.business_sub_label.as_ref(),
-                connector_name,
-            )
-        });
+        let connector_label = payment_attempt
+            .account_information
+            .as_ref()
+            .and_then(|account_information| account_information.connector_label.clone());
 
         let mandate_data = payment_data.get_setup_mandate().map(|d| api::MandateData {
             customer_acceptance: d.customer_acceptance.clone(),
@@ -5304,7 +5300,9 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             unified_message: None,
             error_details: None,
             payment_experience: None,
-            connector_label: None,
+            connector_label: pa
+                .account_information
+                .and_then(|account_information| account_information.connector_label),
             allowed_payment_method_types: None,
             manual_retry_allowed: None,
             frm_message: None,
@@ -8067,6 +8065,8 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             })
             .flatten();
 
+        let additional_payment_method_data = payment_data.payment_attempt.get_payment_method_data();
+
         Ok(Self {
             setup_future_usage: payment_data
                 .payment_attempt
@@ -8075,6 +8075,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             off_session: is_off_session,
             setup_mandate_details: payment_data.setup_mandate.clone(),
             confirm: payment_data.payment_attempt.confirm,
+            additional_payment_method_data,
             statement_descriptor_suffix: payment_data.payment_intent.statement_descriptor_suffix,
             capture_method: payment_data.payment_attempt.get_effective_capture_method(),
             amount: amount.get_amount_as_i64(), // need to change once we move to connector module
