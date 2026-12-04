@@ -10,6 +10,9 @@ pub mod client;
 #[cfg(feature = "v1")]
 pub mod connector_mandate_revoke;
 pub mod migration;
+// The opt-in migration flow is isolated from the existing customer/card pipeline.
+#[cfg(feature = "v1")]
+pub mod modular_customers;
 pub mod network_tokenization;
 pub mod surcharge_decision_configs;
 #[cfg(feature = "v1")]
