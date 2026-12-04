@@ -6327,6 +6327,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "observability"
+version = "0.1.0"
+dependencies = [
+ "actix-web",
+ "api_models",
+ "async-bb8-diesel",
+ "async-trait",
+ "bb8",
+ "clap 4.5.38",
+ "common_utils",
+ "config",
+ "diesel_models",
+ "error-stack 0.4.1",
+ "external_services",
+ "hyperswitch_interfaces",
+ "hyperswitch_masking",
+ "reqwest 0.13.5",
+ "router_env",
+ "serde",
+ "serde_path_to_error",
+ "thiserror 1.0.69",
+ "tracing",
+]
+
+[[package]]
 name = "oci_kms"
 version = "0.1.0"
 dependencies = [

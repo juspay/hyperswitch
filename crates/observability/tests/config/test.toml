@@ -1,0 +1,26 @@
+[server]
+host = "127.0.0.1"
+port = 0
+workers = 1
+shutdown_timeout = 1
+
+[log.console]
+enabled = false
+
+[log.file]
+enabled = false
+
+[log.telemetry]
+traces_enabled = false
+metrics_enabled = false
+
+[database]
+username = "postgres"
+password = "postgres"
+host = "localhost"
+port = 5432
+dbname = "observability_hs_test"
+pool_size = 2
+
+[secrets_management]
+secrets_manager = "no_encryption"
