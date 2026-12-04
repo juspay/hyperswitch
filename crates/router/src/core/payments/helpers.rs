@@ -547,7 +547,7 @@ pub async fn get_token_pm_type_mandate_details(
     payment_method_id: Option<String>,
     payment_intent_customer_id: Option<&id_type::CustomerId>,
     pm_info: Option<domain::PaymentMethod>,
-) -> RouterResult<(MandateGenericData, Option<storage::Mandate>)> {
+) -> RouterResult<MandateGenericData> {
     let mandate_data = request.mandate_data.clone().map(MandateData::foreign_from);
     let mut fetched_mandate = None;
     let (
@@ -893,18 +893,16 @@ pub async fn get_token_pm_type_mandate_details(
         }
     };
 
-    Ok((
-        MandateGenericData {
-            token: payment_token,
-            payment_method,
-            payment_method_type,
-            mandate_data,
-            recurring_mandate_payment_data: recurring_payment_data,
-            mandate_connector: mandate_connector_details,
-            payment_method_info,
-        },
+    Ok(MandateGenericData {
+        token: payment_token,
+        payment_method,
+        payment_method_type,
+        mandate_data,
+        recurring_mandate_payment_data: recurring_payment_data,
+        mandate_connector: mandate_connector_details,
+        payment_method_info,
         fetched_mandate,
-    ))
+    })
 }
 
 #[cfg(feature = "v1")]
@@ -1042,6 +1040,7 @@ pub async fn get_token_for_recurring_mandate(
                 mandate_connector: Some(mandate_connector_details),
                 mandate_data: None,
                 payment_method_info: Some(payment_method),
+                fetched_mandate: None,
             },
             mandate,
         ))
@@ -1060,6 +1059,7 @@ pub async fn get_token_for_recurring_mandate(
                 mandate_connector: Some(mandate_connector_details),
                 mandate_data: None,
                 payment_method_info: Some(payment_method),
+                fetched_mandate: None,
             },
             mandate,
         ))
