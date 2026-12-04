@@ -1,0 +1,9 @@
+CREATE TABLE alert_occurrence (
+    id               VARCHAR(64) PRIMARY KEY,
+    rule_id          VARCHAR(64) NOT NULL,
+    occurrence_data  JSONB       NOT NULL,
+    created_at       TIMESTAMP   NOT NULL,
+    last_modified_at TIMESTAMP   NOT NULL
+);
+
+CREATE INDEX alert_occurrence_rule_id_idx ON alert_occurrence (rule_id);
