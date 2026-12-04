@@ -6700,38 +6700,43 @@ pub async fn retrieve_payment_method(
                 })
                 .ok();
             }
-            if let Some(payment_methods::RawPaymentMethodData::Wallet(
-                payment_methods::RawWalletDetail::ApplePayDecryptedData {
-                    application_primary_account_number: _,
-                    expiry_month: _,
-                    expiry_year: _,
-                    cryptogram,
-                    eci,
-                },
-            )) = &mut raw_payment_method_data
-            {
-                if is_retrieval_token {
-                    let cryptogram_data = vault::consume_apple_pay_cryptogram(
-                        &state,
-                        &payment_method_id_or_token.payment_method_id,
-                        platform.get_provider().get_key_store(),
-                    )
-                    .await?;
-                    match cryptogram_data {
-                        Some(data) => {
-                            *cryptogram = Some(data.online_payment_cryptogram);
-                            *eci = data.eci_indicator;
+            raw_payment_method_data = match raw_payment_method_data {
+                Some(payment_methods::RawPaymentMethodData::Wallet(
+                    payment_methods::RawWalletDetail::ApplePayDecryptedData {
+                        application_primary_account_number,
+                        expiry_month,
+                        expiry_year,
+                        cryptogram: _,
+                        eci: _,
+                    },
+                )) => {
+                    let cryptogram_data = match is_retrieval_token {
+                        true => {
+                            vault::consume_apple_pay_cryptogram(
+                                &state,
+                                &payment_method_id_or_token.payment_method_id,
+                                platform.get_provider().get_key_store(),
+                            )
+                            .await?
                         }
-                        None => {
-                            *cryptogram = None;
-                            *eci = None;
-                        }
-                    }
-                } else {
-                    *cryptogram = None;
-                    *eci = None;
+                        false => None,
+                    };
+                    let (cryptogram, eci) = match cryptogram_data {
+                        Some(data) => (Some(data.online_payment_cryptogram), data.eci_indicator),
+                        None => (None, None),
+                    };
+                    Some(payment_methods::RawPaymentMethodData::Wallet(
+                        payment_methods::RawWalletDetail::ApplePayDecryptedData {
+                            application_primary_account_number,
+                            expiry_month,
+                            expiry_year,
+                            cryptogram,
+                            eci,
+                        },
+                    ))
                 }
-            }
+                other => other,
+            };
         }
         RawPaymentMethodFetchAccess::Denied => {
             raw_payment_method_data = get_proxy_card_data(&payment_method);
