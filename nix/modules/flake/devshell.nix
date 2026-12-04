@@ -30,7 +30,7 @@
             cargo-watch
             nixd
             rust-bin.stable.${rustDevVersion}.default
-            swagger-cli
+            redocly
           ];
           shellHook = ''
             echo 1>&2 "Ready to work on hyperswitch!"

@@ -6,6 +6,7 @@
     flake-parts.url = "github:hercules-ci/flake-parts";
 
     rust-flake.url = "github:juspay/rust-flake";
+    rust-flake.inputs.nixpkgs.follows = "nixpkgs";
 
     nixos-unified.url = "github:srid/nixos-unified";
 
