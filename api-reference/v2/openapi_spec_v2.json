@@ -25539,7 +25539,7 @@
           },
           "payment_method_token": {
             "type": "string",
-            "description": "Unique retrieval reference for this encrypted-wallet create.\nUse it instead of the PM ID to retrieve the transaction cryptogram once.",
+            "description": "Use it instead of the PM ID to retrieve the transaction cryptogram once.",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           },
