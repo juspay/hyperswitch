@@ -114,7 +114,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_merchant_id = processor_merchant_id.clone();
 
         // Parallel calls - level 0
-        let mut payment_intent = match prefetched_payment_intent.or(pre_fetched_intent) {
+        let mut payment_intent = match pre_fetched_intent.or(prefetched_payment_intent) {
             Some(payment_intent) => {
                 helpers::validate_payment_profile(
                     profile_id_from_auth_layer,
@@ -737,6 +737,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             recurring_mandate_payment_data,
             mandate_connector,
             payment_method_info,
+            fetched_mandate: _,
         } = mandate_details;
 
         let token = token.or_else(|| payment_attempt.payment_token.clone());
@@ -1405,6 +1406,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         platform: &domain::Platform,
         feature_config: &core_utils::FeatureConfig,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
+        payment_pre_fetched_info: Option<&operations::PaymentPreFetchedInformation>,
     ) -> RouterResult<operations::PaymentMethodFetchData> {
         let payment_id = req
             .payment_id
@@ -1412,16 +1414,27 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             .get_required_value("payment_id")?
             .get_payment_intent_id()
             .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
-        let payment_intent = helpers::find_payment_intent(
-            state.store.as_ref(),
-            &payment_id,
-            &platform.get_processor().get_processor_merchant_id(),
-            platform.get_processor().get_key_store(),
-            platform.get_processor().get_storage_scheme(),
-            profile_id_from_auth_layer,
-        )
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+        let payment_intent = match payment_pre_fetched_info
+            .filter(|info| info.payment_intent.payment_id == payment_id)
+        {
+            Some(info) => {
+                helpers::validate_payment_profile(
+                    profile_id_from_auth_layer,
+                    info.payment_intent.profile_id.as_ref(),
+                )?;
+                info.payment_intent.clone()
+            }
+            None => helpers::find_payment_intent(
+                state.store.as_ref(),
+                &payment_id,
+                &platform.get_processor().get_processor_merchant_id(),
+                platform.get_processor().get_key_store(),
+                platform.get_processor().get_storage_scheme(),
+                profile_id_from_auth_layer,
+            )
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
+        };
         let profile_id = payment_intent
             .profile_id
             .as_ref()
