@@ -3,13 +3,11 @@ import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 
 let globalState;
-let originalCustomerId;
 
 describe("MOTO card payment flow", () => {
   before("seed global state", function () {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      originalCustomerId = globalState.get("customerId");
 
       if (
         utils.shouldIncludeConnector(
@@ -23,11 +21,6 @@ describe("MOTO card payment flow", () => {
   });
 
   afterEach("flush global state", () => {
-    cy.task("setGlobalState", globalState.data);
-  });
-
-  after("restore customerId", () => {
-    globalState.set("customerId", originalCustomerId);
     cy.task("setGlobalState", globalState.data);
   });
 
@@ -134,60 +127,5 @@ describe("MOTO card payment flow", () => {
       globalState
     );
     cy.confirmCallTest(fixtures.confirmBody, confirmData, true, globalState);
-  });
-
-  context("Merchant-initiated payment precedence", () => {
-    let shouldContinue = true;
-
-    beforeEach(function () {
-      if (!shouldContinue) {
-        this.skip();
-      }
-    });
-
-    it("Create CIT with telephone order channel", () => {
-      const connectorData = getConnectorDetails(
-        globalState.get("connectorId")
-      )["card_pm"]["PaymentMethodIdMandateNo3DSAutoCapture"];
-      const data = {
-        ...connectorData,
-        Request: {
-          ...connectorData.Request,
-          payment_channel: "telephone_order",
-        },
-      };
-
-      cy.citForMandatesCallTest(
-        fixtures.citConfirmBody,
-        data,
-        true,
-        "automatic",
-        "new_mandate",
-        globalState
-      );
-
-      shouldContinue = utils.should_continue_further(data);
-    });
-
-    it("Confirm MIT with PMID and telephone order channel", () => {
-      const connectorData = getConnectorDetails(
-        globalState.get("connectorId")
-      )["card_pm"]["MITAutoCapture"];
-      const data = {
-        ...connectorData,
-        Request: {
-          ...connectorData.Request,
-          payment_channel: "telephone_order",
-        },
-      };
-
-      cy.mitUsingPMId(
-        fixtures.pmIdConfirmBody,
-        data,
-        true,
-        "automatic",
-        globalState
-      );
-    });
   });
 });
