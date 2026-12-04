@@ -232,3 +232,6 @@ hyperswitch_interfaces::impl_microservice_flow!(
     body = CreateMigrationPaymentMethod::body,
     path_params = CreateMigrationPaymentMethod::path
 );
+
+#[cfg(test)]
+mod tests;
