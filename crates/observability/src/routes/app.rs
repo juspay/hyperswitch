@@ -18,8 +18,8 @@ use crate::{
     errors::types::{ApiError, ApiErrorResponse},
     logger,
     routes::{
-        alerts_info, blacklist, dictionary, evaluator, health_check, lifecycle_events, metadata,
-        notify, rule_toggles, thresholds,
+        alert_occurrence, alerts_info, blacklist, dictionary, evaluator, health_check,
+        lifecycle_events, metadata, notify, rule_toggles, thresholds,
     },
     state::AppState,
 };
@@ -116,6 +116,14 @@ impl Alerts {
                     .route(web::get().to(thresholds::list))
                     .route(web::post().to(thresholds::upsert))
                     .route(web::delete().to(thresholds::delete)),
+            )
+            .service(
+                web::resource("/occurrences")
+                    .route(web::get().to(alert_occurrence::alert_occurrence_list)),
+            )
+            .service(
+                web::resource("/occurrences/{id}")
+                    .route(web::get().to(alert_occurrence::alert_occurrence_retrieve)),
             )
             .service(
                 web::scope("/alerts_manager")
