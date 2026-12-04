@@ -2935,6 +2935,20 @@ fn get_wallet_required_fields() -> HashMap<enums::PaymentMethodType, ConnectorFi
                         ],
                     ),
                 ),
+                // Converge reads Google Pay AVS only from the billing address in the token
+                // payload and rejects the payment when the country is missing.
+                (
+                    Connector::Elavon,
+                    fields(
+                        vec![],
+                        vec![],
+                        vec![
+                            RequiredField::BillingAddressCountries(vec!["ALL"]),
+                            RequiredField::BillingAddressLine1,
+                            RequiredField::BillingAddressZip,
+                        ],
+                    ),
+                ),
                 (Connector::Globalpay, fields(vec![], vec![], vec![])),
                 (
                     Connector::Multisafepay,

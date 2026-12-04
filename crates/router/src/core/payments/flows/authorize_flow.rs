@@ -619,6 +619,21 @@ impl Feature<api::Authorize, types::PaymentsAuthorizeData> for types::PaymentsAu
                     ) => redirection_data.is_none(),
                     _ => false,
                 },
+                // Elavon: PreAuthenticate is /3ds2/authenticate. Continue to Authorize on a
+                // frictionless result; a challenge redirects and resumes in CompleteAuthorize.
+                api_models::enums::Connector::Elavon => match (
+                    &authorize_router_data.response,
+                    authorize_router_data.status,
+                ) {
+                    (
+                        Ok(types::PaymentsResponseData::TransactionResponse {
+                            redirection_data,
+                            ..
+                        }),
+                        common_enums::AttemptStatus::AuthenticationSuccessful,
+                    ) => redirection_data.is_none(),
+                    _ => false,
+                },
                 // Nuvei: never run the next leg after a failed initPayment
                 api_models::enums::Connector::Nuvei => authorize_router_data.response.is_ok(),
                 // Paysafe card + 3DS: PreAuthenticate mints the handle. When Paysafe returns no ACS
