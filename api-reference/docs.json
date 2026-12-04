@@ -260,6 +260,14 @@
             ]
           },
           {
+            "group": "Revenue Recovery",
+                "pages": [
+                  "v2/revenue-recovery/revenue-recovery--create",
+                  "v2/revenue-recovery/revenue-recovery--cancel",
+                  "v2/revenue-recovery/revenue-recovery--webhook"
+                ]
+          },
+          {
             "group": "Other APIs",
             "pages": [
               {
