@@ -1,4 +1,3 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
 use diesel::{dsl::count_star, prelude::*};
 use error_stack::report;
 
@@ -10,18 +9,22 @@ use crate::{
         },
         schema::success_rate_threshold_overrides::{self, dsl},
     },
+    query::generics::db_metrics::DatabaseOperation,
     DatabaseConnectionWithContext, StorageResult,
 };
 
 impl ThresholdOverride {
     pub async fn list_active(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        dsl::success_rate_threshold_overrides
+        let query = dsl::success_rate_threshold_overrides
             .filter(dsl::is_deleted.eq(false))
             .order((dsl::merchant_id, dsl::profile_id, dsl::name, dsl::product))
-            .select(Self::as_select())
-            .load_async(conn.raw_connection())
-            .await
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))
+            .select(Self::as_select());
+        conn.track_load::<success_rate_threshold_overrides::table, _, _>(
+            DatabaseOperation::Filter,
+            query,
+        )
+        .await
+        .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 }
 
@@ -31,24 +34,31 @@ impl ThresholdOverrideNew {
         conn: &DatabaseConnectionWithContext<'_>,
         max_active_rules: i64,
     ) -> StorageResult<ThresholdUpsertOutcome> {
-        let connection = conn.raw_connection();
-        let already_active = dsl::success_rate_threshold_overrides
+        let query = dsl::success_rate_threshold_overrides
             .filter(dsl::name.eq(self.name.clone()))
             .filter(dsl::product.eq(self.product.clone()))
             .filter(dsl::merchant_id.eq(self.merchant_id.clone()))
             .filter(dsl::profile_id.eq(self.profile_id.clone()))
-            .select(dsl::is_deleted)
-            .first_async::<bool>(connection)
+            .select(dsl::is_deleted);
+        let already_active = conn
+            .track_first::<success_rate_threshold_overrides::table, _, bool>(
+                DatabaseOperation::FindOne,
+                query,
+            )
             .await
             .optional()
             .map_err(|error| report!(error).change_context(DatabaseError::Others))?
             .is_some_and(|deleted| !deleted);
 
         if max_active_rules > 0 && !already_active {
-            let active_count = dsl::success_rate_threshold_overrides
+            let query = dsl::success_rate_threshold_overrides
                 .filter(dsl::is_deleted.eq(false))
-                .select(count_star())
-                .first_async::<i64>(connection)
+                .select(count_star());
+            let active_count = conn
+                .track_first::<success_rate_threshold_overrides::table, _, i64>(
+                    DatabaseOperation::Count,
+                    query,
+                )
                 .await
                 .map_err(|error| report!(error).change_context(DatabaseError::Others))?;
             if active_count >= max_active_rules {
@@ -56,7 +66,7 @@ impl ThresholdOverrideNew {
             }
         }
 
-        diesel::insert_into(success_rate_threshold_overrides::table)
+        let query = diesel::insert_into(success_rate_threshold_overrides::table)
             .values(self)
             .on_conflict((dsl::name, dsl::product, dsl::merchant_id, dsl::profile_id))
             .do_update()
@@ -69,18 +79,21 @@ impl ThresholdOverrideNew {
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
                 dsl::is_deleted.eq(false),
             ))
-            .returning(ThresholdOverride::as_returning())
-            .get_result_async(connection)
-            .await
-            .map(ThresholdUpsertOutcome::Stored)
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))
+            .returning(ThresholdOverride::as_returning());
+        conn.track_get_result::<success_rate_threshold_overrides::table, _, _>(
+            DatabaseOperation::Insert,
+            query,
+        )
+        .await
+        .map(ThresholdUpsertOutcome::Stored)
+        .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 
     pub async fn tombstone(
         self,
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<ThresholdOverride> {
-        diesel::insert_into(success_rate_threshold_overrides::table)
+        let query = diesel::insert_into(success_rate_threshold_overrides::table)
             .values(self)
             .on_conflict((dsl::name, dsl::product, dsl::merchant_id, dsl::profile_id))
             .do_update()
@@ -93,9 +106,12 @@ impl ThresholdOverrideNew {
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
                 dsl::is_deleted.eq(true),
             ))
-            .returning(ThresholdOverride::as_returning())
-            .get_result_async(conn.raw_connection())
-            .await
-            .map_err(|error| report!(error).change_context(DatabaseError::Others))
+            .returning(ThresholdOverride::as_returning());
+        conn.track_get_result::<success_rate_threshold_overrides::table, _, _>(
+            DatabaseOperation::Insert,
+            query,
+        )
+        .await
+        .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 }
