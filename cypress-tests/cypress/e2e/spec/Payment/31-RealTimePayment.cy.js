@@ -60,23 +60,24 @@ describe("Real Time Payment", () => {
     });
 
     it("Handle Redirection", () => {
+      // Dispatches to threeDsRedirection, which has its own iatapay +
+      // duit_now special case: visits the redirect URL, then clicks
+      // iatapay's own sandbox "Simulate" button
+      // (.iatapay-button.iatapay-button--secondary) to approve the
+      // payment - there is no separate real-time-payment-specific handler
+      // needed here.
       const expected_redirection = fixtures.confirmBody["return_url"];
       cy.handleRedirection(globalState, expected_redirection);
     });
 
-    it("Retrieve Payment", () => {
-      const data = getConnectorDetails(globalState.get("connectorId"))[
-        "real_time_payment_pm"
-      ]["DuitNowRetrieve"];
-
-      cy.retrievePaymentCallTest({
-        globalState,
-        data,
-        expectedIntentStatus: "succeeded",
-      });
+    it("Poll Payment Status", () => {
+      // Defensive: the Simulate click above should complete the payment
+      // synchronously, but poll briefly in case iatapay's sandbox has any
+      // settlement lag rather than asserting on a single snapshot.
+      cy.pollPaymentStatusCallTest(globalState);
     });
 
-    it("Sync Payment", () => {
+    it("Retrieve Payment after Confirmation", () => {
       const data = getConnectorDetails(globalState.get("connectorId"))[
         "real_time_payment_pm"
       ]["DuitNowRetrieve"];
