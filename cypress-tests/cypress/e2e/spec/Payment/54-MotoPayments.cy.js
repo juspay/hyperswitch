@@ -3,11 +3,13 @@ import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 
 let globalState;
+let originalCustomerId;
 
 describe("MOTO card payment flow", () => {
   before("seed global state", function () {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
+      originalCustomerId = globalState.get("customerId");
 
       if (
         utils.shouldIncludeConnector(
@@ -20,7 +22,12 @@ describe("MOTO card payment flow", () => {
     });
   });
 
-  after("flush global state", () => {
+  afterEach("flush global state", () => {
+    cy.task("setGlobalState", globalState.data);
+  });
+
+  after("restore customerId", () => {
+    globalState.set("customerId", originalCustomerId);
     cy.task("setGlobalState", globalState.data);
   });
 
