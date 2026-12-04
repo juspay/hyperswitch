@@ -4008,17 +4008,44 @@ fn get_bank_transfer_required_fields() -> HashMap<enums::PaymentMethodType, Conn
         ),
         (
             enums::PaymentMethodType::LocalBankTransfer,
-            connectors(vec![(
-                Connector::Zsl,
-                fields(
-                    vec![],
-                    vec![
-                        RequiredField::BillingAddressCountries(vec!["CN"]),
-                        RequiredField::BillingAddressCity,
-                    ],
-                    vec![],
+            connectors(vec![
+                (
+                    // D24 (Directa24) local bank transfer: Mexico (SPEI and online
+                    // banking) and Brazil (Pix, Itaú, Nubank, MercadoPago). All `common`:
+                    // D24 rejects a deposit missing any of these, mandate or not.
+                    Connector::D24,
+                    fields(
+                        vec![],
+                        vec![],
+                        vec![
+                            RequiredField::BillingFirstName("first_name", FieldType::UserFullName),
+                            RequiredField::BillingLastName("last_name", FieldType::UserFullName),
+                            // UCS reads the payer email from the customer email
+                            // (`PaymentsAuthorizeData.email`), not the billing email.
+                            RequiredField::Email,
+                            RequiredField::BillingAddressCountries(vec!["MX", "BR"]),
+                            // `payer.document`. Brazil takes `cpf` / `cnpj` (check digits
+                            // validated in UCS); Mexico takes `other` (CURP / RFC / IFE /
+                            // passport). As for WebPay above, `PixDocumentType` /
+                            // `PixDocumentNumber` resolve to the generic
+                            // `customer.document_details` paths.
+                            RequiredField::PixDocumentType(vec!["cpf", "cnpj", "other"]),
+                            RequiredField::PixDocumentNumber,
+                        ],
+                    ),
                 ),
-            )]),
+                (
+                    Connector::Zsl,
+                    fields(
+                        vec![],
+                        vec![
+                            RequiredField::BillingAddressCountries(vec!["CN"]),
+                            RequiredField::BillingAddressCity,
+                        ],
+                        vec![],
+                    ),
+                ),
+            ]),
         ),
         (
             enums::PaymentMethodType::Ach,
