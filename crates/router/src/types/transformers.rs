@@ -1335,6 +1335,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 })
                 .transpose()?,
             webhook_setup_capabilities: None,
+            webhook_url: None,
         };
         Ok(response)
     }

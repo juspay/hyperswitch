@@ -3462,6 +3462,62 @@
         ]
       }
     },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Generate a merchant connector webhook token.",
+        "description": "Only allowed when the connector account does not already have a token.\nUpdate the connector's configured webhook URL with the URL returned by this endpoint.",
+        "operationId": "Generate Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is already generated"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/account/{account_id}/webhooks/{merchant_connector_id}": {
       "post": {
         "tags": [
@@ -29800,6 +29856,11 @@
               }
             ],
             "nullable": true
+          },
+          "webhook_url": {
+            "type": "string",
+            "description": "Tokenized webhook URL, returned only when the connector account is created.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -29957,6 +30018,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "MerchantConnectorWebhookTokenResponse": {
+        "type": "object",
+        "required": [
+          "webhook_url"
+        ],
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "description": "The new webhook URL. Treat it as a secret."
+          }
+        }
       },
       "MerchantCountryCode": {
         "type": "string",

@@ -3,6 +3,9 @@ use std::str::FromStr;
 
 use common_utils::ext_traits::StringExt;
 
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
+
 pub mod utils;
 #[cfg(feature = "v1")]
 use api_models::authentication::{
@@ -412,7 +415,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
         sdk_information: Option<payments::SdkInformation>,
         threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
         email: Option<common_utils::pii::Email>,
-        webhook_url: String,
+        webhook_url: Secret<String>,
         force_3ds_challenge: Option<bool>,
         psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
         routing_region: Option<common_enums::RoutingRegion>,
@@ -468,7 +471,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
         sdk_information: Option<payments::SdkInformation>,
         threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
         email: Option<common_utils::pii::Email>,
-        webhook_url: String,
+        webhook_url: Secret<String>,
         merchant_connector_account: &MerchantConnectorAccountType,
         connector_name: &str,
         payment_id: Option<common_utils::id_type::PaymentId>,
@@ -1422,18 +1425,10 @@ pub async fn authentication_authenticate_core(
         .ok_or(ApiErrorResponse::InternalServerError)
         .attach_printable("authentication_connector_details not configured by the merchant")?;
 
-    let connector_name_string = authentication_connector.to_string();
-    let mca_id_option = three_ds_connector_account.get_mca_id();
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&connector_name_string);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
+    let webhook_url = three_ds_connector_account
+        .get_webhook_url(&state.base_url, webhook_token_mode)
+        .ok_or(ApiErrorResponse::InternalServerError)?;
 
     let routing_region = utils::fetch_routing_region_for_uas(&state, &dimensions).await;
 

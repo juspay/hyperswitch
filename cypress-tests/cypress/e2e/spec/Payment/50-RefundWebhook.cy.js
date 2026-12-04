@@ -5,6 +5,7 @@ import { payment_methods_enabled } from "../../configs/Payment/Commons";
 
 let globalState;
 let connector;
+let webhookUrl;
 
 describe("Refund Webhook Tests", () => {
   before("seed global state", function () {
@@ -60,7 +61,9 @@ describe("Refund Webhook Tests", () => {
       connectorBody,
       payment_methods_enabled,
       globalState
-    );
+    ).then((response) => {
+      webhookUrl = response.body.webhook_url;
+    });
   });
 
   context("NoThreeDS Auto Capture + Refund flow", () => {
@@ -140,7 +143,13 @@ describe("Refund Webhook Tests", () => {
 
       const webhookConfig = getConnectorDetails(connector)["webhook"];
 
-      cy.IncomingWebhookTest(globalState, webhookBody, webhookConfig, "refund");
+      cy.IncomingWebhookTest(
+        globalState,
+        webhookBody,
+        webhookConfig,
+        webhookUrl,
+        "refund"
+      );
     });
 
     it("Sync Refund Call Test", () => {

@@ -1139,6 +1139,18 @@ pub struct MerchantConnectorId {
     #[schema(value_type = String)]
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
 }
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenResponse {
+    /// The new webhook URL. Treat it as a secret.
+    #[schema(value_type = String)]
+    pub webhook_url: Secret<String>,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenResponse {}
+
 #[cfg(feature = "v2")]
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
 pub struct MerchantConnectorId {
@@ -1897,6 +1909,11 @@ pub struct MerchantConnectorResponse {
     #[schema(value_type = Option<WebhookSetupCapabilities>, deprecated)]
     pub webhook_setup_capabilities:
         Option<common_types::connector_webhook_configuration::WebhookSetupCapabilities>,
+
+    /// Tokenized webhook URL, returned only when the connector account is created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v1")]

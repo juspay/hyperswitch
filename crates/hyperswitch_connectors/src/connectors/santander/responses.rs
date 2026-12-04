@@ -1534,7 +1534,7 @@ pub struct RecurrenceStatusUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct SantanderPixWebhookRegisterResponse {
     pub chave: String,
-    pub webhook_url: String,
+    pub webhook_url: Secret<String>,
     pub criacao: String,
 }
 
@@ -1553,7 +1553,7 @@ pub struct SantanderBoletoWebhookRegisterResponse {
     pub description: String,
     pub covenants: Vec<SantanderBoletoCovenantResponse>,
     #[serde(rename = "webhookURL")]
-    pub webhook_url: String,
+    pub webhook_url: Secret<String>,
     #[serde(rename = "bankSlipBillingWebhookActive")]
     pub bank_slip_billing_webhook_active: bool,
     #[serde(rename = "pixBillingWebhookActive")]

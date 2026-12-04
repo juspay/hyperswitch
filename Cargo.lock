@@ -8192,6 +8192,7 @@ dependencies = [
  "storage_impl",
  "strum 0.26.3",
  "subscriptions",
+ "subtle",
  "superposition_sdk",
  "tempfile",
  "tera",
@@ -9506,6 +9507,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

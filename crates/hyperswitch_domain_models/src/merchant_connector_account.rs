@@ -20,9 +20,7 @@ use diesel_models::{
     merchant_connector_account::MerchantConnectorAccountUpdateInternal,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::PeekInterface;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
@@ -52,6 +50,9 @@ pub struct MerchantConnectorAccount {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
+    #[encrypt(ty = Value)]
+    #[serde(skip)]
+    pub webhook_token: Option<Encryptable<Secret<uuid::Uuid>>>,
     pub profile_id: id_type::ProfileId,
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
@@ -71,6 +72,10 @@ pub struct MerchantConnectorAccount {
 
 #[cfg(feature = "v1")]
 impl MerchantConnectorAccount {
+    pub fn get_webhook_token(&self) -> Option<uuid::Uuid> {
+        self.webhook_token.as_ref().map(|token| *token.peek())
+    }
+
     pub fn get_id(&self) -> id_type::MerchantConnectorAccountId {
         self.merchant_connector_id.clone()
     }
@@ -544,6 +549,9 @@ pub enum MerchantConnectorAccountUpdate {
         connector_webhook_registration_details: Option<Value>,
         connector_webhook_details: Option<pii::SecretSerdeValue>,
         metadata: Option<pii::SecretSerdeValue>,
+    },
+    WebhookTokenUpdate {
+        webhook_token: Encryptable<Secret<uuid::Uuid>>,
     },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<Value>,

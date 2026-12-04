@@ -2314,6 +2314,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        webhook_token: None,
                     },
                 ),
             ),
@@ -2477,7 +2478,6 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
             FromRequestEncryptableMerchantConnectorAccount::from_encryptable(encrypted_data)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed while decrypting connector account details")?;
-
         let feature_metadata = self
             .feature_metadata
             .as_ref()
@@ -2663,6 +2663,9 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        webhook_token: Some(Secret::new(serde_json::Value::String(
+                            common_utils::generate_uuid_v4().to_string(),
+                        ))),
                     },
                 ),
             ),
@@ -2678,6 +2681,19 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
             FromRequestEncryptableMerchantConnectorAccount::from_encryptable(encrypted_data)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed while decrypting connector account details")?;
+        let webhook_token = encrypted_data
+            .webhook_token
+            .map(|token| {
+                let token_value = token
+                    .peek()
+                    .as_str()
+                    .and_then(|token| uuid::Uuid::parse_str(token).ok())
+                    .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+                Ok::<_, errors::ApiErrorResponse>(token.map(|_| Secret::new(token_value)))
+            })
+            .transpose()?
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Encrypted merchant connector account webhook token is missing")?;
 
         Ok(domain::MerchantConnectorAccount {
             merchant_id: business_profile.merchant_id.clone(),
@@ -2703,6 +2719,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 }
                 None => None,
             },
+            webhook_token: Some(webhook_token),
             profile_id: business_profile.get_id().to_owned(),
             applepay_verified_domains: None,
             pm_auth_config: self.pm_auth_config.clone(),
@@ -2769,12 +2786,42 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
     }
 }
 
+#[cfg(feature = "v1")]
+async fn connector_webhook_base_url(
+    state: &SessionState,
+    connector_name: api_enums::Connector,
+) -> RouterResult<&str> {
+    use hyperswitch_interfaces::api::ConnectorSpecifications;
+
+    use crate::core::webhooks::incoming::get_connector_by_connector_name;
+
+    let connector_name_string = connector_name.to_string();
+    let connector = if api_enums::convert_tax_connector(&connector_name_string).is_some() {
+        api::TaxCalculateConnectorData::get_connector_by_name(&connector_name_string)?.connector
+    } else {
+        get_connector_by_connector_name(state, &connector_name_string, None)?.0
+    };
+
+    let connector_requires_mtls = connector.is_webhook_mtls_required();
+    let mtls_verification_enabled = crate::core::configs::dimension_state::Dimensions::new()
+        .with_connector(connector_name)
+        .get_incoming_webhook_mtls_verification_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    state.get_webhook_base_url(connector_requires_mtls, mtls_verification_enabled)
+}
+
 pub async fn create_connector(
     state: SessionState,
     req: api::MerchantConnectorCreate,
     processor: domain::Processor,
     auth_profile_id: Option<id_type::ProfileId>,
 ) -> RouterResponse<api_models::admin::MerchantConnectorResponse> {
+    #[cfg(feature = "v1")]
+    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
     if let Some(details) = &req.connector_webhook_details {
         details
             .validate()
@@ -2863,6 +2910,9 @@ pub async fn create_connector(
     };
     let routable_connector = connector_type_and_connector_enum.get_routable_connector()?;
 
+    #[cfg(feature = "v1")]
+    let webhook_base_url = connector_webhook_base_url(&state, req.connector_name).await?;
+
     // The purpose of this merchant account update is just to update the
     // merchant account `modified_at` field for KGraph cache invalidation
     state
@@ -2944,7 +2994,20 @@ pub async fn create_connector(
         ),
     );
 
-    let mca_response = mca.foreign_try_into()?;
+    #[cfg(feature = "v1")]
+    let webhook_url = {
+        use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
+
+        mca.get_webhook_url(webhook_base_url, webhook_token_mode)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to build webhook URL")?
+    };
+    let mca_response: api_models::admin::MerchantConnectorResponse = mca.foreign_try_into()?;
+    #[cfg(feature = "v1")]
+    let mca_response = api_models::admin::MerchantConnectorResponse {
+        webhook_url: Some(webhook_url),
+        ..mca_response
+    };
     Ok(service_api::ApplicationResponse::Json(mca_response))
 }
 
@@ -3043,6 +3106,79 @@ pub async fn retrieve_connector(
 
     Ok(service_api::ApplicationResponse::Json(
         mca.foreign_try_into()?,
+    ))
+}
+
+#[cfg(feature = "v1")]
+pub async fn generate_connector_webhook_token(
+    state: SessionState,
+    processor: domain::Processor,
+    profile_id: Option<id_type::ProfileId>,
+    merchant_connector_id: id_type::MerchantConnectorAccountId,
+) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
+    use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
+
+    let mode = state.connector_webhook_token_config().await?.mode;
+    let key_store = processor.get_key_store();
+    let account = state
+        .accounts_store
+        .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
+            processor.get_account().get_id(),
+            &merchant_connector_id,
+            key_store,
+        )
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
+            id: merchant_connector_id.get_string_repr().to_string(),
+        })?;
+    core_utils::validate_profile_id_from_auth_layer(profile_id, &account)?;
+    if account.get_webhook_token().is_some() {
+        return Err(errors::ApiErrorResponse::PreconditionFailed {
+            message: "Webhook token is already generated for this merchant connector account"
+                .to_string(),
+        }
+        .into());
+    }
+    let connector_name = api_enums::Connector::from_str(&account.connector_name)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Invalid connector name on merchant connector account")?;
+    let webhook_base_url = connector_webhook_base_url(&state, connector_name).await?;
+
+    let token = common_utils::generate_uuid_v4();
+    let encrypted_token: common_utils::crypto::Encryptable<Secret<serde_json::Value>> =
+        domain_types::crypto_operation(
+            &(&state).into(),
+            type_name!(domain::MerchantConnectorAccount),
+            domain_types::CryptoOperation::Encrypt(Secret::new(serde_json::Value::String(
+                token.to_string(),
+            ))),
+            km_types::Identifier::Merchant(key_store.merchant_id.clone()),
+            key_store.key.peek(),
+        )
+        .await
+        .and_then(|value| value.try_into_operation())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to encrypt webhook token")?;
+    let update = domain::MerchantConnectorAccountUpdate::WebhookTokenUpdate {
+        webhook_token: encrypted_token.map(|_| Secret::new(token)),
+    };
+    let account = state
+        .accounts_store
+        .update_merchant_connector_account(
+            account,
+            behaviour::ForeignInto::foreign_into(update),
+            key_store,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to update webhook token")?;
+    let webhook_url = account
+        .get_webhook_url(webhook_base_url, mode)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to build webhook URL")?;
+
+    Ok(service_api::ApplicationResponse::Json(
+        api_models::admin::MerchantConnectorWebhookTokenResponse { webhook_url },
     ))
 }
 

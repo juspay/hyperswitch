@@ -80,7 +80,7 @@ pub struct LoonioPaymentRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect_url: Option<LoonioRedirectUrl>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -611,7 +611,7 @@ pub struct LoonioPayoutFulfillRequest {
     pub customer_id: id_type::CustomerId,
     pub transaction_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "payouts")]
