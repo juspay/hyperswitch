@@ -30,6 +30,8 @@ pub mod error_codes {
     pub const ACCEPTANCE_REQUIRED: &str = "ACCEPTANCE_REQUIRED";
     /// Verified card, nothing stored. Not a decline — another card would fail the same way.
     pub const TOKENIZE_FAILED: &str = "TOKENIZE_FAILED";
+    /// No connector on the profile can take the card. Configuration, so not a decline.
+    pub const CONNECTOR_NOT_CONFIGURED: &str = "CONNECTOR_NOT_CONFIGURED";
 }
 
 /// The IVR's `<Parameter>` tags. The ones read by Hyperswitch are named below; the rest ride along
@@ -45,7 +47,8 @@ pub struct TelephoneOrderParameters {
     #[schema(value_type = Option<String>, example = "pay_1234")]
     pub payment_id: Option<common_utils::id_type::PaymentId>,
 
-    /// The profile to charge against. Absent, the merchant's default profile is used.
+    /// The profile to charge against. Absent, the merchant's default profile is used — which a
+    /// merchant with more than one profile does not have, so those have to name it here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, example = "pro_1234")]
     pub profile_id: Option<common_utils::id_type::ProfileId>,
@@ -300,7 +303,7 @@ mod tests {
         }))
         .expect_err("an object should not deserialize");
 
-        assert!(error.to_string().contains("expected a string"), "{error}");
+        assert!(error.to_string().contains("invalid type: map"), "{error}");
     }
 
     /// Keys the endpoint does not name ride along to the payment's metadata, string-valued.
