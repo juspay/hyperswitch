@@ -304,11 +304,12 @@ impl RetryStatsClusterKey {
     }
 
     /// Build the key of a card on an invoice: the previous failure's error code, the invoice's
-    /// billing country and payment method subtype, and the card's issuer and funding type. The
-    /// card network and the PSP are not used yet, and are always `Unknown`.
+    /// billing country and payment method subtype, and the card's network, issuer and funding
+    /// type. The PSP is not used yet, and is always `Unknown`.
     pub fn for_card(
         error_code: Option<StandardisedCode>,
         payment_intent: &PaymentIntent,
+        card_network: Option<CardNetwork>,
         card_issuer: Option<&str>,
         card_type: Option<&str>,
     ) -> Self {
@@ -325,7 +326,7 @@ impl RetryStatsClusterKey {
 
         Self {
             error_code: error_code.into(),
-            card_network: Dim::Unknown,
+            card_network: card_network.into(),
             psp: Dim::Unknown,
             country: country.into(),
             issuer_name: Dim::from_event_value(card_issuer),
