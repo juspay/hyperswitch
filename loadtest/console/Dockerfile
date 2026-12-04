@@ -1,4 +1,4 @@
-FROM golang:1.24.4-bookworm AS recorder
+FROM golang:1.26.0-bookworm AS recorder
 WORKDIR /recorder
 COPY loadtest/k6/scenario-mix/recorder/go.mod loadtest/k6/scenario-mix/recorder/go.sum ./
 RUN go mod download

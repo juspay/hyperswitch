@@ -4,7 +4,7 @@ use common_utils::{ext_traits::Encode, fp_utils::when, id_type, types::keymanage
 use error_stack::ResultExt;
 use futures::FutureExt;
 use hyperswitch_domain_models::{mandates, payments::PaymentConfirmData};
-use hyperswitch_interfaces::api::ConnectorSpecifications;
+use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
 use hyperswitch_masking::{ExposeOptionInterface, PeekInterface};
 use router_env::{instrument, tracing};
 
@@ -728,15 +728,37 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsConfirmIntentRequest, PaymentConf
 
                 let mandate_flow_enabled = payment_data.payment_intent.setup_future_usage;
 
-                let is_connector_tokenization_enabled =
-                    payments::is_payment_method_tokenization_enabled_for_connector(
+                // Resolve connector-specific tokenization overrides (e.g. Datatrans
+                // Google Pay DPAN routing) before the wallet can be replaced by its
+                // connector alias; `None` retains the config-based filters.
+                let connector_tokenization_override = api::ConnectorData::get_connector_by_name(
+                    &state.conf.connectors,
+                    &connector,
+                    api::GetToken::Connector,
+                    None,
+                )
+                .ok()
+                .and_then(|connector_data| {
+                    connector_data
+                        .connector
+                        .get_connector_tokenization_override(
+                            payment_method,
+                            payment_method_type,
+                            payment_data.payment_method_data.as_ref(),
+                        )
+                });
+
+                let is_connector_tokenization_enabled = match connector_tokenization_override {
+                    Some(decision) => decision.enabled,
+                    None => payments::is_payment_method_tokenization_enabled_for_connector(
                         state,
                         &connector,
                         payment_method,
                         payment_method_type,
                         mandate_flow_enabled,
                         None,
-                    )?;
+                    )?,
+                };
 
                 if is_connector_tokenization_enabled {
                     payments::TokenizationAction::TokenizeInConnector

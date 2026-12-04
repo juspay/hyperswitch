@@ -1785,7 +1785,9 @@ impl Payouts {
             )
             .service(web::resource("/{payout_id}/confirm").route(web::post().to(payouts_confirm)))
             .service(web::resource("/{payout_id}/cancel").route(web::post().to(payouts_cancel)))
-            .service(web::resource("/{payout_id}/fulfill").route(web::post().to(payouts_fulfill)));
+            .service(web::resource("/{payout_id}/fulfill").route(web::post().to(payouts_fulfill)))
+            .service(web::resource("/{payout_id}/accept").route(web::post().to(payouts_accept)))
+            .service(web::resource("/{payout_id}/reject").route(web::post().to(payouts_reject)));
         route
     }
 }
@@ -1932,6 +1934,10 @@ impl PaymentMethods {
                 .service(
                     web::resource("/{payment_method_id}/update")
                         .route(web::post().to(payment_methods::payment_method_update_api)),
+                )
+                .service(
+                    web::resource("/{payment_method_id}/connector_tokens/revoke")
+                        .route(web::post().to(payment_methods::connector_mandate_revoke)),
                 )
                 .service(
                     web::resource("/{payment_method_id}/save")

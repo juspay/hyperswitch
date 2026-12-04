@@ -89,6 +89,13 @@ pub enum CurrentFlowInfo {
     },
     /// Connector execute flow.
     Execute,
+    /// Payment-method-scoped connector mandate revoke flow information.
+    ConnectorMandateRevoke {
+        /// Payment-method type associated with the stored connector mandate.
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+        /// Present when the flow is scoped to a stored payment method.
+        payment_method_id: Option<String>,
+    },
 }
 
 impl CurrentFlowInfo {
@@ -102,6 +109,7 @@ impl CurrentFlowInfo {
             Self::PreAuthorizeVoid { .. } => None,
             Self::ConnectorWebhookRegister { .. } => None,
             Self::Execute => None,
+            Self::ConnectorMandateRevoke { .. } => None,
         }
     }
 }
@@ -1044,6 +1052,9 @@ impl<F> TryFrom<RouterData<F, PaymentsAuthorizeData, response_types::PaymentsRes
 #[derive(Debug, Clone, Serialize)]
 pub struct CompleteAuthorizeData {
     pub payment_method_data: Option<PaymentMethodData>,
+    /// Non-sensitive payment method details stored on the attempt (e.g. wallet card network
+    /// and last4), available when `payment_method_data` is not carried through a redirect.
+    pub additional_payment_method_data: Option<AdditionalPaymentData>,
     pub amount: i64,
     pub email: Option<pii::Email>,
     pub currency: storage_enums::Currency,
@@ -1835,7 +1846,6 @@ pub struct VerifyWebhookSourceRequestData {
 
 #[derive(Debug, Clone)]
 pub struct MandateRevokeRequestData {
-    pub mandate_id: String,
     pub connector_mandate_id: Option<String>,
 }
 

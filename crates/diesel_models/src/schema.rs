@@ -347,6 +347,8 @@ diesel::table! {
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
         #[max_length = 16]
         auto_fallback_capture_method -> Nullable<Varchar>,
+        google_pay_decryption_config -> Nullable<Jsonb>,
+        google_pay_decryption_config_encrypted -> Nullable<Bytea>,
     }
 }
 
@@ -1028,6 +1030,8 @@ diesel::table! {
         offer_engine_config -> Nullable<Bytea>,
         apple_pay_certificates -> Nullable<Jsonb>,
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        google_pay_decryption_config -> Nullable<Jsonb>,
+        google_pay_decryption_config_encrypted -> Nullable<Bytea>,
     }
 }
 
@@ -1256,6 +1260,7 @@ diesel::table! {
         #[max_length = 64]
         active_frm_id -> Nullable<Varchar>,
         applied_overrides -> Nullable<Jsonb>,
+        account_information -> Nullable<Jsonb>,
     }
 }
 

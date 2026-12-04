@@ -178,6 +178,8 @@ pub enum Flow {
     PaymentMethodsRetrieveOlap,
     /// Payment methods update flow.
     PaymentMethodsUpdate,
+    /// Payment methods connector mandate revoke flow.
+    PaymentMethodsConnectorMandateRevoke,
     /// Payment methods delete flow.
     PaymentMethodsDelete,
     /// Network token status check flow.
@@ -253,6 +255,12 @@ pub enum Flow {
     #[cfg(feature = "payouts")]
     /// Payouts fulfill flow.
     PayoutsFulfill,
+    #[cfg(feature = "payouts")]
+    /// Payouts accept flow.
+    PayoutsAccept,
+    #[cfg(feature = "payouts")]
+    /// Payouts reject flow.
+    PayoutsReject,
     #[cfg(feature = "payouts")]
     /// Payouts list flow.
     PayoutsList,
