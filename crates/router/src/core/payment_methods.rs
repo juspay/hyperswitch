@@ -1335,7 +1335,7 @@ async fn decrypt_apple_pay_for_vault(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_data: &Secret<String>,
-    mut wallet_info: payment_methods::PaymentMethodDataWalletInfo,
+    wallet_info: payment_methods::PaymentMethodDataWalletInfo,
 ) -> RouterResult<payment_methods::ApplePayDecryptedInfo> {
     let merchant = platform.get_provider().get_account();
     // Keep the certificate and key at the same scope. Invalid profile configuration
@@ -1353,18 +1353,22 @@ async fn decrypt_apple_pay_for_vault(
         .ok_or(errors::ApiErrorResponse::InvalidRequestData {
             message: "No Apple Pay certificate is configured for the profile or merchant"
                 .to_string(),
-        })?;
-    let resource_key = resource_key.ok_or(errors::ApiErrorResponse::InvalidRequestData {
-        message: "The linked Apple Pay resource has no private key".to_string(),
-    })?;
+        })
+        .attach_printable("Apple Pay certificate missing on both profile and merchant account")?;
+    let resource_key = resource_key
+        .ok_or(errors::ApiErrorResponse::InvalidRequestData {
+            message: "The linked Apple Pay resource has no private key".to_string(),
+        })
+        .attach_printable(
+            "Apple Pay certificate is configured without its encrypted private key",
+        )?;
     let decrypted_data = payments_core::decrypt_apple_pay_resource(
         resource_data,
         resource_key.get_inner(),
         payment_data,
     )
-    .await?;
-    wallet_info.card_exp_month = Some(decrypted_data.application_expiration_month.clone());
-    wallet_info.card_exp_year = Some(decrypted_data.application_expiration_year.clone());
+    .await
+    .attach_printable("Failed to decrypt encrypted Apple Pay token for vaulting")?;
     Ok(payment_methods::ApplePayDecryptedInfo {
         decrypted_data,
         wallet_info,
@@ -1962,7 +1966,7 @@ pub async fn create_payment_method_core(
     };
     let storage_type = req.storage_type;
     let req_payment_method_type = req.payment_method_type;
-    let (mut response, payment_method) = match storage_type {
+    let (response, payment_method) = match storage_type {
         common_enums::StorageType::Volatile => {
             create_volatile_payment_method_core(
                 state,
@@ -1987,19 +1991,25 @@ pub async fn create_payment_method_core(
             .await
         }
     }?;
-    if let Some(cryptogram) = apple_pay_cryptogram.as_ref() {
-        let token = create_payment_method_retrieval_token(
-            state,
-            platform,
-            profile,
-            &payment_method,
-            req_payment_method_type,
-            storage_type,
-            Some(cryptogram),
-        )
-        .await?;
-        response.payment_method_token = Some(token);
-    }
+    let response = match apple_pay_cryptogram.as_ref() {
+        Some(cryptogram) => {
+            let token = create_payment_method_retrieval_token(
+                state,
+                platform,
+                profile,
+                &payment_method,
+                req_payment_method_type,
+                storage_type,
+                Some(cryptogram),
+            )
+            .await?;
+            api::PaymentMethodResponse {
+                payment_method_token: Some(token),
+                ..response
+            }
+        }
+        None => response,
+    };
     Ok((response, payment_method))
 }
 

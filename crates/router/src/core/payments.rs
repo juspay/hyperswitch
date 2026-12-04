@@ -8783,11 +8783,13 @@ pub(crate) async fn decrypt_apple_pay_resource(
     resource_key: &Secret<serde_json::Value>,
     payment_data: &Secret<String>,
 ) -> RouterResult<common_types::payments::ApplePayPredecryptData> {
-    let details = apple_pay_processing_details_from_resource(resource_data, resource_key).ok_or(
-        errors::ApiErrorResponse::InvalidRequestData {
+    let details = apple_pay_processing_details_from_resource(resource_data, resource_key)
+        .ok_or(errors::ApiErrorResponse::InvalidRequestData {
             message: "The linked Apple Pay resource has no certificate or private key".to_string(),
-        },
-    )?;
+        })
+        .attach_printable(
+            "Failed to extract Apple Pay processing details from the linked resource",
+        )?;
     let apple_pay_data = ApplePayData::from_encoded_token(payment_data)
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("failed to parse apple pay token to json")?;
