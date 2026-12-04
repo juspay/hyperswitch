@@ -488,7 +488,7 @@ pub async fn list_all_themes_in_lineage(
     let user_lineage =
         theme_utils::get_theme_lineage_from_user_token(&user, &state, &user_entity_type).await?;
 
-    let lineage_themes = state
+    let at_and_above_themes = state
         .store
         .list_themes_at_and_above_lineage(user_lineage.clone())
         .await
@@ -496,7 +496,7 @@ pub async fn list_all_themes_in_lineage(
         .into_iter()
         .filter(|theme| theme.entity_type <= entity_type);
 
-    let subtree_themes = state
+    let at_and_under_themes = state
         .store
         .list_themes_at_and_under_lineage(user_lineage)
         .await
@@ -504,8 +504,8 @@ pub async fn list_all_themes_in_lineage(
         .into_iter()
         .filter(|theme| theme.entity_type <= entity_type);
 
-    let db_themes = lineage_themes
-        .chain(subtree_themes)
+    let db_themes = at_and_above_themes
+        .chain(at_and_under_themes)
         .map(|theme| (theme.theme_id.clone(), theme))
         .collect::<HashMap<_, _>>()
         .into_values();

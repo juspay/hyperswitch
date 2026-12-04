@@ -161,6 +161,6 @@ pub struct EntityTypeQueryParam {
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
-pub struct ListThemesQueryParams {
+pub struct ListThemesQueryParam {
     pub entity_type: Option<EntityType>,
 }
