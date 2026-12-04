@@ -53,6 +53,12 @@ import type { NextFunction, Request, Response, Router } from "express";
 //   card 4012001037461114 (3DS "technical error" card from the permitted test
 //   cards list)              -> 100.390.112 "Technical Error in 3D system"
 //   card expiry in the past  -> 100.100.303 "card expired"
+//   amount 45.09             -> authorize answers 000.200.000 (pending); the
+//                               status GET then answers 000.100.110 with a
+//                               `redirect` that carries only `preconditions`
+//                               and no `url`, as ACI does for a settled 3DS2
+//                               payment (PT-4509)
+//   amount 45.10             -> as 45.09, but the status GET stays pending
 //
 // 3DS is out of scope: a request with customParameters[3DS2_enrolled]=true
 // and the standalone /v1/threeDSecure endpoints are rejected with 200.300.404.
@@ -72,6 +78,17 @@ const SUCCESS_DESCRIPTION =
   "Request successfully processed in 'Merchant in Integrator Test Mode'";
 
 const DECLINE_3DS_TECHNICAL_ERROR_CARD = "4012001037461114";
+
+const PENDING_CODE = "000.200.000";
+const PENDING_DESCRIPTION = "transaction pending";
+
+// PT-4509 triggers, by amount in minor units: authorize is pending and the
+// status GET answers with a precondition-only redirect. Only a plain DB charge
+// (no registration) triggers, so PA, mandate and MIT flows are unaffected.
+const SYNC_OUTCOME_BY_AMOUNT: Record<number, "settled" | "pending"> = {
+  4509: "settled",
+  4510: "pending",
+};
 
 interface StoredCard {
   bin: string;
@@ -93,6 +110,8 @@ interface Transaction {
   card?: StoredCard;
   merchantTransactionId?: string;
   registrationId?: string;
+  // Set by the PT-4509 amount triggers; shapes the status GET answer
+  syncOutcome?: "settled" | "pending";
   // Book-keeping for PA / DB roots
   capturedMinor: number;
   refundedMinor: number;
@@ -107,12 +126,14 @@ interface Registration {
   paymentBrand?: string;
 }
 
+// Maps, not plain objects: ids come from request paths, and a Map lookup can't
+// reach Object.prototype keys such as `__proto__` or `constructor`.
 const mockData: {
-  transactions: Record<string, Transaction>;
-  registrations: Record<string, Registration>;
+  transactions: Map<string, Transaction>;
+  registrations: Map<string, Registration>;
 } = {
-  transactions: {},
-  registrations: {},
+  transactions: new Map(),
+  registrations: new Map(),
 };
 
 function generateHexId(): string {
@@ -287,7 +308,7 @@ function successResultDetails(): Record<string, string> {
 
 function rootOf(tx: Transaction): Transaction {
   if (tx.paymentType === "CP" && tx.referencedId) {
-    return mockData.transactions[tx.referencedId] ?? tx;
+    return mockData.transactions.get(tx.referencedId) ?? tx;
   }
   return tx;
 }
@@ -453,27 +474,33 @@ function createPayment(
   let registrationId: string | undefined;
   if (String(body.createRegistration) === "true" && !registration) {
     registrationId = generateHexId();
-    mockData.registrations[registrationId] = {
+    mockData.registrations.set(registrationId, {
       id: registrationId,
       entityId,
       card,
       paymentBrand,
-    };
+    });
   }
 
+  const syncOutcome =
+    paymentType === "DB" && !registration && !registrationId
+      ? SYNC_OUTCOME_BY_AMOUNT[amountMinor]
+      : undefined;
   const response: Record<string, any> = {
     ...common,
     ...(registrationId ? { registrationId } : {}),
-    result: {
-      code: SUCCESS_CODE,
-      description: SUCCESS_DESCRIPTION,
-      ...(hasCvv ? { cvvResponse: "M" } : {}),
-    },
-    resultDetails: successResultDetails(),
+    result: syncOutcome
+      ? { code: PENDING_CODE, description: PENDING_DESCRIPTION }
+      : {
+          code: SUCCESS_CODE,
+          description: SUCCESS_DESCRIPTION,
+          ...(hasCvv ? { cvvResponse: "M" } : {}),
+        },
+    ...(syncOutcome ? {} : { resultDetails: successResultDetails() }),
     ...envelope(entityId),
   };
 
-  mockData.transactions[id] = {
+  mockData.transactions.set(id, {
     id,
     entityId,
     paymentType,
@@ -483,11 +510,13 @@ function createPayment(
     card,
     merchantTransactionId: body.merchantTransactionId,
     registrationId: registrationId ?? registration?.id,
-    capturedMinor: paymentType === "DB" ? amountMinor : 0,
+    syncOutcome,
+    // A pending charge has moved no money yet; the status GET settles it
+    capturedMinor: paymentType === "DB" && !syncOutcome ? amountMinor : 0,
     refundedMinor: 0,
     reversed: false,
     response,
-  };
+  });
 
   res.status(200).json(response);
 }
@@ -499,8 +528,9 @@ router.post("/v1/payments", (req: Request, res: Response): void => {
 router.post(
   "/v1/registrations/:registrationId/payments",
   (req: Request, res: Response): void => {
-    const registration =
-      mockData.registrations[req.params.registrationId as string];
+    const registration = mockData.registrations.get(
+      req.params.registrationId as string
+    );
     if (!registration || registration.entityId !== req.body.entityId) {
       sendError(
         res,
@@ -519,7 +549,7 @@ router.post(
 router.post("/v1/payments/:id", (req: Request, res: Response): void => {
   const body = req.body;
   const entityId = String(body.entityId);
-  const target = mockData.transactions[req.params.id as string];
+  const target = mockData.transactions.get(req.params.id as string);
   if (!target || target.entityId !== entityId) {
     sendError(res, 400, entityId, "700.400.580", "cannot find transaction");
     return;
@@ -645,7 +675,7 @@ router.post("/v1/payments/:id", (req: Request, res: Response): void => {
     ...envelope(entityId),
   };
 
-  mockData.transactions[id] = {
+  mockData.transactions.set(id, {
     id,
     entityId,
     paymentType,
@@ -659,18 +689,47 @@ router.post("/v1/payments/:id", (req: Request, res: Response): void => {
     refundedMinor: 0,
     reversed: false,
     response,
-  };
+  });
 
   res.status(200).json(response);
 });
+
+// A `redirect` with only the 3DS method precondition and no top-level `url`.
+// The url is never fetched; the connector only parses it.
+function preconditionOnlyRedirect(req: Request): Record<string, any> {
+  return {
+    parameters: [],
+    preconditions: [
+      {
+        method: "POST",
+        url: `${req.protocol}://${req.get("host")}/aci/test/3ds-method`,
+        parameters: [{ name: "threeDSMethodData", value: "e30" }],
+      },
+    ],
+  };
+}
 
 // Transaction status (PSync). Returns the stored transaction as OPPWA does,
 // with a fresh envelope.
 router.get("/v1/payments/:id", (req: Request, res: Response): void => {
   const entityId = String(req.query.entityId);
-  const tx = mockData.transactions[req.params.id as string];
+  const tx = mockData.transactions.get(req.params.id as string);
   if (!tx || tx.entityId !== entityId) {
     sendError(res, 400, entityId, "700.400.580", "cannot find transaction");
+    return;
+  }
+  if (tx.syncOutcome) {
+    const settled = tx.syncOutcome === "settled";
+    if (settled) tx.capturedMinor = tx.amountMinor;
+    res.status(200).json({
+      ...tx.response,
+      result: settled
+        ? { code: SUCCESS_CODE, description: SUCCESS_DESCRIPTION }
+        : { code: PENDING_CODE, description: PENDING_DESCRIPTION },
+      ...(settled ? { resultDetails: successResultDetails() } : {}),
+      redirect: preconditionOnlyRedirect(req),
+      ...envelope(entityId),
+    });
     return;
   }
   res.status(200).json({ ...tx.response, ...envelope(entityId) });
