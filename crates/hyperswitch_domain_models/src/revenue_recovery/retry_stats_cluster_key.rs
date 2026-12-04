@@ -1,9 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use common_enums::{
-    connector_enums::Connector, CardNetwork, CardType, CountryAlpha2, PaymentMethodType,
-    StandardisedCode,
-};
+use common_enums::{CardType, CountryAlpha2, StandardisedCode};
 use router_env::logger;
 
 use crate::payments::PaymentIntent;
@@ -270,12 +267,9 @@ define_retry_stats_key! {
     /// The dimensional key a retry outcome is recorded under
     pub struct RetryStatsClusterKey {
         0 => error_code: StandardisedCode,
-        1 => card_network: CardNetwork,
-        2 => psp: Connector,
-        3 => country: CountryAlpha2,
-        4 => issuer_name: String,
-        5 => payment_method_subtype: PaymentMethodType,
-        6 => card_type: CardType,
+        1 => country: CountryAlpha2,
+        2 => issuer_name: String,
+        3 => card_funding: CardType,
     }
 }
 
@@ -294,44 +288,31 @@ impl RetryStatsClusterKey {
     fn with_error_code_only(error_code: Dim<StandardisedCode>) -> Self {
         Self {
             error_code,
-            card_network: Dim::Unknown,
-            psp: Dim::Unknown,
             country: Dim::Unknown,
             issuer_name: Dim::Unknown,
-            payment_method_subtype: Dim::Unknown,
-            card_type: Dim::Unknown,
+            card_funding: Dim::Unknown,
         }
     }
 
     /// Build the key of a card on an invoice: the previous failure's error code, the invoice's
-    /// billing country and payment method subtype, and the card's network, issuer and funding
-    /// type. The PSP is not used yet, and is always `Unknown`.
+    /// billing country, and the card's issuer and funding type (credit, debit, ...).
     pub fn for_card(
         error_code: Option<StandardisedCode>,
         payment_intent: &PaymentIntent,
-        card_network: Option<CardNetwork>,
         card_issuer: Option<&str>,
-        card_type: Option<&str>,
+        card_funding: Option<&str>,
     ) -> Self {
         let country = payment_intent
             .billing_address
             .as_ref()
             .and_then(|address| address.get_inner().address.as_ref())
             .and_then(|details| details.country);
-        let payment_method_subtype = payment_intent
-            .feature_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
-            .map(|metadata| metadata.payment_method_subtype);
 
         Self {
             error_code: error_code.into(),
-            card_network: card_network.into(),
-            psp: Dim::Unknown,
             country: country.into(),
             issuer_name: Dim::from_event_value(card_issuer),
-            payment_method_subtype: payment_method_subtype.into(),
-            card_type: Dim::from_card_type(card_type),
+            card_funding: Dim::from_card_type(card_funding),
         }
     }
 
@@ -361,15 +342,12 @@ impl RetryStatsClusterKey {
 mod tests {
     use super::*;
 
-    fn key_with_issuer(issuer_name: &str, card_type: CardType) -> RetryStatsClusterKey {
+    fn key_with_issuer(issuer_name: &str, card_funding: CardType) -> RetryStatsClusterKey {
         RetryStatsClusterKey::new(
             StandardisedCode::DoNotHonor,
-            CardNetwork::Visa,
-            Connector::Stripe,
             CountryAlpha2::US,
             issuer_name,
-            PaymentMethodType::Credit,
-            card_type,
+            card_funding,
         )
     }
 
@@ -377,17 +355,16 @@ mod tests {
     fn leaf_roundtrips() {
         let key = key_with_issuer("HDFC", CardType::Credit);
         let raw = key.as_db_string();
-        assert_eq!(raw, "v2|do_not_honor/Visa/stripe/US/HDFC/credit/CREDIT");
+        assert_eq!(raw, "v2|do_not_honor/US/HDFC/CREDIT");
         assert_eq!(RetryStatsClusterKey::from_db_string(&raw), Some(key));
     }
 
     #[test]
     fn segment_count_matches_declared_dimensions() {
-        // Pins the generated arity: this is `error_code / card_network / psp / country /
-        // issuer_name / payment_method_subtype / card_type`.
+        // Pins the generated arity: this is `error_code / country / issuer_name / card_funding`.
         // If this changes you added or removed a dimension — a layout change that
         // must bump RETRY_STATS_KEY_VERSION and migrate existing rows.
-        assert_eq!(SEGMENT_COUNT, 7);
+        assert_eq!(SEGMENT_COUNT, 4);
     }
 
     #[test]
@@ -415,10 +392,8 @@ mod tests {
     fn standard_percent_encoded_utf8_decodes_correctly() {
         // A `%`-escaped multi-byte UTF-8 sequence (standard percent-encoding of "ü")
         // must reassemble into the original character, not one Latin-1 char per byte.
-        let key = RetryStatsClusterKey::from_db_string(
-            "v2|do_not_honor/Visa/stripe/US/Z%C3%BCrich/credit/CREDIT",
-        )
-        .expect("valid key");
+        let key = RetryStatsClusterKey::from_db_string("v2|do_not_honor/US/Z%C3%BCrich/CREDIT")
+            .expect("valid key");
         assert_eq!(key.issuer_name, Dim::Val("Zürich".to_string()));
     }
 
@@ -426,31 +401,25 @@ mod tests {
     fn invalid_utf8_percent_sequence_is_rejected() {
         // A lone continuation byte is not valid UTF-8, so the segment must fail to
         // decode rather than producing a mojibake issuer.
-        assert!(RetryStatsClusterKey::from_db_string(
-            "v2|do_not_honor/Visa/stripe/US/%FF/credit/CREDIT"
-        )
-        .is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|do_not_honor/US/%FF/CREDIT").is_none());
     }
 
     #[test]
     fn from_error_code_uses_unknown_sub_dims() {
         let key = RetryStatsClusterKey::from_error_code(StandardisedCode::InsufficientFunds);
-        assert_eq!(
-            key.as_db_string(),
-            "v2|insufficient_funds/UNK/UNK/UNK/UNK/UNK/UNK"
-        );
+        assert_eq!(key.as_db_string(), "v2|insufficient_funds/UNK/UNK/UNK");
     }
 
     #[test]
     fn from_db_rejects_foreign_versions_and_wildcards() {
-        assert!(RetryStatsClusterKey::from_db_string("v1|a/b/c/d/e/f/g").is_none());
-        assert!(RetryStatsClusterKey::from_db_string("v2|do_not_honor/*/*/*/*/*/*").is_some());
+        assert!(RetryStatsClusterKey::from_db_string("v1|a/b/c/d").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|do_not_honor/*/*/*").is_some());
     }
 
     #[test]
     fn from_db_rejects_wrong_segment_counts() {
         assert!(RetryStatsClusterKey::from_db_string("v2|a/b").is_none());
-        assert!(RetryStatsClusterKey::from_db_string("v2|a/b/c/d/e/f/g/h").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|a/b/c/d/e").is_none());
         assert!(RetryStatsClusterKey::from_db_string("v2|").is_none());
         assert!(RetryStatsClusterKey::from_db_string("v2").is_none());
     }
@@ -459,14 +428,11 @@ mod tests {
     fn unknown_and_any_dims_roundtrip() {
         let key = RetryStatsClusterKey {
             error_code: Dim::Unknown,
-            card_network: Dim::Any,
-            psp: Dim::Unknown,
             country: Dim::Any,
             issuer_name: Dim::Val("HDFC".into()),
-            payment_method_subtype: Dim::Unknown,
-            card_type: Dim::Any,
+            card_funding: Dim::Any,
         };
-        assert_eq!(key.as_db_string(), "v2|UNK/*/UNK/*/HDFC/UNK/*");
+        assert_eq!(key.as_db_string(), "v2|UNK/*/HDFC/*");
         assert_eq!(
             RetryStatsClusterKey::from_db_string(&key.as_db_string()),
             Some(key)

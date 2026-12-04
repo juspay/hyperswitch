@@ -95,8 +95,8 @@ impl RetryOutcomeEvent {
     }
 }
 
-/// The cluster key of a card on an invoice, with the card's network, issuer and funding type read
-/// from its record in redis. A card without a record there has all three as `Unknown`.
+/// The cluster key of a card on an invoice, with the card's issuer and funding type read from its
+/// record in redis. A card without a record there has both as `Unknown`.
 pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
@@ -133,7 +133,6 @@ pub async fn get_cluster_key_for_card(
     RetryStatsClusterKey::for_card(
         standardised_error_code,
         payment_intent,
-        card_details.and_then(|details| details.card_network.clone()),
         card_details.and_then(|details| details.card_issuer.as_deref()),
         card_details.and_then(|details| details.card_type.as_deref()),
     )
