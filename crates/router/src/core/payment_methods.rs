@@ -7,6 +7,8 @@ pub mod batch_retrieve;
 pub mod cards;
 #[cfg(feature = "v1")]
 pub mod client;
+#[cfg(feature = "v1")]
+pub mod connector_mandate_revoke;
 pub mod migration;
 // The opt-in migration flow is isolated from the existing customer/card pipeline.
 #[cfg(feature = "v1")]
