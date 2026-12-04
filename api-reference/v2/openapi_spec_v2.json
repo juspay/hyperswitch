@@ -25486,11 +25486,9 @@
             "example": "0a_pm_01926c58bc6e77c09e809964e72af8c8"
           },
           "payment_method_token": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AssociatedPaymentMethodTokenType"
-              }
-            ],
+            "type": "string",
+            "description": "Unique retrieval reference for this encrypted-wallet create.\nUse it instead of the PM ID to retrieve the transaction cryptogram once.",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           },
           "merchant_id": {
