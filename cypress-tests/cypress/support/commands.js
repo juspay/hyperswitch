@@ -10334,7 +10334,7 @@ Cypress.Commands.add(
   ) => {
     expect(
       typeof webhookUrl === "string" &&
-        /\/token\/[^/]+\/[^/]+$/.test(webhookUrl),
+        /\/webhooks\/token\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/.test(webhookUrl),
       "MCA create must return a tokenized webhook URL; set connector_webhook_token mode to migration or enforced"
     ).to.be.true;
 
