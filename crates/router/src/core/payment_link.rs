@@ -53,6 +53,7 @@ fn get_redirection_log_endpoint(base_url: &str) -> RouterResult<url::Url> {
 
 pub async fn retrieve_payment_link(
     state: SessionState,
+    requestor_processor_merchant_id: &common_utils::id_type::MerchantId,
     payment_link_id: String,
 ) -> RouterResponse<api_models::payments::RetrievePaymentLinkResponse> {
     let db = &*state.store;
@@ -60,6 +61,12 @@ pub async fn retrieve_payment_link(
         .find_payment_link_by_payment_link_id(&payment_link_id)
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentLinkNotFound)?;
+
+    if payment_link_config.processor_merchant_id.as_ref() != Some(requestor_processor_merchant_id)
+        && requestor_processor_merchant_id != &payment_link_config.merchant_id
+    {
+        Err(errors::ApiErrorResponse::PaymentLinkNotFound)?
+    }
 
     let session_expiry = payment_link_config.fulfilment_time.unwrap_or_else(|| {
         common_utils::date_time::now()
@@ -89,17 +96,18 @@ pub async fn form_payment_link_data(
 pub async fn form_payment_link_data(
     state: &SessionState,
     processor: domain::Processor,
-    processor_merchant_id: common_utils::id_type::MerchantId,
+    merchant_id: common_utils::id_type::MerchantId,
     payment_id: common_utils::id_type::PaymentId,
 ) -> RouterResult<(PaymentLink, PaymentLinkData, PaymentLinkConfig)> {
     let db = &*state.store;
+    let processor_merchant_id = domain::ProcessorMerchantId::from(merchant_id);
 
     let payment_intent = db
         .find_payment_intent_by_payment_id_processor_merchant_id(
             &payment_id,
             &processor_merchant_id,
             processor.get_key_store(),
-            processor.get_account().storage_scheme,
+            processor.get_storage_scheme(),
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -156,6 +164,7 @@ pub async fn form_payment_link_data(
                 color_icon_card_cvc_error: None,
                 show_merchant_name: Some(DEFAULT_SHOW_MERCHANT_NAME),
                 payment_methods_separator_text: None,
+                redirect_delay_seconds: None,
             }
         };
 
@@ -166,7 +175,8 @@ pub async fn form_payment_link_data(
         .ok_or(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Profile id missing in payment link and payment intent")?;
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(processor.get_key_store(), &profile_id)
         .await
         .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
@@ -228,7 +238,7 @@ pub async fn form_payment_link_data(
             &payment_intent.payment_id,
             &processor_merchant_id,
             &attempt_id.clone(),
-            processor.get_account().storage_scheme,
+            processor.get_storage_scheme(),
             processor.get_key_store(),
         )
         .await
@@ -262,7 +272,7 @@ pub async fn form_payment_link_data(
                 &payment_intent.payment_id,
                 &processor_merchant_id,
                 &attempt_id.clone(),
-                processor.get_account().storage_scheme,
+                processor.get_storage_scheme(),
                 processor.get_key_store(),
             )
             .await
@@ -286,6 +296,7 @@ pub async fn form_payment_link_data(
             unified_message: payment_attempt.unified_message,
             capture_method: payment_attempt.capture_method,
             setup_future_usage_applied: payment_attempt.setup_future_usage_applied,
+            redirect_delay_seconds: payment_link_config.redirect_delay_seconds,
         };
 
         return Ok((
@@ -355,8 +366,10 @@ pub async fn initiate_secure_payment_link_flow(
     payment_id: common_utils::id_type::PaymentId,
     request_headers: &header::HeaderMap,
 ) -> RouterResponse<services::PaymentLinkFormData> {
-    let (payment_link, payment_link_details, payment_link_config) =
-        form_payment_link_data(&state, processor, merchant_id, payment_id).await?;
+    let (payment_link, payment_link_details, payment_link_config) = Box::pin(
+        form_payment_link_data(&state, processor, merchant_id, payment_id),
+    )
+    .await?;
 
     validator::validate_secure_payment_link_render_request(
         request_headers,
@@ -462,8 +475,13 @@ pub async fn initiate_payment_link_flow(
     merchant_id: common_utils::id_type::MerchantId,
     payment_id: common_utils::id_type::PaymentId,
 ) -> RouterResponse<services::PaymentLinkFormData> {
-    let (_, payment_details, payment_link_config) =
-        form_payment_link_data(&state, processor, merchant_id, payment_id).await?;
+    let (_, payment_details, payment_link_config) = Box::pin(form_payment_link_data(
+        &state,
+        processor,
+        merchant_id,
+        payment_id,
+    ))
+    .await?;
 
     let css_script = get_payment_link_css_script(&payment_link_config)?;
     let js_script = get_js_script(&payment_details)?;
@@ -539,19 +557,65 @@ fn validate_sdk_requirements(
 pub async fn list_payment_link(
     state: SessionState,
     merchant: domain::MerchantAccount,
-    constraints: api_models::payments::PaymentLinkListConstraints,
-) -> RouterResponse<Vec<api_models::payments::RetrievePaymentLinkResponse>> {
+    mut constraints: api_models::payments::PaymentLinkListConstraints,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+) -> RouterResponse<api_models::payments::PaymentLinkListResponse> {
     let db = state.store.as_ref();
-    let payment_link = db
-        .list_payment_link_by_processor_merchant_id(merchant.get_id(), constraints)
+    let now = common_utils::date_time::now();
+
+    let time_range = match constraints.time_range {
+        None => common_utils::types::TimeRange {
+            start_time: now.saturating_sub(time::Duration::days(30)),
+            end_time: Some(now),
+        },
+        Some(tr) => {
+            let end = tr.end_time.unwrap_or(now);
+            if end <= tr.start_time {
+                return Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                    message: "end_time must be after start_time".to_string(),
+                }));
+            } else if (end - tr.start_time) > time::Duration::days(90) {
+                return Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                    message: "time range cannot exceed 3 months".to_string(),
+                }));
+            } else {
+                common_utils::types::TimeRange {
+                    start_time: tr.start_time,
+                    end_time: Some(end),
+                }
+            }
+        }
+    };
+    constraints.time_range = Some(time_range);
+
+    let payment_links = db
+        .list_payment_link_by_processor_merchant_id(
+            merchant.get_id(),
+            &constraints,
+            profile_id.clone(),
+        )
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Unable to retrieve payment link")?;
-    let payment_link_list = future::try_join_all(payment_link.into_iter().map(|payment_link| {
+
+    let total_count = db
+        .get_total_count_of_payment_links(merchant.get_id(), &constraints, profile_id)
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Unable to retrieve total count of payment links")?;
+
+    let data = future::try_join_all(payment_links.into_iter().map(|payment_link| {
         api_models::payments::RetrievePaymentLinkResponse::from_db_payment_link(payment_link)
     }))
     .await?;
-    Ok(services::ApplicationResponse::Json(payment_link_list))
+    let size = data.len();
+    Ok(services::ApplicationResponse::Json(
+        api_models::payments::PaymentLinkListResponse {
+            size,
+            total_count,
+            data,
+        },
+    ))
 }
 
 pub fn check_payment_link_status(
@@ -720,6 +784,7 @@ pub fn get_payment_link_config_based_on_priority(
         color_icon_card_cvc_error,
         show_merchant_name,
         payment_methods_separator_text,
+        redirect_delay_seconds,
     ) = get_payment_link_config_value!(
         payment_create_link_config,
         business_theme_configs,
@@ -742,6 +807,7 @@ pub fn get_payment_link_config_based_on_priority(
         (color_icon_card_cvc_error),
         (show_merchant_name),
         (payment_methods_separator_text),
+        (redirect_delay_seconds),
     );
 
     let payment_link_config =
@@ -778,6 +844,7 @@ pub fn get_payment_link_config_based_on_priority(
             color_icon_card_cvc_error,
             show_merchant_name,
             payment_methods_separator_text,
+            redirect_delay_seconds,
         };
 
     common_utils::validation::ValidateXSSOrSQLi::validate_xss_or_sqli(&payment_link_config)
@@ -825,17 +892,18 @@ pub async fn get_payment_link_status(
 pub async fn get_payment_link_status(
     state: SessionState,
     processor: domain::Processor,
-    processor_merchant_id: common_utils::id_type::MerchantId,
+    merchant_id: common_utils::id_type::MerchantId,
     payment_id: common_utils::id_type::PaymentId,
 ) -> RouterResponse<services::PaymentLinkFormData> {
     let db = &*state.store;
+    let processor_merchant_id = domain::ProcessorMerchantId::from(merchant_id);
 
     let payment_intent = db
         .find_payment_intent_by_payment_id_processor_merchant_id(
             &payment_id,
             &processor_merchant_id,
             processor.get_key_store(),
-            processor.get_account().storage_scheme,
+            processor.get_storage_scheme(),
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -846,7 +914,7 @@ pub async fn get_payment_link_status(
             &payment_intent.payment_id,
             &processor_merchant_id,
             &attempt_id.clone(),
-            processor.get_account().storage_scheme,
+            processor.get_storage_scheme(),
             processor.get_key_store(),
         )
         .await
@@ -903,6 +971,7 @@ pub async fn get_payment_link_status(
             color_icon_card_cvc_error: None,
             show_merchant_name: Some(DEFAULT_SHOW_MERCHANT_NAME),
             payment_methods_separator_text: None,
+            redirect_delay_seconds: None,
         }
     };
 
@@ -931,7 +1000,8 @@ pub async fn get_payment_link_status(
         .ok_or(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Profile id missing in payment link and payment intent")?;
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(processor.get_key_store(), &profile_id)
         .await
         .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
@@ -987,6 +1057,7 @@ pub async fn get_payment_link_status(
         unified_message: unified_translated_message,
         capture_method: payment_attempt.capture_method,
         setup_future_usage_applied: payment_attempt.setup_future_usage_applied,
+        redirect_delay_seconds: payment_link_config.redirect_delay_seconds,
     };
     let js_script = get_js_script(&PaymentLinkData::PaymentLinkStatusDetails(Box::new(
         payment_details,

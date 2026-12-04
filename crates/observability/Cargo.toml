@@ -25,15 +25,15 @@ vergen = ["router_env/vergen"]
 [dependencies]
 actix-multipart = "0.6.2"
 actix-web = "4.11.0"
-async-bb8-diesel = "0.2.1"
+async-bb8-diesel = "0.3.0"
 async-trait = "0.1.88"
-bb8 = "0.8.6"
+bb8 = "0.9.1"
 clap = { version = "4.5.38", default-features = false, features = ["std", "derive", "help", "usage"] }
 config = { version = "0.14.1", features = ["toml"] }
 error-stack = "0.4.1"
 futures = "0.3.31"
 mime = "0.3.17"
-reqwest = { version = "0.11.27" }
+reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 serde_path_to_error = "0.1.17"
@@ -41,10 +41,12 @@ sha2 = "0.10.9"
 thiserror = "1.0.69"
 time = { version = "0.3.41", features = ["std"] }
 tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread"] }
+tracing = { workspace = true }
 url = "2.5.4"
 
 # First Party Crates
 api_models = { version = "0.1.0", path = "../api_models" }
+cloud_services = { version = "0.1.0", path = "../cloud_services", features = ["ses"] }
 common_types = { version = "0.1.0", path = "../common_types" }
 common_utils = { version = "0.1.0", path = "../common_utils" }
 diesel_models = { version = "0.1.0", path = "../diesel_models", default-features = false }

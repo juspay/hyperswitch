@@ -4,7 +4,7 @@
 //! thorough and turns every third-party blip into a restart loop; the point of this service is to
 //! be up when its dependencies are flaky.
 
-use router_env::{instrument, tracing};
+use router_env::instrument;
 
 use crate::logger;
 
