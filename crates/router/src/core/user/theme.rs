@@ -492,20 +492,18 @@ pub async fn list_all_themes_in_lineage(
         .store
         .list_themes_at_and_above_lineage(user_lineage.clone())
         .await
-        .change_context(UserErrors::InternalServerError)?
-        .into_iter()
-        .filter(|theme| theme.entity_type <= entity_type);
+        .change_context(UserErrors::InternalServerError)?;
 
     let at_and_under_themes = state
         .store
         .list_themes_at_and_under_lineage(user_lineage)
         .await
-        .change_context(UserErrors::InternalServerError)?
-        .into_iter()
-        .filter(|theme| theme.entity_type <= entity_type);
+        .change_context(UserErrors::InternalServerError)?;
 
     let db_themes = at_and_above_themes
+        .into_iter()
         .chain(at_and_under_themes)
+        .filter(|theme| theme.entity_type <= entity_type)
         .map(|theme| (theme.theme_id.clone(), theme))
         .collect::<HashMap<_, _>>()
         .into_values();
