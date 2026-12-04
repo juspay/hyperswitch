@@ -19,7 +19,7 @@ impl ConnectorWebhookRoute {
     const CONNECTOR_ID_OR_NAME: &'static str = "{connector_id_or_name}";
 
     fn token_path(connector: &str, merchant: &str, token: &str, connector_id: &str) -> String {
-        format!("/{connector}/{merchant}/token/{token}/{connector_id}")
+        format!("/token/{token}/{connector}/{merchant}/{connector_id}")
     }
 
     fn legacy_path(merchant: &str, connector_id_or_name: &str) -> String {

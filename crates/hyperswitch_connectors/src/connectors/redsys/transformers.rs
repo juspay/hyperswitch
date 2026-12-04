@@ -874,7 +874,7 @@ fn legacy_webhook_url(webhook_url: &Secret<String>) -> Secret<String> {
     let url = webhook_url.peek();
     let legacy = url.split_once("/webhooks/").and_then(|(base, path)| {
         match path.split('/').collect::<Vec<_>>().as_slice() {
-            [_connector, merchant_id, "token", _token, connector_id] => {
+            ["token", _token, _connector, merchant_id, connector_id] => {
                 Some(format!("{base}/webhooks/{merchant_id}/{connector_id}"))
             }
             _ => None,

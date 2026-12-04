@@ -59,8 +59,8 @@ async fn callback_routes_hide_only_the_token() {
                 "/payments/pay_123/merchant_456/authorize/stripe/callback/{callback_token}",
             ),
             (
-                "/webhooks/{connector_name}/{merchant_id}/token/{webhook_token}/{connector_id}",
-                "/webhooks/stripe/merchant_456/token/{webhook_token}/mca_012",
+                "/webhooks/token/{webhook_token}/{connector_name}/{merchant_id}/{connector_id}",
+                "/webhooks/token/{webhook_token}/stripe/merchant_456/mca_012",
             ),
         ];
     let app = test::init_service(App::new().configure(|config| {

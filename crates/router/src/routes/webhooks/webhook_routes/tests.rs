@@ -27,7 +27,7 @@ fn url_generation_respects_rollout_mode_and_available_credentials() {
     let base_url = "https://example.com";
     let legacy_id_url = "https://example.com/webhooks/merchant_1/mca_1";
     let token_url =
-        "https://example.com/webhooks/stripe/merchant_1/token/12345678-1234-4234-8234-123456789abc/mca_1";
+        "https://example.com/webhooks/token/12345678-1234-4234-8234-123456789abc/stripe/merchant_1/mca_1";
 
     for (mode, token, expected) in [
         (
@@ -94,7 +94,7 @@ async fn generated_paths_match_registered_routes() {
         assert_eq!(actix_test::call_service(&app, request).await.status(), 405);
     }
     let request = actix_test::TestRequest::get()
-        .uri("/webhooks/stripe/merchant_1/token/12345678-1234-4234-8234-123456789abc/")
+        .uri("/webhooks/token/12345678-1234-4234-8234-123456789abc/stripe/merchant_1/")
         .to_request();
     assert_eq!(actix_test::call_service(&app, request).await.status(), 404);
 }
