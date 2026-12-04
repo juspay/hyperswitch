@@ -393,12 +393,29 @@ static D24_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyLo
         },
     );
 
+    // Local bank transfer — Mexico (SPEI, CoDi, Banamex, Santander SuperNet, Afirme,
+    // Banorte) and Brazil (Pix, Itaú, Nubank, MercadoPago). UCS resolves the Directa24
+    // method code from `bank_code` and the billing country. The customer pushes the
+    // transfer from their own bank, so it is auto-capture only. Refunds stay
+    // unsupported: a Directa24 bank-transfer refund needs the customer's bank account,
+    // which UCS does not send.
+    d24_supported_payment_methods.add(
+        enums::PaymentMethod::BankTransfer,
+        enums::PaymentMethodType::LocalBankTransfer,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::NotSupported,
+            refunds: enums::FeatureStatus::NotSupported,
+            supported_capture_methods: vec![enums::CaptureMethod::Automatic],
+            specific_features: None,
+        },
+    );
+
     d24_supported_payment_methods
 });
 
 static D24_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
     display_name: "D24",
-    description: "Directa24 WebPay — Transbank's Chilean redirect payment method. The customer is redirected to Transbank's own page to enter card details, so no card data passes through Hyperswitch. Chile only, CLP and USD.",
+    description: "Directa24 — Latin American payments: WebPay, Transbank's Chilean card redirect (Chile only, CLP and USD), and local bank transfers in Mexico (MXN and USD) and Brazil (BRL and USD). No card data passes through Hyperswitch.",
     connector_type: enums::HyperswitchConnectorCategory::PaymentGateway,
     integration_status: enums::ConnectorIntegrationStatus::Beta,
 };
