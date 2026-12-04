@@ -25,9 +25,9 @@ describe("MOTO card payment flow", () => {
   });
 
   it("Create and confirm telephone order card payment", () => {
-    const connectorData = getConnectorDetails(
-      globalState.get("connectorId")
-    )["card_pm"]["No3DSAutoCapture"];
+    const connectorData = getConnectorDetails(globalState.get("connectorId"))[
+      "card_pm"
+    ]["No3DSAutoCapture"];
     const data = {
       ...connectorData,
       Request: {
@@ -46,9 +46,9 @@ describe("MOTO card payment flow", () => {
   });
 
   it("Create and confirm mail order card payment", () => {
-    const connectorData = getConnectorDetails(
-      globalState.get("connectorId")
-    )["card_pm"]["No3DSAutoCapture"];
+    const connectorData = getConnectorDetails(globalState.get("connectorId"))[
+      "card_pm"
+    ]["No3DSAutoCapture"];
     const data = {
       ...connectorData,
       Request: {
@@ -67,9 +67,9 @@ describe("MOTO card payment flow", () => {
   });
 
   it("Create and confirm ecommerce card payment", () => {
-    const connectorData = getConnectorDetails(
-      globalState.get("connectorId")
-    )["card_pm"]["No3DSAutoCapture"];
+    const connectorData = getConnectorDetails(globalState.get("connectorId"))[
+      "card_pm"
+    ]["No3DSAutoCapture"];
     const data = {
       ...connectorData,
       Request: {
@@ -88,9 +88,9 @@ describe("MOTO card payment flow", () => {
   });
 
   it("Create and confirm card payment without a payment channel", () => {
-    const connectorData = getConnectorDetails(
-      globalState.get("connectorId")
-    )["card_pm"]["No3DSAutoCapture"];
+    const connectorData = getConnectorDetails(globalState.get("connectorId"))[
+      "card_pm"
+    ]["No3DSAutoCapture"];
     const data = {
       ...connectorData,
       Request: { ...connectorData.Request },
