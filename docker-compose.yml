@@ -77,6 +77,22 @@ services:
       # format -> postgresql://DB_USER:DB_PASSWORD@HOST:PORT/DATABASE_NAME
       - DATABASE_URL=postgresql://db_user:db_pass@pg:5432/hyperswitch_db
 
+  payment-callback-seed:
+    image: docker.io/postgres:latest
+    networks:
+      - router_net
+    depends_on:
+      pg:
+        condition: service_healthy
+      migration_runner:
+        condition: service_completed_successfully
+    environment:
+      - PGPASSWORD=db_pass
+    volumes:
+      - ./.github/data/payment_callback_config.sql:/seed.sql:ro
+    command: psql --host=pg --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=/seed.sql
+    restart: "no"
+
   superposition:
     image: ghcr.io/juspay/superposition-demo:0.113.0
     ports:
@@ -138,6 +154,8 @@ services:
       migration_runner:
         condition: service_completed_successfully
       superposition-init:
+        condition: service_completed_successfully
+      payment-callback-seed:
         condition: service_completed_successfully
     labels:
       logs: "promtail"
