@@ -2147,6 +2147,10 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                                         card_type: None,
                                         card_issuing_country: None,
                                         bank_code: None,
+                                        // The Click to Pay post-authentication response
+                                        // (`token_details`) carries no card holder name, only the
+                                        // token, expiry, cryptogram and ECI.
+                                        card_holder_name: None,
                                         nick_name: None,
                                         eci: authentication_details.eci,
                                         par: None,

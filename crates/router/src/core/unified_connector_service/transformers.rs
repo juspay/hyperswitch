@@ -1184,6 +1184,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
@@ -1521,6 +1522,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             mit_category: None,
             surcharge_amount: None,
@@ -1735,6 +1737,12 @@ impl
             }),
             metadata: None,
             webhook_url: None,
+            return_url: router_data
+                .request
+                .router_return_url
+                .clone()
+                .map(ExposeInterface::expose),
+            description: router_data.description.clone(),
             connector_feature_data: None,
             state,
             test_mode: router_data.test_mode,
@@ -3009,6 +3017,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
@@ -3227,6 +3236,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
@@ -3465,6 +3475,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             is_account_funding_transaction: None,
@@ -5766,6 +5777,9 @@ impl
             card_type: token_nti_data.card_type.clone(),
             card_issuing_country: token_nti_data.card_issuing_country.clone(),
             bank_code: token_nti_data.bank_code.clone(),
+            card_holder_name: token_nti_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: token_nti_data.nick_name.map(|n| n.expose().into()),
             eci: token_nti_data.eci,
         })
@@ -5805,6 +5819,9 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
             card_type: network_token_data.card_type.clone(),
             card_issuing_country: network_token_data.card_issuing_country.clone(),
             bank_code: network_token_data.bank_code.clone(),
+            card_holder_name: network_token_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
@@ -5834,6 +5851,9 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
                 .card_issuing_country
                 .map(|cic| cic.to_string()),
             bank_code: network_token_data.bank_code.clone(),
+            card_holder_name: network_token_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
@@ -7407,6 +7427,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
 
     fn foreign_try_from(authentication_data: AuthenticationData) -> Result<Self, Self::Error> {
         Ok(Self {
+            authentication_stage: None,
             eci: authentication_data.eci,
             cavv: Some(authentication_data.cavv.expose()),
             threeds_server_transaction_id: authentication_data.threeds_server_transaction_id,
@@ -7457,6 +7478,7 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
         authentication_data: router_request_types::UcsAuthenticationData,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
+            authentication_stage: None,
             eci: authentication_data.eci,
             cavv: authentication_data.cavv.map(ExposeInterface::expose),
             threeds_server_transaction_id: authentication_data.threeds_server_transaction_id,
@@ -7677,6 +7699,7 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             acs_reference_number: _,
             directory_server_id: _,
             scheme_id: _,
+            authentication_stage: _,
         } = response;
         let message_extension = message_extension
             .map(|value| {
@@ -10803,6 +10826,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            sender_details: None,
             merchant_payout_id: router_data.payout_id.clone(),
             address,
             customer: Some(customer),

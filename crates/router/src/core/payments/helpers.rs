@@ -3744,6 +3744,7 @@ pub async fn fetch_network_token_details_from_locker(
         token_exp_month: token_data.card_exp_month,
         token_exp_year: token_data.card_exp_year,
         nick_name: token_data.nick_name.map(hyperswitch_masking::Secret::new),
+        card_holder_name: token_data.name_on_card,
         card_issuer: None,
         card_network,
         card_type: None,

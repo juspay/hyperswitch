@@ -76,6 +76,7 @@ pub mod ilixium;
 pub mod imerchantsolutions;
 pub mod inespay;
 pub mod interpayments;
+pub mod ipay;
 pub mod itaubank;
 pub mod jpmorgan;
 pub mod jpmorgan_orbital;
@@ -192,7 +193,7 @@ pub use self::{
     gotyme_sanlam::GotymeSanlam, gpayments::Gpayments, helcim::Helcim, hipay::Hipay,
     hyperpg::Hyperpg, hyperswitch_vault::HyperswitchVault, hyperwallet::Hyperwallet,
     iatapay::Iatapay, ilixium::Ilixium, imerchantsolutions::Imerchantsolutions, inespay::Inespay,
-    interpayments::Interpayments, itaubank::Itaubank, jpmorgan::Jpmorgan,
+    interpayments::Interpayments, ipay::Ipay, itaubank::Itaubank, jpmorgan::Jpmorgan,
     jpmorgan_orbital::JpmorganOrbital, juspaythreedsserver::Juspaythreedsserver,
     katapult::Katapult, klarna::Klarna, loonio::Loonio, merchante::Merchante, mifinity::Mifinity,
     mollie::Mollie, moneris::Moneris, mpgs::Mpgs, multisafepay::Multisafepay, netcetera::Netcetera,
