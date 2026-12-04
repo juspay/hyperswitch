@@ -44,7 +44,6 @@
           meta.description = "Environment for Hyperswitch QA";
           inputsFrom = [ self'.devShells.dev ];
           packages = with pkgs; [
-            cypress
             nodejs
             parallel
           ];
