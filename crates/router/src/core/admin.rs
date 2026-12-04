@@ -2911,7 +2911,13 @@ pub async fn create_connector(
     #[cfg(feature = "v1")]
     //update merchant default config
     let merchant_default_config_update = MerchantDefaultConfigUpdate {
-        routable_connector: &routable_connector,
+        // Only connectors eligible for this transaction type are added to the fallback
+        routable_connector: &routable_connector.filter(|_| {
+            mca.connector_type
+                == routing::helpers::get_fallback_eligible_connector_type(
+                    req.get_transaction_type(),
+                )
+        }),
         merchant_connector_id: &mca.get_id(),
         state: &state,
         merchant_id,
@@ -3185,13 +3191,21 @@ pub async fn update_connector(
     // redact routing cache on connector updation
     #[cfg(feature = "v1")]
     let merchant_config = MerchantDefaultConfigUpdate {
+        // Disabling still removes the entry; enabling only re-adds eligible connectors
         routable_connector: &Some(
             euclid::enums::RoutableConnectors::from_str(&mca.connector_name).map_err(|_| {
                 errors::ApiErrorResponse::InvalidDataValue {
                     field_name: "connector_name".into(),
                 }
             })?,
-        ),
+        )
+        .filter(|_| {
+            req.disabled.unwrap_or(false)
+                || mca.connector_type
+                    == routing::helpers::get_fallback_eligible_connector_type(
+                        mca.connector_type.into(),
+                    )
+        }),
         merchant_connector_id: &mca.get_id(),
         state: &state,
         merchant_id: &merchant_id,

@@ -147,6 +147,63 @@ pub async fn update_merchant_default_config(
     Ok(())
 }
 
+/// Connector type that payment eligibility allows for each transaction type
+pub fn get_fallback_eligible_connector_type(
+    transaction_type: storage::enums::TransactionType,
+) -> storage::enums::ConnectorType {
+    match transaction_type {
+        storage::enums::TransactionType::Payment => storage::enums::ConnectorType::PaymentProcessor,
+        #[cfg(feature = "payouts")]
+        storage::enums::TransactionType::Payout => storage::enums::ConnectorType::PayoutProcessor,
+        storage::enums::TransactionType::ThreeDsAuthentication => {
+            storage::enums::ConnectorType::AuthenticationProcessor
+        }
+    }
+}
+
+/// Drops entries whose MCA is known but not of the eligible type; unknown entries are kept
+pub fn filter_fallback_connectors_by_connector_type(
+    connectors: Vec<routing_types::RoutableConnectorChoice>,
+    accounts: &domain::MerchantConnectorAccountsWithoutEncrypted,
+    transaction_type: storage::enums::TransactionType,
+) -> Vec<routing_types::RoutableConnectorChoice> {
+    let known_ids = accounts.get_ids();
+    let eligible_ids = accounts
+        .clone()
+        .filter_by_connector_type(get_fallback_eligible_connector_type(transaction_type))
+        .get_ids();
+    connectors
+        .into_iter()
+        .filter(|choice| {
+            choice
+                .merchant_connector_id
+                .as_ref()
+                .is_none_or(|id| !known_ids.contains(id) || eligible_ids.contains(id))
+        })
+        .collect()
+}
+
+/// Loads the merchant's connector accounts (including disabled) and filters the fallback list with them
+pub async fn get_fallback_connectors_eligible_for_transaction(
+    state: &SessionState,
+    merchant_id: &id_type::MerchantId,
+    connectors: Vec<routing_types::RoutableConnectorChoice>,
+    transaction_type: storage::enums::TransactionType,
+) -> RouterResult<Vec<routing_types::RoutableConnectorChoice>> {
+    state
+        .accounts_store
+        .find_merchant_connector_account_without_encrypted_by_merchant_id_and_disabled_list(
+            merchant_id,
+            true,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to load connector accounts for fallback filtering")
+        .map(|accounts| {
+            filter_fallback_connectors_by_connector_type(connectors, &accounts, transaction_type)
+        })
+}
+
 pub async fn update_merchant_routing_dictionary(
     db: &dyn StorageInterface,
     merchant_id: &str,
@@ -877,6 +934,7 @@ pub async fn update_gateway_score_helper_with_open_router(
         &payment_attempt.merchant_id,
         &payment_attempt.payment_id,
         payment_attempt.status,
+        None,
     )
     .await
     .change_context(errors::ApiErrorResponse::InternalServerError)
