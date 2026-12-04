@@ -215,6 +215,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
                     original_payment_authorized_amount: None,
                     original_payment_authorized_currency: None,
                     mandate_metadata: None,
+                    network_transaction_id: None,
+                    network_transaction_link_id: None,
                 }
             });
 

@@ -801,13 +801,29 @@ async fn build_webhook_resource_data(
 ) -> RouterResult<Option<WebhookResourceData>> {
     match reference {
         Some(reference @ ObjectReferenceId::PaymentId(_)) => {
-            let payment_attempt = get_payment_attempt_from_object_reference_id(
+            match get_payment_attempt_from_object_reference_id(
                 state,
                 reference.clone(),
                 platform.get_processor(),
             )
-            .await?;
-            Ok(Some(WebhookResourceData::Payment { payment_attempt }))
+            .await
+            {
+                Ok(payment_attempt) => Ok(Some(WebhookResourceData::Payment { payment_attempt })),
+                // A payment the router has no record of is not this pre-fetch's to reject: the
+                // webhook has not been source-verified yet, and the business logic decides what a
+                // verified webhook for an unknown payment gets (see
+                // `webhooks.acknowledge_unrecognised_payment_webhooks`). The flow looks the
+                // attempt up again and fails with the same error when it is not acknowledged.
+                Err(error)
+                    if error
+                        .downcast_ref::<errors::StorageError>()
+                        .is_some_and(errors::StorageError::is_db_not_found) =>
+                {
+                    logger::info!("No payment attempt found to pre-fetch for the incoming webhook");
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            }
         }
         _ => Ok(None),
     }

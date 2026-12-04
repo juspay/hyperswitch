@@ -793,6 +793,20 @@ async fn process_webhook_business_logic(
         }
     };
 
+    let result_response = if is_relay_webhook {
+        result_response
+    } else {
+        acknowledge_unrecognised_webhook(
+            state,
+            platform,
+            connector_name,
+            event_type,
+            source_verified,
+            result_response,
+        )
+        .await
+    };
+
     match result_response {
         Ok(response) => Ok(response),
         Err(error) => {
@@ -808,6 +822,128 @@ async fn process_webhook_business_logic(
                 Err(e) => Err(e),
             }
         }
+    }
+}
+
+/// Turns the failure of a payment or refund webhook for a resource the router has no record of
+/// into an acknowledgement, when `webhooks.acknowledge_unrecognised_payment_webhooks` or
+/// `webhooks.acknowledge_unrecognised_refund_webhooks` is enabled for the merchant and connector.
+///
+/// A connector account the router shares with another integration is notified of that
+/// integration's payments and refunds too. The router can never resolve those, and a connector
+/// that is answered with 404 keeps redelivering them. The acknowledgement is still logged as an
+/// error and counted in `WEBHOOK_UNRECOGNISED_PAYMENT_ACKNOWLEDGED` or
+/// `WEBHOOK_UNRECOGNISED_REFUND_ACKNOWLEDGED`, so it stays visible and can be alerted on.
+///
+/// Only a source-verified webhook whose lookup genuinely found nothing is acknowledged: a storage
+/// failure keeps its error so that the connector retries.
+async fn acknowledge_unrecognised_webhook(
+    state: &SessionState,
+    platform: &domain::Platform,
+    connector_name: &str,
+    event_type: webhooks::IncomingWebhookEvent,
+    source_verified: bool,
+    result: CustomResult<WebhookResponseTracker, errors::ApiErrorResponse>,
+) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
+    let (error, resource) = match result {
+        Err(error) => match unrecognised_resource(event_type, source_verified, &error) {
+            Some(resource) => (error, resource),
+            None => return Err(error),
+        },
+        other => return other,
+    };
+    let Ok(connector) = Connector::from_str(connector_name) else {
+        return Err(error);
+    };
+    let processor = platform.get_processor();
+    let dimensions = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(processor.get_processor_merchant_id())
+        .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
+        .with_connector(connector);
+    let storage = state.store.as_ref();
+    let superposition = state.superposition_service.as_ref();
+    let targeting_key = Some(processor.get_account().get_id());
+    let acknowledge = match resource {
+        UnrecognisedResource::Payment => {
+            dimensions
+                .get_acknowledge_unrecognised_payment_webhooks(
+                    storage,
+                    superposition,
+                    targeting_key,
+                )
+                .await
+        }
+        UnrecognisedResource::Refund => {
+            dimensions
+                .get_acknowledge_unrecognised_refund_webhooks(storage, superposition, targeting_key)
+                .await
+        }
+    };
+    if !acknowledge {
+        return Err(error);
+    }
+
+    let attributes = router_env::metric_attributes!(
+        ("connector", connector_name.to_string()),
+        (
+            "merchant_id",
+            processor
+                .get_account()
+                .get_id()
+                .get_string_repr()
+                .to_string()
+        )
+    );
+    match resource {
+        UnrecognisedResource::Payment => {
+            logger::error!(
+                ?error,
+                connector = connector_name,
+                "Acknowledging a payment webhook for a payment the router has no record of"
+            );
+            metrics::WEBHOOK_UNRECOGNISED_PAYMENT_ACKNOWLEDGED.add(1, attributes);
+        }
+        UnrecognisedResource::Refund => {
+            logger::error!(
+                ?error,
+                connector = connector_name,
+                "Acknowledging a refund webhook for a refund the router has no record of"
+            );
+            metrics::WEBHOOK_UNRECOGNISED_REFUND_ACKNOWLEDGED.add(1, attributes);
+        }
+    }
+    Ok(WebhookResponseTracker::NoEffect)
+}
+
+/// The kind of resource a webhook could not find.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UnrecognisedResource {
+    Payment,
+    Refund,
+}
+
+/// The resource a verified payment or refund webhook failed to find, when `error` says it does
+/// not exist, as opposed to the lookup itself failing.
+fn unrecognised_resource(
+    event_type: webhooks::IncomingWebhookEvent,
+    source_verified: bool,
+    error: &error_stack::Report<errors::ApiErrorResponse>,
+) -> Option<UnrecognisedResource> {
+    let not_found = source_verified
+        && matches!(
+            error.current_context(),
+            errors::ApiErrorResponse::WebhookResourceNotFound
+        )
+        && error
+            .downcast_ref::<errors::StorageError>()
+            .is_some_and(errors::StorageError::is_db_not_found);
+    if !not_found {
+        return None;
+    }
+    match api::WebhookFlow::from(event_type) {
+        api::WebhookFlow::Payment => Some(UnrecognisedResource::Payment),
+        api::WebhookFlow::Refund => Some(UnrecognisedResource::Refund),
+        _ => None,
     }
 }
 
@@ -4190,4 +4326,103 @@ pub async fn process_uas_incoming_webhook<'a>(
         merchant_connector_account: Box::new(mca),
         ack_response,
     })
+}
+
+#[cfg(test)]
+mod unrecognised_resource_tests {
+    use super::*;
+
+    fn lookup_failure(
+        storage_error: errors::StorageError,
+    ) -> error_stack::Report<errors::ApiErrorResponse> {
+        report!(storage_error).change_context(errors::ApiErrorResponse::WebhookResourceNotFound)
+    }
+
+    fn missing(resource: &str) -> error_stack::Report<errors::ApiErrorResponse> {
+        lookup_failure(errors::StorageError::ValueNotFound(resource.to_string()))
+    }
+
+    #[test]
+    fn a_verified_refund_webhook_with_no_refund_is_unrecognised() {
+        assert_eq!(
+            unrecognised_resource(
+                webhooks::IncomingWebhookEvent::RefundSuccess,
+                true,
+                &missing("refund")
+            ),
+            Some(UnrecognisedResource::Refund)
+        );
+    }
+
+    /// Successful, failed and pending payment notifications all reach the payment flow, which
+    /// fails the same way for a payment made outside the router.
+    #[test]
+    fn a_verified_payment_webhook_with_no_payment_is_unrecognised() {
+        for event_type in [
+            webhooks::IncomingWebhookEvent::PaymentIntentSuccess,
+            webhooks::IncomingWebhookEvent::PaymentIntentFailure,
+            webhooks::IncomingWebhookEvent::PaymentIntentProcessing,
+        ] {
+            assert_eq!(
+                unrecognised_resource(event_type, true, &missing("payment_attempt")),
+                Some(UnrecognisedResource::Payment),
+                "{event_type:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unverified_webhook_is_never_unrecognised() {
+        for event_type in [
+            webhooks::IncomingWebhookEvent::RefundSuccess,
+            webhooks::IncomingWebhookEvent::PaymentIntentSuccess,
+        ] {
+            assert_eq!(
+                unrecognised_resource(event_type, false, &missing("payment_attempt")),
+                None,
+                "{event_type:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_webhook_of_another_flow_is_never_unrecognised() {
+        assert_eq!(
+            unrecognised_resource(
+                webhooks::IncomingWebhookEvent::DisputeOpened,
+                true,
+                &missing("payment_attempt")
+            ),
+            None
+        );
+    }
+
+    /// The lookups map every storage error to `WebhookResourceNotFound`, so a storage outage must
+    /// not be mistaken for a payment or refund that does not exist.
+    #[test]
+    fn a_failed_lookup_is_not_unrecognised() {
+        for event_type in [
+            webhooks::IncomingWebhookEvent::RefundSuccess,
+            webhooks::IncomingWebhookEvent::PaymentIntentSuccess,
+        ] {
+            assert_eq!(
+                unrecognised_resource(
+                    event_type,
+                    true,
+                    &lookup_failure(errors::StorageError::KVError)
+                ),
+                None,
+                "{event_type:?}"
+            );
+            assert_eq!(
+                unrecognised_resource(
+                    event_type,
+                    true,
+                    &report!(errors::ApiErrorResponse::WebhookResourceNotFound)
+                ),
+                None,
+                "{event_type:?}"
+            );
+        }
+    }
 }

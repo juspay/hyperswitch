@@ -597,6 +597,14 @@ pub mod superposition {
     /// Whether incoming webhook mTLS verification is enabled, defaults to `false`.
     pub const INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED: &str =
         "incoming_webhooks.mtls_verification_enabled";
+    /// Whether a refund webhook for a refund the router has no record of is acknowledged instead
+    /// of answered with 404, per merchant and connector. Defaults to `false`.
+    pub const ACKNOWLEDGE_UNRECOGNISED_REFUND_WEBHOOKS: &str =
+        "webhooks.acknowledge_unrecognised_refund_webhooks";
+    /// Whether a payment webhook for a payment the router has no record of is acknowledged
+    /// instead of answered with 404, per merchant and connector. Defaults to `false`.
+    pub const ACKNOWLEDGE_UNRECOGNISED_PAYMENT_WEBHOOKS: &str =
+        "webhooks.acknowledge_unrecognised_payment_webhooks";
     /// Whether unverified webhook rate limiting is enabled, defaults to `false`
     pub const UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED: &str =
         "webhooks.unverified_webhook_rate_limit_enabled";
