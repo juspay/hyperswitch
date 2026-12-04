@@ -118,7 +118,7 @@ impl EmailNotifier for EmailServiceNotifier {
                 EmailContents {
                     subject: notification.subject.peek().clone(),
                     body: IntermediateString::new(notification.body.peek().clone()),
-                    recipient: self.recipient.clone(),
+                    recipients: self.recipient.clone().into(),
                 },
                 self.proxy_url.as_ref(),
             )

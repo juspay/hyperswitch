@@ -7,8 +7,7 @@
 //! `retry_after_seconds`, because the notifier reached the provider and did its job; a header that
 //! belongs on a `429` has nowhere to sit in that design.
 
-use actix_web::http::header;
-use reqwest::StatusCode;
+use actix_web::http::{header, StatusCode};
 
 use super::types::ApiErrorResponse;
 

@@ -216,6 +216,26 @@
         "summary": "Connector Account - Create",
         "description": "Creates a new Connector Account for the merchant account. The connector could be a payment processor/facilitator/acquirer or a provider of specialized services like Fraud/Accounting etc.",
         "operationId": "Create a Merchant Connector",
+        "parameters": [
+          {
+            "name": "X-Merchant-Id",
+            "in": "header",
+            "description": "Merchant ID of the connector account.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Authenticated business profile. Must match profile_id in the request body.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -232,7 +252,8 @@
                     },
                     "connector_label": "EU_adyen",
                     "connector_name": "adyen",
-                    "connector_type": "payment_processor"
+                    "connector_type": "payment_processor",
+                    "profile_id": "{{profile_id}}"
                   }
                 },
                 "Create a merchant connector account under a specific profile": {
@@ -255,7 +276,8 @@
                       "key1": "{{adyen_merchant_account}}"
                     },
                     "connector_name": "adyen",
-                    "connector_type": "payment_processor"
+                    "connector_type": "payment_processor",
+                    "profile_id": "{{profile_id}}"
                   }
                 }
               }
@@ -275,12 +297,15 @@
             }
           },
           "400": {
-            "description": "Missing Mandatory fields"
+            "description": "Missing mandatory fields or profile_id does not match X-Profile-Id"
           }
         },
         "security": [
           {
             "admin_api_key": []
+          },
+          {
+            "jwt_key": []
           }
         ]
       }
@@ -885,6 +910,15 @@
             "example": {
               "X-Merchant-Id": "abc_iG5VNjsN9xuCg7Xx0uWh"
             }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Authenticated business profile. Must match the profile ID in the path.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -901,6 +935,9 @@
               }
             }
           },
+          "400": {
+            "description": "Path profile ID does not match X-Profile-Id"
+          },
           "401": {
             "description": "Unauthorized request"
           },
@@ -911,6 +948,9 @@
         "security": [
           {
             "admin_api_key": []
+          },
+          {
+            "jwt_key": []
           }
         ]
       }
@@ -2642,14 +2682,14 @@
           "Payments"
         ],
         "summary": "Payments - List",
-        "description": "To list the *payments*",
+        "description": "List payments and their total count within the authenticated X-Profile-Id.\nAn optional profile_id query filter must match X-Profile-Id.",
         "operationId": "List all Payments",
         "parameters": [
           {
             "name": "payment_id",
-            "in": "path",
+            "in": "query",
             "description": "The identifier for payment",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "nullable": true
@@ -2658,20 +2698,20 @@
           },
           {
             "name": "profile_id",
-            "in": "path",
-            "description": "The identifier for business profile",
-            "required": true,
+            "in": "query",
+            "description": "Optional business-profile filter. Must match the authenticated X-Profile-Id header.",
+            "required": false,
             "schema": {
               "type": "string",
               "nullable": true
             },
-            "example": "pay_fafa124123"
+            "example": "pro_abcdefgh12345678"
           },
           {
             "name": "customer_id",
-            "in": "path",
+            "in": "query",
             "description": "The identifier for customer",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "nullable": true,
@@ -2682,9 +2722,9 @@
           },
           {
             "name": "starting_after",
-            "in": "path",
+            "in": "query",
             "description": "A cursor for use in pagination, fetch the next list after some object",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "nullable": true
@@ -2693,9 +2733,9 @@
           },
           {
             "name": "ending_before",
-            "in": "path",
+            "in": "query",
             "description": "A cursor for use in pagination, fetch the previous list before some object",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "nullable": true
@@ -2704,27 +2744,27 @@
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "limit on the number of objects to return",
-            "required": true,
+            "required": false,
             "schema": {
               "$ref": "#/components/schemas/common_utils.types.list.PageSize"
             }
           },
           {
             "name": "offset",
-            "in": "path",
+            "in": "query",
             "description": "The starting point within a list of objects",
-            "required": true,
+            "required": false,
             "schema": {
               "$ref": "#/components/schemas/common_utils.types.list.PageOffset"
             }
           },
           {
             "name": "created",
-            "in": "path",
+            "in": "query",
             "description": "The time at which payment is created",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "date-time",
@@ -2734,9 +2774,9 @@
           },
           {
             "name": "created.lt",
-            "in": "path",
+            "in": "query",
             "description": "Time less than the payment created time",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "date-time",
@@ -2746,9 +2786,9 @@
           },
           {
             "name": "created.gt",
-            "in": "path",
+            "in": "query",
             "description": "Time greater than the payment created time",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "date-time",
@@ -2758,9 +2798,9 @@
           },
           {
             "name": "created.lte",
-            "in": "path",
+            "in": "query",
             "description": "Time less than or equals to the payment created time",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "date-time",
@@ -2770,9 +2810,9 @@
           },
           {
             "name": "created.gte",
-            "in": "path",
+            "in": "query",
             "description": "Time greater than or equals to the payment created time",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "date-time",
@@ -2782,9 +2822,9 @@
           },
           {
             "name": "start_amount",
-            "in": "path",
+            "in": "query",
             "description": "The start amount to filter list of transactions which are greater than or equal to the start amount",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -2793,9 +2833,9 @@
           },
           {
             "name": "end_amount",
-            "in": "path",
+            "in": "query",
             "description": "The end amount to filter list of transactions which are less than or equal to the end amount",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -2804,9 +2844,9 @@
           },
           {
             "name": "connector",
-            "in": "path",
+            "in": "query",
             "description": "The connector to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2817,9 +2857,9 @@
           },
           {
             "name": "currency",
-            "in": "path",
+            "in": "query",
             "description": "The currency to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2830,9 +2870,9 @@
           },
           {
             "name": "status",
-            "in": "path",
+            "in": "query",
             "description": "The payment status to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2843,9 +2883,9 @@
           },
           {
             "name": "payment_method_type",
-            "in": "path",
+            "in": "query",
             "description": "The payment method type to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2856,9 +2896,9 @@
           },
           {
             "name": "payment_method_subtype",
-            "in": "path",
+            "in": "query",
             "description": "The payment method subtype to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2869,9 +2909,9 @@
           },
           {
             "name": "authentication_type",
-            "in": "path",
+            "in": "query",
             "description": "The authentication type to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2882,9 +2922,9 @@
           },
           {
             "name": "merchant_connector_id",
-            "in": "path",
+            "in": "query",
             "description": "The merchant connector id to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2895,27 +2935,27 @@
           },
           {
             "name": "order_on",
-            "in": "path",
+            "in": "query",
             "description": "The field on which the payments list should be sorted",
-            "required": true,
+            "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortOn"
             }
           },
           {
             "name": "order_by",
-            "in": "path",
+            "in": "query",
             "description": "The order in which payments list should be sorted",
-            "required": true,
+            "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortBy"
             }
           },
           {
             "name": "card_network",
-            "in": "path",
+            "in": "query",
             "description": "The card networks to filter payments list",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "array",
               "items": {
@@ -2926,12 +2966,21 @@
           },
           {
             "name": "merchant_order_reference_id",
-            "in": "path",
+            "in": "query",
             "description": "The identifier for merchant order reference id",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "nullable": true
+            }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Authenticated business profile used to scope payment rows and total_count.",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2945,6 +2994,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Query profile_id does not match X-Profile-Id"
           },
           "404": {
             "description": "No payments found"
@@ -4866,14 +4918,26 @@
         ]
       }
     },
-    "/v2/payments/recovery": {
+    "/v2/recovery": {
       "post": {
         "tags": [
           "Revenue Recovery"
         ],
         "summary": "Revenue Recovery - Create",
-        "description": "Record a payment attempt made outside of Hyperswitch against a billing connector invoice,\nand take the requested recovery action on it, such as scheduling a retry for a failed payment\nor cancelling the invoice.",
+        "description": "Record a transaction made outside of Hyperswitch against an invoice.",
         "operationId": "Create a Revenue Recovery Payment",
+        "parameters": [
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Unique identifier of the business profile under which the invoice is processed. Any billing and payment merchant connector accounts in the request must belong to this profile.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pro_abcdefghijklmnop"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4881,24 +4945,97 @@
                 "$ref": "#/components/schemas/RecoveryPaymentsCreate"
               },
               "examples": {
-                "Record a failed payment attempt and schedule a retry": {
+                "Fully Managed Recovery": {
                   "value": {
-                    "action": "schedule_failed_payment",
                     "amount_details": {
                       "currency": "USD",
                       "order_amount": 6540
                     },
+                    "billing": {
+                      "address": {
+                        "city": "San Francisco",
+                        "country": "US",
+                        "first_name": "John",
+                        "last_name": "Doe",
+                        "line1": "1467 Harrison Street",
+                        "state": "California",
+                        "zip": "94122"
+                      },
+                      "email": "john@example.com"
+                    },
                     "billing_merchant_connector_id": "mca_billing_1234567890",
+                    "billing_started_at": "2022-09-10T10:11:12Z",
                     "connector_customer_id": "cust_12345",
                     "connector_transaction_id": "993672945374576J",
                     "error": {
                       "code": "card_declined",
-                      "message": "The card was declined."
+                      "message": "The card was declined.",
+                      "network_advice_code": "01",
+                      "network_decline_code": "51",
+                      "network_error_message": "Retry after some time",
+                      "reason": "Insufficient funds"
                     },
                     "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh",
                     "payment_merchant_connector_id": "mca_payment_1234567890",
                     "payment_method_data": {
                       "payment_method_metadata": {
+                        "card_exp_month": "01",
+                        "card_exp_year": "2026",
+                        "card_extended_bin": "42424242",
+                        "card_isin": "424242",
+                        "card_network": "Visa",
+                        "card_type": "credit",
+                        "last4": "4242"
+                      },
+                      "primary_processor_payment_method_token": "token_1234"
+                    },
+                    "payment_method_sub_type": "credit",
+                    "payment_method_type": "card",
+                    "transaction_created_at": "2022-09-10T10:11:12Z",
+                    "transaction_status": "failure"
+                  }
+                },
+                "Schedule Only Recovery": {
+                  "value": {
+                    "amount_details": {
+                      "currency": "USD",
+                      "order_amount": 6540
+                    },
+                    "billing": {
+                      "address": {
+                        "city": "San Francisco",
+                        "country": "US",
+                        "first_name": "John",
+                        "last_name": "Doe",
+                        "line1": "1467 Harrison Street",
+                        "state": "California",
+                        "zip": "94122"
+                      },
+                      "email": "john@example.com",
+                      "phone": {
+                        "country_code": "+1",
+                        "number": "9123456789"
+                      }
+                    },
+                    "billing_started_at": "2022-09-10T10:11:12Z",
+                    "connector": "stripe",
+                    "connector_customer_id": "cust_12345",
+                    "connector_transaction_id": "993672945374576J",
+                    "error": {
+                      "code": "card_declined",
+                      "message": "The card was declined.",
+                      "network_advice_code": "01",
+                      "network_decline_code": "51",
+                      "network_error_message": "Retry after some time",
+                      "reason": "Insufficient funds"
+                    },
+                    "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh",
+                    "payment_method_data": {
+                      "payment_method_metadata": {
+                        "card_exp_month": "01",
+                        "card_exp_year": "2026",
+                        "card_extended_bin": "42424242",
+                        "card_isin": "424242",
                         "card_network": "Visa",
                         "card_type": "credit",
                         "last4": "4242"
@@ -4918,17 +5055,34 @@
         },
         "responses": {
           "200": {
-            "description": "Revenue Recovery Payment Recorded Successfully",
+            "description": "The transaction is recorded (Fully Managed Recovery), or accepted to be recorded right after the answer (Schedule Only Recovery)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecoveryPaymentsResponse"
+                  "$ref": "#/components/schemas/RecoveryPaymentsCreateResponse"
+                },
+                "examples": {
+                  "Fully Managed Recovery": {
+                    "summary": "Fully Managed Recovery",
+                    "value": {
+                      "id": "12_pay_01a3868d94a471219b5c4bc71638e2zc",
+                      "intent_status": "failed",
+                      "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh"
+                    }
+                  },
+                  "Schedule Only Recovery": {
+                    "summary": "Schedule Only Recovery",
+                    "value": {
+                      "connector_transaction_id": "993672945374576J",
+                      "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh"
+                    }
+                  }
                 }
               }
             }
           },
           "400": {
-            "description": "Missing mandatory fields",
+            "description": "Missing or invalid mandatory fields, or, under Fully Managed Recovery, the invoice takes no more transactions",
             "content": {
               "application/json": {
                 "schema": {
@@ -4939,6 +5093,75 @@
           },
           "404": {
             "description": "Resource missing"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v2/recovery/{merchant_reference_id}/cancel": {
+      "post": {
+        "tags": [
+          "Revenue Recovery"
+        ],
+        "summary": "Revenue Recovery - Cancel",
+        "description": "Cancel the revenue recovery workflow of an invoice that is still in recovery: its scheduled\nretries are stopped and no further recovery attempts are made. A `failed` payment moves to\n`cancelled`, and a partially captured payment moves to `cancelled_post_capture`. The request\nis refused with `400` when the payment is in any other state, when a retry is in progress,\nor when recovery already reached a terminal status. The invoice is looked up by its merchant\nreference id within the business profile given in the `X-Profile-Id` header.",
+        "operationId": "Cancel a Revenue Recovery Workflow",
+        "parameters": [
+          {
+            "name": "merchant_reference_id",
+            "in": "path",
+            "description": "Merchant reference id of the invoice whose revenue recovery workflow should be cancelled",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Unique identifier of the business profile under which the invoice is processed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pro_abcdefghijklmnop"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revenue Recovery workflow cancelled successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryPaymentsResponse"
+                },
+                "example": {
+                  "id": "12_pay_01a3868d94a471219b5c4bc71638e2zc",
+                  "intent_status": "cancelled",
+                  "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The invoice cannot be cancelled: its payment is not failed or partially captured, a retry is in progress, or recovery already reached a terminal status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Invoice not found"
           },
           "500": {
             "description": "Internal server error"
@@ -5170,9 +5393,6 @@
         },
         "security": [
           {
-            "ephemeral_key": []
-          },
-          {
             "api_key": []
           }
         ]
@@ -5226,9 +5446,6 @@
           }
         },
         "security": [
-          {
-            "ephemeral_key": []
-          },
           {
             "api_key": []
           }
@@ -5676,6 +5893,20 @@
           "auth_code": {
             "type": "string",
             "description": "Unique authorisation code generated for the payment.",
+            "nullable": true
+          }
+        }
+      },
+      "AdditionalDetails": {
+        "type": "object",
+        "description": "Additional details of a dispute, stored as jsonb",
+        "properties": {
+          "network_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisputeNetworkDetails"
+              }
+            ],
             "nullable": true
           }
         }
@@ -6493,6 +6724,21 @@
           }
         }
       },
+      "ApplePayDecryptedInfo": {
+        "type": "object",
+        "required": [
+          "decrypted_data",
+          "wallet_info"
+        ],
+        "properties": {
+          "decrypted_data": {
+            "$ref": "#/components/schemas/ApplePayPredecryptData"
+          },
+          "wallet_info": {
+            "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+          }
+        }
+      },
       "ApplePayPaymentData": {
         "oneOf": [
           {
@@ -6602,6 +6848,11 @@
           },
           "payment_data": {
             "$ref": "#/components/schemas/ApplePayCryptogramData"
+          },
+          "device_manufacturer_identifier": {
+            "type": "string",
+            "description": "Identifier of the device that generated the token.",
+            "nullable": true
           }
         }
       },
@@ -6905,6 +7156,10 @@
                 "$ref": "#/components/schemas/CountryAlpha2"
               }
             ],
+            "nullable": true
+          },
+          "payment_checks": {
+            "description": "Additional payment checks done by the processor.",
             "nullable": true
           }
         }
@@ -7390,6 +7645,9 @@
           },
           {
             "$ref": "#/components/schemas/PayshapProxyBankTransfer"
+          },
+          {
+            "$ref": "#/components/schemas/TedBankTransfer"
           }
         ],
         "description": "Deprecated - Use `BankTransfer` instead"
@@ -7409,16 +7667,19 @@
             "$ref": "#/components/schemas/SepaBankTransferAdditionalData"
           },
           {
+            "$ref": "#/components/schemas/PayshapBankTransferAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/PayshapProxyBankTransferAdditionalData"
+          },
+          {
             "$ref": "#/components/schemas/PixBankTransferAdditionalData"
           },
           {
             "$ref": "#/components/schemas/OpenBankingAdditionalData"
           },
           {
-            "$ref": "#/components/schemas/PayshapBankTransferAdditionalData"
-          },
-          {
-            "$ref": "#/components/schemas/PayshapProxyBankTransferAdditionalData"
+            "$ref": "#/components/schemas/TedBankTransferAdditionalData"
           }
         ],
         "description": "Masked payout method details for bank payout method"
@@ -8563,7 +8824,97 @@
           "sns",
           "seb",
           "swedbank",
-          "mock_uk_payments"
+          "mock_uk_payments",
+          "abanca",
+          "alm_brand",
+          "alpha_fx",
+          "arbejdernes_landsbank",
+          "arbuthnot_latham",
+          "banco_popular",
+          "bank_pocztowy",
+          "bankia",
+          "bn_bank",
+          "cater_allen",
+          "chelsea_building_society",
+          "citadele",
+          "coop_pank",
+          "cooperative_bank",
+          "cumberland",
+          "dab_bank",
+          "djurslands_bank",
+          "dnb",
+          "etne_sparebank",
+          "fana_sparebank",
+          "fidor_bank",
+          "flekkefjord_sparebank",
+          "forex_bank",
+          "haugesund_sparebank",
+          "hoare_and_co",
+          "ica_banken",
+          "jyske_bank",
+          "kleinwort_hambros",
+          "klp_banken",
+          "kreditbanken",
+          "landkreditt_bank",
+          "lansforsakringar",
+          "lhv_pank",
+          "lillesands_sparebank",
+          "luminor",
+          "luster_sparebank",
+          "metro_bank",
+          "nordfyns_bank",
+          "nordjyske_bank",
+          "norisbank",
+          "nykredit_bank",
+          "obos_banken",
+          "orange_finanse",
+          "pareto_bank",
+          "pko_bank_polski",
+          "ringkjobing_landbobank",
+          "sbanken",
+          "siauliu_bankas",
+          "silicon_valley_bank",
+          "skandiabanken",
+          "skjern_bank",
+          "skudenes_og_aakra_sparebank",
+          "sogne_og_greipstad_sparebank",
+          "spar_nord_bank",
+          "sparbanken_syd",
+          "sparda_bank",
+          "spare_bank1",
+          "sparebanken_more",
+          "sparebanken_ost",
+          "sparebanken_sogn_og_fjordane",
+          "sparebanken_sor",
+          "sparebanken_vest",
+          "sparekassen_danmark",
+          "sparekassen_sjaelland_fyn",
+          "spareskillingsbanken",
+          "sydbank",
+          "vanquis_bank",
+          "vestjysk_bank",
+          "voss_sparebank",
+          "yorkshire_building_society",
+          "spare_bank1_gudbrandsdal",
+          "spare_bank1_hallingdal_valdres",
+          "spare_bank1_lom_og_skjak",
+          "spare_bank1_modum",
+          "spare_bank1_nordmore",
+          "spare_bank1_ringerike_hadeland",
+          "spare_bank1_smn",
+          "spare_bank1_sr_bank",
+          "spare_bank1_sore_sunnmore",
+          "spare_bank1_sorost_norge_bv",
+          "spare_bank1_sorost_norge_telemark",
+          "spare_bank1_ostfold_akershus",
+          "spare_bank1_ostlandet",
+          "citi_handlowy",
+          "deutsche_bank_polska",
+          "ing_bank_slaski",
+          "ing_diba",
+          "nordea_direct",
+          "santander_uk",
+          "swedbank_sparbankerna"
         ]
       },
       "BankRedirect": {
@@ -9378,6 +9729,27 @@
                     "type": "string",
                     "enum": [
                       "payshap_proxy"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TedBankTransfer"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "payout_method_type"
+                ],
+                "properties": {
+                  "payout_method_type": {
+                    "type": "string",
+                    "enum": [
+                      "ted"
                     ]
                   }
                 }
@@ -10463,6 +10835,7 @@
         "required": [
           "fingerprint_id",
           "data_kind",
+          "transaction_type",
           "created_at"
         ],
         "properties": {
@@ -10471,6 +10844,9 @@
           },
           "data_kind": {
             "$ref": "#/components/schemas/BlocklistDataKind"
+          },
+          "transaction_type": {
+            "$ref": "#/components/schemas/BlocklistTransactionType"
           },
           "created_at": {
             "type": "string",
@@ -10482,6 +10858,14 @@
             "nullable": true
           }
         }
+      },
+      "BlocklistTransactionType": {
+        "type": "string",
+        "description": "The transaction namespace of a blocklist entry, stored as text.",
+        "enum": [
+          "payment",
+          "payout"
+        ]
       },
       "BoletoAdditionalDetails": {
         "type": "object",
@@ -10932,6 +11316,21 @@
           "percentage",
           "flat_amount"
         ]
+      },
+      "CaptureFeatureMetadata": {
+        "type": "object",
+        "description": "Feature metadata for a capture operation.",
+        "properties": {
+          "multi_currency_processing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MultiCurrencyProcessingAmountData"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
       },
       "CaptureMethod": {
         "type": "string",
@@ -11443,7 +11842,12 @@
           "Nyce",
           "Prop",
           "PrivateLabel",
-          "Dinacard"
+          "Dinacard",
+          "AirPlus",
+          "Aurore",
+          "EftposAustralia",
+          "GeCapital",
+          "Uatp"
         ]
       },
       "CardNetworkTokenizeRequest": {
@@ -12352,6 +12756,7 @@
           "bamboraapac",
           "bankofamerica",
           "barclaycard",
+          "betterpayment",
           "billwerk",
           "bitpay",
           "bluesnap",
@@ -12375,14 +12780,18 @@
           "ctp_visa",
           "cybersource",
           "cybersourcedecisionmanager",
+          "d24",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
           "dlocal",
           "dwolla",
           "ebanx",
+          "ecommpay",
           "envoy",
           "elavon",
+          "etisalat",
+          "elavon_pg",
           "facilitapay",
           "finix",
           "fiserv",
@@ -12395,6 +12804,8 @@
           "gigadat",
           "givepayments",
           "globalpay",
+          "globalpayments_heartland",
+          "globalpayments_realex",
           "globepay",
           "gocardless",
           "gotyme_sanlam",
@@ -12410,10 +12821,12 @@
           "imerchantsolutions",
           "itaubank",
           "jpmorgan",
+          "jpmorgan_orbital",
           "juspay",
           "juspaythreedsserver",
           "klarna",
           "loonio",
+          "merchante",
           "mifinity",
           "mollie",
           "moneris",
@@ -12429,8 +12842,11 @@
           "nuvei",
           "opennode",
           "paybox",
+          "paydotcom",
+          "payhound",
           "payload",
           "payme",
+          "paynearme",
           "payone",
           "paypal",
           "paysafe",
@@ -12450,6 +12866,7 @@
           "recurly",
           "redsys",
           "revolv3",
+          "saferpay",
           "santander",
           "shift4",
           "silverflow",
@@ -12479,6 +12896,7 @@
           "worldpayxml",
           "worldpaymodular",
           "signifyd",
+          "nsure",
           "plaid",
           "riskified",
           "sanlam_payshield",
@@ -12658,6 +13076,14 @@
             ],
             "nullable": true
           },
+          "paypal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaypalConnectorMetadata"
+              }
+            ],
+            "nullable": true
+          },
           "worldpayxml": {
             "allOf": [
               {
@@ -12666,10 +13092,42 @@
             ],
             "nullable": true
           },
+          "worldpayraft": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorldpayraftConnectorMetadata"
+              }
+            ],
+            "nullable": true
+          },
           "checkout": {
             "allOf": [
               {
                 "$ref": "#/components/schemas/CheckoutData"
+              }
+            ],
+            "nullable": true
+          },
+          "stripe": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StripeConnectorMetadata"
+              }
+            ],
+            "nullable": true
+          },
+          "jpmorgan": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JpmorganConnectorMetadata"
+              }
+            ],
+            "nullable": true
+          },
+          "rapyd": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RapydConnectorMetadata"
               }
             ],
             "nullable": true
@@ -12686,6 +13144,17 @@
             "properties": {
               "santander": {
                 "$ref": "#/components/schemas/SantanderData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "revolv3"
+            ],
+            "properties": {
+              "revolv3": {
+                "$ref": "#/components/schemas/Revolv3Data"
               }
             }
           }
@@ -12944,6 +13413,92 @@
           "day",
           "month"
         ]
+      },
+      "CorporateSenderDetails": {
+        "type": "object",
+        "description": "A company providing the funds.",
+        "required": [
+          "company_name"
+        ],
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "description": "The sender's legal company name.",
+            "example": "Acme Ltd",
+            "maxLength": 255
+          },
+          "address": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AddressDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "The sender's email address.",
+            "example": "treasury@acme.com",
+            "nullable": true
+          },
+          "phone": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhoneDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "reference_id": {
+            "type": "string",
+            "description": "The merchant's stable identifier for the sender.",
+            "nullable": true
+          },
+          "source_of_funds": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SourceOfFunds"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "CorporateSenderDetailsResponse": {
+        "type": "object",
+        "description": "A partially masked view of `CorporateSenderDetails`, safe to return in API responses.",
+        "required": [
+          "company_name"
+        ],
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "description": "The sender's legal company name.",
+            "example": "Acme Ltd"
+          },
+          "address": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AddressDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "phone": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MaskedSenderPhoneDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "The sender's masked email address.",
+            "example": "tr******@acme.com",
+            "nullable": true
+          }
+        }
       },
       "CountryAlpha2": {
         "type": "string",
@@ -13834,7 +14389,7 @@
         "properties": {
           "primary_processor_payment_method_token": {
             "type": "string",
-            "description": "Primary payment method token at payment processor end.",
+            "description": "Primary payment method token at payment processor end, i.e. the connector token or connector mandate id.",
             "example": "token_1234"
           },
           "payment_method_metadata": {
@@ -14089,7 +14644,6 @@
           "payment_method_token",
           "customer_id",
           "payment_method_type",
-          "payment_method_subtype",
           "recurring_enabled",
           "created",
           "requires_cvv",
@@ -14113,7 +14667,12 @@
             "$ref": "#/components/schemas/PaymentMethod"
           },
           "payment_method_subtype": {
-            "$ref": "#/components/schemas/PaymentMethodType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethodType"
+              }
+            ],
+            "nullable": true
           },
           "recurring_enabled": {
             "type": "boolean",
@@ -14268,8 +14827,7 @@
             ],
             "nullable": true
           }
-        },
-        "additionalProperties": false
+        }
       },
       "CustomerResponse": {
         "type": "object",
@@ -14466,8 +15024,7 @@
             ],
             "nullable": true
           }
-        },
-        "additionalProperties": false
+        }
       },
       "DDCData": {
         "type": "object",
@@ -14755,6 +15312,37 @@
           }
         }
       },
+      "DisputeNetworkDetails": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Visa specific dispute details",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "rapid_dispute_resolution": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RapidDisputeResolution"
+                  }
+                ],
+                "nullable": true
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "visa"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Card network specific details of a dispute",
+        "discriminator": {
+          "propertyName": "type"
+        }
+      },
       "DisputeResponse": {
         "type": "object",
         "required": [
@@ -14779,6 +15367,11 @@
           "payment_id": {
             "type": "string",
             "description": "The identifier for payment_intent"
+          },
+          "merchant_order_reference_id": {
+            "type": "string",
+            "description": "Merchant's order reference for the associated payment.",
+            "nullable": true
           },
           "attempt_id": {
             "type": "string",
@@ -14854,6 +15447,14 @@
           "is_already_refunded": {
             "type": "boolean",
             "description": "Shows if the disputed amount(dispute_lost statuses only) + refunded amount is greater than captured amount"
+          },
+          "additional_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdditionalDetails"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -14922,6 +15523,14 @@
             "type": "string",
             "format": "date-time",
             "description": "Time at which dispute is received"
+          },
+          "additional_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdditionalDetails"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -15447,6 +16056,7 @@
           "payout_expired",
           "payout_reversed",
           "payout_not_permitted",
+          "payout_review_required",
           "invoice_paid",
           "surcharge_payment_succeeded",
           "surcharge_refund_succeeded"
@@ -15644,9 +16254,23 @@
           "external_surcharge_amount": {
             "$ref": "#/components/schemas/MinorUnit"
           },
+          "surcharge_percentage": {
+            "type": "number",
+            "format": "double",
+            "description": "Surcharge percentage returned by the connector (e.g. InterPayments), if provided.\nStored as a `Decimal` so the enclosing attempt model can keep deriving `Eq`.",
+            "nullable": true
+          },
           "sale_notified": {
             "type": "boolean",
             "description": "Whether /v1/ch/sale has been successfully called"
+          },
+          "error_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SurchargeErrorDetails"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -15693,6 +16317,43 @@
                 "$ref": "#/components/schemas/NetworkParams"
               }
             ],
+            "nullable": true
+          }
+        }
+      },
+      "ExternalTriggerState": {
+        "type": "object",
+        "description": "The recovery state kept on an invoice whose retries the merchant triggers, since no scheduled\njob holds it between the merchant's reports.",
+        "required": [
+          "consumed_ladder_rungs",
+          "next_retry"
+        ],
+        "properties": {
+          "consumed_ladder_rungs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Positions of the static retry ladder the invoice has used.",
+            "minimum": 0
+          },
+          "retries_after_hard_decline": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Retries made with the card of the invoice since it was first hard declined. Absent while it\nhas not been.",
+            "nullable": true,
+            "minimum": 0
+          },
+          "next_retry": {
+            "$ref": "#/components/schemas/RecoveryNextRetry"
+          },
+          "last_recovery_request_id": {
+            "type": "string",
+            "description": "Id of the recovery request this state was last saved for, so a re-run of that request is\nrecognised.",
+            "nullable": true
+          },
+          "last_transaction_created_at": {
+            "type": "string",
+            "description": "When the transaction this state was last saved for was made. A transaction made before it is\nout of date and only recorded.",
+            "example": "2022-09-10T10:11:12.000Z",
             "nullable": true
           }
         }
@@ -15819,6 +16480,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/FinixAdditionalDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "multi_currency_processing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MultiCurrencyProcessingData"
               }
             ],
             "nullable": true
@@ -16501,7 +17170,7 @@
       },
       "FutureUsage": {
         "type": "string",
-        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\nIf omitted, defaults to `on_session`.",
+        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.",
         "enum": [
           "off_session",
           "on_session"
@@ -16885,6 +17554,21 @@
             "type": "string",
             "description": "Card holder name",
             "example": "John Doe"
+          }
+        }
+      },
+      "GooglePayDecryptedInfo": {
+        "type": "object",
+        "required": [
+          "decrypted_data",
+          "wallet_info"
+        ],
+        "properties": {
+          "decrypted_data": {
+            "$ref": "#/components/schemas/GPayPredecryptData"
+          },
+          "wallet_info": {
+            "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
           }
         }
       },
@@ -17887,6 +18571,108 @@
           }
         }
       },
+      "IndividualSenderDetails": {
+        "type": "object",
+        "description": "An individual providing the funds.",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "The sender's first name. When neither the first nor the last name is provided, the name\nfrom the billing address of the payment method is used instead.",
+            "example": "John",
+            "nullable": true,
+            "maxLength": 255
+          },
+          "last_name": {
+            "type": "string",
+            "description": "The sender's last name. When neither the first nor the last name is provided, the name\nfrom the billing address of the payment method is used instead.",
+            "example": "Doe",
+            "nullable": true,
+            "maxLength": 255
+          },
+          "date_of_birth": {
+            "type": "string",
+            "format": "date",
+            "description": "The sender's date of birth, in the format yyyy-mm-dd.",
+            "example": "1990-01-31",
+            "nullable": true
+          },
+          "address": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AddressDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "The sender's email address.",
+            "example": "john.doe@example.com",
+            "nullable": true
+          },
+          "phone": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhoneDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "reference_id": {
+            "type": "string",
+            "description": "The merchant's stable identifier for the sender",
+            "nullable": true
+          },
+          "source_of_funds": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SourceOfFunds"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "IndividualSenderDetailsResponse": {
+        "type": "object",
+        "description": "A partially masked view of `IndividualSenderDetails`, safe to return in API responses.",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "The sender's first name.",
+            "example": "John",
+            "nullable": true
+          },
+          "last_name": {
+            "type": "string",
+            "description": "The sender's last name.",
+            "example": "Doe",
+            "nullable": true
+          },
+          "address": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AddressDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "phone": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MaskedSenderPhoneDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "The sender's masked email address.",
+            "example": "jo******@example.com",
+            "nullable": true
+          }
+        }
+      },
       "IndomaretVoucherData": {
         "type": "object",
         "properties": {
@@ -18071,6 +18857,17 @@
           }
         }
       },
+      "JpmorganConnectorMetadata": {
+        "type": "object",
+        "description": "JPMorgan-specific metadata supplied with a payment request.",
+        "properties": {
+          "request_sca_exemption": {
+            "type": "boolean",
+            "description": "Request an SCA exemption for a subsequent MIT whose initial CIT completed 3D Secure.",
+            "nullable": true
+          }
+        }
+      },
       "KakaoPayRedirection": {
         "type": "object"
       },
@@ -18149,6 +18946,9 @@
           "data_kind": {
             "$ref": "#/components/schemas/BlocklistDataKind"
           },
+          "transaction_type": {
+            "$ref": "#/components/schemas/BlocklistTransactionType"
+          },
           "limit": {
             "type": "integer",
             "format": "int32",
@@ -18158,10 +18958,6 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
-          },
-          "client_secret": {
-            "type": "string",
-            "nullable": true
           }
         }
       },
@@ -18403,6 +19199,35 @@
           "mandate_id": {
             "type": "string",
             "description": "The identifier for mandate"
+          },
+          "payment_id": {
+            "type": "string",
+            "description": "The original setup payment associated with this mandate, when known.",
+            "nullable": true
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The original authorized amount for the connector mandate, when known.",
+            "nullable": true
+          },
+          "currency": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Currency"
+              }
+            ],
+            "nullable": true
+          },
+          "profile_id": {
+            "type": "string",
+            "description": "The business profile associated with this mandate event, when known.",
+            "nullable": true
+          },
+          "mandate_metadata": {
+            "type": "object",
+            "description": "Connector-specific mandate metadata associated with the original setup payment.",
+            "nullable": true
           },
           "status": {
             "$ref": "#/components/schemas/MandateStatus"
@@ -18821,6 +19646,24 @@
                 "$ref": "#/components/schemas/AddressDetails"
               }
             ],
+            "nullable": true
+          }
+        }
+      },
+      "MaskedSenderPhoneDetails": {
+        "type": "object",
+        "description": "A partially masked view of [`PhoneDetails`], safe to return in API responses.",
+        "properties": {
+          "number": {
+            "type": "string",
+            "description": "The sender's partially masked phone number.",
+            "example": "********89",
+            "nullable": true
+          },
+          "country_code": {
+            "type": "string",
+            "description": "The country code of the sender's phone number.",
+            "example": "+44",
             "nullable": true
           }
         }
@@ -19770,11 +20613,15 @@
         "properties": {
           "merchant_secret": {
             "type": "string",
-            "example": "12345678900987654321"
+            "description": "Webhook verification secret. Must contain at least one non-whitespace character.",
+            "example": "12345678900987654321",
+            "minLength": 1
           },
           "additional_secret": {
             "type": "string",
-            "example": "12345678900987654321"
+            "description": "Optional additional secret. When supplied, must contain a non-whitespace character.",
+            "example": "12345678900987654321",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -19853,6 +20700,12 @@
           "merchant_tax_registration_id": {
             "type": "string",
             "example": "123456789",
+            "nullable": true
+          },
+          "merchant_vat_registration_id": {
+            "type": "string",
+            "description": "The merchant's VAT registration identifier",
+            "example": "GB987654321",
             "nullable": true
           }
         },
@@ -19987,6 +20840,33 @@
           "PATCH"
         ]
       },
+      "Mifinity": {
+        "type": "object",
+        "required": [
+          "destination_account"
+        ],
+        "properties": {
+          "destination_account": {
+            "type": "string",
+            "description": "The recipient's MiFinity wallet identifier. This can be an email address\nor a MiFinity account number.",
+            "example": "john.doe@example.com"
+          }
+        }
+      },
+      "MifinityAdditionalData": {
+        "type": "object",
+        "description": "Masked payout method details for a MiFinity wallet payout.",
+        "required": [
+          "destination_account"
+        ],
+        "properties": {
+          "destination_account": {
+            "type": "string",
+            "description": "Recipient email address or MiFinity account number.",
+            "example": "john.doe@example.com"
+          }
+        }
+      },
       "MifinityData": {
         "type": "object",
         "required": [
@@ -20007,6 +20887,17 @@
         "type": "integer",
         "format": "int64",
         "description": "This Unit struct represents MinorUnit in which core amount works"
+      },
+      "MitCategory": {
+        "type": "string",
+        "description": "Specifies the category of a Merchant Initiated Transaction (MIT). In the case of MIT, `mit_category` tells what kind of MIT is being processed. In the case of CIT, it tells the future intended MIT type.",
+        "enum": [
+          "installment",
+          "unscheduled",
+          "recurring",
+          "subscription",
+          "resubmission"
+        ]
       },
       "MitExemptionRequest": {
         "type": "string",
@@ -20085,6 +20976,74 @@
       },
       "MomoRedirection": {
         "type": "object"
+      },
+      "MultiCurrencyProcessingAmountData": {
+        "type": "object",
+        "description": "Merchant settlement leg for a single capture or refund. No conversion is recomputed.",
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Merchant settlement amount in minor units."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MultiCurrencyProcessingData": {
+        "type": "object",
+        "description": "Datatrans multi-currency processing (multi-currency processing) details supplied by the merchant.\n\n`amount`/`currency` here describe the **merchant settlement leg** — what Planet pays out to\nthe merchant. The payment's own `amount`/`currency` remain the **customer-facing leg**, i.e.\nwhat the shopper saw at checkout and is charged. Hyperswitch never recomputes either leg; the\nmerchant is the source of truth for both.",
+        "required": [
+          "currency",
+          "amount"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The merchant settlement amount, expressed in `currency`. The merchant converts the\ncustomer-facing amount itself and supplies the result here."
+          },
+          "conversion_rate": {
+            "type": "number",
+            "format": "double",
+            "description": "Conversion rate received from the currency rates endpoint. Required for dynamic multi-currency processing.",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Transaction datetime received from the currency rates endpoint.",
+            "nullable": true
+          },
+          "processing_reference_id": {
+            "type": "string",
+            "description": "Processing reference received from the currency rates endpoint.",
+            "nullable": true
+          },
+          "user_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "conversion_provider": {
+            "type": "string",
+            "description": "The provider for multi-currency processing.",
+            "nullable": true
+          },
+          "conversion_reason_code": {
+            "type": "string",
+            "description": "Reason indicator received from the acquirer.",
+            "nullable": true
+          }
+        }
       },
       "MultibancoBillingDetails": {
         "type": "object",
@@ -20210,6 +21169,81 @@
           "par": {
             "type": "string",
             "description": "The Payment Account Reference (PAR) for this card.",
+            "nullable": true
+          }
+        }
+      },
+      "NetworkTokenDetails": {
+        "type": "object",
+        "description": "Network token details for an MIT: no network transaction ID, and no cryptogram.",
+        "required": [
+          "network_token",
+          "token_exp_month",
+          "token_exp_year",
+          "card_holder_name"
+        ],
+        "properties": {
+          "network_token": {
+            "type": "string",
+            "description": "The Network Token",
+            "example": "4604000460040787"
+          },
+          "token_exp_month": {
+            "type": "string",
+            "description": "The token's expiry month",
+            "example": "05"
+          },
+          "token_exp_year": {
+            "type": "string",
+            "description": "The token's expiry year",
+            "example": "24"
+          },
+          "card_network": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CardNetwork"
+              }
+            ],
+            "nullable": true
+          },
+          "card_type": {
+            "type": "string",
+            "description": "The type of the card such as Credit, Debit",
+            "example": "CREDIT",
+            "nullable": true
+          },
+          "card_issuing_country": {
+            "type": "string",
+            "description": "The country in which the card was issued",
+            "example": "INDIA",
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The bank code of the bank that issued the card",
+            "example": "JP_AMEX",
+            "nullable": true
+          },
+          "card_holder_name": {
+            "type": "string",
+            "description": "The card holder's name",
+            "example": "John Test"
+          },
+          "card_issuer": {
+            "type": "string",
+            "description": "The name of the issuer of card",
+            "example": "chase",
+            "nullable": true
+          },
+          "nick_name": {
+            "type": "string",
+            "description": "The card holder's nick name",
+            "example": "John Test",
+            "nullable": true
+          },
+          "eci": {
+            "type": "string",
+            "description": "The ECI(Electronic Commerce Indicator) value for this authentication.",
             "nullable": true
           }
         }
@@ -20484,6 +21518,32 @@
           }
         }
       },
+      "NetworkTokenWithVaultCardFallback": {
+        "type": "object",
+        "description": "Network token details for an MIT, with a vault card to fall back to on a clear-PAN eligible\ndecline. Both arms share one `network_transaction_id`.",
+        "required": [
+          "network_token",
+          "network_transaction_id",
+          "vault_card_data"
+        ],
+        "properties": {
+          "network_token": {
+            "$ref": "#/components/schemas/NetworkTokenDetails"
+          },
+          "network_transaction_id": {
+            "type": "string",
+            "description": "The network transaction ID provided by the card network during a Customer Initiated\nTransaction (CIT) when `setup_future_usage` is set to `off_session`. Shared by both arms."
+          },
+          "transaction_link_id": {
+            "type": "string",
+            "description": "The Mastercard Transaction Link Identifier (TLID) provided by the card network during a\nCIT (Customer Initiated Transaction), when `setup_future_usage` is set to `off_session`.",
+            "nullable": true
+          },
+          "vault_card_data": {
+            "$ref": "#/components/schemas/VaultCardData"
+          }
+        }
+      },
       "NetworkTokenization": {
         "type": "object",
         "description": "The network tokenization configuration for creating the payment method session",
@@ -20667,6 +21727,11 @@
               }
             ],
             "nullable": true
+          },
+          "device_manufacturer_identifier": {
+            "type": "string",
+            "description": "Identifier of the device that generated the token",
+            "nullable": true
           }
         }
       },
@@ -20750,6 +21815,28 @@
           "transaction_link_id": {
             "type": "string",
             "description": "The Mastercard Transaction Link Identifier (TLID) provided by the card network during a CIT (Customer Initiated Transaction),\nwhen `setup_future_usage` is set to `off_session`.",
+            "nullable": true
+          }
+        }
+      },
+      "NetworkTransactionIdAndVaultCardDetails": {
+        "type": "object",
+        "description": "Network transaction ID and external vault card details for an MIT.",
+        "required": [
+          "vault_card_data",
+          "network_transaction_id"
+        ],
+        "properties": {
+          "vault_card_data": {
+            "$ref": "#/components/schemas/VaultCardData"
+          },
+          "network_transaction_id": {
+            "type": "string",
+            "description": "The network transaction ID provided by the card network during a Customer Initiated\nTransaction (CIT) when `setup_future_usage` is set to `off_session`."
+          },
+          "transaction_link_id": {
+            "type": "string",
+            "description": "The Mastercard Transaction Link Identifier (TLID) provided by the card network during a CIT\n(Customer Initiated Transaction), when `setup_future_usage` is set to `off_session`.",
             "nullable": true
           }
         }
@@ -21752,6 +22839,25 @@
                 "$ref": "#/components/schemas/PayoutCreateResponse"
               }
             }
+          },
+          {
+            "type": "object",
+            "title": "RecoveryRetryWebhookDetails",
+            "required": [
+              "type",
+              "object"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "recovery_retry_details"
+                ]
+              },
+              "object": {
+                "$ref": "#/components/schemas/RecoveryRetryWebhookDetails"
+              }
+            }
           }
         ],
         "discriminator": {
@@ -22129,6 +23235,15 @@
             "description": "Token generated for the Apple pay"
           }
         }
+      },
+      "PayViaSingleUseToken": {
+        "type": "string",
+        "description": "Whether to exchange the payment method data for a connector single-use token before authorize / setup mandate",
+        "enum": [
+          "default",
+          "enabled",
+          "disabled"
+        ]
       },
       "PaylaterResponse": {
         "type": "object",
@@ -22571,6 +23686,28 @@
             "type": "string",
             "example": "ch_123abc456def789ghi012klmn",
             "nullable": true
+          },
+          "customer_present": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PresenceOfCustomerDuringPayment"
+              }
+            ],
+            "nullable": true
+          },
+          "setup_future_usage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FutureUsage"
+              }
+            ],
+            "nullable": true
+          },
+          "recovery_request_id": {
+            "type": "string",
+            "description": "Id of the recovery request that recorded this transaction, for a transaction the merchant\nreported on a profile whose retries it triggers.",
+            "example": "revenue_recovery_6JkQbHp7Wbq3cXUtvTqV",
+            "nullable": true
           }
         }
       },
@@ -22900,6 +24037,13 @@
             "type": "string",
             "description": "Custom text for the separator shown between wallet and card payment method sections",
             "nullable": true
+          },
+          "redirect_delay_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Duration in seconds before the status page auto-redirects to the return URL.\nSet to 0 to disable auto-redirect. Maximum value is 900 seconds. Defaults to 5 seconds.",
+            "nullable": true,
+            "minimum": 0
           }
         }
       },
@@ -23095,6 +24239,15 @@
             "example": "Or pay with",
             "nullable": true,
             "maxLength": 64
+          },
+          "redirect_delay_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Duration in seconds before the status page auto-redirects to the return URL.\nSet to 0 to disable auto-redirect. Maximum value is 900 seconds. Defaults to 5 seconds.",
+            "example": 10,
+            "nullable": true,
+            "maximum": 900,
+            "minimum": 0
           }
         }
       },
@@ -23435,8 +24588,7 @@
           "storage_type": {
             "$ref": "#/components/schemas/StorageType"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "PaymentMethodCreateData": {
         "oneOf": [
@@ -23714,6 +24866,39 @@
             "properties": {
               "network_token": {
                 "$ref": "#/components/schemas/NetworkTokenData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "network_transaction_id_and_card_details"
+            ],
+            "properties": {
+              "network_transaction_id_and_card_details": {
+                "$ref": "#/components/schemas/NetworkTransactionIdAndCardDetails"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "network_transaction_id_and_network_token_details"
+            ],
+            "properties": {
+              "network_transaction_id_and_network_token_details": {
+                "$ref": "#/components/schemas/NetworkTransactionIdAndNetworkTokenDetails"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "network_transaction_id_and_decrypted_wallet_token_details"
+            ],
+            "properties": {
+              "network_transaction_id_and_decrypted_wallet_token_details": {
+                "$ref": "#/components/schemas/NetworkTransactionIdAndDecryptedWalletTokenDetails"
               }
             }
           },
@@ -24037,6 +25222,14 @@
             "description": "Email address associated with the wallet (e.g. PayPal email)",
             "example": "johntest@test.com",
             "nullable": true
+          },
+          "provider_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WalletProviderDetails"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -24110,8 +25303,7 @@
           "payment_method_subtype": {
             "$ref": "#/components/schemas/PaymentMethodType"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "PaymentMethodIntentCreate": {
         "type": "object",
@@ -24139,8 +25331,7 @@
             "maxLength": 64,
             "minLength": 32
           }
-        },
-        "additionalProperties": false
+        }
       },
       "PaymentMethodIssuerCode": {
         "type": "string",
@@ -24368,6 +25559,12 @@
               }
             ],
             "nullable": true
+          },
+          "fingerprint_id": {
+            "type": "string",
+            "description": "A merchant-scoped fingerprint of the card, identical for the same card saved against\ndifferent customers of the merchant. Present only when payment method fingerprinting is\nenabled.",
+            "example": "wyH7yWdtaRhxDkVE1cvs",
+            "nullable": true
           }
         }
       },
@@ -24414,7 +25611,6 @@
           "id",
           "customer_id",
           "payment_method_type",
-          "payment_method_subtype",
           "created",
           "requires_cvv",
           "is_default"
@@ -24432,11 +25628,22 @@
             "maxLength": 64,
             "minLength": 32
           },
+          "merchant_customer_reference_id": {
+            "type": "string",
+            "description": "The customer reference supplied in the request path when merchant reference ID lookup is enabled.",
+            "example": "merchant_customer_123",
+            "nullable": true
+          },
           "payment_method_type": {
             "$ref": "#/components/schemas/PaymentMethod"
           },
           "payment_method_subtype": {
-            "$ref": "#/components/schemas/PaymentMethodType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethodType"
+              }
+            ],
+            "nullable": true
           },
           "recurring_enabled": {
             "type": "boolean",
@@ -24515,8 +25722,7 @@
             "type": "boolean",
             "description": "Trigger an Account Updater check for the stored payment method."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "PaymentMethodSessionConfirmRequest": {
         "type": "object",
@@ -24933,6 +26139,7 @@
           "viet_qr",
           "venmo",
           "walley",
+          "wero",
           "we_chat_pay",
           "seven_eleven",
           "lawson",
@@ -24952,12 +26159,18 @@
           "open_banking",
           "network_token",
           "payshap",
-          "payshap_proxy"
+          "payshap_proxy",
+          "ted"
         ]
       },
       "PaymentMethodUpdate": {
         "type": "object",
         "properties": {
+          "update_last_used_at": {
+            "type": "boolean",
+            "example": true,
+            "nullable": true
+          },
           "payment_method_data": {
             "allOf": [
               {
@@ -24986,9 +26199,16 @@
               }
             ],
             "nullable": true
+          },
+          "customer_acceptance": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerAcceptance"
+              }
+            ],
+            "nullable": true
           }
-        },
-        "additionalProperties": false
+        }
       },
       "PaymentMethodUpdateData": {
         "oneOf": [
@@ -25011,6 +26231,17 @@
             "properties": {
               "bank_debit": {
                 "$ref": "#/components/schemas/BankDebitDetailUpdate"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "wallet"
+            ],
+            "properties": {
+              "wallet": {
+                "$ref": "#/components/schemas/WalletDetailUpdate"
               }
             }
           }
@@ -25068,6 +26299,14 @@
             "nullable": true
           }
         }
+      },
+      "PaymentProcessingDetailInputType": {
+        "type": "string",
+        "description": "Specifies how the Apple Pay payment processing details are supplied.",
+        "enum": [
+          "raw",
+          "link_hierarchical_resource"
+        ]
       },
       "PaymentProcessingDetails": {
         "type": "object",
@@ -25130,8 +26369,6 @@
         "type": "object",
         "required": [
           "total_retry_count",
-          "billing_connector_id",
-          "active_attempt_payment_connector_id",
           "billing_connector_payment_details",
           "payment_method_type",
           "payment_method_subtype",
@@ -25156,13 +26393,15 @@
           },
           "billing_connector_id": {
             "type": "string",
-            "description": "Billing Connector Id to update the invoices",
-            "example": "mca_1234567890"
+            "description": "Billing Connector Id to update the invoices. Absent when the transaction is recorded without merchant connector accounts.",
+            "example": "mca_1234567890",
+            "nullable": true
           },
           "active_attempt_payment_connector_id": {
             "type": "string",
-            "description": "Payment Connector Id to retry the payments",
-            "example": "mca_1234567890"
+            "description": "Payment Connector Id to retry the payments. Absent when the transaction is recorded without merchant connector accounts.",
+            "example": "mca_1234567890",
+            "nullable": true
           },
           "billing_connector_payment_details": {
             "$ref": "#/components/schemas/BillingConnectorPaymentDetails"
@@ -25208,6 +26447,65 @@
             "description": "First Payment Attempt Network Advice Code",
             "example": "02",
             "nullable": true
+          },
+          "revenue_recovery_ab_routing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryABAlgorithm"
+              }
+            ],
+            "nullable": true
+          },
+          "external_trigger_state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalTriggerState"
+              }
+            ],
+            "nullable": true
+          },
+          "last_failure_code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StandardisedCode"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "PaymentSurchargeDetailsResponse": {
+        "type": "object",
+        "description": "Surcharge applied to a payment, or a zero surcharge with connector error details.",
+        "required": [
+          "surcharge_amount"
+        ],
+        "properties": {
+          "surcharge_amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 325
+          },
+          "tax_amount": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MinorUnit"
+              }
+            ],
+            "nullable": true
+          },
+          "surcharge_percentage": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "error_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SurchargeErrorDetails"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -25250,6 +26548,14 @@
           "return_raw_connector_response": {
             "type": "boolean",
             "description": "If true, returns stringified connector raw response body",
+            "nullable": true
+          },
+          "feature_metadata": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureFeatureMetadata"
+              }
+            ],
             "nullable": true
           }
         }
@@ -25368,6 +26674,20 @@
             "description": "The webhook endpoint URL to receive payment status notifications",
             "example": "https://merchant.example.com/webhooks/payment",
             "nullable": true
+          },
+          "enable_avs_check": {
+            "type": "boolean",
+            "description": "Request address verification using the billing address for supported card payments.\nOmit this field on updates or confirmation to preserve the existing setting.",
+            "default": false,
+            "example": true,
+            "nullable": true
+          },
+          "enable_account_name_verification": {
+            "type": "boolean",
+            "description": "Request account name verification for supported payments.",
+            "default": false,
+            "example": true,
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -25416,6 +26736,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/Address"
+              }
+            ],
+            "nullable": true
+          },
+          "customer_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerDetails"
               }
             ],
             "nullable": true
@@ -25593,6 +26921,36 @@
               }
             ],
             "nullable": true
+          },
+          "sender_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "enable_avs_check": {
+            "type": "boolean",
+            "description": "Request address verification using the billing address for supported card payments.",
+            "default": false,
+            "example": true,
+            "nullable": true
+          },
+          "enable_account_name_verification": {
+            "type": "boolean",
+            "description": "Request account name verification for supported payments.",
+            "default": false,
+            "example": true,
+            "nullable": true
+          },
+          "mit_category": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MitCategory"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -25762,6 +27120,14 @@
           "reason": {
             "type": "string",
             "description": "Reason for incremental authorization",
+            "nullable": true
+          },
+          "payment_method_data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethodData"
+              }
+            ],
             "nullable": true
           }
         }
@@ -25975,6 +27341,26 @@
                 "$ref": "#/components/schemas/MaskedRecipientDetails"
               }
             ],
+            "nullable": true
+          },
+          "sender_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDetailsResponse"
+              }
+            ],
+            "nullable": true
+          },
+          "enable_avs_check": {
+            "type": "boolean",
+            "description": "Whether address verification was requested for this payment.",
+            "example": true,
+            "nullable": true
+          },
+          "enable_account_name_verification": {
+            "type": "boolean",
+            "description": "Whether account name verification was requested for this payment.",
+            "example": true,
             "nullable": true
           }
         },
@@ -26246,6 +27632,14 @@
             ],
             "nullable": true
           },
+          "customer_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerDetails"
+              }
+            ],
+            "nullable": true
+          },
           "shipping": {
             "allOf": [
               {
@@ -26470,6 +27864,28 @@
               }
             ],
             "nullable": true
+          },
+          "sender_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "enable_avs_check": {
+            "type": "boolean",
+            "description": "Request address verification using the billing address for supported card payments.\nOmit this field on updates or confirmation to preserve the existing setting.",
+            "default": false,
+            "example": true,
+            "nullable": true
+          },
+          "enable_account_name_verification": {
+            "type": "boolean",
+            "description": "Request account name verification for supported payments.",
+            "default": false,
+            "example": true,
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -26693,6 +28109,18 @@
           "metadata": {
             "type": "object",
             "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "nullable": true
+          },
+          "enable_avs_check": {
+            "type": "boolean",
+            "description": "Whether address verification was requested for this payment.",
+            "example": true,
+            "nullable": true
+          },
+          "enable_account_name_verification": {
+            "type": "boolean",
+            "description": "Whether account name verification was requested for this payment.",
+            "example": true,
             "nullable": true
           }
         }
@@ -26978,6 +28406,28 @@
               }
             ],
             "nullable": true
+          },
+          "sender_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "enable_avs_check": {
+            "type": "boolean",
+            "description": "Request address verification using the billing address for supported card payments.\nOmit this field on updates or confirmation to preserve the existing setting.",
+            "default": false,
+            "example": true,
+            "nullable": true
+          },
+          "enable_account_name_verification": {
+            "type": "boolean",
+            "description": "Request account name verification for supported payments.",
+            "default": false,
+            "example": true,
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -27088,12 +28538,14 @@
         "enum": [
           "adyen",
           "adyenplatform",
+          "checkout",
           "cybersource",
           "deutschebank",
           "ebanx",
           "gigadat",
           "gotyme_sanlam",
           "loonio",
+          "mifinity",
           "nomupay",
           "nuvei",
           "payone",
@@ -27161,7 +28613,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts that have been done by a single merchant. This field is auto generated and is returned in the API response, **not required to be included in the Payout Create/Update Request.**",
+            "description": "Payout identifier; optional for normal creates and required for external-vault proxy creates.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "nullable": true,
             "maxLength": 30,
@@ -27184,7 +28636,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The payout amount. Amount for the payout in lowest denomination of the currency. (i.e) in cents for USD denomination, in paisa for INR denomination etc.,",
+            "description": "The payout amount in the lowest denomination of the currency (for example, cents for USD or paisa for INR). Set during creation; it cannot be changed in update or confirm requests.",
             "example": 1000,
             "nullable": true,
             "minimum": 0
@@ -27265,7 +28717,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "The identifier for the customer object. If not provided the customer ID will be autogenerated. _Deprecated: Use customer_id instead._",
+            "description": "Existing customer ID used at creation.\n_Deprecated: Use customer.id instead._",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
@@ -27281,7 +28733,8 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "It's a token used for client side verification.",
+            "description": "Deprecated. Payout execution requires an API key; this value is not used for authentication.",
+            "deprecated": true,
             "example": "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo",
             "nullable": true
           },
@@ -27336,7 +28789,31 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nYou can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "nullable": true
+          },
+          "funds_transfer_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutFundsTransferType"
+              }
+            ],
+            "nullable": true
+          },
+          "purpose": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutPurpose"
+              }
+            ],
+            "nullable": true
+          },
+          "sender_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDetails"
+              }
+            ],
             "nullable": true
           },
           "payout_token": {
@@ -27376,14 +28853,14 @@
           "session_expiry": {
             "type": "integer",
             "format": "int32",
-            "description": "Will be used to expire client secret after certain amount of time to be supplied in seconds\n(900) for 15 mins",
+            "description": "Lifetime of the payout link in seconds, for example 900 for 15 minutes.",
             "example": 900,
             "nullable": true,
             "minimum": 0
           },
           "email": {
             "type": "string",
-            "description": "Customer's email. _Deprecated: Use customer object instead._",
+            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
             "deprecated": true,
             "example": "johntest@test.com",
             "nullable": true,
@@ -27391,7 +28868,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Customer's name. _Deprecated: Use customer object instead._",
+            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
             "deprecated": true,
             "example": "John Test",
             "nullable": true,
@@ -27399,7 +28876,7 @@
           },
           "phone": {
             "type": "string",
-            "description": "Customer's phone. _Deprecated: Use customer object instead._",
+            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
             "deprecated": true,
             "example": "9123456789",
             "nullable": true,
@@ -27407,7 +28884,7 @@
           },
           "phone_country_code": {
             "type": "string",
-            "description": "Customer's phone country code. _Deprecated: Use customer object instead._",
+            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
             "deprecated": true,
             "example": "+1",
             "nullable": true,
@@ -27415,7 +28892,7 @@
           },
           "payout_method_id": {
             "type": "string",
-            "description": "Identifier for payout method",
+            "description": "Saved payment-method identifier, resolved internally for normal payouts and to vault tokens for proxy payouts.",
             "nullable": true
           },
           "browser_info": {
@@ -27522,7 +28999,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "The identifier for the customer object. If not provided the customer ID will be autogenerated. _Deprecated: Use the customer object instead._",
+            "description": "Attached customer ID, if any. _Deprecated: Use customer.id instead._",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "maxLength": 255
@@ -27537,7 +29014,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "It's a token used for client side verification.",
+            "description": "Legacy client secret retained for compatibility. Payout execution requires an API key.",
             "example": "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo"
           },
           "return_url": {
@@ -27582,6 +29059,30 @@
             "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
+          "funds_transfer_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutFundsTransferType"
+              }
+            ],
+            "nullable": true
+          },
+          "purpose": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutPurpose"
+              }
+            ],
+            "nullable": true
+          },
+          "sender_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDetails"
+              }
+            ],
+            "nullable": true
+          },
           "merchant_connector_id": {
             "type": "string",
             "description": "Unique identifier of the merchant connector account",
@@ -27601,6 +29102,14 @@
             "type": "string",
             "description": "If there was an error while calling the connectors the code is received here",
             "example": "E0001",
+            "nullable": true
+          },
+          "frm_message": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrmMessage"
+              }
+            ],
             "nullable": true
           },
           "profile_id": {
@@ -27715,6 +29224,26 @@
           "NaturalPerson",
           "lowercase",
           "Personal"
+        ]
+      },
+      "PayoutFundsTransferType": {
+        "type": "string",
+        "description": "The category of funds transfer to use when processing a payout.",
+        "enum": [
+          "account_to_account",
+          "funds_transfer",
+          "cross_border_money_transfer",
+          "peer_to_peer",
+          "staged_digital_wallet_transfer",
+          "funds_disbursement",
+          "loyalty_payments",
+          "payroll_and_pension_disbursements",
+          "online_gambling",
+          "mastercard_person_to_person",
+          "mastercard_transfer_to_own_account",
+          "mastercard_business_disbursement",
+          "mastercard_business_to_business",
+          "mastercard_gaming_repay"
         ]
       },
       "PayoutLinkInitiateRequest": {
@@ -28045,41 +29574,29 @@
         ],
         "description": "The payout method information for response"
       },
-      "PayoutRequest": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "PayoutActionRequest"
-            ],
-            "properties": {
-              "PayoutActionRequest": {
-                "$ref": "#/components/schemas/PayoutActionRequest"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "PayoutCreateRequest"
-            ],
-            "properties": {
-              "PayoutCreateRequest": {
-                "$ref": "#/components/schemas/PayoutCreateRequest"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "PayoutRetrieveRequest"
-            ],
-            "properties": {
-              "PayoutRetrieveRequest": {
-                "$ref": "#/components/schemas/PayoutRetrieveRequest"
-              }
-            }
-          }
+      "PayoutPurpose": {
+        "type": "string",
+        "description": "The purpose for which a payout is being carried out.",
+        "enum": [
+          "donations",
+          "education",
+          "emergency_need",
+          "expatriation",
+          "family_support",
+          "financial_services",
+          "gifts",
+          "income",
+          "insurance",
+          "investment",
+          "it_services",
+          "leisure",
+          "loan_payment",
+          "medical_treatment",
+          "pension",
+          "royalties",
+          "savings",
+          "travel_and_tourism",
+          "other"
         ]
       },
       "PayoutRetrieveBody": {
@@ -28161,6 +29678,7 @@
           "requires_confirmation",
           "requires_payout_method_data",
           "requires_fulfillment",
+          "requires_review",
           "requires_vendor_account_creation"
         ]
       },
@@ -28293,6 +29811,17 @@
           "authorize"
         ]
       },
+      "PaypalConnectorMetadata": {
+        "type": "object",
+        "description": "PayPal-specific metadata supplied with a payment request.",
+        "properties": {
+          "paypal_client_metadata_id": {
+            "type": "string",
+            "description": "FraudNet session identifier sent in the PAYPAL-CLIENT-METADATA-ID request header.",
+            "nullable": true
+          }
+        }
+      },
       "PaypalFlow": {
         "type": "string",
         "enum": [
@@ -28308,6 +29837,12 @@
             "example": "johntest@test.com",
             "nullable": true,
             "maxLength": 255
+          },
+          "payer_id": {
+            "type": "string",
+            "description": "PayPal payer identifier.",
+            "example": "7DY7FRMPQ8CT6",
+            "nullable": true
           }
         }
       },
@@ -28404,6 +29939,18 @@
           }
         }
       },
+      "PaypalWalletInfo": {
+        "type": "object",
+        "description": "PayPal-specific wallet details. Email belongs to the shared wallet model.",
+        "properties": {
+          "payer_id": {
+            "type": "string",
+            "description": "Unique identifier of the payer's PayPal account.",
+            "example": "7DY7FRMPQ8CT6",
+            "nullable": true
+          }
+        }
+      },
       "PayseraData": {
         "type": "object"
       },
@@ -28460,7 +30007,8 @@
             ],
             "nullable": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PayshapProxyBankTransfer": {
         "type": "object",
@@ -28495,7 +30043,8 @@
             "example": "**** 3123",
             "nullable": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PazeSessionTokenResponse": {
         "type": "object",
@@ -28632,6 +30181,7 @@
       },
       "PhoneDetails": {
         "type": "object",
+        "description": "Phone contact details shared by payment and payout API models.",
         "properties": {
           "number": {
             "type": "string",
@@ -29289,6 +30839,42 @@
           "merchant_connector_id": {
             "type": "string",
             "nullable": true
+          },
+          "processor_payment_token_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProcessorPaymentTokenDetails"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "ProcessorPaymentTokenDetails": {
+        "type": "object",
+        "description": "Card and network reference details associated with a processor payment token.",
+        "properties": {
+          "card_exp_month": {
+            "type": "string",
+            "description": "The card's expiry month.",
+            "example": "12",
+            "nullable": true
+          },
+          "card_exp_year": {
+            "type": "string",
+            "description": "The card's expiry year.",
+            "example": "2030",
+            "nullable": true
+          },
+          "network_transaction_id": {
+            "type": "string",
+            "description": "The network transaction ID from the original customer initiated transaction.",
+            "nullable": true
+          },
+          "transaction_link_id": {
+            "type": "string",
+            "description": "The Mastercard Transaction Link Identifier from the original transaction.",
+            "nullable": true
           }
         }
       },
@@ -29331,7 +30917,8 @@
           "payment_response_hash_key": {
             "type": "string",
             "description": "Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.",
-            "nullable": true
+            "nullable": true,
+            "minLength": 32
           },
           "redirect_to_merchant_with_http_post": {
             "type": "boolean",
@@ -29343,7 +30930,7 @@
           "webhook_details": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/WebhookDetails"
+                "$ref": "#/components/schemas/WebhookDetailsRequest"
               }
             ],
             "nullable": true
@@ -29546,6 +31133,15 @@
             "default": "skip",
             "nullable": true
           },
+          "revenue_recovery_trigger_model": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryTriggerModel"
+              }
+            ],
+            "default": "internal_triggers",
+            "nullable": true
+          },
           "billing_processor_id": {
             "type": "string",
             "description": "Merchant Connector id to be stored for billing_processor connector",
@@ -29555,6 +31151,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/SurchargeConnectorDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "revenue_recovery_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryConfig"
               }
             ],
             "nullable": true
@@ -29601,7 +31205,8 @@
           "is_network_tokenization_enabled",
           "is_click_to_pay_enabled",
           "is_clear_pan_retries_enabled",
-          "split_txns_enabled"
+          "split_txns_enabled",
+          "revenue_recovery_trigger_model"
         ],
         "properties": {
           "merchant_id": {
@@ -29636,8 +31241,10 @@
           },
           "payment_response_hash_key": {
             "type": "string",
-            "description": "Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.",
-            "nullable": true
+            "description": "The first 4 characters of the hash key used to sign webhooks and redirect responses.",
+            "example": "xkkd",
+            "nullable": true,
+            "maxLength": 4
           },
           "redirect_to_merchant_with_http_post": {
             "type": "boolean",
@@ -29648,7 +31255,7 @@
           "webhook_details": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/WebhookDetails"
+                "$ref": "#/components/schemas/WebhookDetailsResponse"
               }
             ],
             "nullable": true
@@ -29862,6 +31469,14 @@
             ],
             "default": "skip"
           },
+          "revenue_recovery_trigger_model": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryTriggerModel"
+              }
+            ],
+            "default": "internal_triggers"
+          },
           "revenue_recovery_retry_algorithm_type": {
             "allOf": [
               {
@@ -29879,6 +31494,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/SurchargeConnectorDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "revenue_recovery_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RevenueRecoveryConfig"
               }
             ],
             "nullable": true
@@ -30132,12 +31755,13 @@
         ],
         "properties": {
           "request_body": {
-            "description": "The request body that needs to be forwarded"
+            "description": "The request body that needs to be forwarded: JSON, or an XML document as a string with\nan XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body."
           },
           "destination_url": {
             "type": "string",
-            "description": "The destination URL where the request needs to be forwarded",
-            "example": "https://api.example.com/endpoint"
+            "description": "The non-empty HTTP or HTTPS destination URL. Configured proxy bypass hosts are rejected.\nIP literals must be publicly routable.",
+            "example": "https://api.example.com/endpoint",
+            "minLength": 1
           },
           "headers": {
             "type": "object",
@@ -30164,7 +31788,7 @@
         ],
         "properties": {
           "response": {
-            "description": "The response received from the destination"
+            "$ref": "#/components/schemas/ProxyResponseBody"
           },
           "status_code": {
             "type": "integer",
@@ -30177,6 +31801,18 @@
             "description": "The headers of the response"
           }
         }
+      },
+      "ProxyResponseBody": {
+        "oneOf": [
+          {
+            "description": "A JSON body"
+          },
+          {
+            "type": "string",
+            "description": "Any other body, as UTF-8 text"
+          }
+        ],
+        "description": "The destination's response body: JSON when it parses as JSON, otherwise its text, such\nas an XML document. Only UTF-8 text is supported. Both variants serialize to the bare\nvalue, so a JSON string and text look the same on the wire; this type is serialize-only."
       },
       "PspTokenization": {
         "type": "object",
@@ -30193,6 +31829,30 @@
             "type": "string",
             "description": "The merchant connector id to be used for tokenization",
             "example": "mca_28a7367sad8239s67"
+          }
+        }
+      },
+      "RapidDisputeResolution": {
+        "type": "object",
+        "description": "Visa Rapid Dispute Resolution details",
+        "required": [
+          "applied"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "Whether Rapid Dispute Resolution has been applied"
+          }
+        }
+      },
+      "RapydConnectorMetadata": {
+        "type": "object",
+        "description": "Rapyd-specific metadata supplied with a payment request.",
+        "properties": {
+          "ewallet": {
+            "type": "string",
+            "description": "Destination wallet sent as ewallet in the Rapyd payment request.",
+            "nullable": true
           }
         }
       },
@@ -30243,6 +31903,17 @@
             "properties": {
               "bank_debit": {
                 "$ref": "#/components/schemas/BankDebitDetail"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "wallet"
+            ],
+            "properties": {
+              "wallet": {
+                "$ref": "#/components/schemas/WalletDetail"
               }
             }
           },
@@ -30724,29 +32395,74 @@
           }
         }
       },
-      "RecoveryAction": {
+      "RecoveryConnector": {
         "type": "string",
-        "description": "type of action that needs to taken after consuming recovery payload",
+        "description": "Payment processor on which the reported transaction was made. Any other value is refused, as\nthe standardised error code of a transaction is looked up by its processor.",
         "enum": [
-          "cancel_invoice",
-          "schedule_failed_payment",
-          "success_payment_external",
-          "pending_payment",
-          "no_action",
-          "invalid_action"
+          "adyen",
+          "stripe",
+          "paypal",
+          "shift4",
+          "dlocal",
+          "worldpay",
+          "cybersource",
+          "razorpay"
+        ]
+      },
+      "RecoveryNextRetry": {
+        "type": "object",
+        "description": "When the merchant should trigger the next retry of an invoice: at `schedule_time`, or not at all\nwhen that is `null`, for the given `reason`.",
+        "required": [
+          "retry_count"
+        ],
+        "properties": {
+          "retry_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of the next retry, counted the way the `max_retry_count` of the profile counts them:\nthe first retry after the original payment is 1.",
+            "minimum": 0
+          },
+          "schedule_time": {
+            "type": "string",
+            "description": "The time to trigger the retry at, then report its result through the recovery API. `null`\nwhen no retry is scheduled.",
+            "example": "2022-09-10T10:11:12.000Z",
+            "nullable": true
+          },
+          "reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryNoRetryReason"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "RecoveryNoRetryReason": {
+        "type": "string",
+        "description": "Why no retry is scheduled for an invoice whose retries the merchant triggers.",
+        "enum": [
+          "recovered",
+          "retries_exhausted",
+          "grace_period_expired",
+          "hard_declined",
+          "monitoring",
+          "cancelled",
+          "below_retry_threshold"
         ]
       },
       "RecoveryPaymentsCreate": {
         "type": "object",
         "required": [
           "amount_details",
-          "billing_merchant_connector_id",
-          "payment_merchant_connector_id",
+          "merchant_reference_id",
           "transaction_status",
+          "payment_method_type",
           "payment_method_sub_type",
+          "transaction_created_at",
           "connector_customer_id",
-          "payment_method_data",
-          "action"
+          "billing_started_at",
+          "connector_transaction_id"
         ],
         "properties": {
           "amount_details": {
@@ -30754,9 +32470,8 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "The invoice identifier from the merchant's billing system that this payment attempt is\nbeing recorded against. This ensures idempotency when the same invoice is reported\nmore than once.",
+            "description": "Unique identifier of the invoice in the merchant's billing system against which the transaction is being recorded.",
             "example": "invoice_mbabizu24mvu3mela5njyh",
-            "nullable": true,
             "maxLength": 30,
             "minLength": 30
           },
@@ -30770,16 +32485,71 @@
           },
           "billing_merchant_connector_id": {
             "type": "string",
-            "description": "Billing connector id to update the invoices.",
-            "example": "mca_1234567890"
+            "description": "Unique identifier assigned by Hyperswitch for the custom billing connector account. The account must belong to the profile passed in the `X-Profile-Id` header. Required under Fully Managed Recovery (`revenue_recovery_trigger_model` is `internal_triggers`), and ignored under Schedule Only Recovery (`external_triggers`).",
+            "example": "mca_1234567890",
+            "nullable": true
           },
           "payment_merchant_connector_id": {
             "type": "string",
-            "description": "Payments connector id to update the invoices.",
-            "example": "mca_1234567890"
+            "description": "Unique identifier assigned by Hyperswitch for the payment connector account, such as Stripe, on which the transaction was processed. The account must belong to the profile passed in the `X-Profile-Id` header. Required under Fully Managed Recovery (`revenue_recovery_trigger_model` is `internal_triggers`), and ignored under Schedule Only Recovery (`external_triggers`).",
+            "example": "mca_1234567890",
+            "nullable": true
+          },
+          "merchant_reference_billing_connector_id": {
+            "type": "string",
+            "description": "The merchant's own identifier for the billing connector account of the invoice. Accepted, and not used yet.",
+            "example": "billing_account_main",
+            "nullable": true
+          },
+          "merchant_reference_payment_connector_id": {
+            "type": "string",
+            "description": "The merchant's own identifier for the payment connector account on which the transaction was processed. Accepted, and not used yet.",
+            "example": "payment_account_us",
+            "nullable": true
+          },
+          "connector": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryConnector"
+              }
+            ],
+            "nullable": true
           },
           "transaction_status": {
-            "$ref": "#/components/schemas/AttemptStatus"
+            "$ref": "#/components/schemas/RecoveryTransactionStatus"
+          },
+          "amount_captured": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Amount captured by the transaction, in the lowest denomination of the currency. It is required when `transaction_status` is `partial_charged`, where it must be greater than zero and less than the order amount. For `charged` it may be omitted, and if sent it must equal the order amount. It must not be sent for a `failure`.",
+            "example": 6540,
+            "nullable": true
+          },
+          "mit_category": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MitCategory"
+              }
+            ],
+            "nullable": true
+          },
+          "customer_present": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PresenceOfCustomerDuringPayment"
+              }
+            ],
+            "default": "absent",
+            "nullable": true
+          },
+          "setup_future_usage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FutureUsage"
+              }
+            ],
+            "default": "off_session",
+            "nullable": true
           },
           "billing": {
             "allOf": [
@@ -30789,47 +32559,49 @@
             ],
             "nullable": true
           },
+          "customer_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "payment_method_type": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
           "payment_method_sub_type": {
             "$ref": "#/components/schemas/PaymentMethodType"
           },
           "transaction_created_at": {
             "type": "string",
             "format": "date-time",
-            "description": "The time at which payment attempt was created.",
-            "example": "2022-09-10T10:11:12Z",
-            "nullable": true
-          },
-          "payment_method_type": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentMethod"
-              }
-            ],
-            "nullable": true
+            "description": "The time at which the transaction was created at the payment connector.",
+            "example": "2022-09-10T10:11:12Z"
           },
           "connector_customer_id": {
             "type": "string",
-            "description": "customer id at payment connector for which mandate is attached.",
+            "description": "Unique identifier of the customer at the payment connector (connector customer id), with which the payment method token used for the transaction is associated.",
             "example": "cust_12345"
           },
           "billing_started_at": {
             "type": "string",
             "format": "date-time",
-            "description": "Invoice billing started at billing connector end.",
-            "example": "2022-09-10T10:11:12Z",
-            "nullable": true
+            "description": "Invoice billing started at billing connector's end.",
+            "example": "2022-09-10T10:11:12Z"
           },
           "connector_transaction_id": {
             "type": "string",
-            "description": "A unique identifier for a payment provided by the payment connector",
-            "example": "993672945374576J",
-            "nullable": true
+            "description": "Unique identifier of the transaction at the payment connector (connector transaction id). It is used to identify the transaction among the attempts recorded for the invoice, and together with `merchant_reference_id` it has to be unique.",
+            "example": "993672945374576J"
           },
           "payment_method_data": {
-            "$ref": "#/components/schemas/CustomRecoveryPaymentMethodData"
-          },
-          "action": {
-            "$ref": "#/components/schemas/RecoveryAction"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomRecoveryPaymentMethodData"
+              }
+            ],
+            "nullable": true
           },
           "enable_partial_authorization": {
             "type": "boolean",
@@ -30845,8 +32617,20 @@
         },
         "additionalProperties": false
       },
+      "RecoveryPaymentsCreateResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RecoveryPaymentsResponse"
+          },
+          {
+            "$ref": "#/components/schemas/RecoveryRequestAccepted"
+          }
+        ],
+        "description": "The answer to a reported transaction, which depends on whether the profile uses Fully Managed\nRecovery or Schedule Only Recovery."
+      },
       "RecoveryPaymentsResponse": {
         "type": "object",
+        "title": "Fully Managed Recovery",
         "required": [
           "id",
           "intent_status"
@@ -30854,7 +32638,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Unique identifier for the payment.",
+            "description": "Unique identifier of the invoice in Hyperswitch against which the transaction has been recorded.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "maxLength": 30,
             "minLength": 30
@@ -30869,13 +32653,76 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Unique identifier of the invoice in the merchant's billing system against which the\ntransaction is being recorded.",
+            "example": "invoice_mbabizu24mvu3mela5njyh",
             "nullable": true,
             "maxLength": 30,
             "minLength": 30
           }
         }
+      },
+      "RecoveryRequestAccepted": {
+        "type": "object",
+        "title": "Schedule Only Recovery",
+        "description": "A transaction reported under Schedule Only Recovery (`revenue_recovery_trigger_model` is\n`external_triggers`), accepted to be recorded right after the answer.",
+        "required": [
+          "merchant_reference_id",
+          "connector_transaction_id"
+        ],
+        "properties": {
+          "merchant_reference_id": {
+            "type": "string",
+            "description": "Unique identifier of the invoice in the merchant's billing system against which the\ntransaction is being recorded.",
+            "example": "invoice_mbabizu24mvu3mela5njyh",
+            "maxLength": 30,
+            "minLength": 30
+          },
+          "connector_transaction_id": {
+            "type": "string",
+            "description": "Unique identifier of the transaction at the payment connector.",
+            "example": "993672945374576J"
+          }
+        }
+      },
+      "RecoveryRetryWebhookDetails": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecoveryNextRetry"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "merchant_reference_id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Unique identifier of the invoice in Hyperswitch.",
+                "example": "pay_mbabizu24mvu3mela5njyhpit4",
+                "maxLength": 30,
+                "minLength": 30
+              },
+              "merchant_reference_id": {
+                "type": "string",
+                "description": "Unique identifier of the invoice in the merchant's billing system.",
+                "example": "invoice_mbabizu24mvu3mela5njyh",
+                "maxLength": 30,
+                "minLength": 30
+              }
+            }
+          }
+        ],
+        "description": "The next retry of an invoice under Schedule Only Recovery, where the merchant triggers the\nretries, sent by webhook after each transaction the merchant reports."
+      },
+      "RecoveryTransactionStatus": {
+        "type": "string",
+        "description": "Status of the transaction reported.",
+        "enum": [
+          "charged",
+          "failure",
+          "partial_charged"
+        ]
       },
       "RecurringDetails": {
         "oneOf": [
@@ -30997,11 +32844,47 @@
               "type": {
                 "type": "string",
                 "enum": [
+                  "network_transaction_id_and_vault_card_details"
+                ]
+              },
+              "data": {
+                "$ref": "#/components/schemas/NetworkTransactionIdAndVaultCardDetails"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
                   "card_with_limited_data"
                 ]
               },
               "data": {
                 "$ref": "#/components/schemas/CardWithLimitedData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "network_token_with_vault_card_fallback"
+                ]
+              },
+              "data": {
+                "$ref": "#/components/schemas/NetworkTokenWithVaultCardFallback"
               }
             }
           }
@@ -31048,6 +32931,21 @@
             "type": "string"
           }
         }
+      },
+      "RefundFeatureMetadata": {
+        "type": "object",
+        "description": "Feature metadata for a refund operation.",
+        "properties": {
+          "multi_currency_processing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MultiCurrencyProcessingAmountData"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
       },
       "RefundListRequest": {
         "allOf": [
@@ -31261,6 +33159,14 @@
             "type": "string",
             "description": "Contains raw connector response",
             "nullable": true
+          },
+          "feature_metadata": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundFeatureMetadata"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -31351,6 +33257,14 @@
             "type": "boolean",
             "description": "If true, returns stringified connector raw response body",
             "nullable": true
+          },
+          "feature_metadata": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundFeatureMetadata"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -31430,6 +33344,14 @@
             "description": "Indicates whether the payment method is eligible for installment payments (e.g., EMI, BNPL). Optional.",
             "example": true,
             "nullable": true
+          },
+          "pay_via_single_use_token": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayViaSingleUseToken"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -31451,6 +33373,13 @@
                 "$ref": "#/components/schemas/MinorUnit"
               }
             ],
+            "nullable": true
+          },
+          "surcharge_percentage": {
+            "type": "number",
+            "format": "double",
+            "description": "The surcharge percentage returned by the surcharge connector (e.g. InterPayments), if\navailable. Present only on responses when an external surcharge connector supplied it;\nignored on requests.",
+            "example": 3.25,
             "nullable": true
           }
         }
@@ -31668,6 +33597,7 @@
         "type": "object",
         "required": [
           "payment_link_id",
+          "payment_id",
           "merchant_id",
           "link_to_pay",
           "amount",
@@ -31679,6 +33609,10 @@
             "type": "string",
             "description": "Identifier for Payment Link"
           },
+          "payment_id": {
+            "type": "string",
+            "description": "Identifier for the associated Payment"
+          },
           "merchant_id": {
             "type": "string",
             "description": "Identifier for Merchant"
@@ -31686,6 +33620,11 @@
           "processor_merchant_id": {
             "type": "string",
             "description": "Identifier for the processor merchant",
+            "nullable": true
+          },
+          "profile_id": {
+            "type": "string",
+            "description": "Identifier for the business profile",
             "nullable": true
           },
           "link_to_pay": {
@@ -31767,6 +33706,16 @@
           }
         }
       },
+      "RevenueRecoveryABAlgorithm": {
+        "type": "string",
+        "description": "The retry implementations available within the `Smart` arm of revenue recovery.",
+        "enum": [
+          "adaptive_retry",
+          "hybrid_adaptive_retry",
+          "systematic_k_max_at_softmax",
+          "systematic_k_max_at_score"
+        ]
+      },
       "RevenueRecoveryAlgorithmType": {
         "type": "string",
         "enum": [
@@ -31774,6 +33723,59 @@
           "smart",
           "cascading"
         ]
+      },
+      "RevenueRecoveryConfig": {
+        "type": "object",
+        "description": "Revenue recovery retry configuration for a profile",
+        "required": [
+          "max_retry_count",
+          "billing_connector_retry_threshold"
+        ],
+        "properties": {
+          "max_retry_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The maximum number of retries allowed for an invoice. Once this limit is reached, no further retries will be attempted.",
+            "example": "15",
+            "minimum": 0
+          },
+          "billing_connector_retry_threshold": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maximum number of `billing connector` retries before revenue recovery can start executing retries.",
+            "example": "10",
+            "minimum": 0
+          },
+          "max_hybrid_cascading_retry_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of cascading (static) retries an invoice may use under the hybrid static + adaptive\nscheme.",
+            "example": "5",
+            "minimum": 0
+          },
+          "grace_period_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Grace period, in days from the invoice's billing start, within which retries are allowed.\nDefaults to 30 days when not provided.",
+            "default": 30,
+            "example": "30",
+            "minimum": 0
+          },
+          "enable_partial_authorization": {
+            "type": "boolean",
+            "description": "Allow partial authorization for recovered payments. A value passed in the recovery\npayments API request takes priority over this. Defaults to `false` when not provided.",
+            "default": false,
+            "example": false
+          },
+          "max_hard_decline_retries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "default": 0,
+            "example": "0",
+            "minimum": 0
+          }
+        }
       },
       "RevenueRecoveryMetadata": {
         "type": "object",
@@ -31803,6 +33805,28 @@
             "format": "int32",
             "description": "Number of cascading (static) retries an invoice may use under the hybrid static + adaptive\nscheme.",
             "example": "5",
+            "minimum": 0
+          },
+          "grace_period_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Grace period, in days from the invoice's billing start, within which retries are allowed\nfor invoices of this `billing connector`. Defaults to 30 days when not provided.",
+            "default": 30,
+            "example": "30",
+            "minimum": 0
+          },
+          "enable_partial_authorization": {
+            "type": "boolean",
+            "description": "Allow partial authorization for payments recovered through this `billing connector`.\nA value passed in the recovery payments API request takes priority over this. Defaults to\n`false` when not provided.",
+            "default": false,
+            "example": false
+          },
+          "max_hard_decline_retries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "default": 0,
+            "example": "0",
             "minimum": 0
           },
           "billing_account_reference": {
@@ -31849,6 +33873,14 @@
           }
         }
       },
+      "RevenueRecoveryTriggerModel": {
+        "type": "string",
+        "description": "Decides who triggers the retries of a failed invoice under revenue recovery, and so which\nmodel the recovery API follows.",
+        "enum": [
+          "internal_triggers",
+          "external_triggers"
+        ]
+      },
       "RevokeApiKeyResponse": {
         "type": "object",
         "description": "The response body for revoking an API Key.",
@@ -31879,6 +33911,17 @@
       },
       "RevolutPayData": {
         "type": "object"
+      },
+      "Revolv3Data": {
+        "type": "object",
+        "properties": {
+          "processor": {
+            "type": "string",
+            "description": "Name of the downstream processor Revolv3 routed the payment to.",
+            "example": "Paysafe",
+            "nullable": true
+          }
+        }
       },
       "RewardData": {
         "type": "object",
@@ -31939,6 +33982,7 @@
           "authorizedotnet",
           "bankofamerica",
           "barclaycard",
+          "betterpayment",
           "billwerk",
           "bitpay",
           "bambora",
@@ -31961,14 +34005,18 @@
           "cryptopay",
           "cybersource",
           "cybersourcedecisionmanager",
+          "d24",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
           "dlocal",
           "dwolla",
           "ebanx",
+          "ecommpay",
           "elavon",
+          "elavon_pg",
           "envoy",
+          "etisalat",
           "facilitapay",
           "finix",
           "fiserv",
@@ -31981,6 +34029,8 @@
           "gigadat",
           "givepayments",
           "globalpay",
+          "globalpayments_heartland",
+          "globalpayments_realex",
           "globepay",
           "gocardless",
           "gotyme_sanlam",
@@ -31994,8 +34044,10 @@
           "interpayments",
           "itaubank",
           "jpmorgan",
+          "jpmorgan_orbital",
           "klarna",
           "loonio",
+          "merchante",
           "mifinity",
           "mollie",
           "moneris",
@@ -32010,7 +34062,10 @@
           "nuvei",
           "opennode",
           "paybox",
+          "paydotcom",
+          "payhound",
           "payme",
+          "paynearme",
           "payload",
           "payone",
           "paypal",
@@ -32032,10 +34087,12 @@
           "redsys",
           "revolv3",
           "riskified",
+          "saferpay",
           "sanlam_payshield",
           "santander",
           "shift4",
           "signifyd",
+          "nsure",
           "silverflow",
           "square",
           "stax",
@@ -32602,6 +34659,14 @@
             "example": "E9040088820260710172800044983797",
             "nullable": true
           },
+          "journey_name": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SantanderJourneyName"
+              }
+            ],
+            "nullable": true
+          },
           "paid_at": {
             "type": "string",
             "format": "date-time",
@@ -32611,6 +34676,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "SantanderJourneyName": {
+        "type": "string",
+        "enum": [
+          "journey_1",
+          "journey_2",
+          "journey_3",
+          "journey_4",
+          "awaiting_definition"
+        ]
       },
       "SantanderMandateDetails": {
         "type": "object",
@@ -32980,6 +35055,106 @@
           "payment": {
             "type": "string"
           }
+        }
+      },
+      "SenderDetails": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IndividualSenderDetails"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "individual"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CorporateSenderDetails"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "corporate"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "Details of the party providing the funds.",
+        "discriminator": {
+          "propertyName": "type"
+        }
+      },
+      "SenderDetailsResponse": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IndividualSenderDetailsResponse"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "individual"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CorporateSenderDetailsResponse"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "corporate"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "A partially masked view of `SenderDetails`, safe to return in API responses. The sender's\ndate of birth is never returned.",
+        "discriminator": {
+          "propertyName": "type"
         }
       },
       "SepaAndBacsBillingDetails": {
@@ -33425,6 +35600,14 @@
                   }
                 ],
                 "nullable": true
+              },
+              "payment_processing_detail_input_type": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PaymentProcessingDetailInputType"
+                  }
+                ],
+                "nullable": true
               }
             }
           }
@@ -33454,6 +35637,18 @@
           "attempt_count",
           "created",
           "modified"
+        ]
+      },
+      "SourceOfFunds": {
+        "type": "string",
+        "description": "Origin of the funds, supplied by the merchant.",
+        "enum": [
+          "credit",
+          "debit",
+          "prepaid",
+          "deposit_account",
+          "mobile_money_account",
+          "cash"
         ]
       },
       "SplitPaymentMethodDataRequest": {
@@ -33845,6 +36040,16 @@
           "destination"
         ]
       },
+      "StripeConnectorMetadata": {
+        "type": "object",
+        "properties": {
+          "error_on_requires_action": {
+            "type": "boolean",
+            "description": "For MIT (merchant-initiated) payments: when true, Stripe fails the payment outright\ninstead of returning a `requires_action` status, since there's no customer present to\ncomplete additional authentication.",
+            "nullable": true
+          }
+        }
+      },
       "StripeSplitPaymentRequest": {
         "type": "object",
         "description": "Fee information for Split Payments to be charged on the payment being collected for Stripe",
@@ -34086,6 +36291,43 @@
             "type": "number",
             "format": "double",
             "description": "sum of display_surcharge_amount and display_tax_on_surcharge_amount"
+          },
+          "surcharge_percentage": {
+            "type": "number",
+            "format": "double",
+            "description": "Surcharge percentage returned by the external surcharge connector, if provided.",
+            "nullable": true
+          },
+          "error_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SurchargeErrorDetails"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "SurchargeErrorDetails": {
+        "type": "object",
+        "description": "Connector error details shared by surcharge responses, cached quotes, and stored attempts.",
+        "properties": {
+          "error_code": {
+            "type": "string",
+            "description": "Connector error code when the external calculation failed.",
+            "example": "INVALID_NICN",
+            "nullable": true
+          },
+          "error_message": {
+            "type": "string",
+            "description": "Connector error message when the external calculation failed.",
+            "example": "Card BIN is invalid",
+            "nullable": true
+          },
+          "error_reason": {
+            "type": "string",
+            "description": "Connector reason for a failed calculation.",
+            "nullable": true
           }
         }
       },
@@ -34160,6 +36402,117 @@
           "taxable",
           "exempt"
         ]
+      },
+      "TedBankTransfer": {
+        "type": "object",
+        "required": [
+          "bank_account_number"
+        ],
+        "properties": {
+          "bank_name": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankNames"
+              }
+            ],
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The bank code (COMPE code) used to identify the bank",
+            "example": "033",
+            "nullable": true
+          },
+          "ispb": {
+            "type": "string",
+            "description": "An 8-digit routing code that uniquely identifies the specific bank, fintech, or payment institution",
+            "example": "90400888",
+            "nullable": true
+          },
+          "bank_branch": {
+            "type": "string",
+            "description": "The branch code",
+            "example": "0001",
+            "nullable": true
+          },
+          "bank_account_number": {
+            "type": "string",
+            "description": "Bank account number",
+            "example": "000123456"
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "tax_id": {
+            "type": "string",
+            "description": "Individual taxpayer identification number (CPF for individuals, CNPJ for companies)",
+            "example": "123.456.789-09",
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Name of the account holder",
+            "example": "João Silva",
+            "nullable": true
+          }
+        }
+      },
+      "TedBankTransferAdditionalData": {
+        "type": "object",
+        "description": "Masked payout method details for TED bank transfer payout method",
+        "properties": {
+          "bank_account_number": {
+            "type": "string",
+            "description": "Partially masked bank account number",
+            "example": "0001****3456",
+            "nullable": true
+          },
+          "bank_name": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankNames"
+              }
+            ],
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The bank code (COMPE code)",
+            "example": "033",
+            "nullable": true
+          },
+          "ispb": {
+            "type": "string",
+            "description": "An 8-digit routing code that uniquely identifies the specific bank, fintech, or payment institution",
+            "example": "90400888",
+            "nullable": true
+          },
+          "bank_branch": {
+            "type": "string",
+            "description": "The branch code",
+            "example": "0001",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Name of the account holder",
+            "example": "João Silva",
+            "nullable": true
+          }
+        }
       },
       "ThirdPartySdkSessionResponse": {
         "type": "object",
@@ -34618,7 +36971,8 @@
           "R",
           "C",
           "D",
-          "I"
+          "I",
+          "S"
         ]
       },
       "TransactionType": {
@@ -34762,9 +37116,16 @@
             "enum": [
               "Unset"
             ]
+          },
+          {
+            "type": "string",
+            "description": "Leave the active attempt id as it is.",
+            "enum": [
+              "NoAction"
+            ]
           }
         ],
-        "description": "Whether active attempt is to be set/unset"
+        "description": "Whether active attempt is to be set/unset/left alone"
       },
       "UpdateApiKeyRequest": {
         "type": "object",
@@ -35113,6 +37474,88 @@
           "propertyName": "type"
         }
       },
+      "VaultCardData": {
+        "type": "object",
+        "description": "Card details held in an external vault, referenced by a vault alias rather than by PAN.",
+        "required": [
+          "card_number",
+          "card_exp_month",
+          "card_exp_year"
+        ],
+        "properties": {
+          "card_number": {
+            "type": "string",
+            "description": "The vault alias which refers to the card number",
+            "example": "token_card_number"
+          },
+          "card_exp_month": {
+            "type": "string",
+            "description": "The card's expiry month",
+            "example": "24"
+          },
+          "card_exp_year": {
+            "type": "string",
+            "description": "The card's expiry year",
+            "example": "24"
+          },
+          "card_holder_name": {
+            "type": "string",
+            "description": "The card holder's name",
+            "example": "John Test",
+            "nullable": true
+          },
+          "card_issuer": {
+            "type": "string",
+            "description": "The name of the issuer of card",
+            "example": "chase",
+            "nullable": true
+          },
+          "card_network": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CardNetwork"
+              }
+            ],
+            "nullable": true
+          },
+          "card_type": {
+            "type": "string",
+            "description": "The type of the card such as Credit, Debit",
+            "example": "CREDIT",
+            "nullable": true
+          },
+          "card_issuing_country": {
+            "type": "string",
+            "description": "The country in which the card was issued",
+            "example": "INDIA",
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The bank code of the bank that issued the card",
+            "example": "JP_AMEX",
+            "nullable": true
+          },
+          "nick_name": {
+            "type": "string",
+            "description": "The card holder's nick name",
+            "example": "John Test",
+            "nullable": true
+          },
+          "bin_number": {
+            "type": "string",
+            "description": "The first six digits of the card number",
+            "example": "424242",
+            "nullable": true
+          },
+          "last_four": {
+            "type": "string",
+            "description": "The last four digits of the card number",
+            "example": "4242",
+            "nullable": true
+          }
+        }
+      },
       "VaultCardToken": {
         "type": "object",
         "description": "Card token data carried by the external vault proxy `vault_card_token_data` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
@@ -35431,6 +37874,17 @@
           {
             "type": "object",
             "required": [
+              "mifinity"
+            ],
+            "properties": {
+              "mifinity": {
+                "$ref": "#/components/schemas/Mifinity"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "paypal"
             ],
             "properties": {
@@ -35459,6 +37913,9 @@
           },
           {
             "$ref": "#/components/schemas/GooglePayDecryptAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/MifinityAdditionalData"
           },
           {
             "$ref": "#/components/schemas/PaypalAdditionalData"
@@ -35551,6 +38008,10 @@
                 "$ref": "#/components/schemas/CountryAlpha2"
               }
             ],
+            "nullable": true
+          },
+          "payment_checks": {
+            "description": "Additional payment checks done by the processor.",
             "nullable": true
           },
           "auth_code": {
@@ -35971,6 +38432,18 @@
           },
           {
             "type": "object",
+            "title": "WeroRedirect",
+            "required": [
+              "wero_redirect"
+            ],
+            "properties": {
+              "wero_redirect": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "object",
             "title": "WeChatPayQr",
             "required": [
               "we_chat_pay_qr"
@@ -35995,6 +38468,97 @@
           }
         ]
       },
+      "WalletDetail": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "apple_pay_decrypted_data"
+            ],
+            "properties": {
+              "apple_pay_decrypted_data": {
+                "type": "object",
+                "required": [
+                  "application_primary_account_number",
+                  "expiry_month",
+                  "expiry_year"
+                ],
+                "properties": {
+                  "application_primary_account_number": {
+                    "type": "string",
+                    "description": "The application primary account number associated with the card",
+                    "example": "4242424242424242"
+                  },
+                  "expiry_month": {
+                    "type": "string",
+                    "description": "The card's expiry month"
+                  },
+                  "expiry_year": {
+                    "type": "string",
+                    "description": "The card's expiry year"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "google_pay_decrypted_data"
+            ],
+            "properties": {
+              "google_pay_decrypted_data": {
+                "type": "object",
+                "required": [
+                  "application_primary_account_number",
+                  "expiry_month",
+                  "expiry_year"
+                ],
+                "properties": {
+                  "application_primary_account_number": {
+                    "type": "string",
+                    "description": "The application primary account number (PAN) associated with the card",
+                    "example": "4242424242424242"
+                  },
+                  "expiry_month": {
+                    "type": "string",
+                    "description": "The card's expiry month"
+                  },
+                  "expiry_year": {
+                    "type": "string",
+                    "description": "The card's expiry year"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "WalletDetailUpdate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "pay_pal"
+            ],
+            "properties": {
+              "pay_pal": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "payer_id": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
       "WalletPaymentMethodData": {
         "oneOf": [
           {
@@ -36005,6 +38569,17 @@
             "properties": {
               "apple_pay": {
                 "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "apple_pay_decrypted"
+            ],
+            "properties": {
+              "apple_pay_decrypted": {
+                "$ref": "#/components/schemas/ApplePayDecryptedInfo"
               }
             }
           },
@@ -36022,11 +38597,37 @@
           {
             "type": "object",
             "required": [
+              "google_pay_decrypted"
+            ],
+            "properties": {
+              "google_pay_decrypted": {
+                "$ref": "#/components/schemas/GooglePayDecryptedInfo"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "pay_pal"
             ],
             "properties": {
               "pay_pal": {
                 "$ref": "#/components/schemas/PaypalRedirection"
+              }
+            }
+          }
+        ]
+      },
+      "WalletProviderDetails": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "PayPal"
+            ],
+            "properties": {
+              "PayPal": {
+                "$ref": "#/components/schemas/PaypalWalletInfo"
               }
             }
           }
@@ -36113,7 +38714,134 @@
           "manual_retry"
         ]
       },
-      "WebhookDetails": {
+      "WebhookDetailsRequest": {
+        "type": "object",
+        "required": [
+          "payment_statuses_enabled",
+          "refund_statuses_enabled"
+        ],
+        "properties": {
+          "webhook_version": {
+            "type": "string",
+            "description": "The version for Webhook",
+            "example": "1.0.2",
+            "nullable": true,
+            "maxLength": 255
+          },
+          "webhook_username": {
+            "type": "string",
+            "description": "The user name for Webhook login",
+            "example": "ekart_retail",
+            "nullable": true,
+            "maxLength": 255
+          },
+          "webhook_password": {
+            "type": "string",
+            "description": "The password for Webhook login",
+            "example": "ekart@123",
+            "nullable": true,
+            "maxLength": 255
+          },
+          "webhook_url": {
+            "type": "string",
+            "description": "The HTTP or HTTPS webhook URL. DNS must resolve to public addresses. Must not be empty;\nomit this field entirely to leave an existing stored webhook URL unchanged.",
+            "example": "https://www.ekart.com/webhooks",
+            "nullable": true,
+            "minLength": 1
+          },
+          "payment_created_enabled": {
+            "type": "boolean",
+            "description": "If this property is true, a webhook message is posted whenever a new payment is created",
+            "example": true,
+            "nullable": true
+          },
+          "payment_succeeded_enabled": {
+            "type": "boolean",
+            "description": "If this property is true, a webhook message is posted whenever a payment is successful",
+            "example": true,
+            "nullable": true
+          },
+          "payment_failed_enabled": {
+            "type": "boolean",
+            "description": "If this property is true, a webhook message is posted whenever a payment fails",
+            "example": true,
+            "nullable": true
+          },
+          "payment_statuses_enabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntentStatus"
+            },
+            "description": "List of payment statuses that triggers a webhook for payment intents",
+            "example": [
+              "succeeded",
+              "failed",
+              "partially_captured",
+              "requires_merchant_action"
+            ]
+          },
+          "refund_statuses_enabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundStatus"
+            },
+            "description": "List of refund statuses that triggers a webhook for refunds",
+            "example": [
+              "success",
+              "failure"
+            ]
+          },
+          "payout_statuses_enabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutStatus"
+            },
+            "description": "List of payout statuses that triggers a webhook for payouts",
+            "example": [
+              "success",
+              "failed"
+            ],
+            "nullable": true
+          },
+          "dispute_statuses_enabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisputeStatus"
+            },
+            "description": "List of dispute statuses that trigger outgoing webhooks for disputes",
+            "example": [
+              "dispute_opened",
+              "dispute_won"
+            ],
+            "nullable": true
+          },
+          "mandate_statuses_enabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MandateStatus"
+            },
+            "description": "List of mandate statuses that trigger outgoing webhooks for mandates",
+            "example": [
+              "active",
+              "inactive"
+            ],
+            "nullable": true
+          },
+          "invoice_statuses_enabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceStatus"
+            },
+            "description": "List of invoice statuses that trigger outgoing webhooks for subscriptions",
+            "example": [
+              "invoice_paid"
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "WebhookDetailsResponse": {
         "type": "object",
         "required": [
           "payment_statuses_enabled",
@@ -36144,7 +38872,7 @@
           "webhook_url": {
             "type": "string",
             "description": "The url for the webhook endpoint",
-            "example": "www.ekart.com/webhooks",
+            "example": "https://www.ekart.com/webhooks",
             "nullable": true
           },
           "payment_created_enabled": {
@@ -36291,6 +39019,31 @@
           "Success",
           "Failure"
         ]
+      },
+      "WorldpayraftConnectorMetadata": {
+        "type": "object",
+        "description": "Merchant-supplied data forwarded to Worldpay RAFT's UserDefinedData.",
+        "properties": {
+          "user_data1": {
+            "type": "string",
+            "description": "Worldpay RAFT UserData1. Maximum length: 35 characters.",
+            "nullable": true,
+            "maxLength": 35
+          },
+          "user_data2": {
+            "type": "string",
+            "description": "Worldpay RAFT UserData2. Maximum length: 20 characters.",
+            "nullable": true,
+            "maxLength": 20
+          },
+          "user_data3": {
+            "type": "string",
+            "description": "Worldpay RAFT UserData3. Maximum length: 20 characters.",
+            "nullable": true,
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
       },
       "WorldpayxmlData": {
         "type": "object",

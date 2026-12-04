@@ -108,6 +108,7 @@ impl Store {
             connection,
             None,
             Arc::new(NoOpEventEmitter),
+            None,
         ))
     }
 }
