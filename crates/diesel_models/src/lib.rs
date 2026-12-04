@@ -7,6 +7,7 @@ pub mod capture;
 pub mod card_issuer;
 pub mod cards_info;
 pub mod configs;
+pub mod connection_manager;
 #[cfg(feature = "v2")]
 pub mod revenue_recovery_retry_stats;
 
@@ -89,6 +90,8 @@ pub type DejaPgConnection = diesel::PgConnection;
 pub type RawPgConnection = async_bb8_diesel::Connection<DejaPgConnection>;
 pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 
+pub use connection_manager::PgConnectionManager;
+
 /// A connection leased from a database pool, along with the request context that queries run on
 /// it are attributed to. The connection is returned to the pool when this value is dropped.
 ///
@@ -98,7 +101,7 @@ pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 /// The lease borrows the pool it was acquired from through `bb8::Pool::get`, so this wrapper
 /// cannot outlive that pool. The pool lifetime is carried through query signatures in this crate.
 pub struct DatabaseConnectionWithContext<'pool> {
-    connection: bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    connection: bb8::PooledConnection<'pool, PgConnectionManager>,
     request_id: Option<String>,
     event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
@@ -106,10 +109,7 @@ pub struct DatabaseConnectionWithContext<'pool> {
 
 impl<'pool> DatabaseConnectionWithContext<'pool> {
     pub fn new(
-        connection: bb8::PooledConnection<
-            'pool,
-            async_bb8_diesel::ConnectionManager<DejaPgConnection>,
-        >,
+        connection: bb8::PooledConnection<'pool, PgConnectionManager>,
         request_id: Option<String>,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
         read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
