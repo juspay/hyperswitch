@@ -5462,19 +5462,22 @@ pub fn bank_transfer_next_steps_check(
             && payment_attempt.payment_method_type
                 != Some(diesel_models::enums::PaymentMethodType::PixQr)
         {
-            let bank_transfer_next_steps: Option<api_models::payments::BankTransferNextStepsData> =
-                payment_attempt
-                    .connector_metadata
-                    .map(|metadata| {
-                        metadata
-                            .parse_value("NextStepsRequirements")
-                            .change_context(errors::ApiErrorResponse::InternalServerError)
-                            .attach_printable(
-                                "Failed to parse the Value to NextRequirements struct",
-                            )
+            // `connector_metadata` is connector-owned and need not hold next steps (a UCS
+            // connector may store its own deposit instructions there). Metadata that is not
+            // `BankTransferNextStepsData` means "no next steps", not a failed payment response.
+            payment_attempt.connector_metadata.and_then(|metadata| {
+                metadata
+                    .parse_value::<api_models::payments::BankTransferNextStepsData>(
+                        "NextStepsRequirements",
+                    )
+                    .inspect_err(|error| {
+                        crate::logger::warn!(
+                            ?error,
+                            "connector_metadata is not bank transfer next steps data"
+                        )
                     })
-                    .transpose()?;
-            bank_transfer_next_steps
+                    .ok()
+            })
         } else {
             None
         }

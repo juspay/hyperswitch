@@ -4008,17 +4008,42 @@ fn get_bank_transfer_required_fields() -> HashMap<enums::PaymentMethodType, Conn
         ),
         (
             enums::PaymentMethodType::LocalBankTransfer,
-            connectors(vec![(
-                Connector::Zsl,
-                fields(
-                    vec![],
-                    vec![
-                        RequiredField::BillingAddressCountries(vec!["CN"]),
-                        RequiredField::BillingAddressCity,
-                    ],
-                    vec![],
+            connectors(vec![
+                (
+                    // D24 (Directa24) local bank transfer — Mexico and Brazil. Everything is
+                    // `common`: D24 rejects a deposit missing any of these, whatever the
+                    // mandate context.
+                    Connector::D24,
+                    fields(
+                        vec![],
+                        vec![],
+                        vec![
+                            RequiredField::BillingUserFirstName,
+                            RequiredField::BillingUserLastName,
+                            // UCS reads the payer email from the customer email, not the
+                            // billing email.
+                            RequiredField::Email,
+                            RequiredField::BillingAddressCountries(vec!["MX", "BR"]),
+                            // `payer.document`: Brazil takes `cpf` / `cnpj`, Mexico takes
+                            // `other` (CURP / RFC / IFE / passport). These resolve to the
+                            // generic `customer.document_details` paths, nothing Pix-specific.
+                            RequiredField::PixDocumentType(vec!["cpf", "cnpj", "other"]),
+                            RequiredField::PixDocumentNumber,
+                        ],
+                    ),
                 ),
-            )]),
+                (
+                    Connector::Zsl,
+                    fields(
+                        vec![],
+                        vec![
+                            RequiredField::BillingAddressCountries(vec!["CN"]),
+                            RequiredField::BillingAddressCity,
+                        ],
+                        vec![],
+                    ),
+                ),
+            ]),
         ),
         (
             enums::PaymentMethodType::Ach,
