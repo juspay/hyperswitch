@@ -2485,6 +2485,83 @@ connector_response: Some(
     },
 )
 
+=== response/authorize/pending_with_only_preconditions
+status: Authorizing
+reference_id: None
+response: Ok(
+    TransactionResponse {
+        resource_id: ConnectorTransactionId(
+            "8ac7a4a1payment",
+        ),
+        redirection_data: None,
+        mandate_reference: None,
+        connector_metadata: None,
+        network_txn_id: None,
+        network_txn_link_id: None,
+        connector_response_reference_id: Some(
+            "8ac7a4a1payment",
+        ),
+        payment_account_reference: None,
+        incremental_authorization_allowed: None,
+        authentication_data: Some(
+            UcsAuthenticationData {
+                eci: Some(
+                    "07",
+                ),
+                cavv: None,
+                threeds_server_transaction_id: None,
+                message_version: None,
+                ds_trans_id: None,
+                acs_trans_id: None,
+                trans_status: None,
+                transaction_id: None,
+                ucaf_collection_indicator: None,
+                challenge_code: None,
+                challenge_cancel: None,
+                challenge_code_reason: None,
+                message_extension: None,
+            },
+        ),
+        charges: None,
+    },
+)
+connector_response: Some(
+    ConnectorResponseData {
+        additional_payment_method_data: Some(
+            Card {
+                authentication_data: Some(
+                    Object {
+                        "eci": String("07"),
+                        "authenticationStatus": Null,
+                        "dsTransactionId": Null,
+                        "acsTransactionId": Null,
+                        "xid": Null,
+                        "version": Null,
+                        "flow": Null,
+                        "challengeMandatedIndicator": Null,
+                    },
+                ),
+                payment_checks: None,
+                card_network: Some(
+                    "Visa",
+                ),
+                domestic_network: None,
+                auth_code: None,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
+            },
+        ),
+        extended_authorization_response_data: None,
+        is_overcapture_enabled: None,
+        mandate_reference: None,
+    },
+)
+
 === response/authorize/declined
 status: Failure
 reference_id: None
@@ -3503,6 +3580,160 @@ connector_response: Some(
 
 === response/sync/three_ds_pending_without_redirect_url
 status: AuthenticationPending
+reference_id: None
+response: Ok(
+    TransactionResponse {
+        resource_id: ConnectorTransactionId(
+            "8ac7a4a1payment",
+        ),
+        redirection_data: None,
+        mandate_reference: None,
+        connector_metadata: None,
+        network_txn_id: None,
+        network_txn_link_id: None,
+        connector_response_reference_id: Some(
+            "8ac7a4a1payment",
+        ),
+        payment_account_reference: None,
+        incremental_authorization_allowed: None,
+        authentication_data: Some(
+            UcsAuthenticationData {
+                eci: Some(
+                    "07",
+                ),
+                cavv: None,
+                threeds_server_transaction_id: None,
+                message_version: None,
+                ds_trans_id: None,
+                acs_trans_id: None,
+                trans_status: None,
+                transaction_id: None,
+                ucaf_collection_indicator: None,
+                challenge_code: None,
+                challenge_cancel: None,
+                challenge_code_reason: None,
+                message_extension: None,
+            },
+        ),
+        charges: None,
+    },
+)
+connector_response: Some(
+    ConnectorResponseData {
+        additional_payment_method_data: Some(
+            Card {
+                authentication_data: Some(
+                    Object {
+                        "eci": String("07"),
+                        "authenticationStatus": Null,
+                        "dsTransactionId": Null,
+                        "acsTransactionId": Null,
+                        "xid": Null,
+                        "version": Null,
+                        "flow": Null,
+                        "challengeMandatedIndicator": Null,
+                    },
+                ),
+                payment_checks: None,
+                card_network: Some(
+                    "Visa",
+                ),
+                domestic_network: None,
+                auth_code: None,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
+            },
+        ),
+        extended_authorization_response_data: None,
+        is_overcapture_enabled: None,
+        mandate_reference: None,
+    },
+)
+
+=== response/sync/pending_without_redirect_url_outside_authentication
+status: Authorizing
+reference_id: None
+response: Ok(
+    TransactionResponse {
+        resource_id: ConnectorTransactionId(
+            "8ac7a4a1payment",
+        ),
+        redirection_data: None,
+        mandate_reference: None,
+        connector_metadata: None,
+        network_txn_id: None,
+        network_txn_link_id: None,
+        connector_response_reference_id: Some(
+            "8ac7a4a1payment",
+        ),
+        payment_account_reference: None,
+        incremental_authorization_allowed: None,
+        authentication_data: Some(
+            UcsAuthenticationData {
+                eci: Some(
+                    "07",
+                ),
+                cavv: None,
+                threeds_server_transaction_id: None,
+                message_version: None,
+                ds_trans_id: None,
+                acs_trans_id: None,
+                trans_status: None,
+                transaction_id: None,
+                ucaf_collection_indicator: None,
+                challenge_code: None,
+                challenge_cancel: None,
+                challenge_code_reason: None,
+                message_extension: None,
+            },
+        ),
+        charges: None,
+    },
+)
+connector_response: Some(
+    ConnectorResponseData {
+        additional_payment_method_data: Some(
+            Card {
+                authentication_data: Some(
+                    Object {
+                        "eci": String("07"),
+                        "authenticationStatus": Null,
+                        "dsTransactionId": Null,
+                        "acsTransactionId": Null,
+                        "xid": Null,
+                        "version": Null,
+                        "flow": Null,
+                        "challengeMandatedIndicator": Null,
+                    },
+                ),
+                payment_checks: None,
+                card_network: Some(
+                    "Visa",
+                ),
+                domestic_network: None,
+                auth_code: None,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
+            },
+        ),
+        extended_authorization_response_data: None,
+        is_overcapture_enabled: None,
+        mandate_reference: None,
+    },
+)
+
+=== response/sync/approved_without_redirect_url
+status: Charged
 reference_id: None
 response: Ok(
     TransactionResponse {

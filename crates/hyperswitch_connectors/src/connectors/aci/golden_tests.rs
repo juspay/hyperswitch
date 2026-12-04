@@ -1423,6 +1423,10 @@ fn response_scenarios() -> Vec<(&'static str, String)> {
             .to_connector_meta(),
         );
     });
+    // The attempt as it stands once the shopper has been sent into 3DS.
+    let in_authentication = with(sync(), |rd| {
+        rd.status = enums::AttemptStatus::AuthenticationPending;
+    });
     let zero_amount_sync = with(sync(), |rd| {
         rd.request.capture_method = Some(enums::CaptureMethod::Manual);
         rd.request.amount = MinorUnit::zero();
@@ -1446,6 +1450,10 @@ fn response_scenarios() -> Vec<(&'static str, String)> {
                 &one_off,
                 http(200, payment_response(PENDING, serde_json::json!({}))),
             ),
+        ),
+        (
+            "authorize/pending_with_only_preconditions",
+            handled(&one_off, http(200, three_ds_status(PENDING))),
         ),
         (
             "authorize/declined",
@@ -1524,7 +1532,15 @@ fn response_scenarios() -> Vec<(&'static str, String)> {
         ),
         (
             "sync/three_ds_pending_without_redirect_url",
+            handled(&in_authentication, http(200, three_ds_status(PENDING))),
+        ),
+        (
+            "sync/pending_without_redirect_url_outside_authentication",
             handled(&sync(), http(200, three_ds_status(PENDING))),
+        ),
+        (
+            "sync/approved_without_redirect_url",
+            handled(&sync(), http(200, three_ds_status(SUCCESS))),
         ),
         (
             "sync/three_ds_timed_out_without_redirect_url",

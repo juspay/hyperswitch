@@ -158,8 +158,11 @@ pub struct AciRedirectionData {
 #[serde(rename_all = "camelCase")]
 pub struct PreconditionData {
     pub method: Option<Method>,
+    #[serde(default)]
     pub parameters: Vec<Parameters>,
-    pub url: Url,
+    /// Optional for the same reason as [`AciRedirectionData::url`]: a precondition without one
+    /// must not fail the whole response.
+    pub url: Option<Url>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -189,10 +192,27 @@ impl<F, Req: PaymentFlow>
         let status = match (&redirection_data, &response.redirect) {
             (Some(_), _) => enums::AttemptStatus::AuthenticationPending,
             // A redirect with nowhere to send the shopper is the echo on a status lookup. The
-            // result code decides: still pending means the shopper is still in authentication,
-            // anything else (a timeout, a decline, an approval) is the payment's outcome.
+            // result code decides: anything but pending (a timeout, a decline, an approval) is
+            // the payment's outcome.
             (None, Some(_)) => match response.result.class()? {
-                ResultClass::Pending => enums::AttemptStatus::AuthenticationPending,
+                // Still pending, and the shopper was already sent into authentication: they are
+                // still there.
+                ResultClass::Pending
+                    if data.status == enums::AttemptStatus::AuthenticationPending =>
+                {
+                    enums::AttemptStatus::AuthenticationPending
+                }
+                // Still pending, and the shopper was never sent anywhere (a 3DS method step
+                // alone, say). There is nothing to offer them, so the attempt waits for a later
+                // sync like any other pending one. Surfaced, because nothing else will move it.
+                ResultClass::Pending => {
+                    router_env::logger::warn!(
+                        connector_transaction_id = %response.id,
+                        result_code = %response.result.code,
+                        "aci: pending response has a redirect without a url; no redirect form built"
+                    );
+                    data.request.attempt_status(ResultClass::Pending)
+                }
                 class => data.request.attempt_status(class),
             },
             (None, None) => data.request.attempt_status(response.result.class()?),
@@ -370,6 +390,14 @@ impl AciPaymentsResponse {
 }
 
 impl AciRedirectionData {
+    /// The 3DS method url: the first precondition that carries one.
+    pub(super) fn three_ds_method_url(&self) -> Option<String> {
+        self.preconditions
+            .as_ref()
+            .and_then(|preconditions| preconditions.iter().find_map(|p| p.url.as_ref()))
+            .map(Url::to_string)
+    }
+
     /// The form the shopper is sent through: the redirect's parameters, overlaid with the first
     /// precondition's (a 3DS method call). The method defaults to POST; bank redirects name
     /// theirs. `None` when the redirect names no URL to send the shopper to.
@@ -474,6 +502,36 @@ mod tests {
         let bare: AciRedirectionData =
             serde_json::from_value(serde_json::json!({})).expect("an empty redirect deserializes");
         assert_eq!(bare.into_form(), None);
+    }
+
+    /// A precondition needs neither a `url` nor `parameters`: one without them must not fail the
+    /// whole response, and the 3DS method url is the first one a precondition does carry.
+    #[test]
+    fn a_precondition_without_url_or_parameters_deserializes() {
+        let redirect: AciRedirectionData = serde_json::from_value(serde_json::json!({
+            "preconditions": [
+                {"method": "POST"},
+                {"method": "POST", "url": "https://acs.example/method"},
+            ],
+        }))
+        .expect("redirect deserializes");
+
+        let preconditions = redirect.preconditions.as_deref().unwrap_or_default();
+        assert_eq!(preconditions.len(), 2);
+        assert!(preconditions
+            .iter()
+            .all(|precondition| precondition.parameters.is_empty()));
+        assert_eq!(preconditions.first().map(|p| p.url.is_none()), Some(true));
+        assert_eq!(
+            redirect.three_ds_method_url().as_deref(),
+            Some("https://acs.example/method")
+        );
+        assert_eq!(redirect.into_form(), None);
+
+        let none: AciRedirectionData =
+            serde_json::from_value(serde_json::json!({"preconditions": []}))
+                .expect("a redirect with no preconditions deserializes");
+        assert_eq!(none.three_ds_method_url(), None);
     }
 
     /// The precondition's parameters overlay the redirect's, and the method defaults to POST.

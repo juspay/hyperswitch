@@ -115,9 +115,7 @@ impl
                 .response
                 .redirect
                 .as_ref()
-                .and_then(|r| r.preconditions.as_ref())
-                .and_then(|p| p.first())
-                .map(|p| p.url.to_string());
+                .and_then(|redirect| redirect.three_ds_method_url());
             let version = item
                 .response
                 .three_d_secure
