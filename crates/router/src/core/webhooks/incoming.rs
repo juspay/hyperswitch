@@ -1789,8 +1789,12 @@ async fn refunds_incoming_webhook_flow(
 
     // If event is NOT an UnsupportedEvent, trigger Outgoing Webhook
     if let Some(outgoing_event_type) = event_type {
-        let refund_response: api_models::refunds::RefundResponse =
-            updated_refund.clone().foreign_into();
+        let refund_response: api_models::refunds::RefundResponse = (
+            updated_refund.clone(),
+            None,
+            payment_intent.merchant_order_reference_id,
+        )
+            .foreign_into();
         let refund_created_by = updated_refund
             .created_by
             .as_deref()
@@ -3366,6 +3370,18 @@ async fn disputes_incoming_webhook_flow(
         )
         .await?;
 
+        let payment_intent = db
+            .find_payment_intent_by_payment_id_processor_merchant_id(
+                &payment_attempt.payment_id,
+                &platform.get_processor().get_processor_merchant_id(),
+                platform.get_processor().get_key_store(),
+                platform.get_processor().get_storage_scheme(),
+            )
+            .await
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to fetch payment_intent")?;
+        let merchant_order_reference_id = payment_intent.merchant_order_reference_id.clone();
+
         //Updating Payment Intent State Metadata if Dispute is lost and customer got their funds back
         if diesel_models::dispute::Dispute::is_not_lost_or_none(&option_dispute)
             && dispute_object.dispute_status == common_enums::DisputeStatus::DisputeLost
@@ -3373,16 +3389,6 @@ async fn disputes_incoming_webhook_flow(
             tokio::spawn({
                 let state = state.clone();
                 let platform = platform.clone();
-                let payment_intent = db
-                    .find_payment_intent_by_payment_id_processor_merchant_id(
-                        &payment_attempt.payment_id,
-                        &platform.get_processor().get_processor_merchant_id(),
-                        platform.get_processor().get_key_store(),
-                        platform.get_processor().get_storage_scheme(),
-                    )
-                    .await
-                    .change_context(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to fetch payment_intent")?;
                 let dispute_object = dispute_object.clone();
                 let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
@@ -3406,7 +3412,8 @@ async fn disputes_incoming_webhook_flow(
             });
         }
 
-        let disputes_response = Box::new(dispute_object.clone().foreign_into());
+        let disputes_response =
+            Box::new((dispute_object.clone(), merchant_order_reference_id).foreign_into());
         let event_type: enums::EventType = dispute_object.dispute_status.into();
 
         let webhook_recipient = utils::resolve_webhook_recipient_from_created_by(
