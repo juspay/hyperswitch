@@ -137,6 +137,7 @@ const PAYMENT_SPEC_METHODS = Object.freeze({
   "42-AutoRetries.cy.js": ["card"],
   "42-CardRedirect.cy.js": ["card_redirect"],
   "42-ExternalSurchargePayments.cy.js": ["card"],
+  "42-ExternalSurchargeRefunds.cy.js": ["card"],
   "42-GiftCardPayment.cy.js": ["gift_card"],
   "42-RequiresCVV.cy.js": ["card"],
   "43-AuthenticationServiceEligibility.cy.js": ["card"],
