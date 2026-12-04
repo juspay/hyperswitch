@@ -182,6 +182,7 @@ const PAYMENT_SPEC_METHODS = Object.freeze({
   "53-OfferEngine.cy.js": ["card"],
   "54-ConnectorAgnosticMandates.cy.js": ["card"],
   "54-CardHolderNameBillingFallback.cy.js": ["card"],
+  "54-PaymentFingerprint.cy.js": ["card"],
 });
 
 /**
