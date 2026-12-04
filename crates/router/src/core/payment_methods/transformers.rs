@@ -1883,8 +1883,7 @@ impl
                                 application_expiration_year: expiry_year,
                                 payment_data: common_types::payments::ApplePayCryptogramData {
                                     online_payment_cryptogram: cryptogram
-                                        .filter(|value| !value.peek().trim().is_empty())
-                                        .get_required_value("Apple Pay cryptogram")?,
+                                        .unwrap_or_else(|| Secret::new(String::new())),
                                     eci_indicator: eci,
                                 },
                                 device_manufacturer_identifier: None,

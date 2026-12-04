@@ -1614,9 +1614,8 @@ pub struct PaymentMethodResponse {
 
     /// Unique retrieval reference for this encrypted-wallet create.
     /// Use it instead of the PM ID to retrieve the transaction cryptogram once.
-    #[schema(value_type = Option<AssociatedPaymentMethodTokenType>)]
-    pub payment_method_token:
-        Option<common_types::payment_methods::AssociatedPaymentMethodTokenType>,
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub payment_method_token: Option<String>,
 
     /// Unique identifier for a merchant
     #[schema(value_type = String, example = "merchant_1671528864")]

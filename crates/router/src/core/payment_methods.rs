@@ -1917,13 +1917,13 @@ pub async fn create_payment_method(
 pub async fn create_payment_method_core(
     state: &SessionState,
     _request_state: &routes::app::ReqState,
-    mut req: api::PaymentMethodCreate,
+    req: api::PaymentMethodCreate,
     platform: &domain::Platform,
     profile: &domain::Profile,
     customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     req.validate()?;
-    let (payment_method_data, apple_pay_cryptogram) = match req.payment_method_data {
+    let (resolved_payment_method_data, apple_pay_cryptogram) = match &req.payment_method_data {
         payment_methods::PaymentMethodCreateData::Wallet(
             payment_methods::WalletPaymentMethodData::ApplePay(apple_pay),
         ) if apple_pay.payment_data.is_some() => {
@@ -1939,13 +1939,15 @@ pub async fn create_payment_method_core(
             )?;
             let payment_data = apple_pay
                 .payment_data
+                .as_ref()
                 .get_required_value("payment_method_data.wallet.apple_pay.payment_data")?;
             let wallet_info = apple_pay
                 .payment_method
+                .clone()
                 .map(payment_methods::PaymentMethodDataWalletInfo::from)
-                .unwrap_or(apple_pay.wallet_info);
+                .unwrap_or_else(|| apple_pay.wallet_info.clone());
             let apple_pay =
-                decrypt_apple_pay_for_vault(platform, profile, &payment_data, wallet_info).await?;
+                decrypt_apple_pay_for_vault(platform, profile, payment_data, wallet_info).await?;
             let cryptogram = apple_pay.decrypted_data.payment_data.clone();
             (
                 payment_methods::PaymentMethodCreateData::Wallet(
@@ -1956,9 +1958,8 @@ pub async fn create_payment_method_core(
                 Some(cryptogram),
             )
         }
-        payment_method_data => (payment_method_data, None),
+        payment_method_data => (payment_method_data.clone(), None),
     };
-    req.payment_method_data = payment_method_data;
     let storage_type = req.storage_type;
     let req_payment_method_type = req.payment_method_type;
     let (mut response, payment_method) = match storage_type {
@@ -1967,6 +1968,7 @@ pub async fn create_payment_method_core(
                 state,
                 _request_state,
                 req,
+                &resolved_payment_method_data,
                 platform,
                 profile,
                 customer_acceptance,
@@ -1974,8 +1976,15 @@ pub async fn create_payment_method_core(
             .await
         }
         common_enums::StorageType::Persistent => {
-            create_persistent_payment_method_core(state, _request_state, req, platform, profile)
-                .await
+            create_persistent_payment_method_core(
+                state,
+                _request_state,
+                req,
+                &resolved_payment_method_data,
+                platform,
+                profile,
+            )
+            .await
         }
     }?;
     if let Some(cryptogram) = apple_pay_cryptogram.as_ref() {
@@ -1989,11 +1998,7 @@ pub async fn create_payment_method_core(
             Some(cryptogram),
         )
         .await?;
-        response.payment_method_token = Some(
-            common_types::payment_methods::AssociatedPaymentMethodTokenType::PaymentMethodSessionToken(
-                token,
-            ),
-        );
+        response.payment_method_token = Some(token);
     }
     Ok((response, payment_method))
 }
@@ -2004,6 +2009,7 @@ pub async fn create_persistent_payment_method_core(
     state: &SessionState,
     _request_state: &routes::app::ReqState,
     req: api::PaymentMethodCreate,
+    resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
@@ -2049,7 +2055,7 @@ pub async fn create_persistent_payment_method_core(
     let payment_method_id =
         id_type::GlobalPaymentMethodId::generate(&state.conf.cell_information.id);
 
-    match &req.payment_method_data {
+    match resolved_payment_method_data {
         api::PaymentMethodCreateData::Card(_)
         | api::PaymentMethodCreateData::BankDebit(_)
         | api::PaymentMethodCreateData::Wallet(
@@ -2059,6 +2065,7 @@ pub async fn create_persistent_payment_method_core(
             Box::pin(create_or_fetch_payment_method_core(
                 state,
                 req,
+                resolved_payment_method_data,
                 platform,
                 profile,
                 merchant_id,
@@ -2118,6 +2125,7 @@ pub async fn create_volatile_payment_method_core(
     state: &SessionState,
     _request_state: &routes::app::ReqState,
     req: api::PaymentMethodCreate,
+    resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
     customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
@@ -2163,7 +2171,7 @@ pub async fn create_volatile_payment_method_core(
     let payment_method_id =
         id_type::GlobalPaymentMethodId::generate(&state.conf.cell_information.id);
 
-    match &req.payment_method_data {
+    match resolved_payment_method_data {
         api::PaymentMethodCreateData::Card(_)
         | api::PaymentMethodCreateData::BankDebit(_)
         | api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::ApplePayDecrypted(
@@ -2174,6 +2182,7 @@ pub async fn create_volatile_payment_method_core(
             Box::pin(create_generic_volatile_payment_method(
                 state,
                 req,
+                resolved_payment_method_data,
                 platform,
                 profile,
                 merchant_id,
@@ -3143,6 +3152,7 @@ pub struct PaymentMethodResolver {
 async fn create_or_fetch_payment_method_core(
     state: &SessionState,
     req: api::PaymentMethodCreate,
+    resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
     merchant_id: &id_type::MerchantId,
@@ -3151,7 +3161,7 @@ async fn create_or_fetch_payment_method_core(
     billing_address: Option<Encryptable<hyperswitch_domain_models::address::Address>>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     let bin_enriched_payment_method_data =
-        domain::PaymentMethodVaultingData::try_from(req.payment_method_data.clone())?
+        domain::PaymentMethodVaultingData::try_from(resolved_payment_method_data.clone())?
             .populate_bin_details_for_payment_method(state)
             .await;
 
@@ -3167,6 +3177,7 @@ async fn create_or_fetch_payment_method_core(
     Box::pin(resolver.execute(
         state,
         &req,
+        resolved_payment_method_data,
         platform,
         profile,
         merchant_id,
@@ -3264,6 +3275,7 @@ impl PaymentMethodResolver {
         self,
         state: &SessionState,
         req: &api::PaymentMethodCreate,
+        resolved_payment_method_data: &api::PaymentMethodCreateData,
         platform: &domain::Platform,
         profile: &domain::Profile,
         merchant_id: &id_type::MerchantId,
@@ -3281,8 +3293,7 @@ impl PaymentMethodResolver {
         let (response, payment_method) = match resolution {
             PaymentMethodResolution::Get(existing_pm) => {
                 logger::debug!("Payment method is duplicate, found {:?}", existing_pm.id);
-                let card_cvc = req
-                    .payment_method_data
+                let card_cvc = resolved_payment_method_data
                     .get_card()
                     .and_then(|card| card.card_cvc.clone());
 
@@ -3428,6 +3439,7 @@ impl PaymentMethodResolver {
                 Box::pin(execute_payment_method_create(
                     state,
                     req,
+                    resolved_payment_method_data,
                     platform,
                     profile,
                     customer_id,
@@ -3455,6 +3467,7 @@ impl PaymentMethodResolver {
 async fn execute_payment_method_create(
     state: &SessionState,
     req: &api::PaymentMethodCreate,
+    resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
     customer_id: &id_type::GlobalCustomerId,
@@ -3467,7 +3480,7 @@ async fn execute_payment_method_create(
     >,
     locker_resolver: LockerTypeResolver,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
-    match &req.payment_method_data {
+    match resolved_payment_method_data {
         api::PaymentMethodCreateData::Card(card_data) => {
             payments_core::helpers::validate_card_expiry(
                 &card_data.card_exp_month,
@@ -3514,7 +3527,7 @@ async fn execute_payment_method_create(
         )) => {
             let pm_update = create_pm_additional_data_update(
                 Some(build_payment_methods_additional_data_for_create(
-                    req,
+                    resolved_payment_method_data,
                     &payment_method_data,
                 )),
                 state,
@@ -3626,6 +3639,7 @@ async fn execute_payment_method_create(
 pub async fn create_generic_volatile_payment_method(
     state: &SessionState,
     req: api::PaymentMethodCreate,
+    resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
     merchant_id: &id_type::MerchantId,
@@ -3640,7 +3654,7 @@ pub async fn create_generic_volatile_payment_method(
     let merchant_key_store = platform.get_provider().get_key_store();
 
     let bin_enriched_payment_method_data =
-        domain::PaymentMethodVaultingData::try_from(req.payment_method_data.clone())?
+        domain::PaymentMethodVaultingData::try_from(resolved_payment_method_data.clone())?
             .populate_bin_details_for_payment_method(state)
             .await;
     let payment_method_subtype = bin_enriched_payment_method_data
@@ -3748,7 +3762,7 @@ pub async fn create_generic_volatile_payment_method(
                 state,
                 platform.get_provider().get_key_store(),
                 Some(build_payment_methods_additional_data_for_create(
-                    &req,
+                    resolved_payment_method_data,
                     &payment_method_data,
                 )),
                 Some(req.payment_method_type),
@@ -5500,12 +5514,12 @@ fn create_connector_token_details_update(
 
 #[cfg(feature = "v2")]
 fn build_payment_methods_additional_data_for_create(
-    req: &api::PaymentMethodCreate,
+    resolved_payment_method_data: &api::PaymentMethodCreateData,
     payment_method_data: &domain::PaymentMethodVaultingData,
 ) -> domain::PaymentMethodsData {
     let vaulted_payment_methods_data = payment_method_data.get_payment_methods_data();
 
-    let wallet_info_from_request = match &req.payment_method_data {
+    let wallet_info_from_request = match resolved_payment_method_data {
         api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::ApplePayDecrypted(
             apple_pay_decrypted,
         )) => Some(apple_pay_decrypted.wallet_info.clone()),
