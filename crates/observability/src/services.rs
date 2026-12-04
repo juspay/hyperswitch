@@ -14,7 +14,7 @@ use std::{fmt::Debug, future::Future};
 
 use actix_web::{FromRequest, HttpRequest, HttpResponse, ResponseError};
 use common_utils::errors::ErrorSwitch;
-use router_env::{instrument, tracing, RequestId};
+use router_env::{instrument, RequestId};
 use serde::Serialize;
 
 use crate::{

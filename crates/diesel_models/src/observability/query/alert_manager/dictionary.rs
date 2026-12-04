@@ -1,4 +1,3 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
 use diesel::prelude::*;
 use error_stack::report;
 
@@ -8,15 +7,16 @@ use crate::{
         alert_manager::dictionary::{DictionaryEntry, DictionaryEntryNew},
         schema::alert_dictionary::{self, dsl},
     },
+    query::generics::db_metrics::DatabaseOperation,
     DatabaseConnectionWithContext, StorageResult,
 };
 
 impl DictionaryEntry {
     pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        dsl::alert_dictionary
+        let query = dsl::alert_dictionary
             .order((dsl::name, dsl::key))
-            .select(Self::as_select())
-            .load_async(conn.raw_connection())
+            .select(Self::as_select());
+        conn.track_load::<alert_dictionary::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
@@ -27,7 +27,7 @@ impl DictionaryEntryNew {
         self,
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<DictionaryEntry> {
-        diesel::insert_into(alert_dictionary::table)
+        let query = diesel::insert_into(alert_dictionary::table)
             .values(self)
             .on_conflict((dsl::name, dsl::key))
             .do_update()
@@ -38,8 +38,8 @@ impl DictionaryEntryNew {
                 dsl::updated_by.eq(diesel::upsert::excluded(dsl::updated_by)),
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
             ))
-            .returning(DictionaryEntry::as_returning())
-            .get_result_async(conn.raw_connection())
+            .returning(DictionaryEntry::as_returning());
+        conn.track_get_result::<alert_dictionary::table, _, _>(DatabaseOperation::Insert, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }

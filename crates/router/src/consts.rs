@@ -52,6 +52,8 @@ pub(crate) const BASE64_ENGINE: base64::engine::GeneralPurpose = consts::BASE64_
 
 pub(crate) const API_KEY_LENGTH: usize = 64;
 
+pub(crate) const PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN: usize = 4;
+
 // OID (Object Identifier) for the merchant ID field extension.
 pub(crate) const MERCHANT_ID_FIELD_EXTENSION_ID: &str = "1.2.840.113635.100.6.32";
 
@@ -62,6 +64,7 @@ pub const LOCKER_REDIS_PREFIX: &str = "LOCKER_PM_TOKEN";
 pub const LOCKER_REDIS_EXPIRY_SECONDS: u32 = 60 * 15; // 15 minutes
 
 pub const JWT_TOKEN_TIME_IN_SECS: u64 = 60 * 60 * 24 * 2; // 2 days
+pub const INTERNAL_JWT_HEADER_TYPE: &str = "internal+jwt";
 pub const JWT_EMBEDDED_TOKEN_TIME_IN_SECS: u64 = 60 * 60 * 3; // 3 hours
 
 // This should be one day, but it is causing issue while checking token in blacklist.
@@ -74,8 +77,8 @@ pub const USER_BLACKLIST_PREFIX: &str = "BU_";
 
 pub const ROLE_BLACKLIST_PREFIX: &str = "BR_";
 
-#[cfg(feature = "email")]
-pub const EMAIL_TOKEN_TIME_IN_SECS: u64 = 60 * 60 * 24; // 1 day
+pub const USER_IDLE_SESSION_PREFIX: &str = "IS_";
+pub const MIN_IDLE_SESSION_TIMEOUT_IN_SECS: u32 = 60;
 
 #[cfg(feature = "email")]
 pub const EMAIL_TOKEN_BLACKLIST_PREFIX: &str = "BET_";
@@ -192,6 +195,15 @@ pub const V2_ADD_VAULT_REQUEST_URL: &str = "/api/v2/vault/add";
 /// Vault Get Fingerprint request url
 pub const V2_VAULT_FINGERPRINT_REQUEST_URL: &str = "/api/v2/vault/fingerprint";
 
+/// Label for the vault fingerprint in a batched vault fingerprint request
+pub const VAULT_FINGERPRINT_LABEL: &str = "vault";
+
+/// Label for the auxiliary fingerprint in a batched vault fingerprint request
+pub const AUXILIARY_FINGERPRINT_LABEL: &str = "auxiliary";
+
+/// Label for the merchant fingerprint in a batched vault fingerprint request
+pub const MERCHANT_FINGERPRINT_LABEL: &str = "merchant";
+
 /// Vault Retrieve request url
 pub const V2_VAULT_RETRIEVE_REQUEST_URL: &str = "/api/v2/vault/retrieve";
 
@@ -200,6 +212,13 @@ pub const V2_VAULT_DELETE_REQUEST_URL: &str = "/api/v2/vault/delete";
 
 /// Vault Header content type
 pub const V2_VAULT_HEADER_CONTENT_TYPE: &str = "application/json";
+
+/// Header asking the vault for a signed-only fingerprint response; the vault echoes it
+/// when honoured
+pub const V2_VAULT_FP_RESPONSE_ENCODING_HEADER: &str = "x-fp-response-encoding";
+
+/// `x-fp-response-encoding` value for a signed-only JWS response
+pub const V2_VAULT_FP_RESPONSE_ENCODING_JWS: &str = "jws";
 
 /// Vault Add flow type
 pub const V2_VAULT_ADD_FLOW_TYPE: &str = "add_to_vault";
@@ -291,6 +310,9 @@ pub(crate) const SENDER_ID: &[u8] = b"Google";
 /// recipient from configuration instead of taking it from the merchant.
 pub(crate) const GOOGLE_PAY_GATEWAY_RECIPIENT_PREFIX: &str = "gateway:";
 
+/// Recipient prefix for Google Pay DIRECT merchant tokens.
+pub(crate) const GOOGLE_PAY_MERCHANT_RECIPIENT_PREFIX: &str = "merchant:";
+
 /// Default value for the number of attempts to retry fetching forex rates
 pub const DEFAULT_ANALYTICS_FOREX_RETRY_ATTEMPTS: u64 = 3;
 
@@ -312,6 +334,12 @@ pub const IRRELEVANT_CONNECTOR_REQUEST_REFERENCE_ID: &str =
 
 // Default payment method storing TTL in redis in seconds
 pub const DEFAULT_PAYMENT_METHOD_STORE_TTL: i64 = 86400; // 1 day
+
+/// Redis key prefix for the merchant-scoped card fingerprint, which is never persisted
+pub const MERCHANT_FINGERPRINT_REDIS_PREFIX: &str = "merchant_fingerprint";
+
+/// How long a merchant-scoped card fingerprint stays retrievable after the card was last vaulted
+pub const MERCHANT_FINGERPRINT_TTL: i64 = 86400; // 1 day
 
 // Countries and separately encoded territories where PSD2 or the equivalent UK
 // strong customer authentication rules apply.
@@ -378,6 +406,10 @@ pub const UCS_KILL_SWITCH_REDIS_PREFIX: &str = "ucs_kill_switch";
 // bound rather than left open. A week outlives a long weekend; a still-broken scope trips again
 // on its next request.
 pub const UCS_KILL_SWITCH_TTL_IN_SECONDS: i64 = 7 * 24 * 60 * 60;
+/// Global request-failure counter shared by all shadow traffic and pods.
+pub const UCS_SHADOW_KILL_SWITCH_REDIS_KEY: &str = "ucs_shadow_killed";
+/// Shadow failures expire 24 hours after the latest counter increment.
+pub const UCS_SHADOW_KILL_SWITCH_TTL_IN_SECONDS: i64 = 24 * 60 * 60;
 
 /// Header value indicating that signature-key-based authentication is used.
 pub const UCS_AUTH_SIGNATURE_KEY: &str = "signature-key";
@@ -414,16 +446,29 @@ pub mod superposition {
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
     pub const OFFER_ENGINE_CREDENTIAL_SOURCE: &str = "offer_engine.credential_source";
+    /// Merchant integration type key: `"client"` (default), `"server"` or `"client_and_server"`. The `X-Integration-Type` header on payment requests must match it.
+    pub const MERCHANT_INTEGRATION_TYPE: &str = "system.payment_integration_type";
     /// Account Updater master gate key: `false` (default) disables all Account Updater calls.
     pub const ACCOUNT_UPDATER_ENABLED: &str = "account_updater.enabled";
     /// Account Updater credential source key: `"none"` skips Account Updater, `"application"` uses the static application config.
     pub const ACCOUNT_UPDATER_CREDENTIAL_SOURCE: &str = "account_updater.credential_source";
     /// CVV requirement configuration key
     pub const REQUIRES_CVV: &str = "payments.requires_cvv";
+    /// Allow payment method data to be collected internally for follow-up payment operations
+    pub const ALLOW_PAYMENT_METHOD_DATA_COLLECTION: &str =
+        "system.allow_payment_method_data_collection";
     /// implicit customer update configuration key
     pub const IMPLICIT_CUSTOMER_UPDATE: &str = "payments.implicit_customer_update";
+    /// Blocklist guard configuration key: when true, payments are screened against the merchant's blocklist
+    pub const PAYMENT_BLOCKLIST_GUARD: &str = "payments.payment_blocklist_guard";
+    /// Card testing guard configuration key
+    pub const CARD_TESTING_GUARD_CONFIG: &str = "payments.card_testing_guard_config";
     /// Organization-scoped block implicit customer creation configuration key
     pub const BLOCK_IMPLICIT_CUSTOMER_CREATION: &str = "payments.block_implicit_customer_creation";
+    /// Resolve the `customer_id` of a payments request through the `merchant_reference_id` of the
+    /// customer (created via the v2 customers API) instead of the `customer_id` column
+    pub const USE_MERCHANT_REFERENCE_ID_AS_CUSTOMER_ID: &str =
+        "payments.use_merchant_reference_id_as_customer_id";
     /// Fingerprint secret configuration key retained for migration fallback
     pub const FINGERPRINT_SECRET: &str = "vaulting.fingerprint_secret";
     /// Poll config for external 3DS authentication key
@@ -443,10 +488,21 @@ pub mod superposition {
     /// Whether the adaptive revenue recovery retry algorithm — static ladder combined with
     /// the smart algorithm — replaces the decider-based smart retry implementation
     pub const ADAPTIVE_RETRY_ENABLED: &str = "revenue_recovery.adaptive_retry_enabled";
+    /// Whether a retry may be made with any of the customer's cards stored in redis, rather than
+    /// only the card the invoice last used — whichever algorithm decides when it runs
+    pub const CARD_SWITCHING_ENABLED: &str = "revenue_recovery.card_switching_enabled";
+    /// Whether A/B routing decides which retry implementation an invoice runs.
+    pub const REVENUE_RECOVERY_AB_ENABLED: &str = "revenue_recovery.ab_enabled";
+    /// Which retry implementation inside the `Smart` arm an invoice runs under A/B routing.
+    pub const REVENUE_RECOVERY_AB_ALGORITHM: &str = "revenue_recovery.ab_algorithm";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";
     /// Total retries an invoice is allowed across its whole recovery lifecycle
     pub const RECOVERY_MAX_RETRY_COUNT: &str = "revenue_recovery.max_retry_count";
+    /// Positions on the static ladder available to an invoice under the hybrid static + adaptive
+    /// scheme. Controlled internally rather than by merchants, for both trigger models
+    pub const RECOVERY_MAX_HYBRID_CASCADING_RETRY_COUNT: &str =
+        "revenue_recovery.max_hybrid_cascading_retry_count";
     /// Payment sync (psync) retry process tracker mapping key
     pub const PT_MAPPING_PAYMENT_SYNC: &str = "process_tracker.pt_mapping_payment_sync";
     /// Refund sync retry process tracker mapping key
@@ -460,6 +516,9 @@ pub mod superposition {
     /// MIT with limited card data configuration key
     pub const SHOULD_ENABLE_MIT_WITH_LIMITED_CARD_DATA: &str =
         "payments.should_enable_mit_with_limited_card_data";
+    /// Prefer the request's billing address over the billing stored on a saved payment method
+    pub const SHOULD_PREFER_REQUEST_BILLING_OVER_SAVED_PM_BILLING: &str =
+        "payments.should_prefer_request_billing_over_saved_pm_billing";
     /// Store eligibility check data for authentication configuration key
     pub const SHOULD_STORE_ELIGIBILITY_CHECK_DATA_FOR_AUTHENTICATION: &str =
         "payments.should_store_eligibility_check_data_for_authentication";
@@ -467,6 +526,14 @@ pub mod superposition {
     pub const ENABLE_EXTENDED_CARD_BIN: &str = "payments.enable_extended_card_bin";
     /// Max auto payout retries configuration key
     pub const MAX_AUTO_PAYOUT_RETRIES: &str = "payouts.max_auto_payout_retries";
+    /// Allows payout creation, confirmation, update, cancellation, and fulfillment at OMP scope.
+    pub const SHOULD_ALLOW_PAYOUTS: &str = "payouts.should_allow_payouts";
+    /// Allow payout accept and reject operations for their available OMP dimensions.
+    pub const SHOULD_ALLOW_REVIEW_FLOW: &str = "should_allow_review_flow";
+    /// Minimum allowed payout amount configuration key
+    pub const PAYOUT_MIN_AMOUNT: &str = "payouts.min_amount";
+    /// Maximum allowed payout amount configuration key
+    pub const PAYOUT_MAX_AMOUNT: &str = "payouts.max_amount";
     /// GSM payout call configuration key (scoped by merchant, profile, and payout retry type)
     pub const GSM_PAYOUT_CALL: &str = "payouts.gsm_payout_call";
     /// Disable vault tokenization configuration key
@@ -494,6 +561,10 @@ pub mod superposition {
     /// Trigger fingerprint migration configuration key
     pub const SHOULD_TRIGGER_FINGERPRINT_MIGRATION: &str =
         "vaulting.should_trigger_fingerprint_migration";
+    /// Merchant-scoped payment method fingerprint configuration key (org and merchant scoped).
+    /// When enabled, vaulting a card also derives a merchant-keyed fingerprint for it.
+    pub const SHOULD_GENERATE_MERCHANT_SCOPED_PAYMENT_METHOD_FINGERPRINT: &str =
+        "vaulting.should_generate_merchant_scoped_payment_method_fingerprint";
     /// Timeout (in seconds) for fetching a network token from the tokenization service during a
     /// payment configuration key
     pub const NETWORK_TOKEN_FETCH_TIMEOUT_IN_SECS: &str =
@@ -502,6 +573,9 @@ pub mod superposition {
     /// `should_call_pm_modular_service`: defaults to `true` for all merchants and can be set to
     /// `false` for specific merchants to force the SDK to skip tokenization.
     pub const SHOULD_PERFORM_SDK_VAULTING: &str = "vaulting.should_perform_sdk_vaulting";
+    /// Override applied future usage for merchant and payment method scoped contexts.
+    pub const SHOULD_OVERRIDE_SETUP_FUTURE_USAGE_TO_OFF_SESSION: &str =
+        "payments.should_override_setup_future_usage_to_off_session";
     /// dynamic fields configuration key for sdk config
     pub const DYNAMIC_FIELDS: &str = "dynamic_fields";
     /// payout sync tracker configuration key
@@ -514,10 +588,122 @@ pub mod superposition {
     pub const THREEDS_ROUTING_REGION_UAS: &str = "routing.threeds_routing_region_uas";
     /// disabled webhook events configuration key per merchant and connector
     pub const INCOMING_WEBHOOK_DISABLED_EVENTS: &str = "webhooks.incoming_webhook_disabled_events";
+    /// Allowed incoming webhook source IPs/CIDRs, keyed by connector.
+    pub const INCOMING_WEBHOOK_ALLOWED_IP_RANGES: &str =
+        "webhooks.incoming_webhooks_allowed_ip_ranges";
+    /// Global incoming webhook IP verification kill switch, defaults to `false`.
+    pub const INCOMING_WEBHOOK_IP_VERIFICATION_ENABLED: &str =
+        "webhooks.incoming_webhooks_ip_verification_enabled";
+    /// Whether incoming webhook mTLS verification is enabled, defaults to `false`.
+    pub const INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED: &str =
+        "incoming_webhooks.mtls_verification_enabled";
+    /// Whether unverified webhook rate limiting is enabled, defaults to `false`
+    pub const UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED: &str =
+        "webhooks.unverified_webhook_rate_limit_enabled";
+    /// Fixed window, in seconds, over which unverified webhooks are counted
+    pub const UNVERIFIED_WEBHOOK_RATE_LIMIT_WINDOW_IN_SECS: &str =
+        "webhooks.unverified_webhook_rate_limit_window_in_secs";
+    /// Maximum unverified webhooks per merchant per window, defaults to 60, `0` disables the merchant level
+    pub const UNVERIFIED_WEBHOOK_MERCHANT_RATE_LIMIT: &str =
+        "webhooks.unverified_webhook_merchant_rate_limit";
+    /// Maximum unverified webhooks per profile per window, `0` disables the profile level
+    pub const UNVERIFIED_WEBHOOK_PROFILE_RATE_LIMIT: &str =
+        "webhooks.unverified_webhook_profile_rate_limit";
+    /// Maximum unverified webhooks per merchant connector account per window, `0` disables the merchant connector account level
+    pub const UNVERIFIED_WEBHOOK_MERCHANT_CONNECTOR_ACCOUNT_RATE_LIMIT: &str =
+        "webhooks.unverified_webhook_merchant_connector_account_rate_limit";
     /// save wallet decrypted data in locker
     pub const SAVE_WALLET_DECRYPTED_DATA: &str = "vaulting.save_wallet_decrypted_data";
+    /// UCS rollout configuration key (contains RolloutConfig with percentage, URLs, etc.)
+    pub const UCS_ROLLOUT_CONFIG: &str = "ucs.rollout_config";
+    /// Global request-failure threshold for the UCS shadow kill switch.
+    pub const UCS_SHADOW_KILL_SWITCH_THRESHOLD: &str = "ucs.shadow_kill_switch_threshold";
+    /// UCS enabled configuration key (controls UCS mode: disabled, enabled, shadow_disabled)
+    pub const UCS_ENABLED: &str = "ucs.enabled";
+    /// checkout sdk configuration
+    pub const CHECKOUT_SDK: &str = "checkout_sdk";
     /// Pre-FRM failure handling mode
     pub const PRE_FRM_FAILURE_MODE: &str = "frm.pre_frm_failure_mode";
+    /// Payout FRM call configuration key
+    pub const PAYOUT_FRM_CALL: &str = "payouts.payout_frm_call";
+    /// Whether to rerun payout FRM before automatic retries, overridable by connector
+    pub const RERUN_PAYOUT_FRM_BEFORE_AUTO_RETRY: &str =
+        "payouts.rerun_payout_frm_before_auto_retry";
+    /// Maximum number of card issuers a list request reads
+    pub const CARD_ISSUER_LIST_MAX_LIMIT: &str = "card_issuer.list_max_limit";
+    /// Preferred-connector routing enablement configuration key per profile
+    pub const PREFERRED_CONNECTORS_ROUTING_ENABLED: &str =
+        "routing.preferred_connectors_routing_enabled";
+    /// Payment method types eligible for preferred-connectors routing (comma-separated)
+    pub const PREFERRED_CONNECTORS_ENABLED_PAYMENT_METHOD_TYPES: &str =
+        "routing.preferred_connectors_enabled_payment_method_types";
+    /// Opt-in by profile and wallet type for overriding the session route at confirmation.
+    pub const SESSION_OVERRIDE: &str = "routing.session_override";
+    /// Payout blocklist guard configuration key
+    pub const PAYOUT_BLOCKLIST_GUARD: &str = "payouts.payout_blocklist_guard";
+    /// Accept connector payment amount mismatch configuration key (scoped by processor merchant
+    /// and payment method type). When enabled, a connector-reported payment amount that differs
+    /// from the requested amount does not fail the integrity check. Refunds are not affected.
+    pub const ACCEPT_PAYMENT_AMOUNT_MISMATCH: &str = "payments.accept_payment_amount_mismatch";
+    /// Deja per-request recording decision key
+    pub const DEJA_RECORD: &str = "deja_record";
+    /// Keys merchants may update via the Superposition proxy; unlisted keys are read-only
+    pub const PROXY_WRITABLE_KEYS: [&str; 51] = [
+        CARD_ISSUER_LIST_MAX_LIMIT,
+        CLIENT_SESSION_VALIDATION_ENABLED,
+        DEJA_RECORD,
+        PRE_FRM_FAILURE_MODE,
+        INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED,
+        OFFER_ENGINE_CREDENTIAL_SOURCE,
+        OFFER_ENGINE_ENABLED,
+        BLOCK_IMPLICIT_CUSTOMER_CREATION,
+        CARD_TESTING_GUARD_CONFIG,
+        NETWORK_TOKEN_FETCH_TIMEOUT_IN_SECS,
+        POLL_CONFIG_EXTERNAL_THREE_DS,
+        SHOULD_CALL_GSM,
+        SHOULD_PERFORM_ELIGIBILITY,
+        SHOULD_PREFER_REQUEST_BILLING_OVER_SAVED_PM_BILLING,
+        SHOULD_STORE_ELIGIBILITY_CHECK_DATA_FOR_AUTHENTICATION,
+        GSM_PAYOUT_CALL,
+        PAYOUT_MAX_AMOUNT,
+        MAX_AUTO_PAYOUT_RETRIES,
+        PAYOUT_MIN_AMOUNT,
+        PAYOUT_BLOCKLIST_GUARD,
+        PAYOUT_FRM_CALL,
+        PAYOUT_TRACKER_MAPPING,
+        PT_MAPPING_ADAPTIVE_RETRIES,
+        PT_MAPPING_DISPUTE_SYNC,
+        PT_MAPPING_OUTGOING_WEBHOOKS,
+        PT_MAPPING_PAYMENT_SYNC,
+        PT_MAPPING_PCR_RETRIES,
+        PT_MAPPING_REFUND_SYNC,
+        PT_MAPPING_OUTGOING_CONNECTOR_WEBHOOKS,
+        PREFERRED_CONNECTORS_ENABLED_PAYMENT_METHOD_TYPES,
+        PREFERRED_CONNECTORS_ROUTING_ENABLED,
+        ROUTING_RESULT_SOURCE,
+        ALLOW_PAYMENT_METHOD_DATA_COLLECTION,
+        MERCHANT_INTEGRATION_TYPE,
+        PAYMENT_METHOD_INTEGRATION_TYPE,
+        SHOULD_CALL_PM_MODULAR_SERVICE,
+        SHOULD_ENABLE_AUTHENTICATION_SERVICE,
+        SHOULD_SCHEDULE_MODULAR_BACKWARD_COMPAT,
+        SHOULD_SCHEDULE_MODULAR_FORWARD_COMPAT,
+        SHOULD_TRIGGER_BACKWARDS_COMPATIBILITY_INLINE,
+        SAVE_WALLET_DECRYPTED_DATA,
+        SHOULD_GENERATE_MERCHANT_SCOPED_PAYMENT_METHOD_FINGERPRINT,
+        SHOULD_PERFORM_SDK_VAULTING,
+        SHOULD_TRIGGER_FINGERPRINT_MIGRATION,
+        INCOMING_WEBHOOK_DISABLED_EVENTS,
+        INCOMING_WEBHOOK_IP_VERIFICATION_ENABLED,
+        UNVERIFIED_WEBHOOK_MERCHANT_CONNECTOR_ACCOUNT_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_MERCHANT_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_PROFILE_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED,
+        UNVERIFIED_WEBHOOK_RATE_LIMIT_WINDOW_IN_SECS,
+    ];
+    /// Key prefixes merchants may update via the Superposition proxy
+    pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 2] =
+        ["dynamic_fields.billing", "dynamic_fields.email"];
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.
