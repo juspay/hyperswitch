@@ -287,6 +287,12 @@ or public API base URL, such as `https://app.hyperswitch.io/api/`, to enable mon
 rule authorization.
 The configured path is preserved; a trailing slash is optional. Public edge routing can supply
 Router's required tenant header without forwarding a caller-provided tenant header from OP.
+When Router is configured, `[router] tenant_id` is required. Set it to the Router's tenant,
+such as `public`, or supply `OBSERVABILITY__ROUTER__TENANT_ID=public`.
+The settings loader passes this value to the Router client, which sends it as `x-tenant-id`
+on every Router request, including internal cluster calls. A missing tenant ID fails settings
+loading. Invalid HTTP header values prevent the Router client from starting.
+Incoming tenant headers are never forwarded.
 Router configuration is optional for deployments that use neither monitoring nor the alert rule
 APIs; without it, monitoring and alert rule requests fail closed with 503.
 A v2 build rejects a configured Router integration and does not register monitoring routes; its
@@ -296,15 +302,14 @@ Verify cross-namespace connectivity and the exact Control Center host's `grafana
 in sandbox before enabling Grafana traffic.
 
 The gateway POSTs `{ "token": "<login_token>" }` (never a URL parameter). Observability calls
-Router `POST /user/internal/authorize` with the hard-coded `ProfileReconRuleRead` permission,
+Router `POST /user/internal/authorize` with the hard-coded `MerchantMonitoringRead` permission,
 then `GET /user` with **the same token**. For the user lookup, only Authorization is populated with that token;
 Router must run with `force_cookies=false`. No browser cookie, identity, role or tenant header
 is forwarded. Router's StatusOk is an empty HTTP 200 and `/user` supplies the current
 active user's email. The response is only `{ "grafana_login": "cc_<sha256(email)>" }`, where
 SHA-256 uses the exact bytes Router returned. This is a namespaced Grafana username, **not**
 Router's canonical `user_id`; it is deterministic, not an email privacy mechanism. Changing the
-email would create a new Grafana login. A follow-up switches the fixed permission to
-`MonitoringView` once Router supports it.
+email would create a new Grafana login.
 
 Missing/malformed Bearer headers and Router 401 return 401. Token validity is left to Router,
 without a local JWT shape or length check. The auth endpoint uses Actix's default JSON extractor:

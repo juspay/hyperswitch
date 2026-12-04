@@ -1,6 +1,8 @@
 // This file is the default. To override, add to connector.js
 import { getCurrency, getCustomExchange } from "./Modifiers";
 
+export const OFFER_QUOTE_ID_PLACEHOLDER = "OFFER_QUOTE_ID_FROM_STATE";
+
 export const blockedPaymentErrorBodyForIssuingCountry = {
   status: 200,
   expectBlockedPayment: true,
@@ -99,6 +101,14 @@ export const successfulNo3DSCardDetails = {
   card_exp_year: "30",
   card_holder_name: "joseph Doe",
   card_cvc: "999",
+};
+
+// Card the Offer Engine saved-card flow (53-OfferEngine.cy.js) saves and
+// quotes. Kept apart from successfulNo3DSCardDetails, which the plain-card
+// offer flow already uses.
+export const offerEngineSavedCardDetails = {
+  ...successfulNo3DSCardDetails,
+  card_number: "4242424242424242",
 };
 
 const blocklistedCardDetails = {
@@ -1062,7 +1072,117 @@ export const payment_methods_enabled = [
   },
 ];
 
+// Shared expected responses for the platform refund list and filter APIs.
+// These assertions are connector-agnostic (identical for every connector),
+// so they are centralized here instead of being inlined in the spec.
+
+// Auth negative: connected-merchant api key (or platform key with the
+// x-connected-merchant-id header) on a platform-level refunds endpoint
+export const platformRefundsConnectedAccountOperationError = {
+  status: 400,
+  error: {
+    type: "invalid_request",
+    code: "IR_49",
+    message: "API does not support connected account operation",
+  },
+};
+
+// Auth negative: standard merchant key or missing api key on a
+// platform-level refunds endpoint
+export const platformRefundsInvalidApiKeyError = {
+  status: 401,
+  error: {
+    type: "invalid_request",
+    code: "IR_01",
+    message: "API key not provided or invalid API key used",
+  },
+};
+
+// Query validation negatives for the platform refund list
+export const platformRefundsListLimitZeroError = {
+  status: 400,
+  rawError:
+    "Query deserialize error: list limit 0 is invalid, it must be between 1 and 100",
+};
+
+export const platformRefundsListLimitAboveMaxError = {
+  status: 400,
+  rawError:
+    "Query deserialize error: list limit 1000 is invalid, it must be between 1 and 100",
+};
+
+export const platformRefundsListInvalidOffsetError = {
+  status: 400,
+  rawError:
+    "Query deserialize error: list offset 999999 is invalid, it must be at most 20000",
+};
+
+// Maps the refund object status (RefundResponse.status:
+// succeeded/failed/pending/review) to the platform refund list filter
+// variant (the refund_status query param and the list item's refund_status
+// field: success/failure/pending/manual_review)
+export const refundStatusFilterMap = {
+  succeeded: "success",
+  failed: "failure",
+  pending: "pending",
+  review: "manual_review",
+};
+
+// The InterPayments sandbox returns 3% on the test card. The percentage comes
+// from the live connector, so it moves with the account's pricing.
+const externalSurchargePercentage = 3;
+
+const externalSurchargeResponse = {
+  status: 200,
+  body: {
+    surcharge_details: {
+      surcharge_percentage: externalSurchargePercentage,
+    },
+  },
+};
+
+const succeededResponse = {
+  status: 200,
+  body: {
+    status: "succeeded",
+  },
+};
+
+const requiresCaptureResponse = {
+  status: 200,
+  body: {
+    status: "requires_capture",
+  },
+};
+
+const externalSurchargeConfirm = {
+  ExpectSurcharge: { surcharge_percentage: externalSurchargePercentage },
+  Request: {
+    payment_method: "card",
+    payment_method_data: { card: successfulNo3DSCardDetails },
+  },
+  Response: succeededResponse,
+};
+
 export const connectorDetails = {
+  customer: {
+    CreateInvalidPhoneCountryCode: {
+      Request: {
+        phone_country_code: "United States",
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            message:
+              'Invalid value provided:phone_country_code must be a valid country calling code (e.g. "+1"), got "United States"',
+            code: "IR_07",
+          },
+        },
+      },
+    },
+  },
   bank_transfer_pm: {
     PaymentIntent: (paymentMethodType) =>
       getCustomExchange({
@@ -1220,7 +1340,7 @@ export const connectorDetails = {
         },
       }),
       MandateSingleUseAutoCapture: getCustomExchange({
-        Request: {},
+        Request: { amount: 6540 },
         Response: {
           status: 200,
           body: {
@@ -1250,7 +1370,7 @@ export const connectorDetails = {
         },
       }),
       MandateSingleUseAutoCapture: getCustomExchange({
-        Request: {},
+        Request: { amount: 6540 },
         Response: {
           status: 200,
           body: {
@@ -1276,7 +1396,7 @@ export const connectorDetails = {
         },
       }),
       MandateSingleUseAutoCapture: getCustomExchange({
-        Request: {},
+        Request: { amount: 6540 },
         Response: {
           status: 200,
           body: {
@@ -1469,7 +1589,7 @@ export const connectorDetails = {
         Configs: {
           TRIGGER_SKIP: true,
         },
-        Request: {},
+        Request: { amount: 6540 },
         Response: {
           status: 200,
           body: {
@@ -2289,6 +2409,56 @@ export const connectorDetails = {
     }),
   },
   card_pm: {
+    ExternalSurchargeConfirm: externalSurchargeConfirm,
+    ExternalSurchargeManualConfirm: {
+      ...externalSurchargeConfirm,
+      Response: requiresCaptureResponse,
+    },
+    ExternalSurchargePaymentIntent: {
+      Request: {
+        currency: "USD",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    // InterPayments (surcharge_processor) computes the surcharge on this card at
+    // eligibility time. The percentage is pinned to externalSurchargePercentage.
+    ExternalSurchargeEligibility: {
+      Request: {
+        payment_method_type: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: {
+            address: {
+              line1: "1467",
+              line2: "Harrison Street",
+              line3: "Harrison Street",
+              city: "San Fransico",
+              state: "California",
+              zip: "94122",
+              country: "US",
+              first_name: "John",
+              last_name: "Doe",
+            },
+          },
+        },
+      },
+      Response: externalSurchargeResponse,
+    },
+    // Capturing with no amount captures the whole charged total, surcharge included.
+    ExternalSurchargeManualCapture: {
+      Request: {
+        amount_to_capture: undefined,
+      },
+      Response: succeededResponse,
+    },
+    ExternalSurchargeRetrieve: {
+      Response: externalSurchargeResponse,
+    },
     PaymentIntent: getCustomExchange({
       Request: {
         currency: "USD",
@@ -2851,6 +3021,7 @@ export const connectorDetails = {
     }),
     MandateSingleUseNo3DSAutoCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -2861,6 +3032,7 @@ export const connectorDetails = {
     }),
     MandateSingleUseNo3DSManualCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -2871,6 +3043,7 @@ export const connectorDetails = {
     }),
     MandateMultiUseNo3DSAutoCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -2881,6 +3054,7 @@ export const connectorDetails = {
     }),
     MandateMultiUseNo3DSManualCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -2911,6 +3085,7 @@ export const connectorDetails = {
     }),
     ZeroAuthMandate: getCustomExchange({
       Request: {
+        amount: 0,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -2929,6 +3104,7 @@ export const connectorDetails = {
     }),
     ZeroAuthConfirmPayment: getCustomExchange({
       Request: {
+        amount: 0,
         payment_type: "setup_mandate",
         payment_method: "card",
         payment_method_data: {
@@ -2940,6 +3116,7 @@ export const connectorDetails = {
     }),
     ZeroAuthConfirmPaymentManual: getCustomExchange({
       Request: {
+        amount: 0,
         payment_type: "setup_mandate",
         payment_method: "card",
         payment_method_data: {
@@ -3049,6 +3226,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandateNo3DSAutoCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -3060,6 +3238,7 @@ export const connectorDetails = {
     }),
     PaymentMethodIdMandateNo3DSManualCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -3071,6 +3250,7 @@ export const connectorDetails = {
     }),
     PaymentMethodIdMandate3DSAutoCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,
@@ -3083,6 +3263,7 @@ export const connectorDetails = {
     }),
     PaymentMethodIdMandate3DSManualCapture: getCustomExchange({
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,
@@ -3426,7 +3607,7 @@ export const connectorDetails = {
       },
     },
     MITAutoCapture: getCustomExchange({
-      Request: {},
+      Request: { amount: 6000 },
       Response: {
         status: 200,
         body: {
@@ -3446,6 +3627,7 @@ export const connectorDetails = {
     }),
     MITWithoutBillingAddress: getCustomExchange({
       Request: {
+        amount: 6000,
         billing: null,
       },
       Response: {
@@ -3457,6 +3639,7 @@ export const connectorDetails = {
     }),
     MITAutoCaptureWithCustomerAcceptance: getCustomExchange({
       Request: {
+        amount: 6000,
         customer_acceptance: {
           acceptance_type: "offline",
           accepted_at: "1963-05-03T04:07:52.723Z",
@@ -3485,6 +3668,19 @@ export const connectorDetails = {
     }),
     MITWithLimitedCardData: getCustomExchange({
       Request: {},
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    }),
+    // MIT whose amount exceeds the single use mandate amount, used to assert
+    // the mandate validation failure response
+    MITExceedingMandateAmount: getCustomExchange({
+      Request: {
+        amount: 60000,
+      },
       Response: {
         status: 200,
         body: {
@@ -3688,21 +3884,9 @@ export const connectorDetails = {
         },
       },
       DDCConfig: {
-        completeUrlPath: "/redirect/complete/default",
         collectionReferenceParam: "collectionReference",
         firstSubmissionValue: "",
         secondSubmissionValue: "race_condition_test_ddc_123",
-        expectedError: {
-          status: 400,
-          body: {
-            error: {
-              code: "IR_07",
-              type: "invalid_request",
-              message:
-                "Invalid value provided: collection_reference not allowed in AuthenticationPending state",
-            },
-          },
-        },
       },
     }),
     DDCRaceConditionClientSide: getCustomExchange({
@@ -3723,7 +3907,6 @@ export const connectorDetails = {
         },
       },
       DDCConfig: {
-        redirectUrlPath: "/payments/redirect",
         collectionReferenceParam: "collectionReference",
         delayBeforeSubmission: 2000,
         raceConditionScript: `
@@ -4003,6 +4186,111 @@ export const connectorDetails = {
         },
       },
     }),
+    ManualPaymentUpdateAmountCaptured: getCustomExchange({
+      Configs: {
+        skipBillingAssertion: true,
+      },
+      Request: {
+        attempt_status: "charged",
+        amount_captured: 2500,
+      },
+      Response: {
+        status: 200,
+        body: {
+          attempt_status: "charged",
+          amount_captured: 2500,
+          amount_capturable: 6000,
+        },
+      },
+    }),
+    ManualPaymentUpdateAmountCapturedExceedsAmount: getCustomExchange({
+      Request: {
+        attempt_status: "charged",
+        amount_captured: 6001,
+      },
+      Response: {
+        status: 422,
+        body: {
+          error: {
+            type: "invalid_request",
+            message: "amount_captured should be less than or equal to amount",
+            code: "IR_06",
+          },
+        },
+      },
+    }),
+    ManualPaymentUpdateAmountCapturedBoundary: getCustomExchange({
+      Configs: {
+        skipBillingAssertion: true,
+      },
+      Request: {
+        attempt_status: "charged",
+        amount_captured: 6000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          attempt_status: "charged",
+          amount_captured: 6000,
+          amount_capturable: 6000,
+        },
+      },
+    }),
+    // Current-API-actual behaviour: zero amount_captured is accepted (200) —
+    // no zero guard exists upstream (crates/router/src/core/payments.rs:14025-14032).
+    ManualPaymentUpdateAmountCapturedZero: getCustomExchange({
+      Configs: {
+        skipBillingAssertion: true,
+      },
+      Request: {
+        attempt_status: "charged",
+        amount_captured: 0,
+      },
+      Response: {
+        status: 200,
+        body: {
+          attempt_status: "charged",
+          amount_captured: 0,
+          amount_capturable: 6000,
+        },
+      },
+    }),
+    ManualPaymentUpdateAmountCapturedWithoutStatus: getCustomExchange({
+      Configs: {
+        skipBillingAssertion: true,
+      },
+      Request: {
+        amount_captured: 2500,
+      },
+      Response: {
+        status: 200,
+        body: {
+          attempt_status: "payment_method_awaited",
+          amount_captured: 2500,
+          amount_capturable: 6000,
+        },
+      },
+    }),
+    ManualPaymentUpdateAmountCapturedInvalidType: getCustomExchange({
+      Request: {
+        attempt_status: "charged",
+        amount_captured: 25.5,
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            error_type: "invalid_request",
+            // The trailing " at line 1 column N" of the live message is
+            // omitted — the column depends on the serialized request body,
+            // and defaultErrorHandler matches deserialize errors by substring.
+            message:
+              "Json deserialize error: invalid type: floating point `25.5`, expected i64",
+            code: "IR_06",
+          },
+        },
+      },
+    }),
     OrderDetails: getCustomExchange({
       Request: {
         payment_method: "card",
@@ -4222,6 +4510,31 @@ export const connectorDetails = {
             message: "Customer does not exist in our records",
           },
         },
+      },
+    }),
+    // Builds the same message validate_integration_type (server_integration.rs)
+    // produces for a header/merchant-integration_type mismatch. Used by
+    // integrationTypeChecker/paymentUpdate in commands.js, which
+    // 54-IntegrationTypeValidation.cy.js calls into.
+    IntegrationTypeValidation: (expectedStatus, header, merchantConfig) => ({
+      Request: {
+        currency: "USD",
+        amount: 6540,
+      },
+      Response: {
+        status: expectedStatus,
+        body:
+          expectedStatus === 200
+            ? { status: "requires_payment_method" }
+            : {
+                error: {
+                  code: "IR_06",
+                  message: integrationTypeMismatchMessage(
+                    header,
+                    merchantConfig
+                  ),
+                },
+              },
       },
     }),
   },
@@ -4454,6 +4767,9 @@ export const connectorDetails = {
       Request: {
         currency: "USD",
         amount: 6500,
+        // 15 min: the spec reuses this intent across several Superposition
+        // updates, longer than the 60s profile expiry left by earlier specs.
+        session_expiry: 900,
       },
       Response: {
         status: 200,
@@ -4496,6 +4812,138 @@ export const connectorDetails = {
         status: 200,
         body: {
           // Should not have deny action for non-blocklisted cards
+        },
+      },
+    }),
+  },
+  offer_engine: {
+    PaymentIntentForOffer: getCustomExchange({
+      Request: {
+        currency: "USD",
+        amount: 100000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    }),
+    OfferEligibilityCheck: getCustomExchange({
+      Request: {
+        payment_method_type: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: standardBillingAddress,
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          amount_details: {
+            total_amount: 100000,
+            net_amount: 98000,
+            currency: "USD",
+          },
+          offer_details: {
+            uplifted_offer_quote_ids: [""],
+            eligible_offers: [
+              {
+                offer_amount: 2000,
+                currency: "USD",
+                code: "TESTHS",
+              },
+            ],
+          },
+        },
+      },
+    }),
+    ConfirmWithOfferApplied: getCustomExchange({
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: standardBillingAddress,
+        },
+        offer_details: {
+          offer_quote_ids: [OFFER_QUOTE_ID_PLACEHOLDER],
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount: 100000,
+          net_amount: 98000,
+          amount_received: 98000,
+          currency: "USD",
+        },
+      },
+    }),
+    AppliedOfferOnRetrieve: getCustomExchange({
+      Request: {},
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          net_amount: 98000,
+          amount_received: 98000,
+          applied_offer: {
+            offer_amount: 2000,
+            currency: "USD",
+          },
+        },
+      },
+    }),
+    ConfirmWithoutOffer: getCustomExchange({
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: standardBillingAddress,
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount: 100000,
+          net_amount: 100000,
+          amount_received: 100000,
+          currency: "USD",
+          applied_offer: null,
+        },
+      },
+    }),
+    // PR #13850: a saved-card confirm carries only payment_token + card_token
+    // (CVC), not the PAN. Verifies /apply still resolves card_bin/network
+    // correctly at confirm time for a repeat customer, instead of sending
+    // them null (the bug this PR fixed). Card is saved via the existing
+    // card_pm.SaveCardUseNo3DSAutoCapture fixture; the eligibility/confirm/
+    // retrieve expectations for this flow are identical to the plain-card
+    // case above (OfferEligibilityCheck/ConfirmWithOfferApplied/
+    // AppliedOfferOnRetrieve), reused directly rather than duplicated here —
+    // saveCardConfirmCallTest already strips payment_method_data out of
+    // whatever confirm fixture it's given.
+    // PR #13766: once a card has availed an offer, Offer Engine blocks that
+    // same card (via card_alias, a PAN-free fingerprint) from availing it
+    // again, independent of the customer.
+    VelocityEligibilityCheckSecondUse: getCustomExchange({
+      Request: {
+        payment_method_type: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: standardBillingAddress,
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          amount_details: {
+            total_amount: 100000,
+            net_amount: 100000,
+            currency: "USD",
+          },
         },
       },
     }),
@@ -5613,6 +6061,16 @@ export const connectorDetails = {
         body: {},
       },
     }),
+    ThreeDSAuthenticationFrictionless: getCustomExchange({
+      Request: {
+        device_channel: "BRW",
+        threeds_method_comp_ind: "Y",
+      },
+      Response: {
+        status: 200,
+        body: { trans_status: "Y" },
+      },
+    }),
     ThreeDSAuthenticationUnconfirmed: getCustomExchange({
       Request: {
         device_channel: "BRW",
@@ -5641,3 +6099,25 @@ export const connectorDetails = {
     }),
   },
 };
+
+// Builds the same message validate_integration_type (server_integration.rs)
+// produces for a header/merchant-integration_type mismatch. Used by
+// integrationTypeChecker/paymentUpdate in commands.js, which
+// 54-IntegrationTypeValidation.cy.js calls into.
+export function integrationTypeMismatchMessage(header, merchantConfig) {
+  const headerLabel = header ?? "client";
+  const merchantLabel = merchantConfig ?? "client";
+  return `\`x-integration-type\` header value \`${headerLabel}\` does not match the merchant integration type \`${merchantLabel}\``;
+}
+// Separate keys, not a reuse of ConfirmWithOfferApplied/
+// AppliedOfferOnRetrieve in place, so that connectors which can't actually
+// complete a saved-card confirm (e.g. ilixium, which doesn't implement
+// repeat_payment) can override just these keys via getConnectorDetails()
+// without disturbing the plain-card case, which still passes for them.
+// Default to the exact same expectation as the plain-card case for every
+// other connector.
+connectorDetails.offer_engine.ConfirmWithOfferAppliedSavedCard =
+  connectorDetails.offer_engine.ConfirmWithOfferApplied;
+connectorDetails.offer_engine.AppliedOfferOnRetrieveSavedCard =
+  connectorDetails.offer_engine.AppliedOfferOnRetrieve;
+connectorDetails.offer_engine.SavedCardDetails = offerEngineSavedCardDetails;

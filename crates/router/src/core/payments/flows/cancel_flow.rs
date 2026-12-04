@@ -5,7 +5,10 @@ use super::{ConstructFlowSpecificData, Feature};
 use crate::{
     core::{
         errors::{ConnectorErrorExt, RouterResult},
-        payments::{self, access_token, helpers, transformers, PaymentData},
+        payments::{
+            self, access_token, callback_urls::ConnectorCallbackUrls, helpers, transformers,
+            PaymentData,
+        },
     },
     routes::{metrics, SessionState},
     services,
@@ -21,11 +24,13 @@ impl ConstructFlowSpecificData<api::Void, types::PaymentsCancelData, types::Paym
         state: &SessionState,
         connector_id: &str,
         processor: &domain::Processor,
+        business_profile: &domain::Profile,
         merchant_connector_account: &helpers::MerchantConnectorAccountType,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
         _payment_method: Option<common_enums::PaymentMethod>,
         _payment_method_type: Option<common_enums::PaymentMethodType>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<types::PaymentsCancelRouterData> {
         Box::pin(transformers::construct_payment_router_data::<
             api::Void,
@@ -35,11 +40,13 @@ impl ConstructFlowSpecificData<api::Void, types::PaymentsCancelData, types::Paym
             self.clone(),
             connector_id,
             processor,
+            business_profile,
             merchant_connector_account,
             merchant_recipient_data,
             header_payload,
             None,
             None,
+            connector_callback_urls,
         ))
         .await
     }
@@ -58,6 +65,7 @@ impl ConstructFlowSpecificData<api::Void, types::PaymentsCancelData, types::Paym
         merchant_connector_account: &domain::MerchantConnectorAccountTypeDetails,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
+        _connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<types::PaymentsCancelRouterData> {
         Box::pin(transformers::construct_router_data_for_cancel(
             state,
@@ -93,7 +101,13 @@ impl Feature<api::Void, types::PaymentsCancelData>
             router_env::metric_attributes!(("connector", connector.connector_name.to_string())),
         );
 
-        payments::gateway::handle_gateway_call::<_, _, _, PaymentFlowData, _>(
+        Box::pin(payments::gateway::handle_gateway_call::<
+            _,
+            _,
+            _,
+            PaymentFlowData,
+            _,
+        >(
             state,
             self,
             connector,
@@ -101,7 +115,7 @@ impl Feature<api::Void, types::PaymentsCancelData>
             call_connector_action,
             connector_request,
             return_raw_connector_response,
-        )
+        ))
         .await
     }
 

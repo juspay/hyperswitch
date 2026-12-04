@@ -347,6 +347,7 @@ fn state_with(store: Arc<dyn StorageInterface>, alert: Value) -> AppState {
         router_transport: Some(Arc::new(
             RouterClient::new(
                 ROUTER.parse().unwrap(),
+                "public",
                 &hyperswitch_interfaces::types::Proxy::default(),
             )
             .unwrap(),

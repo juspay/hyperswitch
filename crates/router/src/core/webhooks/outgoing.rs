@@ -1,4 +1,4 @@
-use std::{collections::HashMap, str::FromStr};
+use std::str::FromStr;
 
 use api_models::{
     webhook_events::{OutgoingWebhookRequestContent, OutgoingWebhookResponseContent},
@@ -6,6 +6,7 @@ use api_models::{
 };
 use common_enums::SurchargeEventMapper;
 use common_utils::{
+    crypto::Encryptable,
     errors::CustomResult,
     ext_traits::{Encode, StringExt},
     request::RequestContent,
@@ -17,10 +18,7 @@ use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_interfaces::{consts, webhooks::WebhookResourceData};
 use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret};
-use router_env::{
-    instrument,
-    tracing::{self, Instrument},
-};
+use router_env::{instrument, tracing::Instrument};
 
 use super::{types, utils, MERCHANT_CONNECTOR_ACCOUNT_ID, MERCHANT_ID};
 #[cfg(feature = "stripe")]
@@ -36,16 +34,15 @@ use crate::{
     events::outgoing_webhook_logs::{
         OutgoingWebhookEvent, OutgoingWebhookEventContent, OutgoingWebhookEventMetric,
     },
-    logger,
+    headers, logger,
     routes::{app::SessionStateInfo, SessionState},
     services,
     types::{
-        api,
-        domain::{self},
+        api, domain,
         storage::{self, enums},
         transformers::{ForeignFrom, ForeignTryFrom},
     },
-    utils::{OptionExt, ValueExt},
+    utils::OptionExt,
     workflows::outgoing_webhook_retry,
 };
 
@@ -155,7 +152,7 @@ async fn get_surcharge_webhook_event(
     merchant_surcharge_connector_id: common_utils::id_type::MerchantConnectorAccountId,
 ) -> CustomResult<Option<types::WebhookPayload>, errors::ApiErrorResponse> {
     let merchant_surcharge_connector = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             platform.get_provider().get_account().get_id(),
             &merchant_surcharge_connector_id,
@@ -237,7 +234,7 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
         .await?;
 
         let provider_merchant_id = platform.get_provider().get_account().get_id().clone();
-        let processor_merchant_id = platform.get_processor().get_account().get_id().clone();
+        let processor_merchant_id = platform.get_processor().get_processor_merchant_id();
 
         for event_data in events_to_trigger {
             let event_type = event_data.event_type;
@@ -247,7 +244,7 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
                 event_data,
                 &webhook_recipient,
                 provider_merchant_id.clone(),
-                processor_merchant_id.clone(),
+                processor_merchant_id.inner().clone(),
                 primary_object_id.clone(),
                 primary_object_type,
                 primary_object_created_at,
@@ -330,30 +327,16 @@ async fn insert_event_and_spawn_webhook_delivery(
         .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
         .attach_printable("Failed to construct outgoing webhook request content")?;
 
-    let key_manager_state = &(&state).into();
     let encrypted_content = match request_content {
-        Some(ref request_content_data) => {
-            let encoded = request_content_data
-                .clone()
-                .encode_to_string_of_json()
-                .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
-                .attach_printable("Failed to encode outgoing webhook request content")
-                .map(Secret::new)?;
-
-            let encrypted = crypto_operation(
-                key_manager_state,
-                type_name!(domain::Event),
-                CryptoOperation::Encrypt(encoded),
-                Identifier::Merchant(webhook_recipient.key_store.merchant_id.clone()),
-                webhook_recipient.key_store.key.get_inner().peek(),
+        Some(ref request_content_data) => Some(
+            encrypt_outgoing_webhook_request(
+                &state,
+                &webhook_recipient.key_store,
+                request_content_data,
             )
             .await
-            .and_then(|val| val.try_into_operation())
-            .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
-            .attach_printable("Failed to encrypt outgoing webhook request content")?;
-
-            Some(encrypted)
-        }
+            .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)?,
+        ),
         None => None,
     };
 
@@ -675,7 +658,7 @@ async fn trigger_webhook_to_connector(
     };
 
     let mca_result = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             &provider_merchant_id,
             merchant_connector_id,
@@ -693,26 +676,50 @@ async fn trigger_webhook_to_connector(
 
     let connector_name = mca.connector_name.clone();
 
-    let (notify_request, connector_auth_metadata, notify_event_type) =
-        crate::core::unified_connector_service::build_notify_connector_request(
-            &event,
-            &provider_merchant_id,
-            MerchantConnectorAccountType::DbVal(Box::new(mca)),
-            connector_name,
-            notify_feature_data,
-        )
-        .change_context(errors::WebhooksFlowError::WebhookRequestConstructionFailed)?;
-
-    let response = crate::core::unified_connector_service::call_unified_connector_service_for_notify_connector(
+    // Partial surcharge refunds finalise via SurchargeRefundComplete; everything else takes the
+    // generic notify (`complete_from_webhook` returns `None`). Both yield NotifyConnectorResponseData
+    // so the handling below is shared — a failed Complete only reschedules the webhook, not the refund.
+    let surcharge_complete = if event.event_type == enums::EventType::SurchargeRefundSucceeded {
+        crate::core::refunds::surcharge::complete_from_webhook(
             &state,
-            &event,
-            connector_auth_metadata,
-            notify_request,
-            notify_event_type,
             &provider_merchant_id,
+            &merchant_key_store,
             business_profile.get_id(),
+            MerchantConnectorAccountType::DbVal(Box::new(mca.clone())),
+            &event.primary_object_id,
         )
-        .await;
+        .await
+        .transpose()
+    } else {
+        None
+    };
+
+    let response = match surcharge_complete {
+        Some(result) => result,
+        // Original-payment surcharge, or a full refund, send the legacy single notify.
+        None => {
+            let (notify_request, connector_auth_metadata, notify_event_type) =
+                crate::core::unified_connector_service::build_notify_connector_request(
+                    &event,
+                    &provider_merchant_id,
+                    MerchantConnectorAccountType::DbVal(Box::new(mca)),
+                    connector_name,
+                    notify_feature_data,
+                )
+                .change_context(errors::WebhooksFlowError::WebhookRequestConstructionFailed)?;
+
+            crate::core::unified_connector_service::call_unified_connector_service_for_notify_connector(
+                &state,
+                &event,
+                connector_auth_metadata,
+                notify_request,
+                notify_event_type,
+                &provider_merchant_id,
+                business_profile.get_id(),
+            )
+            .await
+        }
+    };
 
     metrics::WEBHOOK_OUTGOING_COUNT.add(
         1,
@@ -766,25 +773,33 @@ async fn trigger_webhook_to_connector(
     }
 }
 
+/// Outgoing webhooks run at provider or processor level depending on who triggered them, so
+/// the merchant id and key store both come from that merchant and are tagged here.
 async fn update_payment_attempt_from_webhook_response(
     state: &SessionState,
     event: &domain::Event,
-    processor_merchant_id: &common_utils::id_type::MerchantId,
+    merchant_id: &common_utils::id_type::MerchantId,
     merchant_key_store: &domain::MerchantKeyStore,
 ) {
     if event.event_type == enums::EventType::SurchargePaymentSucceeded {
         let merchant_account = state
-            .store
-            .find_merchant_account_by_merchant_id(processor_merchant_id, merchant_key_store)
+            .accounts_store
+            .find_merchant_account_by_merchant_id(merchant_id, merchant_key_store)
             .await;
 
         let storage_scheme = match &merchant_account {
-            Ok(ma) => ma.storage_scheme,
+            Ok(merchant_account) => {
+                domain::ProcessorMerchantAccount::from_untagged(merchant_account.clone())
+                    .get_storage_scheme()
+            }
             Err(err) => {
                 logger::warn!(?err, "Using default PostgresOnly storage scheme");
-                enums::MerchantStorageScheme::PostgresOnly
+                domain::ProcessorStorageScheme::postgres_only()
             }
         };
+        let processor_merchant_id = domain::ProcessorMerchantId::from(merchant_id.clone());
+        let merchant_key_store =
+            domain::ProcessorKeyStore::from_untagged(merchant_key_store.clone());
 
         let attempt_id = match &event.metadata {
             Some(diesel_models::EventMetadata::Surcharge {
@@ -804,9 +819,9 @@ async fn update_payment_attempt_from_webhook_response(
             .store
             .find_payment_attempt_by_attempt_id_processor_merchant_id(
                 attempt_id,
-                processor_merchant_id,
+                &processor_merchant_id,
                 storage_scheme,
-                merchant_key_store,
+                &merchant_key_store,
             )
             .await;
         let payment_attempt = match payment_attempt_result {
@@ -821,8 +836,8 @@ async fn update_payment_attempt_from_webhook_response(
             }
         };
         let existing_details = match payment_attempt.external_surcharge_details.clone() {
-            Some(details) => details,
-            None => {
+            Some(details) if details.usable_connector_id().is_some() => details,
+            Some(_) | None => {
                 logger::debug!(
                     attempt_id = %attempt_id,
                     "No external_surcharge_details found; nothing to update"
@@ -833,11 +848,13 @@ async fn update_payment_attempt_from_webhook_response(
         let updated_details = common_types::payments::ExternalSurchargeDetails {
             external_surcharge_id: existing_details.external_surcharge_id,
             external_surcharge_amount: existing_details.external_surcharge_amount,
+            surcharge_percentage: existing_details.surcharge_percentage,
             sale_notified: true,
+            error_details: existing_details.error_details,
         };
         let update = hyperswitch_domain_models::payments::payment_attempt::PaymentAttemptUpdate::ExternalSurchargeUpdate {
         external_surcharge_details: updated_details,
-        updated_by: storage_scheme.to_string(),
+        updated_by: storage_scheme.inner().to_string(),
     };
         let _ = state
             .store
@@ -845,7 +862,7 @@ async fn update_payment_attempt_from_webhook_response(
                 payment_attempt,
                 update,
                 storage_scheme,
-                merchant_key_store,
+                &merchant_key_store,
             )
             .await
             .inspect_err(|err| {
@@ -1033,10 +1050,10 @@ pub(crate) async fn add_outgoing_webhook_retry_task_to_process_tracker(
     application_source: common_enums::ApplicationSource,
     webhook_recipient_data: types::WebhookRecipientData,
 ) -> CustomResult<storage::ProcessTracker, errors::StorageError> {
-    let processor_merchant_id = platform.get_processor().get_account().get_id().clone();
+    let processor_merchant_id = platform.get_processor().get_processor_merchant_id();
     let provider_merchant_id = platform.get_provider().get_account().get_id().clone();
     let dimensions = crate::core::configs::dimension_state::Dimensions::new()
-        .with_processor_merchant_id(processor_merchant_id.clone().into());
+        .with_processor_merchant_id(processor_merchant_id.clone());
     let schedule_time = outgoing_webhook_retry::get_webhook_delivery_retry_schedule_time(
         db,
         superposition_client,
@@ -1052,7 +1069,7 @@ pub(crate) async fn add_outgoing_webhook_retry_task_to_process_tracker(
     let tracking_data = types::OutgoingWebhookTrackingData {
         merchant_id: provider_merchant_id,
         business_profile_id: webhook_recipient.profile.get_id().to_owned(),
-        processor_merchant_id: Some(processor_merchant_id),
+        processor_merchant_id: Some(processor_merchant_id.inner().clone()),
         initiator_merchant_id: Some(webhook_recipient.key_store.merchant_id.clone()),
         event_type: event.event_type,
         event_class: event.event_class,
@@ -1123,37 +1140,10 @@ pub(crate) fn get_outgoing_webhook_request(
         outgoing_webhook: api::OutgoingWebhook,
         business_profile: &domain::Profile,
     ) -> CustomResult<OutgoingWebhookRequestContent, errors::WebhooksFlowError> {
-        let mut headers = vec![
-            (
-                reqwest::header::CONTENT_TYPE.to_string(),
-                mime::APPLICATION_JSON.essence_str().into(),
-            ),
-            (
-                reqwest::header::USER_AGENT.to_string(),
-                consts::USER_AGENT.to_string().into(),
-            ),
-        ];
+        let mut headers = get_outgoing_webhook_headers(business_profile)?;
 
         let transformed_outgoing_webhook = WebhookType::from(outgoing_webhook);
         let payment_response_hash_key = business_profile.payment_response_hash_key.clone();
-        let custom_headers = business_profile
-            .outgoing_webhook_custom_http_headers
-            .clone()
-            .map(|headers| {
-                headers
-                    .into_inner()
-                    .expose()
-                    .parse_value::<HashMap<String, String>>("HashMap<String,String>")
-                    .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
-                    .attach_printable("Failed to deserialize outgoing webhook custom HTTP headers")
-            })
-            .transpose()?;
-        if let Some(ref map) = custom_headers {
-            headers.extend(
-                map.iter()
-                    .map(|(key, value)| (key.clone(), value.clone().into_masked())),
-            );
-        };
         let outgoing_webhooks_signature = transformed_outgoing_webhook
             .get_outgoing_webhooks_signature(payment_response_hash_key)?;
 
@@ -1180,6 +1170,103 @@ pub(crate) fn get_outgoing_webhook_request(
             business_profile,
         ),
     }
+}
+
+/// Headers sent with every outgoing webhook, except the signature.
+fn get_outgoing_webhook_headers(
+    business_profile: &domain::Profile,
+) -> CustomResult<Vec<(String, services::request::Maskable<String>)>, errors::WebhooksFlowError> {
+    let custom_headers = business_profile
+        .get_outgoing_webhook_headers()
+        .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
+        .attach_printable("Failed to deserialize outgoing webhook custom HTTP headers")?;
+
+    Ok([
+        (
+            reqwest::header::CONTENT_TYPE.to_string(),
+            mime::APPLICATION_JSON.essence_str().into(),
+        ),
+        (
+            reqwest::header::USER_AGENT.to_string(),
+            consts::USER_AGENT.to_string().into(),
+        ),
+    ]
+    .into_iter()
+    .chain(
+        custom_headers
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| (name, value.expose().into_masked())),
+    )
+    .collect())
+}
+
+/// Rebuilds a saved request's headers from the business profile's current settings, and
+/// encrypts the result for storing on the new delivery attempt. The saved body is sent
+/// unchanged, so its saved signature header is kept.
+pub(crate) async fn refresh_outgoing_webhook_request(
+    state: &SessionState,
+    key_store: &domain::MerchantKeyStore,
+    business_profile: &domain::Profile,
+    saved_request: &Encryptable<Secret<String>>,
+) -> CustomResult<
+    (OutgoingWebhookRequestContent, Encryptable<Secret<String>>),
+    errors::WebhooksFlowError,
+> {
+    let saved_request: OutgoingWebhookRequestContent = saved_request
+        .get_inner()
+        .peek()
+        .parse_struct("OutgoingWebhookRequestContent")
+        .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
+        .attach_printable("Failed to parse saved outgoing webhook request")?;
+    let is_signature_header = |name: &str| {
+        name.eq_ignore_ascii_case(headers::X_WEBHOOK_SIGNATURE)
+            || name.eq_ignore_ascii_case(headers::STRIPE_COMPATIBLE_WEBHOOK_SIGNATURE)
+    };
+    // Rebuild every header from the profile's current settings, as for a new webhook, so
+    // edits to custom headers apply to retries and removed ones are dropped. The signature is
+    // not recomputed: the saved body is resent unchanged, and its saved signature already
+    // matches it, so only the signature header is carried over from the saved request.
+    let request_content = OutgoingWebhookRequestContent {
+        body: saved_request.body,
+        headers: get_outgoing_webhook_headers(business_profile)?
+            .into_iter()
+            .map(|(name, value)| (name, Secret::new(value.into_inner())))
+            .chain(
+                saved_request
+                    .headers
+                    .into_iter()
+                    .filter(|(name, _)| is_signature_header(name)),
+            )
+            .collect(),
+    };
+    let encrypted_request =
+        encrypt_outgoing_webhook_request(state, key_store, &request_content).await?;
+
+    Ok((request_content, encrypted_request))
+}
+
+async fn encrypt_outgoing_webhook_request(
+    state: &SessionState,
+    key_store: &domain::MerchantKeyStore,
+    request_content: &OutgoingWebhookRequestContent,
+) -> CustomResult<Encryptable<Secret<String>>, errors::WebhooksFlowError> {
+    let encoded = request_content
+        .encode_to_string_of_json()
+        .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
+        .attach_printable("Failed to encode outgoing webhook request content")?;
+
+    crypto_operation(
+        &state.into(),
+        type_name!(domain::Event),
+        CryptoOperation::Encrypt(Secret::new(encoded)),
+        Identifier::Merchant(key_store.merchant_id.clone()),
+        key_store.key.get_inner().peek(),
+    )
+    .await
+    .and_then(|val| val.try_into_operation())
+    .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
+    .attach_printable("Failed to encrypt outgoing webhook request content")
 }
 
 #[derive(Debug)]
@@ -1418,9 +1505,11 @@ fn get_outgoing_webhook_event_content_from_event_metadata(
             content: serde_json::Value::Null,
         },
         diesel_models::EventMetadata::Mandate {
+            payment_id,
             payment_method_id,
             mandate_id,
         } => OutgoingWebhookEventContent::Mandate {
+            payment_id,
             payment_method_id,
             mandate_id,
             content: serde_json::Value::Null,
@@ -1461,6 +1550,7 @@ impl ForeignFrom<&api::OutgoingWebhookContent> for storage::EventMetadata {
                 dispute_id: dispute_response.dispute_id.clone(),
             },
             webhooks::OutgoingWebhookContent::MandateDetails(mandate_response) => Self::Mandate {
+                payment_id: mandate_response.payment_id.clone(),
                 payment_method_id: mandate_response.payment_method_id.clone(),
                 mandate_id: mandate_response.mandate_id.clone(),
             },

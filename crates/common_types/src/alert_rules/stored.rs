@@ -197,7 +197,8 @@ impl AlertConfiguration {
 impl AlertConfigurationV1 {
     fn validate(&self, path: &str) -> Result<(), String> {
         let interval = self.interval_seconds;
-        if !(MIN_INTERVAL_SECONDS..=MAX_INTERVAL_SECONDS).contains(&interval) || interval % 60 != 0
+        if !(MIN_INTERVAL_SECONDS..=MAX_INTERVAL_SECONDS).contains(&interval)
+            || !interval.is_multiple_of(60)
         {
             return Err(format!(
                 "{path}.interval_seconds must be a whole number of minutes from \
@@ -249,7 +250,7 @@ impl CloudwatchQueryV1 {
         // What CloudWatch accepts: high-resolution periods, or whole minutes up to a day.
         let period = self.period;
         let high_resolution = matches!(period, 1 | 5 | 10 | 20 | 30);
-        let standard = period > 0 && period % 60 == 0 && period <= 86_400;
+        let standard = period > 0 && period.is_multiple_of(60) && period <= 86_400;
         if !(high_resolution || standard) {
             return Err(format!(
                 "{path}.period must be 1, 5, 10, 20, 30 or a multiple of 60 up to 86400, not \

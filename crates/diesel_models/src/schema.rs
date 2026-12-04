@@ -212,6 +212,7 @@ diesel::table! {
         file_key -> Nullable<Varchar>,
         error_message -> Nullable<Text>,
         expires_at -> Nullable<Timestamp>,
+        metadata -> Nullable<Jsonb>,
     }
 }
 
@@ -233,6 +234,7 @@ diesel::table! {
         created_by -> Nullable<Varchar>,
         #[max_length = 64]
         profile_id -> Nullable<Varchar>,
+        transaction_type -> Nullable<Text>,
     }
 }
 
@@ -341,6 +343,12 @@ diesel::table! {
         default_fallback_routing -> Nullable<Jsonb>,
         surcharge_connector_details -> Nullable<Jsonb>,
         order_fulfillment_time -> Nullable<Int8>,
+        apple_pay_certificates -> Nullable<Jsonb>,
+        apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        #[max_length = 16]
+        auto_fallback_capture_method -> Nullable<Varchar>,
+        google_pay_decryption_config -> Nullable<Jsonb>,
+        google_pay_decryption_config_encrypted -> Nullable<Bytea>,
     }
 }
 
@@ -395,6 +403,7 @@ diesel::table! {
         #[max_length = 512]
         connector_capture_data -> Nullable<Varchar>,
         processor_capture_data -> Nullable<Text>,
+        feature_metadata -> Nullable<Jsonb>,
     }
 }
 
@@ -509,6 +518,9 @@ diesel::table! {
         document_details -> Nullable<Bytea>,
         #[max_length = 64]
         id -> Nullable<Varchar>,
+        preferred_connectors -> Nullable<Jsonb>,
+        #[max_length = 64]
+        merchant_reference_id -> Nullable<Varchar>,
     }
 }
 
@@ -584,6 +596,7 @@ diesel::table! {
         processor_merchant_id -> Nullable<Varchar>,
         #[max_length = 255]
         created_by -> Nullable<Varchar>,
+        additional_details -> Nullable<Jsonb>,
     }
 }
 
@@ -694,11 +707,11 @@ diesel::table! {
     use diesel::sql_types::*;
     use crate::enums::diesel_exports::*;
 
-    fraud_check (frm_id, attempt_id, payment_id, merchant_id) {
+    fraud_check (frm_id) {
         #[max_length = 64]
         frm_id -> Varchar,
         #[max_length = 64]
-        payment_id -> Varchar,
+        payment_id -> Nullable<Varchar>,
         #[max_length = 64]
         merchant_id -> Varchar,
         #[max_length = 64]
@@ -724,6 +737,8 @@ diesel::table! {
         processor_merchant_id -> Nullable<Varchar>,
         #[max_length = 255]
         created_by -> Nullable<Varchar>,
+        #[max_length = 64]
+        payout_id -> Nullable<Varchar>,
     }
 }
 
@@ -789,6 +804,27 @@ diesel::table! {
         link_type -> GenericLinkType,
         url -> Text,
         return_url -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use crate::enums::diesel_exports::*;
+
+    hierarchical_resources (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        resource_type -> Varchar,
+        #[max_length = 32]
+        scope -> Varchar,
+        #[max_length = 64]
+        scope_id -> Varchar,
+        data -> Jsonb,
+        encrypted_data -> Nullable<Bytea>,
+        created_by -> Text,
+        created_at -> Timestamp,
+        modified_at -> Timestamp,
     }
 }
 
@@ -992,6 +1028,10 @@ diesel::table! {
         #[max_length = 128]
         fingerprint_secret -> Nullable<Varchar>,
         offer_engine_config -> Nullable<Bytea>,
+        apple_pay_certificates -> Nullable<Jsonb>,
+        apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        google_pay_decryption_config -> Nullable<Jsonb>,
+        google_pay_decryption_config_encrypted -> Nullable<Bytea>,
     }
 }
 
@@ -1035,6 +1075,8 @@ diesel::table! {
         #[max_length = 64]
         id -> Nullable<Varchar>,
         connector_webhook_registration_details -> Nullable<Jsonb>,
+        apple_pay_certificates -> Nullable<Jsonb>,
+        apple_pay_certificates_encrypted -> Nullable<Bytea>,
     }
 }
 
@@ -1214,6 +1256,10 @@ diesel::table! {
         fingerprint_type -> Nullable<Varchar>,
         #[max_length = 255]
         payment_account_reference -> Nullable<Varchar>,
+        #[max_length = 64]
+        active_frm_id -> Nullable<Varchar>,
+        applied_overrides -> Nullable<Jsonb>,
+        account_information -> Nullable<Jsonb>,
     }
 }
 
@@ -1333,6 +1379,12 @@ diesel::table! {
         external_surcharge_applicable -> Nullable<Bool>,
         is_account_funded_transaction -> Nullable<Bool>,
         recipient_details -> Nullable<Bytea>,
+        enable_avs_check -> Nullable<Bool>,
+        value_added_tax_details -> Nullable<Jsonb>,
+        order_commodity_code -> Nullable<Varchar>,
+        settlement_conclusion_applied -> Nullable<Bool>,
+        enable_account_name_verification -> Nullable<Bool>,
+        sender_details -> Nullable<Bytea>,
     }
 }
 
@@ -1510,6 +1562,9 @@ diesel::table! {
         connector_eligibility_reference_id -> Nullable<Varchar>,
         #[max_length = 255]
         connector_request_reference_id -> Nullable<Varchar>,
+        #[max_length = 64]
+        active_frm_id -> Nullable<Varchar>,
+        execution_kind -> Nullable<Text>,
     }
 }
 
@@ -1561,6 +1616,11 @@ diesel::table! {
         #[max_length = 255]
         created_by -> Nullable<Varchar>,
         billing_descriptor -> Nullable<Jsonb>,
+        #[max_length = 64]
+        funds_transfer_type -> Nullable<Varchar>,
+        sender_details -> Nullable<Bytea>,
+        #[max_length = 64]
+        purpose -> Nullable<Varchar>,
     }
 }
 
@@ -1660,6 +1720,10 @@ diesel::table! {
         processor_merchant_id -> Nullable<Varchar>,
         #[max_length = 255]
         created_by -> Nullable<Varchar>,
+        feature_metadata -> Nullable<Jsonb>,
+        refund_surcharge_amount -> Nullable<Int8>,
+        net_refund_amount -> Nullable<Int8>,
+        external_surcharge_refund_details -> Nullable<Jsonb>,
     }
 }
 
@@ -1983,6 +2047,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     fraud_check,
     gateway_status_map,
     generic_link,
+    hierarchical_resources,
     incremental_authorization,
     invoice,
     locker_mock_up,

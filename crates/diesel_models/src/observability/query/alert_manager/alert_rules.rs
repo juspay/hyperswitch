@@ -1,4 +1,3 @@
-use async_bb8_diesel::AsyncRunQueryDsl;
 use common_types::alert_rules::stored::AlertRuleStatus;
 use diesel::prelude::*;
 use error_stack::report;
@@ -10,15 +9,14 @@ use crate::{
         alert_manager::alert_rules::{AlertRule, AlertRuleNew},
         schema::alert_rules::{self, dsl},
     },
+    query::generics::db_metrics::DatabaseOperation,
     DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AlertRule {
     pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        dsl::alert_rules
-            .order(dsl::id)
-            .select(Self::as_select())
-            .load_async(conn.raw_connection())
+        let query = dsl::alert_rules.order(dsl::id).select(Self::as_select());
+        conn.track_load::<alert_rules::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
@@ -27,21 +25,21 @@ impl AlertRule {
         conn: &DatabaseConnectionWithContext<'_>,
         id: &str,
     ) -> StorageResult<Option<Self>> {
-        dsl::alert_rules
+        let query = dsl::alert_rules
             .filter(dsl::id.eq(id.to_owned()))
-            .select(Self::as_select())
-            .first_async(conn.raw_connection())
+            .select(Self::as_select());
+        conn.track_first::<alert_rules::table, _, _>(DatabaseOperation::FindOne, query)
             .await
             .optional()
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 
     pub async fn list_active(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        dsl::alert_rules
+        let query = dsl::alert_rules
             .filter(dsl::status.eq(AlertRuleStatus::Active))
             .order(dsl::id)
-            .select(Self::as_select())
-            .load_async(conn.raw_connection())
+            .select(Self::as_select());
+        conn.track_load::<alert_rules::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
@@ -51,12 +49,12 @@ impl AlertRule {
         conn: &DatabaseConnectionWithContext<'_>,
         now: PrimitiveDateTime,
     ) -> StorageResult<Vec<Self>> {
-        dsl::alert_rules
+        let query = dsl::alert_rules
             .filter(dsl::status.eq(AlertRuleStatus::Active))
             .filter(dsl::next_run_at.le(now))
             .order(dsl::id)
-            .select(Self::as_select())
-            .load_async(conn.raw_connection())
+            .select(Self::as_select());
+        conn.track_load::<alert_rules::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
@@ -69,23 +67,23 @@ impl AlertRule {
         seen: PrimitiveDateTime,
         next: PrimitiveDateTime,
     ) -> StorageResult<bool> {
-        diesel::update(
+        let query = diesel::update(
             dsl::alert_rules
                 .filter(dsl::id.eq(id.to_owned()))
                 .filter(dsl::status.eq(AlertRuleStatus::Active))
                 .filter(dsl::next_run_at.eq(seen)),
         )
-        .set(dsl::next_run_at.eq(next))
-        .execute_async(conn.raw_connection())
-        .await
-        .map(|updated| updated == 1)
-        .map_err(|error| report!(error).change_context(DatabaseError::Others))
+        .set(dsl::next_run_at.eq(next));
+        conn.track_execute::<alert_rules::table, _>(DatabaseOperation::Update, query)
+            .await
+            .map(|updated| updated == 1)
+            .map_err(|error| report!(error).change_context(DatabaseError::Others))
     }
 
     /// `false` when no rule has this id.
     pub async fn delete(conn: &DatabaseConnectionWithContext<'_>, id: &str) -> StorageResult<bool> {
-        diesel::delete(dsl::alert_rules.filter(dsl::id.eq(id.to_owned())))
-            .execute_async(conn.raw_connection())
+        let query = diesel::delete(dsl::alert_rules.filter(dsl::id.eq(id.to_owned())));
+        conn.track_execute::<alert_rules::table, _>(DatabaseOperation::Delete, query)
             .await
             .map(|deleted| deleted > 0)
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
@@ -98,12 +96,12 @@ impl AlertRuleNew {
         self,
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<Option<AlertRule>> {
-        diesel::insert_into(alert_rules::table)
+        let query = diesel::insert_into(alert_rules::table)
             .values(self)
             .on_conflict(dsl::id)
             .do_nothing()
-            .returning(AlertRule::as_returning())
-            .get_result_async(conn.raw_connection())
+            .returning(AlertRule::as_returning());
+        conn.track_get_result::<alert_rules::table, _, _>(DatabaseOperation::Insert, query)
             .await
             .optional()
             .map_err(|error| report!(error).change_context(DatabaseError::Others))
@@ -121,7 +119,7 @@ impl AlertRuleNew {
             alerts_configuration,
             next_run_at,
         } = self;
-        diesel::update(dsl::alert_rules.filter(dsl::id.eq(id)))
+        let query = diesel::update(dsl::alert_rules.filter(dsl::id.eq(id)))
             .set((
                 dsl::name.eq(name),
                 dsl::status.eq(status),
@@ -129,8 +127,8 @@ impl AlertRuleNew {
                 dsl::next_run_at.eq(next_run_at),
                 dsl::last_modified_at.eq(diesel::dsl::now),
             ))
-            .returning(AlertRule::as_returning())
-            .get_result_async(conn.raw_connection())
+            .returning(AlertRule::as_returning());
+        conn.track_get_result::<alert_rules::table, _, _>(DatabaseOperation::UpdateOne, query)
             .await
             .optional()
             .map_err(|error| report!(error).change_context(DatabaseError::Others))

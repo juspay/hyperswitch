@@ -101,7 +101,8 @@ impl AppState {
 
         let router_transport =
             raw_conf.router.as_ref().and_then(|config| {
-                match RouterClient::new(config.base_url.clone(), &raw_conf.proxy) {
+                match RouterClient::new(config.base_url.clone(), &config.tenant_id, &raw_conf.proxy)
+                {
                     Ok(client) => Some(Arc::new(client)),
                     Err(_) => {
                         logger::error!(
@@ -210,8 +211,8 @@ async fn build_email_registry(
 /// **SES is probed rather than trusted.** `AwsSes::create` builds a client to check the
 /// configuration and then throws the result away — `.map_err(|e| logger::error!(..)).ok()` — so it
 /// returns a usable-looking client even when assuming the role failed. A wrong role ARN would boot
-/// cleanly and turn every alert into a 502 forever. Calling the fallible `create_client` first
-/// makes that a startup failure instead.
+/// cleanly and turn every alert into a 502 forever. Building the shared SES client's SDK client
+/// first, which assumes the role and fails if it cannot, makes that a startup failure instead.
 ///
 /// The cost is one extra `AssumeRole` at boot, and one trade worth naming: a transient AWS outage
 /// now prevents startup. For a service whose entire job is delivery, refusing to start with a clear
@@ -222,13 +223,17 @@ async fn create_email_client(
 ) -> Result<Box<dyn EmailService>, ConfigurationError> {
     Ok(match &settings.client_config {
         EmailClientConfigs::Ses { aws_ses } => {
-            AwsSes::create_client(settings, aws_ses, proxy.https_url.clone())
-                .await
-                .map_err(|error| {
-                    ConfigurationError::ConfigParsingError(format!(
-                        "the SES email transport is not usable: {error}"
-                    ))
-                })?;
+            cloud_services::email::ses::SesClient::new(
+                settings.aws_region.clone(),
+                aws_ses.clone(),
+            )
+            .sdk_client(proxy.https_url.as_deref())
+            .await
+            .map_err(|error| {
+                ConfigurationError::ConfigParsingError(format!(
+                    "the SES email transport is not usable: {error}"
+                ))
+            })?;
 
             Box::new(AwsSes::create(settings, aws_ses, proxy.https_url.clone()).await)
         }
