@@ -6605,11 +6605,15 @@ Cypress.Commands.add(
               const nextActionUrl = response.body.next_action.redirect_to_url;
               cy.log(nextActionUrl);
               for (const key in expectedBody) {
-                expect(expectedBody[key], [key]).to.equal(response.body[key]);
+                expect(expectedBody[key], [key]).to.deep.equal(
+                  response.body[key]
+                );
               }
             } else if (response.body.authentication_type === "no_three_ds") {
               for (const key in expectedBody) {
-                expect(expectedBody[key], [key]).to.equal(response.body[key]);
+                expect(expectedBody[key], [key]).to.deep.equal(
+                  response.body[key]
+                );
               }
             } else {
               throw new Error(
@@ -6627,11 +6631,15 @@ Cypress.Commands.add(
               const nextActionUrl = response.body.next_action.redirect_to_url;
               cy.log(nextActionUrl);
               for (const key in resData.body) {
-                expect(resData.body[key], [key]).to.equal(response.body[key]);
+                expect(resData.body[key], [key]).to.deep.equal(
+                  response.body[key]
+                );
               }
             } else if (response.body.authentication_type === "no_three_ds") {
               for (const key in resData.body) {
-                expect(resData.body[key], [key]).to.equal(response.body[key]);
+                expect(resData.body[key], [key]).to.deep.equal(
+                  response.body[key]
+                );
               }
             } else {
               throw new Error(
