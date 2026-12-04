@@ -1184,6 +1184,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
@@ -1521,6 +1522,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             mit_category: None,
             surcharge_amount: None,
@@ -3015,6 +3017,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
@@ -3233,6 +3236,7 @@ impl
         )?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
@@ -3471,6 +3475,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            payment_expiry: None,
             merchant_details: None,
             risk_assessment_data: None,
             is_account_funding_transaction: None,
@@ -7422,6 +7427,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
 
     fn foreign_try_from(authentication_data: AuthenticationData) -> Result<Self, Self::Error> {
         Ok(Self {
+            authentication_stage: None,
             eci: authentication_data.eci,
             cavv: Some(authentication_data.cavv.expose()),
             threeds_server_transaction_id: authentication_data.threeds_server_transaction_id,
@@ -7472,6 +7478,7 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
         authentication_data: router_request_types::UcsAuthenticationData,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
+            authentication_stage: None,
             eci: authentication_data.eci,
             cavv: authentication_data.cavv.map(ExposeInterface::expose),
             threeds_server_transaction_id: authentication_data.threeds_server_transaction_id,
@@ -7692,6 +7699,7 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             acs_reference_number: _,
             directory_server_id: _,
             scheme_id: _,
+            authentication_stage: _,
         } = response;
         let message_extension = message_extension
             .map(|value| {
@@ -10818,6 +10826,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            sender_details: None,
             merchant_payout_id: router_data.payout_id.clone(),
             address,
             customer: Some(customer),
