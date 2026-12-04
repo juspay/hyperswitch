@@ -62,7 +62,6 @@ enum CustomerError {
     UncertainCreation,
     LockUnavailable,
     JournalUnavailable,
-    PayloadConflict,
 }
 
 impl CustomerError {
@@ -78,7 +77,6 @@ impl CustomerError {
             Self::UncertainCreation => "migration_customer_creation_uncertain",
             Self::LockUnavailable => "migration_customer_lock_unavailable",
             Self::JournalUnavailable => "migration_customer_journal_unavailable",
-            Self::PayloadConflict => "migration_customer_payload_conflict",
         }
     }
 
@@ -214,16 +212,23 @@ pub fn capabilities() -> MigrationCapabilities {
     }
 }
 
-fn validate_key(
+// The temporary customer key must belong to the batch merchant. Checked once per batch.
+fn validate_key_owner(
     key_merchant: &id_type::MerchantId,
-    expires_at: Option<time::PrimitiveDateTime>,
     merchant_id: &id_type::MerchantId,
-    now: time::PrimitiveDateTime,
 ) -> Result<(), CustomerError> {
-    // Customer creation must use a live, expiring key owned by this batch merchant.
     if key_merchant != merchant_id {
         return Err(CustomerError::InvalidCredential);
     }
+    Ok(())
+}
+
+// The key must be expiring and still live. Re-checked before each customer call,
+// because a long batch can outlive it.
+fn validate_key_expiry(
+    expires_at: Option<time::PrimitiveDateTime>,
+    now: time::PrimitiveDateTime,
+) -> Result<(), CustomerError> {
     match expires_at {
         Some(expiry) if expiry > now => Ok(()),
         Some(_) => Err(CustomerError::ExpiredCredential),
@@ -254,28 +259,22 @@ fn validate_customer_details(
     records: &[PaymentMethodRecord],
     merchant_id: &id_type::MerchantId,
 ) -> Result<Vec<CustomerRequest>, CustomerError> {
-    // Reject inconsistent name/email across cards for the same customer before any writes.
-    let mut details: HashMap<id_type::CustomerId, CustomerRequest> = HashMap::new();
-    let mut requests = Vec::with_capacity(records.len());
-    for record in records {
-        if record
-            .merchant_id
-            .as_ref()
-            .is_some_and(|id| id != merchant_id)
-        {
-            return Err(CustomerError::InvalidInput);
-        }
-        let customer = customer_request(record)?;
-        if let Some(previous) = details.get(&customer.merchant_reference_id) {
-            if previous.name.peek() != customer.name.peek() || previous.email != customer.email {
+    // Validate every row before any writes. Rows for the same reference may carry different
+    // name/email: details are only used if the customer has to be created, and an existing
+    // customer is reused as-is (see `resolve_customer`).
+    records
+        .iter()
+        .map(|record| {
+            if record
+                .merchant_id
+                .as_ref()
+                .is_some_and(|id| id != merchant_id)
+            {
                 return Err(CustomerError::InvalidInput);
             }
-        } else {
-            details.insert(customer.merchant_reference_id.clone(), customer.clone());
-        }
-        requests.push(customer);
-    }
-    Ok(requests)
+            customer_request(record)
+        })
+        .collect()
 }
 
 fn connector_ids(
@@ -373,16 +372,11 @@ struct CustomerAttempt {
     customer_id: Option<id_type::GlobalCustomerId>,
 }
 
-fn validate_customer_payload(
-    customer: &CustomerResponse,
-    input: &PreparedInput,
-) -> Result<(), CustomerError> {
-    if customer.name.as_ref().map(|name| name.peek()) != Some(input.customer.name.peek())
-        || customer.email.as_ref() != Some(&input.customer.email)
-    {
-        return Err(CustomerError::PayloadConflict);
-    }
-    Ok(())
+// A customer this migration created must carry exactly what was sent. Customers that already
+// existed are reused as-is: their stored name/email are never compared or overwritten.
+fn created_as_requested(customer: &CustomerResponse, input: &PreparedInput) -> bool {
+    customer.name.as_ref().map(|name| name.peek()) == Some(input.customer.name.peek())
+        && customer.email.as_ref() == Some(&input.customer.email)
 }
 
 async fn resolve_customer<B: CustomerBackend>(
@@ -394,7 +388,8 @@ async fn resolve_customer<B: CustomerBackend>(
     let mut creation_attempted = false;
     let outcome = async {
         let attempt = backend.attempt(input).await?;
-        // Reuse a confirmed customer before considering a new create, including resumed rows.
+        // Reuse an existing customer as-is before considering a new create, including resumed
+        // rows and customers the merchant created through its own integration.
         if let Some(customer) = unique_customer(backend.list(input).await?, reference)? {
             if attempt
                 .as_ref()
@@ -403,7 +398,6 @@ async fn resolve_customer<B: CustomerBackend>(
             {
                 return Err(CustomerError::AmbiguousReference);
             }
-            validate_customer_payload(&customer, input)?;
             backend
                 .remember(
                     input,
@@ -439,8 +433,9 @@ async fn resolve_customer<B: CustomerBackend>(
             // a KV write waiting for the drainer). A later lookup must resolve that same ID.
             validate_customer(created.clone(), reference)
                 .map_err(|_| CustomerError::UncertainCreation)?;
-            validate_customer_payload(created, input)
-                .map_err(|_| CustomerError::UncertainCreation)?;
+            if !created_as_requested(created, input) {
+                return Err(CustomerError::UncertainCreation);
+            }
             backend
                 .remember(
                     input,
@@ -464,7 +459,6 @@ async fn resolve_customer<B: CustomerBackend>(
                 if created.id != confirmed.id {
                     return Err(CustomerError::UncertainCreation);
                 }
-                validate_customer_payload(&confirmed, input)?;
                 backend
                     .remember(
                         input,
@@ -475,8 +469,9 @@ async fn resolve_customer<B: CustomerBackend>(
                     .await?;
                 Ok((confirmed, true))
             }
+            // The create failed or its response was lost, but the reference now exists (our
+            // write committed, or the merchant created it meanwhile): reuse it as-is.
             (Err(_), Some(confirmed)) => {
-                validate_customer_payload(&confirmed, input)?;
                 backend
                     .remember(
                         input,
@@ -740,12 +735,8 @@ impl CustomerBackend for ServiceBackend<'_> {
         }
     }
     async fn lock(&self, reference: &id_type::CustomerId) -> Result<(), CustomerError> {
-        validate_key(
-            self.merchant_id,
-            self.expires_at,
-            self.merchant_id,
-            date_time::now(),
-        )?;
+        // Ownership was verified in `prepare`; only expiry can change during the batch.
+        validate_key_expiry(self.expires_at, date_time::now())?;
         self.lock_action(reference)
             .perform_locking_action(self.state, self.merchant_id.clone())
             .await
@@ -783,13 +774,9 @@ pub async fn prepare(
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)?
         .ok_or_else(|| CustomerError::InvalidCredential.api_error())?;
-    validate_key(
-        &stored_key.merchant_id,
-        stored_key.expires_at,
-        merchant,
-        date_time::now(),
-    )
-    .map_err(CustomerError::api_error)?;
+    validate_key_owner(&stored_key.merchant_id, merchant)
+        .and_then(|()| validate_key_expiry(stored_key.expires_at, date_time::now()))
+        .map_err(CustomerError::api_error)?;
 
     // Bound the whole resolution below the lease lifetime; late/uncertain POSTs keep the lease.
     let lease = u64::from(state.conf.lock_settings.redis_lock_expiry_seconds);
@@ -886,12 +873,9 @@ pub async fn prepare(
         minimum_budget,
         state.tenant.tenant_id.get_string_repr(),
         merchant,
-        hash_key.peek(),
     )
     .await)
 }
-
-type CardStorageResult = Result<(cards::StoredCard, bool), cards::CardError>;
 
 async fn resolve_batch<B: CustomerBackend, C: cards::CardBackend>(
     backend: &B,
@@ -900,14 +884,13 @@ async fn resolve_batch<B: CustomerBackend, C: cards::CardBackend>(
     budget_seconds: u64,
     tenant: &str,
     merchant: &id_type::MerchantId,
-    hash_key: &[u8; 32],
 ) -> Vec<ModularMigrationResult> {
-    // Reuse customer/card outcomes within this batch while returning every source row.
+    // Reuse customer outcomes within this batch while returning every source row. Repeated
+    // cards need no local cache: the service deduplicates them by fingerprint.
     let mut resolved: HashMap<
         id_type::CustomerId,
         Result<(CustomerResponse, bool), CustomerError>,
     > = HashMap::new();
-    let mut stored: HashMap<String, (String, CardStorageResult)> = HashMap::new();
     let mut results = Vec::with_capacity(inputs.len());
     for input in inputs {
         let mut row = ModularMigrationResult::initial(&input);
@@ -962,37 +945,26 @@ async fn resolve_batch<B: CustomerBackend, C: cards::CardBackend>(
         row.customer_id = Some(customer.id.clone());
         row.customer_created = created;
         row.customer_migration_status = MigrationStatus::Success;
-        let card_result = match cards::identity(tenant, merchant, &customer.id, card, hash_key) {
-            Err(error) => Err(error),
-            Ok((key, digest)) => {
-                row.migration_operation_id = Some(key.clone());
-                if let Some((previous_digest, result)) = stored.get(&key) {
-                    if previous_digest != &digest {
-                        Err(cards::CardError::PayloadConflict)
-                    } else {
-                        result.clone().map(|(card, _)| (card, false))
-                    }
-                } else {
-                    let result = tokio::time::timeout(
-                        std::time::Duration::from_secs(budget_seconds),
-                        cards::store(
-                            card_backend,
-                            &key,
-                            &digest,
-                            &input.profile_id,
-                            &customer.id,
-                            card,
-                        ),
-                    )
-                    .await
-                    .unwrap_or(Err(cards::CardError::UncertainStorage));
-                    stored.insert(key, (digest, result.clone()));
-                    result
-                }
-            }
-        };
+        let card_result = tokio::time::timeout(
+            std::time::Duration::from_secs(budget_seconds),
+            cards::store(
+                card_backend,
+                &cards::lock_key(tenant, merchant, &customer.id),
+                &input.profile_id,
+                &customer.id,
+                card,
+            ),
+        )
+        .await
+        .unwrap_or(Err(cards::CardError::UncertainStorage));
         match card_result {
-            Ok((card, _)) => {
+            Ok(card) => {
+                row.migration_operation_id = Some(cards::operation_id(
+                    tenant,
+                    merchant,
+                    &customer.id,
+                    &card.payment_method_id,
+                ));
                 row.payment_method_id = Some(card.payment_method_id);
                 row.card_migrated = true;
                 row.payment_method_migrated = true;
