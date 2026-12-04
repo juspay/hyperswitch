@@ -2,6 +2,7 @@
 pub mod webhook_routes;
 
 use actix_web::{web, HttpRequest, Responder};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, Flow};
 
 use super::app::AppState;
@@ -57,14 +58,14 @@ pub async fn receive_incoming_webhook_with_token_by_connector_id(
     req: HttpRequest,
     body: web::Bytes,
     path: web::Path<(
+        Secret<String>,
         String,
         common_utils::id_type::MerchantId,
-        String,
         common_utils::id_type::MerchantConnectorAccountId,
     )>,
 ) -> impl Responder {
     let flow = Flow::IncomingWebhookReceive;
-    let (connector_name, merchant_id, token, connector_id) = path.into_inner();
+    let (token, connector_name, merchant_id, connector_id) = path.into_inner();
 
     Box::pin(api::server_wrap(
         flow,
@@ -90,7 +91,7 @@ pub async fn receive_incoming_webhook_with_token_by_connector_id(
             credentials: Some(auth::webhook::WebhookTokenCredentials {
                 connector_name: connector_name.clone(),
                 connector_id: connector_id.clone(),
-                token: token.into(),
+                token,
             }),
         },
         api_locking::LockAction::NotApplicable,
