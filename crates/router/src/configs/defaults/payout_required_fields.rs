@@ -49,6 +49,13 @@ impl Default for PayoutRequiredFields {
                 BankTransfer,
                 PaymentMethodTypeInfo(HashMap::from([
                     (
+                        PaymentMethodType::LocalBankTransfer,
+                        connectors(vec![(
+                            PayoutConnectors::D24,
+                            fields(vec![], vec![], local_bank_transfer_fields()),
+                        )]),
+                    ),
+                    (
                         PaymentMethodType::SepaBankTransfer,
                         connectors(vec![
                             (
@@ -228,6 +235,52 @@ fn bacs_fields() -> Vec<(String, RequiredFieldInfo)> {
             },
         ),
     ]
+}
+
+#[cfg(feature = "v1")]
+fn local_bank_transfer_fields() -> Vec<(String, RequiredFieldInfo)> {
+    [
+        (
+            "payout_method_data.bank_transfer.bank_country_code",
+            "bank_country_code",
+            FieldType::UserAddressCountry {
+                options: vec!["CL".to_string(), "MX".to_string(), "BR".to_string()],
+            },
+        ),
+        (
+            "payout_method_data.bank_transfer.bank_account_number",
+            "bank_account_number",
+            FieldType::UserBankAccountNumber,
+        ),
+        (
+            "payout_method_data.bank_transfer.account_holder_name",
+            "account_holder_name",
+            FieldType::UserFullName,
+        ),
+        (
+            "payout_method_data.bank_transfer.document_id",
+            "document_id",
+            FieldType::Text,
+        ),
+        (
+            "payout_method_data.bank_transfer.document_type",
+            "document_type",
+            FieldType::Text,
+        ),
+    ]
+    .into_iter()
+    .map(|(path, display_name, field_type)| {
+        (
+            path.to_string(),
+            RequiredFieldInfo {
+                required_field: path.to_string(),
+                display_name: display_name.to_string(),
+                field_type,
+                value: None,
+            },
+        )
+    })
+    .collect()
 }
 
 #[cfg(feature = "v1")]

@@ -13943,6 +13943,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransfer"
+          },
+          {
+            "$ref": "#/components/schemas/LocalBankTransferPayout"
           }
         ],
         "description": "Deprecated - Use `BankTransfer` instead"
@@ -13975,6 +13978,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransferAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/LocalBankTransferAdditionalData"
           }
         ],
         "description": "Masked payout method details for bank payout method"
@@ -16002,6 +16008,27 @@
                     "type": "string",
                     "enum": [
                       "ted"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LocalBankTransferPayout"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "payout_method_type"
+                ],
+                "properties": {
+                  "payout_method_type": {
+                    "type": "string",
+                    "enum": [
+                      "local_bank_transfer"
                     ]
                   }
                 }
@@ -27759,6 +27786,64 @@
             "nullable": true
           }
         }
+      },
+      "LocalBankTransferPayout": {
+        "type": "object",
+        "properties": {
+          "bank_country_code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CountryAlpha2"
+              }
+            ],
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The D24 bank code for the beneficiary's bank. Preserve leading zeroes.",
+            "example": "033",
+            "nullable": true
+          },
+          "bank_account_number": {
+            "type": "string",
+            "description": "The beneficiary's bank account number or selected Pix key.",
+            "nullable": true
+          },
+          "bank_branch": {
+            "type": "string",
+            "description": "The beneficiary's bank branch identifier.",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "The beneficiary's first or full name.",
+            "nullable": true
+          },
+          "beneficiary_lastname": {
+            "type": "string",
+            "description": "The beneficiary's surname when required by the destination country.",
+            "nullable": true
+          },
+          "document_id": {
+            "type": "string",
+            "description": "The beneficiary's identity document number.",
+            "nullable": true
+          },
+          "document_type": {
+            "type": "string",
+            "description": "The destination country-specific identity document type.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
       },
       "MandateAmountData": {
         "type": "object",
@@ -40989,7 +41074,8 @@
           "worldpayxml",
           "envoy",
           "itaubank",
-          "santander"
+          "santander",
+          "d24"
         ]
       },
       "PayoutCreatePayoutLinkConfig": {

@@ -10,7 +10,7 @@ use common_utils::{ext_traits::ValueExt, id_type};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_data::ConnectorAuthType;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     core::errors::{self, RouterResult},
@@ -69,6 +69,12 @@ pub struct BraintreeMetadata {
 #[derive(Debug, serde::Deserialize)]
 pub struct AdyenMetadata {
     endpoint_prefix: Option<Secret<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct D24Metadata {
+    validator_login: Option<Secret<String>>,
+    validator_signature: Option<Secret<String>>,
 }
 
 /// Checkout payment and payout configuration stored on the merchant connector account.
@@ -364,6 +370,8 @@ pub enum ConnectorSpecificConfig {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
+        validator_login: Option<Secret<String>>,
+        validator_signature: Option<Secret<String>>,
         base_url: Option<String>,
     },
     /// Worldpay Native RAFT connector configuration
@@ -2306,12 +2314,27 @@ impl
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::D24 {
-                    api_key: api_key.clone(),
-                    key1: key1.clone(),
-                    api_secret: api_secret.clone(),
-                    base_url: None,
-                }),
+                } => {
+                    let d24_metadata = metadata
+                        .map(|value| {
+                            serde_json::from_value::<D24Metadata>(value.clone())
+                                .map_err(|_| err("Invalid D24 metadata format"))
+                        })
+                        .transpose()?;
+
+                    Ok(Self::D24 {
+                        api_key: api_key.clone(),
+                        key1: key1.clone(),
+                        api_secret: api_secret.clone(),
+                        validator_login: d24_metadata
+                            .as_ref()
+                            .and_then(|config| config.validator_login.clone()),
+                        validator_signature: d24_metadata
+                            .as_ref()
+                            .and_then(|config| config.validator_signature.clone()),
+                        base_url: None,
+                    })
+                }
                 _ => Err(err("D24 requires SignatureKey auth type")),
             },
             Connector::Worldpayraft => match auth {

@@ -1185,6 +1185,7 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            payment_expiry: None,
             risk_assessment_data: None,
             split_settlement: None,
             split_payments: router_data
@@ -1522,6 +1523,7 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            payment_expiry: None,
             mit_category: None,
             surcharge_amount: None,
             amount: Some(payments_grpc::Money {
@@ -3010,6 +3012,7 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            payment_expiry: None,
             risk_assessment_data: None,
             split_settlement: None,
             split_payments: None,
@@ -3228,6 +3231,7 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            payment_expiry: None,
             risk_assessment_data: None,
             split_settlement: None,
             split_payments: router_data
@@ -3466,6 +3470,7 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            payment_expiry: None,
             risk_assessment_data: None,
             is_account_funding_transaction: None,
             sender_details: None,
@@ -7444,6 +7449,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7483,6 +7489,7 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7677,6 +7684,7 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             acs_reference_number: _,
             directory_server_id: _,
             scheme_id: _,
+            authentication_stage: _,
         } = response;
         let message_extension = message_extension
             .map(|value| {
@@ -10804,6 +10812,7 @@ impl
 
         Ok(Self {
             merchant_payout_id: router_data.payout_id.clone(),
+            sender_details: None,
             address,
             customer: Some(customer),
             access_token: router_data.access_token.clone().map(|at| at.token),
@@ -11180,6 +11189,46 @@ impl ForeignFrom<&proxy::ExternalVaultPayoutMethodData> for payments_grpc::Payou
 }
 
 #[cfg(feature = "payouts")]
+impl transformers::ForeignTryFrom<&api_models::payouts::LocalBankTransferPayout>
+    for payments_grpc::LocalBankTransferPayout
+{
+    type Error = error_stack::Report<UnifiedConnectorServiceError>;
+
+    fn foreign_try_from(
+        data: &api_models::payouts::LocalBankTransferPayout,
+    ) -> Result<Self, Self::Error> {
+        let bank_country_code = data
+            .bank_country_code
+            .map(|country| {
+                payments_grpc::CountryAlpha2::from_str_name(&country.to_string()).ok_or_else(|| {
+                    error_stack::Report::new(
+                        UnifiedConnectorServiceError::RequestEncodingFailedWithReason(
+                            "Failed to map local bank transfer country code to Prism".to_string(),
+                        ),
+                    )
+                })
+            })
+            .transpose()?
+            .map(i32::from);
+
+        Ok(Self {
+            bank_country_code,
+            bank_code: data.bank_code.clone(),
+            bank_account_number: data.bank_account_number.clone(),
+            bank_branch: data.bank_branch.clone(),
+            bank_account_type: data
+                .bank_account_type
+                .as_ref()
+                .map(|bank_type| i32::from(payments_grpc::BankType::foreign_from(bank_type))),
+            account_holder_name: data.account_holder_name.clone(),
+            beneficiary_lastname: data.beneficiary_lastname.clone(),
+            document_id: data.document_id.clone(),
+            document_type: data.document_type.clone(),
+        })
+    }
+}
+
+#[cfg(feature = "payouts")]
 impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
     for payments_grpc::PayoutMethod
 {
@@ -11236,6 +11285,13 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                 api_models::payouts::Bank::Ted(ted) => {
                     payments_grpc::payout_method::PayoutMethodData::Ted(
                         payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
+                    )
+                }
+                api_models::payouts::Bank::LocalBankTransfer(local_bank_transfer) => {
+                    payments_grpc::payout_method::PayoutMethodData::LocalBankTransfer(
+                        payments_grpc::LocalBankTransferPayout::foreign_try_from(
+                            local_bank_transfer,
+                        )?,
                     )
                 }
             },
@@ -11296,6 +11352,13 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                     api_models::payouts::BankTransfer::Ted(ted) => {
                         payments_grpc::payout_method::PayoutMethodData::Ted(
                             payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
+                        )
+                    }
+                    api_models::payouts::BankTransfer::LocalBankTransfer(local_bank_transfer) => {
+                        payments_grpc::payout_method::PayoutMethodData::LocalBankTransfer(
+                            payments_grpc::LocalBankTransferPayout::foreign_try_from(
+                                local_bank_transfer,
+                            )?,
                         )
                     }
                 }
@@ -11798,6 +11861,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::BankTransfer>
                     payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
                 ))
             }
+            api_models::payouts::BankTransfer::LocalBankTransfer(local_bank_transfer) => Some(
+                payments_grpc::source_bank_data::SourceBankData::LocalBankTransfer(
+                    payments_grpc::LocalBankTransferPayout::foreign_try_from(local_bank_transfer)?,
+                ),
+            ),
         };
         Ok(Self { source_bank_data })
     }

@@ -6304,6 +6304,10 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
             })?,
             PayoutMethodData::BankTransfer(bd) => {
                 let bank_details = match bd {
+                    payouts::BankTransfer::LocalBankTransfer(_) => Err(errors::ConnectorError::NotSupported {
+                        message: "Local bank transfer payout creation is not supported".to_string(),
+                        connector: "Adyen".into(),
+                    })?,
                     payouts::BankTransfer::Sepa(b) => PayoutBankDetails {
                         bank_name: b.bank_name,
                         country_code: b.bank_country_code,

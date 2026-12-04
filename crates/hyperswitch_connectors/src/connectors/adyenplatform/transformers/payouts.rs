@@ -533,6 +533,13 @@ impl<F> TryFrom<RawPaymentCounterparty<'_, F>>
                 let account_holder: AdyenAccountHolder =
                     (raw_payment.item.router_data, &bd).try_into()?;
                 let bank_details = match bd {
+                    payouts::BankTransfer::LocalBankTransfer(_) => {
+                        Err(ConnectorError::NotSupported {
+                            message: "Local bank transfer payout creation is not supported"
+                                .to_string(),
+                            connector: "Adyenplatform".into(),
+                        })?
+                    }
                     payouts::BankTransfer::Sepa(b) => AdyenBankAccountIdentification {
                         bank_type: "iban".to_string(),
                         account_details: AdyenBankAccountIdentificationDetails::Sepa(SepaDetails {

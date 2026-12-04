@@ -69,6 +69,7 @@ pub enum PayoutConnectors {
     Envoy,
     Itaubank,
     Santander,
+    D24,
 }
 
 #[cfg(feature = "v2")]
@@ -102,6 +103,7 @@ impl From<PayoutConnectors> for RoutableConnectors {
             PayoutConnectors::Adyenplatform => Self::Adyenplatform,
             PayoutConnectors::Checkout => Self::Checkout,
             PayoutConnectors::Cybersource => Self::Cybersource,
+            PayoutConnectors::D24 => Self::D24,
             PayoutConnectors::Deutschebank => Self::Deutschebank,
             PayoutConnectors::Ebanx => Self::Ebanx,
             PayoutConnectors::Gigadat => Self::Gigadat,
@@ -133,6 +135,7 @@ impl From<PayoutConnectors> for Connector {
             PayoutConnectors::Adyenplatform => Self::Adyenplatform,
             PayoutConnectors::Checkout => Self::Checkout,
             PayoutConnectors::Cybersource => Self::Cybersource,
+            PayoutConnectors::D24 => Self::D24,
             PayoutConnectors::Deutschebank => Self::Deutschebank,
             PayoutConnectors::Ebanx => Self::Ebanx,
             PayoutConnectors::Gigadat => Self::Gigadat,
@@ -165,6 +168,7 @@ impl TryFrom<Connector> for PayoutConnectors {
             Connector::Adyenplatform => Ok(Self::Adyenplatform),
             Connector::Checkout => Ok(Self::Checkout),
             Connector::Cybersource => Ok(Self::Cybersource),
+            Connector::D24 => Ok(Self::D24),
             Connector::Deutschebank => Ok(Self::Deutschebank),
             Connector::Ebanx => Ok(Self::Ebanx),
             Connector::Gigadat => Ok(Self::Gigadat),

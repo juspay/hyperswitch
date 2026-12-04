@@ -333,6 +333,9 @@ impl TryFrom<Bank> for BankTransfer {
             })),
             Bank::OpenBanking(open_banking) => Ok(Self::OpenBanking(open_banking)),
             Bank::Ted(ted) => Ok(Self::Ted(ted)),
+            Bank::LocalBankTransfer(local_bank_transfer) => {
+                Ok(Self::LocalBankTransfer(local_bank_transfer))
+            }
         }
     }
 }
@@ -389,6 +392,9 @@ impl From<BankTransfer> for Bank {
             BankTransfer::Payshap(payshap) => Self::Payshap(payshap),
             BankTransfer::PayshapProxy(payshap_proxy) => Self::PayshapProxy(payshap_proxy),
             BankTransfer::Ted(ted) => Self::Ted(ted),
+            BankTransfer::LocalBankTransfer(local_bank_transfer) => {
+                Self::LocalBankTransfer(local_bank_transfer)
+            }
         }
     }
 }
@@ -429,6 +435,7 @@ pub enum Bank {
     Payshap(PayshapBankTransfer),
     PayshapProxy(PayshapProxyBankTransfer),
     Ted(TedBankTransfer),
+    LocalBankTransfer(LocalBankTransferPayout),
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -445,6 +452,7 @@ pub enum BankTransfer {
     Payshap(PayshapBankTransfer),
     PayshapProxy(PayshapProxyBankTransfer),
     Ted(TedBankTransfer),
+    LocalBankTransfer(LocalBankTransferPayout),
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -680,6 +688,46 @@ pub struct TedBankTransfer {
     /// Name of the account holder
     #[schema(value_type = Option<String>, example = "João Silva")]
     pub account_holder_name: Option<Secret<String>>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LocalBankTransferPayout {
+    /// The country where the beneficiary's bank account is held.
+    #[schema(value_type = Option<CountryAlpha2>, example = "BR")]
+    pub bank_country_code: Option<api_enums::CountryAlpha2>,
+
+    /// The D24 bank code for the beneficiary's bank. Preserve leading zeroes.
+    #[schema(value_type = Option<String>, example = "033")]
+    pub bank_code: Option<String>,
+
+    /// The beneficiary's bank account number or selected Pix key.
+    #[schema(value_type = Option<String>)]
+    pub bank_account_number: Option<Secret<String>>,
+
+    /// The beneficiary's bank branch identifier.
+    #[schema(value_type = Option<String>)]
+    pub bank_branch: Option<Secret<String>>,
+
+    /// The beneficiary's bank account type.
+    #[schema(value_type = Option<BankType>)]
+    pub bank_account_type: Option<api_enums::BankType>,
+
+    /// The beneficiary's first or full name.
+    #[schema(value_type = Option<String>)]
+    pub account_holder_name: Option<Secret<String>>,
+
+    /// The beneficiary's surname when required by the destination country.
+    #[schema(value_type = Option<String>)]
+    pub beneficiary_lastname: Option<Secret<String>>,
+
+    /// The beneficiary's identity document number.
+    #[schema(value_type = Option<String>)]
+    pub document_id: Option<Secret<String>>,
+
+    /// The destination country-specific identity document type.
+    #[schema(value_type = Option<String>)]
+    pub document_type: Option<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -1613,6 +1661,29 @@ impl From<Bank> for payout_method_utils::BankAdditionalData {
                     account_holder_name,
                 },
             )),
+            Bank::LocalBankTransfer(LocalBankTransferPayout {
+                bank_country_code,
+                bank_code,
+                bank_account_number,
+                bank_branch,
+                bank_account_type,
+                account_holder_name,
+                beneficiary_lastname,
+                document_id,
+                document_type,
+            }) => Self::LocalBankTransfer(Box::new(
+                payout_method_utils::LocalBankTransferAdditionalData {
+                    bank_country_code,
+                    bank_code,
+                    bank_account_number: bank_account_number.map(From::from),
+                    bank_branch: bank_branch.map(From::from),
+                    bank_account_type,
+                    account_holder_name,
+                    beneficiary_lastname,
+                    document_id: document_id.map(From::from),
+                    document_type,
+                },
+            )),
         }
     }
 }
@@ -1780,6 +1851,29 @@ impl From<BankTransfer> for payout_method_utils::BankAdditionalData {
                     bank_branch,
                     bank_account_type,
                     account_holder_name,
+                },
+            )),
+            BankTransfer::LocalBankTransfer(LocalBankTransferPayout {
+                bank_country_code,
+                bank_code,
+                bank_account_number,
+                bank_branch,
+                bank_account_type,
+                account_holder_name,
+                beneficiary_lastname,
+                document_id,
+                document_type,
+            }) => Self::LocalBankTransfer(Box::new(
+                payout_method_utils::LocalBankTransferAdditionalData {
+                    bank_country_code,
+                    bank_code,
+                    bank_account_number: bank_account_number.map(From::from),
+                    bank_branch: bank_branch.map(From::from),
+                    bank_account_type,
+                    account_holder_name,
+                    beneficiary_lastname,
+                    document_id: document_id.map(From::from),
+                    document_type,
                 },
             )),
         }
@@ -1969,6 +2063,7 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 Bank::Payshap(_) => Self::Payshap,
                 Bank::PayshapProxy(_) => Self::PayshapProxy,
                 Bank::Ted(_) => Self::Ted,
+                Bank::LocalBankTransfer(_) => Self::LocalBankTransfer,
             },
             PayoutMethodData::BankTransfer(bank_transfer) => match bank_transfer {
                 BankTransfer::Ach(_) => Self::Ach,
@@ -1982,6 +2077,7 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 BankTransfer::Payshap(_) => Self::Payshap,
                 BankTransfer::PayshapProxy(_) => Self::PayshapProxy,
                 BankTransfer::Ted(_) => Self::Ted,
+                BankTransfer::LocalBankTransfer(_) => Self::LocalBankTransfer,
             },
             PayoutMethodData::Wallet(wallet) => match wallet {
                 Wallet::ApplePayDecrypt(_) => Self::ApplePay,

@@ -8604,6 +8604,13 @@ key1 = "Merchant Password"
 api_key = "API Key"
 key1 = "Read-only API Key"
 api_secret = "API Signature"
+[d24_payout.connector_auth.SignatureKey]
+api_key = "D24 Cashouts Login"
+key1 = "D24 Cashouts Passphrase"
+api_secret = "D24 Cashouts Signature"
+[d24_payout.metadata]
+validator_login = "D24 Account Validator Login"
+validator_signature = "D24 Account Validator Signature"
 [ilixium]
 [ilixium.connector_auth.SignatureKey]
 api_key = "Digest Calculation Password"

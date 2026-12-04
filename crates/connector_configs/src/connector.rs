@@ -187,6 +187,8 @@ pub struct ConfigMetadata {
     pub merchant_details:
         Option<HashMap<api_models::enums::PaymentChannel, PaymentChannelMerchantDetailsConfig>>,
     pub endpoint_prefix: Option<InputData>,
+    pub validator_login: Option<InputData>,
+    pub validator_signature: Option<InputData>,
     pub mcc: Option<InputData>,
     pub merchant_country_code: Option<InputData>,
     pub merchant_name: Option<InputData>,
@@ -438,6 +440,8 @@ pub struct ConnectorConfig {
     pub payconex: Option<ConnectorTomlConfig>,
     pub citigate: Option<ConnectorTomlConfig>,
     pub d24: Option<ConnectorTomlConfig>,
+    #[cfg(feature = "payouts")]
+    pub d24_payout: Option<ConnectorTomlConfig>,
     pub nmi: Option<ConnectorTomlConfig>,
     pub nomupay_payout: Option<ConnectorTomlConfig>,
     pub noon: Option<ConnectorTomlConfig>,
@@ -560,6 +564,7 @@ impl ConnectorConfig {
             PayoutConnectors::Adyenplatform => Ok(connector_data.adyenplatform_payout),
             PayoutConnectors::Checkout => Ok(connector_data.checkout_payout),
             PayoutConnectors::Cybersource => Ok(connector_data.cybersource_payout),
+            PayoutConnectors::D24 => Ok(connector_data.d24_payout),
             PayoutConnectors::Deutschebank => Ok(connector_data.deutschebank_payout),
             PayoutConnectors::Ebanx => Ok(connector_data.ebanx_payout),
             PayoutConnectors::Gigadat => Ok(connector_data.gigadat_payout),
