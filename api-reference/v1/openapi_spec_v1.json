@@ -3462,14 +3462,14 @@
         ]
       }
     },
-    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate": {
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate": {
       "post": {
         "tags": [
           "Merchant Connector Account"
         ],
-        "summary": "Generate or rotate a merchant connector webhook token.",
-        "description": "Replaces any existing token immediately. Update the connector's configured\nwebhook URL with the URL returned by this endpoint.",
-        "operationId": "Rotate Merchant Connector Webhook Token",
+        "summary": "Generate a merchant connector webhook token.",
+        "description": "Only allowed when the connector account does not already have a token.\nUpdate the connector's configured webhook URL with the URL returned by this endpoint.",
+        "operationId": "Generate Merchant Connector Webhook Token",
         "parameters": [
           {
             "name": "account_id",
@@ -3492,7 +3492,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Token generated or rotated",
+            "description": "Token generated",
             "content": {
               "application/json": {
                 "schema": {
@@ -3500,6 +3500,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Webhook token is already generated"
           },
           "401": {
             "description": "Unauthorized request"

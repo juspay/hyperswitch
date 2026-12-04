@@ -9,7 +9,6 @@ let globalState;
 let connector;
 let mcaId;
 let initialUrl;
-let rotatedUrl;
 
 // Assumes the tenant's `connector_webhook_token` config is in `enforced` mode.
 describe("Connector Webhook Token Tests", () => {
@@ -101,10 +100,10 @@ describe("Connector Webhook Token Tests", () => {
     });
   });
 
-  it("Rotate webhook token returns a new tokenized URL", () => {
+  it("Generate webhook token is rejected when a token already exists", () => {
     cy.request({
       method: "POST",
-      url: connectorUrl("/webhook-token/rotate"),
+      url: connectorUrl("/webhook-token/generate"),
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
@@ -112,21 +111,12 @@ describe("Connector Webhook Token Tests", () => {
       },
       failOnStatusCode: false,
     }).then((response) => {
-      expect(response.status).to.eq(200);
-      rotatedUrl = response.body.webhook_url;
-      expect(rotatedUrl).to.match(TOKENIZED_URL);
-      expect(rotatedUrl).to.not.eq(initialUrl);
+      expect(response.status).to.eq(400);
     });
   });
 
-  it("Old webhook URL is rejected after rotation", () => {
+  it("Existing webhook URL still passes token authentication", () => {
     postWebhook(initialUrl).then((response) => {
-      expect(response.status).to.eq(401);
-    });
-  });
-
-  it("Rotated webhook URL passes token authentication", () => {
-    postWebhook(rotatedUrl).then((response) => {
       expect(response.status).to.not.eq(401);
     });
   });

@@ -3110,7 +3110,7 @@ pub async fn retrieve_connector(
 }
 
 #[cfg(feature = "v1")]
-pub async fn rotate_connector_webhook_token(
+pub async fn generate_connector_webhook_token(
     state: SessionState,
     processor: domain::Processor,
     profile_id: Option<id_type::ProfileId>,
@@ -3132,6 +3132,13 @@ pub async fn rotate_connector_webhook_token(
             id: merchant_connector_id.get_string_repr().to_string(),
         })?;
     core_utils::validate_profile_id_from_auth_layer(profile_id, &account)?;
+    if account.get_webhook_token().is_some() {
+        return Err(errors::ApiErrorResponse::PreconditionFailed {
+            message: "Webhook token is already generated for this merchant connector account"
+                .to_string(),
+        }
+        .into());
+    }
     let connector_name = api_enums::Connector::from_str(&account.connector_name)
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Invalid connector name on merchant connector account")?;

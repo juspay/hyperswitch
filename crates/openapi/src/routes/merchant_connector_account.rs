@@ -244,28 +244,29 @@ pub async fn connector_list() {}
 )]
 pub async fn connector_update() {}
 
-/// Generate or rotate a merchant connector webhook token.
+/// Generate a merchant connector webhook token.
 ///
-/// Replaces any existing token immediately. Update the connector's configured
-/// webhook URL with the URL returned by this endpoint.
+/// Only allowed when the connector account does not already have a token.
+/// Update the connector's configured webhook URL with the URL returned by this endpoint.
 #[cfg(feature = "v1")]
 #[utoipa::path(
     post,
-    path = "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate",
+    path = "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate",
     params(
         ("account_id" = String, Path, description = "The merchant account ID"),
         ("merchant_connector_id" = String, Path, description = "The merchant connector account ID")
     ),
     responses(
-        (status = 200, description = "Token generated or rotated", body = MerchantConnectorWebhookTokenResponse),
+        (status = 200, description = "Token generated", body = MerchantConnectorWebhookTokenResponse),
         (status = 401, description = "Unauthorized request"),
-        (status = 404, description = "Merchant connector account not found")
+        (status = 404, description = "Merchant connector account not found"),
+        (status = 400, description = "Webhook token is already generated")
     ),
     tag = "Merchant Connector Account",
-    operation_id = "Rotate Merchant Connector Webhook Token",
+    operation_id = "Generate Merchant Connector Webhook Token",
     security(("api_key" = []))
 )]
-pub async fn connector_webhook_token_rotate() {}
+pub async fn connector_webhook_token_generate() {}
 
 /// Connector Account - Update
 ///

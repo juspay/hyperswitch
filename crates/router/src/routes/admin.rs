@@ -850,10 +850,10 @@ pub async fn connector_list_profile(
     .await
 }
 
-/// Generate or rotate the webhook token for a merchant connector account.
+/// Generate the webhook token for a merchant connector account that does not have one.
 #[cfg(feature = "v1")]
 #[instrument(skip_all, fields(flow = ?Flow::MerchantConnectorsUpdate))]
-pub async fn connector_webhook_token_rotate(
+pub async fn connector_webhook_token_generate(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<(
@@ -873,7 +873,7 @@ pub async fn connector_webhook_token_rotate(
         &req,
         payload,
         |state, auth, req, _| {
-            rotate_connector_webhook_token(
+            generate_connector_webhook_token(
                 state,
                 auth.platform.get_processor().clone(),
                 auth.profile.map(|profile| profile.get_id().clone()),

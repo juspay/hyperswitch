@@ -123,7 +123,7 @@ Never share your secret api keys. Keep them guarded and secure.
         routes::merchant_connector_account::connector_retrieve,
         routes::merchant_connector_account::connector_list,
         routes::merchant_connector_account::connector_update,
-        routes::merchant_connector_account::connector_webhook_token_rotate,
+        routes::merchant_connector_account::connector_webhook_token_generate,
         routes::merchant_connector_account::connector_delete,
 
         // Routes for connector webhook configuration
