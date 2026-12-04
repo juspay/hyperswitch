@@ -11,7 +11,9 @@ use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, ErrorResponse, RouterData},
     router_data_v2::RouterDataV2,
     router_request_types::CurrentFlowInfo,
-    router_response_types::{ConnectorInfo, SupportedPaymentMethods},
+    router_response_types::{
+        ConnectorInfo, RedirectCallback, RedirectForm, SupportedPaymentMethods,
+    },
 };
 
 use crate::{
@@ -421,6 +423,19 @@ impl IncomingWebhook for ConnectorEnum {
         }
     }
 
+    fn get_webhook_mandate_details_update(
+        &self,
+        request: &IncomingWebhookRequestDetails<'_>,
+    ) -> CustomResult<
+        Option<crate::webhooks::IncomingWebhookMandateDetailsUpdate>,
+        errors::ConnectorError,
+    > {
+        match self {
+            Self::Old(connector) => connector.get_webhook_mandate_details_update(request),
+            Self::New(connector) => connector.get_webhook_mandate_details_update(request),
+        }
+    }
+
     fn get_additional_payment_method_data(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
@@ -476,6 +491,20 @@ impl IncomingWebhook for ConnectorEnum {
 }
 
 impl ConnectorRedirectResponse for ConnectorEnum {
+    fn get_notification_callback(&self) -> Option<RedirectCallback> {
+        match self {
+            Self::Old(connector) => connector.get_notification_callback(),
+            Self::New(connector) => connector.get_notification_callback(),
+        }
+    }
+
+    fn get_redirect_callback(&self, form: &RedirectForm) -> Option<RedirectCallback> {
+        match self {
+            Self::Old(connector) => connector.get_redirect_callback(form),
+            Self::New(connector) => connector.get_redirect_callback(form),
+        }
+    }
+
     fn get_flow_type(
         &self,
         query_params: &str,
@@ -540,6 +569,28 @@ impl ConnectorValidation for ConnectorEnum {
         }
     }
 
+    fn get_connector_tokenization_override(
+        &self,
+        payment_method: common_enums::PaymentMethod,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+        payment_method_data: Option<
+            &hyperswitch_domain_models::payment_method_data::PaymentMethodData,
+        >,
+    ) -> Option<api::ConnectorTokenizationDecision> {
+        match self {
+            Self::Old(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
+            Self::New(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
+        }
+    }
+
     fn get_access_token_key(
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
@@ -567,6 +618,27 @@ impl ConnectorValidation for ConnectorEnum {
     }
 }
 impl ConnectorSpecifications for ConnectorEnum {
+    fn is_webhook_ip_verification_required(&self) -> bool {
+        match self {
+            Self::Old(connector) => connector.is_webhook_ip_verification_required(),
+            Self::New(connector) => connector.is_webhook_ip_verification_required(),
+        }
+    }
+
+    fn is_webhook_mtls_required(&self) -> bool {
+        match self {
+            Self::Old(connector) => connector.is_webhook_mtls_required(),
+            Self::New(connector) => connector.is_webhook_mtls_required(),
+        }
+    }
+
+    fn is_multi_currency_processing_supported(&self) -> bool {
+        match self {
+            Self::Old(connector) => connector.is_multi_currency_processing_supported(),
+            Self::New(connector) => connector.is_multi_currency_processing_supported(),
+        }
+    }
+
     fn is_balance_check_flow_required(&self, current_flow: CurrentFlowInfo) -> bool {
         match self {
             Self::Old(connector) => connector.is_balance_check_flow_required(current_flow),
@@ -658,17 +730,18 @@ impl ConnectorSpecifications for ConnectorEnum {
     }
 
     /// Check if connector supports pre-authorize cancel
-    fn is_pre_authorize_cancel_supported(
-        &self,
-        payment_method_type: Option<common_enums::PaymentMethodType>,
-    ) -> bool {
+    fn is_pre_authorize_cancel_supported(&self, current_flow: CurrentFlowInfo) -> bool {
         match self {
-            Self::Old(connector) => {
-                connector.is_pre_authorize_cancel_supported(payment_method_type)
-            }
-            Self::New(connector) => {
-                connector.is_pre_authorize_cancel_supported(payment_method_type)
-            }
+            Self::Old(connector) => connector.is_pre_authorize_cancel_supported(current_flow),
+            Self::New(connector) => connector.is_pre_authorize_cancel_supported(current_flow),
+        }
+    }
+
+    /// Check if connector supports the payment-method-scoped connector mandate revoke flow
+    fn is_connector_mandate_revoke_supported(&self, current_flow: CurrentFlowInfo) -> bool {
+        match self {
+            Self::Old(connector) => connector.is_connector_mandate_revoke_supported(current_flow),
+            Self::New(connector) => connector.is_connector_mandate_revoke_supported(current_flow),
         }
     }
 
@@ -699,6 +772,17 @@ impl ConnectorSpecifications for ConnectorEnum {
         match self {
             Self::Old(connector) => connector.is_sdk_client_token_generation_enabled(),
             Self::New(connector) => connector.is_sdk_client_token_generation_enabled(),
+        }
+    }
+
+    fn should_allow_mit(
+        &self,
+        mandate_status: common_enums::ConnectorMandateStatus,
+        current_flow: CurrentFlowInfo,
+    ) -> Option<bool> {
+        match self {
+            Self::Old(connector) => connector.should_allow_mit(mandate_status, current_flow),
+            Self::New(connector) => connector.should_allow_mit(mandate_status, current_flow),
         }
     }
 
@@ -841,13 +925,24 @@ impl ConnectorSpecifications for ConnectorEnum {
     }
 
     #[cfg(feature = "frm")]
-    fn get_frm_metadata(
+    fn get_payment_frm_metadata(
         &self,
         payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
     ) -> CustomResult<Option<common_utils::pii::SecretSerdeValue>, errors::ConnectorError> {
         match self {
-            Self::Old(connector) => connector.get_frm_metadata(payment_attempt),
-            Self::New(connector) => connector.get_frm_metadata(payment_attempt),
+            Self::Old(connector) => connector.get_payment_frm_metadata(payment_attempt),
+            Self::New(connector) => connector.get_payment_frm_metadata(payment_attempt),
+        }
+    }
+
+    #[cfg(feature = "frm")]
+    fn get_payout_frm_metadata(
+        &self,
+        payout_attempt: &hyperswitch_domain_models::payouts::payout_attempt::PayoutAttempt,
+    ) -> CustomResult<Option<common_utils::pii::SecretSerdeValue>, errors::ConnectorError> {
+        match self {
+            Self::Old(connector) => connector.get_payout_frm_metadata(payout_attempt),
+            Self::New(connector) => connector.get_payout_frm_metadata(payout_attempt),
         }
     }
 
@@ -870,6 +965,38 @@ impl ConnectorSpecifications for ConnectorEnum {
         match self {
             Self::Old(connector) => connector.should_call_tokenization_before_setup_mandate(),
             Self::New(connector) => connector.should_call_tokenization_before_setup_mandate(),
+        }
+    }
+
+    fn get_single_use_token_support(
+        &self,
+        payment_method_data: &hyperswitch_domain_models::payment_method_data::PaymentMethodData,
+        payment_method_token: Option<&hyperswitch_domain_models::router_data::PaymentMethodToken>,
+    ) -> Option<api::SingleUseTokenSupport> {
+        match self {
+            Self::Old(connector) => {
+                connector.get_single_use_token_support(payment_method_data, payment_method_token)
+            }
+            Self::New(connector) => {
+                connector.get_single_use_token_support(payment_method_data, payment_method_token)
+            }
+        }
+    }
+
+    fn get_single_use_token_support_for_setup_mandate(
+        &self,
+        payment_method_data: &hyperswitch_domain_models::payment_method_data::PaymentMethodData,
+        payment_method_token: Option<&hyperswitch_domain_models::router_data::PaymentMethodToken>,
+    ) -> Option<api::SingleUseTokenSupport> {
+        match self {
+            Self::Old(connector) => connector.get_single_use_token_support_for_setup_mandate(
+                payment_method_data,
+                payment_method_token,
+            ),
+            Self::New(connector) => connector.get_single_use_token_support_for_setup_mandate(
+                payment_method_data,
+                payment_method_token,
+            ),
         }
     }
 

@@ -7,28 +7,47 @@ use hyperswitch_domain_models::{
     },
     merchant_key_store::MerchantKeyStore,
 };
+use router_env::instrument;
 #[cfg(feature = "accounts_cache")]
 use router_env::logger;
-use router_env::{instrument, tracing};
 
+#[cfg(feature = "accounts_cache")]
+use crate::metrics;
 #[cfg(feature = "accounts_cache")]
 use crate::redis::{
     cache,
-    cache::{CacheKind, ACCOUNTS_CACHE},
+    cache::{CacheId, CacheInterface, CacheKind},
+    kv_store::RedisConnInterface,
 };
 use crate::{
     behaviour::{Conversion, ForeignFrom, ReverseConversion},
-    kv_router_store,
-    utils::{pg_accounts_connection_read, pg_accounts_connection_write},
-    CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
+    kv_router_store, CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
 };
-#[cfg(feature = "accounts_cache")]
-use crate::{metrics, RedisConnInterface};
 
-/// Cache key for a profile, shared by both the profile-scoped and merchant-scoped lookups.
+/// Cache key for a profile.
+///
+/// Profile IDs are globally unique, so ownership is validated on the cached row instead of being
+/// encoded in this key. Keeping the established key format makes cache reads and invalidations
+/// compatible across a rolling deployment.
 #[cfg(feature = "accounts_cache")]
 fn profile_cache_key(profile_id: &common_utils::id_type::ProfileId) -> String {
     format!("business_profile_{}", profile_id.get_string_repr())
+}
+
+#[cfg(feature = "accounts_cache")]
+fn validate_cached_profile_ownership(
+    cached_merchant_id: &common_utils::id_type::MerchantId,
+    expected_merchant_id: &common_utils::id_type::MerchantId,
+    profile_id: &common_utils::id_type::ProfileId,
+) -> CustomResult<(), StorageError> {
+    (cached_merchant_id == expected_merchant_id)
+        .then_some(())
+        .ok_or_else(|| {
+            report!(StorageError::ValueNotFound(format!(
+                "No business profile found for merchant_id = {expected_merchant_id:?} and \
+                 profile_id = {profile_id:?}"
+            )))
+        })
 }
 
 /// Invalidates the cached profile on a best-effort basis.
@@ -38,10 +57,12 @@ fn profile_cache_key(profile_id: &common_utils::id_type::ProfileId) -> String {
 /// invite a retry, without clearing the stale entry either way. The staleness is instead bounded by
 /// the cache TTLs, and the failure is logged and counted so it stays visible.
 #[cfg(feature = "accounts_cache")]
-async fn publish_and_redact_business_profile_cache(
-    store: &(dyn RedisConnInterface + Send + Sync),
+async fn publish_and_redact_business_profile_cache<S>(
+    store: &S,
     profile_id: &common_utils::id_type::ProfileId,
-) {
+) where
+    S: RedisConnInterface + CacheInterface + Send + Sync + ?Sized,
+{
     let redaction_result = cache::redact_from_redis_and_publish(
         store,
         [CacheKind::Accounts(profile_cache_key(profile_id).into())],
@@ -162,7 +183,7 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         merchant_key_store: &MerchantKeyStore,
         business_profile: domain::Profile,
     ) -> CustomResult<domain::Profile, StorageError> {
-        let conn = pg_accounts_connection_write(self).await?;
+        let conn = self.pg_accounts_connection_write().await?;
         Box::pin(
             business_profile
                 .construct_new()
@@ -189,10 +210,14 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         profile_id: &common_utils::id_type::ProfileId,
     ) -> CustomResult<domain::Profile, StorageError> {
         let fetch_func = || async {
-            let conn = pg_accounts_connection_read(self).await?;
-            diesel::Profile::find_by_profile_id(&conn, profile_id)
-                .await
-                .map_err(|error| report!(StorageError::from(error)))
+            let conn = self.pg_accounts_connection_read().await?;
+            diesel::Profile::find_by_merchant_id_profile_id(
+                &conn,
+                &merchant_key_store.merchant_id,
+                profile_id,
+            )
+            .await
+            .map_err(|error| report!(StorageError::from(error)))
         };
         let state = self
             .get_keymanager_state()
@@ -213,20 +238,28 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
 
         #[cfg(feature = "accounts_cache")]
         {
-            Box::pin(cache::get_or_populate_in_memory(
+            let profile = Box::pin(cache::get_or_populate_in_memory_redis(
                 self,
                 &profile_cache_key(profile_id),
-                fetch_func,
-                &ACCOUNTS_CACHE,
+                fetch_func(),
+                CacheId::Accounts,
             ))
-            .await?
-            .convert(
-                state,
-                merchant_key_store.key.get_inner(),
-                merchant_key_store.merchant_id.clone().into(),
-            )
-            .await
-            .change_context(StorageError::DecryptionError)
+            .await?;
+
+            validate_cached_profile_ownership(
+                &profile.merchant_id,
+                &merchant_key_store.merchant_id,
+                profile_id,
+            )?;
+
+            profile
+                .convert(
+                    state,
+                    merchant_key_store.key.get_inner(),
+                    merchant_key_store.merchant_id.clone().into(),
+                )
+                .await
+                .change_context(StorageError::DecryptionError)
         }
     }
 
@@ -237,7 +270,7 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         profile_id: &common_utils::id_type::ProfileId,
     ) -> CustomResult<domain::Profile, StorageError> {
         let fetch_func = || async {
-            let conn = pg_accounts_connection_read(self).await?;
+            let conn = self.pg_accounts_connection_read().await?;
             diesel::Profile::find_by_merchant_id_profile_id(&conn, merchant_id, profile_id)
                 .await
                 .map_err(|error| report!(StorageError::from(error)))
@@ -247,9 +280,25 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
             .attach_printable("Missing KeyManagerState")?;
 
         #[cfg(not(feature = "accounts_cache"))]
-        {
-            fetch_func()
-                .await?
+        let profile = fetch_func().await?;
+
+        #[cfg(feature = "accounts_cache")]
+        let profile = Box::pin(cache::get_or_populate_in_memory_redis(
+            self,
+            &profile_cache_key(profile_id),
+            fetch_func(),
+            CacheId::Accounts,
+        ))
+        .await?;
+
+        // The cache is also populated by the lookup using only profile_id. Its key
+        // does not establish merchant ownership, so validate before decrypting it.
+        if profile.merchant_id != *merchant_id {
+            Err(report!(StorageError::ValueNotFound(
+                "Business profile not found for merchant".to_string(),
+            )))
+        } else {
+            profile
                 .convert(
                     state,
                     merchant_key_store.key.get_inner(),
@@ -257,24 +306,6 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
                 )
                 .await
                 .change_context(StorageError::DecryptionError)
-        }
-
-        #[cfg(feature = "accounts_cache")]
-        {
-            Box::pin(cache::get_or_populate_in_memory(
-                self,
-                &profile_cache_key(profile_id),
-                fetch_func,
-                &ACCOUNTS_CACHE,
-            ))
-            .await?
-            .convert(
-                state,
-                merchant_key_store.key.get_inner(),
-                merchant_key_store.merchant_id.clone().into(),
-            )
-            .await
-            .change_context(StorageError::DecryptionError)
         }
     }
 
@@ -285,7 +316,7 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         profile_name: &str,
         merchant_id: &common_utils::id_type::MerchantId,
     ) -> CustomResult<domain::Profile, StorageError> {
-        let conn = pg_accounts_connection_read(self).await?;
+        let conn = self.pg_accounts_connection_read().await?;
         self.call_database_new(
             merchant_key_store,
             diesel::Profile::find_by_profile_name_merchant_id(&conn, profile_name, merchant_id),
@@ -300,7 +331,7 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         current_state: domain::Profile,
         profile_update: domain::ProfileUpdate,
     ) -> CustomResult<domain::Profile, StorageError> {
-        let conn = pg_accounts_connection_write(self).await?;
+        let conn = self.pg_accounts_connection_write().await?;
         let updated_profile = Box::pin(
             Conversion::convert(current_state)
                 .await
@@ -330,7 +361,7 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         profile_id: &common_utils::id_type::ProfileId,
         merchant_id: &common_utils::id_type::MerchantId,
     ) -> CustomResult<bool, StorageError> {
-        let conn = pg_accounts_connection_write(self).await?;
+        let conn = self.pg_accounts_connection_write().await?;
         let is_deleted =
             diesel::Profile::delete_by_profile_id_merchant_id(&conn, profile_id, merchant_id)
                 .await
@@ -348,11 +379,11 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         merchant_key_store: &MerchantKeyStore,
         merchant_id: &common_utils::id_type::MerchantId,
     ) -> CustomResult<Vec<domain::Profile>, StorageError> {
-        let conn = pg_accounts_connection_read(self).await?;
-        self.find_resources_new(
+        let conn = self.pg_accounts_connection_read().await?;
+        Box::pin(self.find_resources_new(
             merchant_key_store,
             diesel::Profile::list_profile_by_merchant_id(&conn, merchant_id),
-        )
+        ))
         .await
     }
 }
@@ -394,7 +425,10 @@ impl ProfileInterface for MockDb {
             .lock()
             .await
             .iter()
-            .find(|business_profile| business_profile.get_id() == profile_id)
+            .find(|business_profile| {
+                business_profile.get_id() == profile_id
+                    && business_profile.merchant_id == merchant_key_store.merchant_id
+            })
             .cloned()
             .async_map(|business_profile| async {
                 business_profile
@@ -459,11 +493,15 @@ impl ProfileInterface for MockDb {
         profile_update: domain::ProfileUpdate,
     ) -> CustomResult<domain::Profile, StorageError> {
         let profile_id = current_state.get_id().to_owned();
+        let merchant_id = current_state.merchant_id.clone();
         self.business_profiles
             .lock()
             .await
             .iter_mut()
-            .find(|business_profile| business_profile.get_id() == current_state.get_id())
+            .find(|business_profile| {
+                business_profile.get_id() == current_state.get_id()
+                    && business_profile.merchant_id == merchant_id
+            })
             .async_map(|business_profile| async {
                 let profile_updated = ProfileUpdateInternal::foreign_from(profile_update)
                     .apply_changeset(
@@ -646,6 +684,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                     dispute_polling_interval,
                     always_request_extended_authorization,
                     is_manual_retry_enabled,
+                    auto_fallback_capture_method,
                     always_enable_overcapture,
                     is_external_vault_enabled,
                     external_vault_connector_details,
@@ -717,6 +756,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                     merchant_country_code,
                     dispute_polling_interval,
                     is_manual_retry_enabled,
+                    auto_fallback_capture_method,
                     always_enable_overcapture,
                     is_external_vault_enabled,
                     external_vault_connector_details,
@@ -726,6 +766,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                         .map(Encryption::from),
                     payment_method_blocking,
                     default_fallback_routing: None,
+                    apple_pay_certificates: None,
+                    apple_pay_certificates_encrypted: None,
+                    google_pay_decryption_config: None,
+                    google_pay_decryption_config_encrypted: None,
                 }
             }
             domain::ProfileUpdate::RoutingAlgorithmUpdate {
@@ -784,6 +828,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -793,6 +838,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 network_tokenization_credentials: None,
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::DynamicRoutingAlgorithmUpdate {
                 dynamic_routing_algorithm,
@@ -848,6 +897,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -857,6 +907,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 network_tokenization_credentials: None,
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::ExtendedCardInfoUpdate {
                 is_extended_card_info_enabled,
@@ -912,6 +966,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -921,6 +976,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 network_tokenization_credentials: None,
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::ConnectorAgnosticMitUpdate {
                 is_connector_agnostic_mit_enabled,
@@ -976,6 +1035,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -985,6 +1045,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 network_tokenization_credentials: None,
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::NetworkTokenizationUpdate {
                 is_network_tokenization_enabled,
@@ -1041,6 +1105,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -1051,6 +1116,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                     .map(Encryption::from),
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::CardTestingSecretKeyUpdate {
                 card_testing_secret_key,
@@ -1106,6 +1175,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -1115,6 +1185,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 network_tokenization_credentials: None,
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::AcquirerConfigBucketUpdate {
                 acquirer_config_map,
@@ -1171,6 +1245,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -1180,6 +1255,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 network_tokenization_credentials: None,
                 payment_method_blocking: None,
                 default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
             domain::ProfileUpdate::DefaultRoutingFallbackUpdate {
                 default_fallback_routing,
@@ -1235,6 +1314,7 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_country_code: None,
                 dispute_polling_interval: None,
                 is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
                 always_enable_overcapture: None,
                 is_external_vault_enabled: None,
                 external_vault_connector_details: None,
@@ -1244,6 +1324,150 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 payment_method_blocking: None,
                 default_fallback_routing,
                 network_tokenization_credentials: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+            },
+            domain::ProfileUpdate::GooglePayDecryptionConfigUpdate {
+                google_pay_decryption_config,
+                google_pay_decryption_config_encrypted,
+            } => Self {
+                profile_name: None,
+                modified_at: now,
+                return_url: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                webhook_details: None,
+                metadata: None,
+                routing_algorithm: None,
+                intent_fulfillment_time: None,
+                order_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                is_recon_enabled: None,
+                applepay_verified_domains: None,
+                payment_link_config: None,
+                session_expiry: None,
+                authentication_connector_details: None,
+                payout_link_config: None,
+                is_extended_card_info_enabled: None,
+                extended_card_info_config: None,
+                is_connector_agnostic_mit_enabled: None,
+                use_billing_as_payment_method_billing: None,
+                collect_shipping_details_from_wallet_connector: None,
+                collect_billing_details_from_wallet_connector: None,
+                outgoing_webhook_custom_http_headers: None,
+                always_collect_billing_details_from_wallet_connector: None,
+                always_collect_shipping_details_from_wallet_connector: None,
+                tax_connector_id: None,
+                is_tax_connector_enabled: None,
+                dynamic_routing_algorithm: None,
+                is_network_tokenization_enabled: None,
+                is_auto_retries_enabled: None,
+                max_auto_retries_enabled: None,
+                always_request_extended_authorization: None,
+                is_click_to_pay_enabled: None,
+                authentication_product_ids: None,
+                card_testing_guard_config: None,
+                card_testing_secret_key: None,
+                is_clear_pan_retries_enabled: None,
+                force_3ds_challenge: None,
+                is_debit_routing_enabled: None,
+                merchant_business_country: None,
+                is_iframe_redirection_enabled: None,
+                is_pre_network_tokenization_enabled: None,
+                three_ds_decision_rule_algorithm: None,
+                acquirer_config_map: None,
+                merchant_category_code: None,
+                merchant_country_code: None,
+                dispute_polling_interval: None,
+                is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
+                always_enable_overcapture: None,
+                is_external_vault_enabled: None,
+                external_vault_connector_details: None,
+                billing_processor_id: None,
+                surcharge_connector_details: None,
+                is_l2_l3_enabled: None,
+                payment_method_blocking: None,
+                default_fallback_routing: None,
+                network_tokenization_credentials: None,
+                google_pay_decryption_config,
+                google_pay_decryption_config_encrypted,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+            },
+            domain::ProfileUpdate::ApplePayCertificateCacheUpdate {
+                apple_pay_certificates,
+                apple_pay_certificates_encrypted,
+            } => Self {
+                profile_name: None,
+                modified_at: now,
+                return_url: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                webhook_details: None,
+                metadata: None,
+                routing_algorithm: None,
+                intent_fulfillment_time: None,
+                order_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                is_recon_enabled: None,
+                applepay_verified_domains: None,
+                payment_link_config: None,
+                session_expiry: None,
+                authentication_connector_details: None,
+                payout_link_config: None,
+                is_extended_card_info_enabled: None,
+                extended_card_info_config: None,
+                is_connector_agnostic_mit_enabled: None,
+                use_billing_as_payment_method_billing: None,
+                collect_shipping_details_from_wallet_connector: None,
+                collect_billing_details_from_wallet_connector: None,
+                outgoing_webhook_custom_http_headers: None,
+                always_collect_billing_details_from_wallet_connector: None,
+                always_collect_shipping_details_from_wallet_connector: None,
+                tax_connector_id: None,
+                is_tax_connector_enabled: None,
+                dynamic_routing_algorithm: None,
+                is_network_tokenization_enabled: None,
+                is_auto_retries_enabled: None,
+                max_auto_retries_enabled: None,
+                always_request_extended_authorization: None,
+                is_click_to_pay_enabled: None,
+                authentication_product_ids: None,
+                card_testing_guard_config: None,
+                card_testing_secret_key: None,
+                is_clear_pan_retries_enabled: None,
+                force_3ds_challenge: None,
+                is_debit_routing_enabled: None,
+                merchant_business_country: None,
+                is_iframe_redirection_enabled: None,
+                is_pre_network_tokenization_enabled: None,
+                three_ds_decision_rule_algorithm: None,
+                acquirer_config_map: None,
+                merchant_category_code: None,
+                merchant_country_code: None,
+                dispute_polling_interval: None,
+                is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
+                always_enable_overcapture: None,
+                is_external_vault_enabled: None,
+                external_vault_connector_details: None,
+                billing_processor_id: None,
+                surcharge_connector_details: None,
+                is_l2_l3_enabled: None,
+                payment_method_blocking: None,
+                default_fallback_routing: None,
+                network_tokenization_credentials: None,
+                apple_pay_certificates,
+                apple_pay_certificates_encrypted,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
             },
         }
     }
@@ -1325,6 +1549,7 @@ impl Conversion for domain::Profile {
             merchant_country_code: self.merchant_country_code,
             dispute_polling_interval: self.dispute_polling_interval,
             is_manual_retry_enabled: self.is_manual_retry_enabled,
+            auto_fallback_capture_method: self.auto_fallback_capture_method,
             always_enable_overcapture: self.always_enable_overcapture,
             is_external_vault_enabled,
             external_vault_connector_details,
@@ -1335,6 +1560,14 @@ impl Conversion for domain::Profile {
                 .map(|name| name.into()),
             payment_method_blocking: self.payment_method_blocking,
             default_fallback_routing: self.default_fallback_routing,
+            apple_pay_certificates: self.apple_pay_certificates,
+            apple_pay_certificates_encrypted: self
+                .apple_pay_certificates_encrypted
+                .map(|data| data.into()),
+            google_pay_decryption_config: self.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted: self
+                .google_pay_decryption_config_encrypted
+                .map(Encryption::from),
         })
     }
 
@@ -1347,11 +1580,29 @@ impl Conversion for domain::Profile {
     where
         Self: Sized,
     {
+        let google_pay_decryption_config_encrypted = item
+            .google_pay_decryption_config_encrypted
+            .async_lift(|inner| async {
+                crypto_operation(
+                    state,
+                    type_name!(Self::DstType),
+                    CryptoOperation::DecryptOptional(inner),
+                    key_manager_identifier.clone(),
+                    key.peek(),
+                )
+                .await
+                .and_then(|value| value.try_into_optionaloperation())
+            })
+            .await
+            .change_context(ValidationError::InvalidValue {
+                message: "Failed to decrypt Google Pay decryption configuration".to_string(),
+            })?;
         // Decrypt encrypted fields first
         let (
             outgoing_webhook_custom_http_headers,
             card_testing_secret_key,
             network_tokenization_credentials,
+            apple_pay_certificates_encrypted,
         ) = async {
             let outgoing_webhook_custom_http_headers = item
                 .outgoing_webhook_custom_http_headers
@@ -1398,10 +1649,26 @@ impl Conversion for domain::Profile {
                 })
                 .await?;
 
+            let apple_pay_certificates_encrypted = item
+                .apple_pay_certificates_encrypted
+                .async_lift(|inner| async {
+                    crypto_operation(
+                        state,
+                        type_name!(Self::DstType),
+                        CryptoOperation::DecryptOptional(inner),
+                        key_manager_identifier.clone(),
+                        key.peek(),
+                    )
+                    .await
+                    .and_then(|val| val.try_into_optionaloperation())
+                })
+                .await?;
+
             Ok::<_, error_stack::Report<common_utils::errors::CryptoError>>((
                 outgoing_webhook_custom_http_headers,
                 card_testing_secret_key,
                 network_tokenization_credentials,
+                apple_pay_certificates_encrypted,
             ))
         }
         .await
@@ -1479,6 +1746,7 @@ impl Conversion for domain::Profile {
             merchant_country_code: item.merchant_country_code,
             dispute_polling_interval: item.dispute_polling_interval,
             is_manual_retry_enabled: item.is_manual_retry_enabled,
+            auto_fallback_capture_method: item.auto_fallback_capture_method,
             always_enable_overcapture: item.always_enable_overcapture,
             external_vault_details,
             billing_processor_id: item.billing_processor_id,
@@ -1486,6 +1754,10 @@ impl Conversion for domain::Profile {
             network_tokenization_credentials,
             payment_method_blocking: item.payment_method_blocking,
             default_fallback_routing: item.default_fallback_routing,
+            apple_pay_certificates: item.apple_pay_certificates,
+            apple_pay_certificates_encrypted,
+            google_pay_decryption_config: item.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted,
         }
         .into())
     }
@@ -1554,6 +1826,7 @@ impl Conversion for domain::Profile {
             merchant_country_code: self.merchant_country_code,
             dispute_polling_interval: self.dispute_polling_interval,
             is_manual_retry_enabled: self.is_manual_retry_enabled,
+            auto_fallback_capture_method: self.auto_fallback_capture_method,
             is_external_vault_enabled,
             external_vault_connector_details,
             billing_processor_id: self.billing_processor_id,
@@ -1563,6 +1836,10 @@ impl Conversion for domain::Profile {
                 .map(|name| name.into()),
             payment_method_blocking: self.payment_method_blocking,
             default_fallback_routing: self.default_fallback_routing,
+            google_pay_decryption_config: self.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted: self
+                .google_pay_decryption_config_encrypted
+                .map(Encryption::from),
         })
     }
 }
@@ -1612,8 +1889,10 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                     merchant_country_code,
                     revenue_recovery_retry_algorithm_type,
                     split_txns_enabled,
+                    revenue_recovery_trigger_model,
                     billing_processor_id,
                     surcharge_connector_details,
+                    revenue_recovery_config,
                 } = *update;
                 Self {
                     profile_name,
@@ -1669,8 +1948,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                     merchant_category_code,
                     merchant_country_code,
                     split_txns_enabled,
+                    revenue_recovery_trigger_model,
                     billing_processor_id,
                     surcharge_connector_details,
+                    apple_pay_certificates: None,
+                    apple_pay_certificates_encrypted: None,
+                    google_pay_decryption_config: None,
+                    google_pay_decryption_config_encrypted: None,
+                    revenue_recovery_config,
                 }
             }
             domain::ProfileUpdate::RoutingAlgorithmUpdate {
@@ -1729,8 +2014,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::ExtendedCardInfoUpdate {
                 is_extended_card_info_enabled,
@@ -1787,8 +2078,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::ConnectorAgnosticMitUpdate {
                 is_connector_agnostic_mit_enabled,
@@ -1845,8 +2142,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::DefaultRoutingFallbackUpdate {
                 default_fallback_routing,
@@ -1903,8 +2206,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::NetworkTokenizationUpdate {
                 is_network_tokenization_enabled,
@@ -1961,8 +2270,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::CollectCvvDuringPaymentUpdate {
                 should_collect_cvv_during_payment,
@@ -2019,8 +2334,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::DecisionManagerRecordUpdate {
                 three_ds_decision_manager_config,
@@ -2077,8 +2398,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::CardTestingSecretKeyUpdate {
                 card_testing_secret_key,
@@ -2135,8 +2462,14 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
             domain::ProfileUpdate::RevenueRecoveryAlgorithmUpdate {
                 revenue_recovery_retry_algorithm_type,
@@ -2194,8 +2527,144 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 merchant_category_code: None,
                 merchant_country_code: None,
                 split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
                 billing_processor_id: None,
                 surcharge_connector_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
+            },
+            domain::ProfileUpdate::GooglePayDecryptionConfigUpdate {
+                google_pay_decryption_config,
+                google_pay_decryption_config_encrypted,
+            } => Self {
+                profile_name: None,
+                modified_at: now,
+                return_url: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                webhook_details: None,
+                metadata: None,
+                is_recon_enabled: None,
+                applepay_verified_domains: None,
+                payment_link_config: None,
+                session_expiry: None,
+                authentication_connector_details: None,
+                payout_link_config: None,
+                is_extended_card_info_enabled: None,
+                extended_card_info_config: None,
+                is_connector_agnostic_mit_enabled: None,
+                use_billing_as_payment_method_billing: None,
+                collect_shipping_details_from_wallet_connector: None,
+                collect_billing_details_from_wallet_connector: None,
+                outgoing_webhook_custom_http_headers: None,
+                always_collect_billing_details_from_wallet_connector: None,
+                always_collect_shipping_details_from_wallet_connector: None,
+                routing_algorithm_id: None,
+                is_l2_l3_enabled: None,
+                payout_routing_algorithm_id: None,
+                order_fulfillment_time: None,
+                order_fulfillment_time_origin: None,
+                frm_routing_algorithm_id: None,
+                default_fallback_routing: None,
+                should_collect_cvv_during_payment: None,
+                tax_connector_id: None,
+                is_tax_connector_enabled: None,
+                is_network_tokenization_enabled: None,
+                is_auto_retries_enabled: None,
+                max_auto_retries_enabled: None,
+                is_click_to_pay_enabled: None,
+                authentication_product_ids: None,
+                three_ds_decision_manager_config: None,
+                card_testing_guard_config: None,
+                card_testing_secret_key: None,
+                is_clear_pan_retries_enabled: None,
+                is_debit_routing_enabled: None,
+                merchant_business_country: None,
+                revenue_recovery_retry_algorithm_type: None,
+                revenue_recovery_retry_algorithm_data: None,
+                is_iframe_redirection_enabled: None,
+                is_external_vault_enabled: None,
+                external_vault_connector_details: None,
+                merchant_category_code: None,
+                merchant_country_code: None,
+                split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
+                billing_processor_id: None,
+                surcharge_connector_details: None,
+                google_pay_decryption_config,
+                google_pay_decryption_config_encrypted,
+                revenue_recovery_config: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+            },
+            domain::ProfileUpdate::ApplePayCertificateCacheUpdate {
+                apple_pay_certificates,
+                apple_pay_certificates_encrypted,
+            } => Self {
+                profile_name: None,
+                modified_at: now,
+                return_url: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                webhook_details: None,
+                metadata: None,
+                is_recon_enabled: None,
+                applepay_verified_domains: None,
+                payment_link_config: None,
+                session_expiry: None,
+                authentication_connector_details: None,
+                payout_link_config: None,
+                is_extended_card_info_enabled: None,
+                extended_card_info_config: None,
+                is_connector_agnostic_mit_enabled: None,
+                use_billing_as_payment_method_billing: None,
+                collect_shipping_details_from_wallet_connector: None,
+                collect_billing_details_from_wallet_connector: None,
+                outgoing_webhook_custom_http_headers: None,
+                always_collect_billing_details_from_wallet_connector: None,
+                always_collect_shipping_details_from_wallet_connector: None,
+                routing_algorithm_id: None,
+                is_l2_l3_enabled: None,
+                payout_routing_algorithm_id: None,
+                order_fulfillment_time: None,
+                order_fulfillment_time_origin: None,
+                frm_routing_algorithm_id: None,
+                default_fallback_routing: None,
+                should_collect_cvv_during_payment: None,
+                tax_connector_id: None,
+                is_tax_connector_enabled: None,
+                is_network_tokenization_enabled: None,
+                is_auto_retries_enabled: None,
+                max_auto_retries_enabled: None,
+                is_click_to_pay_enabled: None,
+                authentication_product_ids: None,
+                three_ds_decision_manager_config: None,
+                card_testing_guard_config: None,
+                card_testing_secret_key: None,
+                is_clear_pan_retries_enabled: None,
+                is_debit_routing_enabled: None,
+                merchant_business_country: None,
+                revenue_recovery_retry_algorithm_type: None,
+                revenue_recovery_retry_algorithm_data: None,
+                is_iframe_redirection_enabled: None,
+                is_external_vault_enabled: None,
+                external_vault_connector_details: None,
+                merchant_category_code: None,
+                merchant_country_code: None,
+                split_txns_enabled: None,
+                revenue_recovery_trigger_model: None,
+                billing_processor_id: None,
+                surcharge_connector_details: None,
+                apple_pay_certificates,
+                apple_pay_certificates_encrypted,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                revenue_recovery_config: None,
             },
         }
     }
@@ -2276,13 +2745,22 @@ impl Conversion for domain::Profile {
             merchant_country_code: self.merchant_country_code,
             dispute_polling_interval: None,
             split_txns_enabled: Some(self.split_txns_enabled),
+            revenue_recovery_trigger_model: Some(self.revenue_recovery_trigger_model),
             is_manual_retry_enabled: None,
+            auto_fallback_capture_method: None,
             is_l2_l3_enabled: None,
             always_enable_overcapture: None,
             billing_processor_id: self.billing_processor_id,
             surcharge_connector_details: self.surcharge_connector_details,
+            revenue_recovery_config: self.revenue_recovery_config,
             network_tokenization_credentials: None,
             payment_method_blocking: None,
+            apple_pay_certificates: None,
+            apple_pay_certificates_encrypted: None,
+            google_pay_decryption_config: self.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted: self
+                .google_pay_decryption_config_encrypted
+                .map(Encryption::from),
         })
     }
 
@@ -2295,6 +2773,23 @@ impl Conversion for domain::Profile {
     where
         Self: Sized,
     {
+        let google_pay_decryption_config_encrypted = item
+            .google_pay_decryption_config_encrypted
+            .async_lift(|inner| async {
+                crypto_operation(
+                    state,
+                    type_name!(Self::DstType),
+                    CryptoOperation::DecryptOptional(inner),
+                    key_manager_identifier.clone(),
+                    key.peek(),
+                )
+                .await
+                .and_then(|value| value.try_into_optionaloperation())
+            })
+            .await
+            .change_context(ValidationError::InvalidValue {
+                message: "Failed to decrypt Google Pay decryption configuration".to_string(),
+            })?;
         async {
             Ok::<Self, error_stack::Report<common_utils::errors::CryptoError>>(
                 domain::ProfileDbBuilder {
@@ -2383,9 +2878,15 @@ impl Conversion for domain::Profile {
                     merchant_category_code: item.merchant_category_code,
                     merchant_country_code: item.merchant_country_code,
                     split_txns_enabled: item.split_txns_enabled.unwrap_or_default(),
+                    revenue_recovery_trigger_model: item
+                        .revenue_recovery_trigger_model
+                        .unwrap_or_default(),
                     is_manual_retry_enabled: item.is_manual_retry_enabled,
                     billing_processor_id: item.billing_processor_id,
                     surcharge_connector_details: item.surcharge_connector_details,
+                    revenue_recovery_config: item.revenue_recovery_config,
+                    google_pay_decryption_config: item.google_pay_decryption_config,
+                    google_pay_decryption_config_encrypted,
                 }
                 .into(),
             )
@@ -2460,9 +2961,15 @@ impl Conversion for domain::Profile {
             is_l2_l3_enabled: None,
             merchant_country_code: self.merchant_country_code,
             split_txns_enabled: Some(self.split_txns_enabled),
+            revenue_recovery_trigger_model: Some(self.revenue_recovery_trigger_model),
             billing_processor_id: self.billing_processor_id,
             surcharge_connector_details: self.surcharge_connector_details,
+            revenue_recovery_config: self.revenue_recovery_config,
             payment_method_blocking: None,
+            google_pay_decryption_config: self.google_pay_decryption_config,
+            google_pay_decryption_config_encrypted: self
+                .google_pay_decryption_config_encrypted
+                .map(Encryption::from),
         })
     }
 }

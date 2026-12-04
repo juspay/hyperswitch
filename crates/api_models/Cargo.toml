@@ -37,6 +37,7 @@ rust_decimal = "1.37"
 reqwest = { version = "0.11.27", optional = true }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
+serde_with = { version = "3.12.0", features = ["json"] }
 strum = { version = "0.26", features = ["derive"] }
 tempfile = "3.8"
 time = { version = "0.3.41", features = ["serde", "serde-well-known", "std"] }
@@ -47,7 +48,7 @@ utoipa = { version = "4.2.3", features = [
 ] }
 nutype = { version = "0.4.3", features = ["serde"] }
 deserialize_form_style_query_parameter = "0.2.2"
-superposition_types = "0.115.5"
+superposition_types = "0.120.1"
 
 # First party crates
 cards = { version = "0.1.0", path = "../cards" }

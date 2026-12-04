@@ -36,18 +36,18 @@ impl ProcessTrackerWorkflow<SessionState> for AttachPayoutAccountWorkflow {
             .clone()
             .get_required_value("merchant_id")?;
 
-        let key_store = db
-            .get_merchant_key_store_by_merchant_id(
-                &merchant_id,
-                &db.get_master_key().to_vec().into(),
-            )
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
             .await?;
 
-        let merchant_account = db
+        let merchant_account = state
+            .accounts_store
             .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
             .await?;
 
-        let request = api::payouts::PayoutRequest::PayoutRetrieveRequest(tracking_data);
+        let request = payouts::PayoutRequest::Retrieve(tracking_data);
 
         let platform = domain::Platform::new(
             merchant_account.clone(),
@@ -65,6 +65,7 @@ impl ProcessTrackerWorkflow<SessionState> for AttachPayoutAccountWorkflow {
             None,
             &request,
             DEFAULT_LOCALE,
+            true,
         ))
         .await?;
 

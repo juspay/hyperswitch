@@ -131,16 +131,10 @@ impl ConnectorCommon for GotymeSanlam {
     {
         let auth = gotyme_sanlam::GotymeSanlamAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        Ok(vec![
-            (
-                headers::X_API_KEY.to_string(),
-                auth.api_key.peek().to_owned().into_masked(),
-            ),
-            (
-                headers::PROFILE_ID.to_string(),
-                auth.profile_id.peek().to_owned().into(),
-            ),
-        ])
+        Ok(vec![(
+            headers::X_API_KEY.to_string(),
+            auth.api_key.peek().to_owned().into_masked(),
+        )])
     }
 
     fn build_error_response(
@@ -575,5 +569,23 @@ impl ConnectorSpecifications for GotymeSanlam {
         _payout_attempt: &hyperswitch_domain_models::payouts::payout_attempt::PayoutAttempt,
     ) -> String {
         common_utils::generate_uuid_v4().to_string()
+    }
+
+    #[cfg(feature = "frm")]
+    fn get_payout_frm_metadata(
+        &self,
+        payout_attempt: &hyperswitch_domain_models::payouts::payout_attempt::PayoutAttempt,
+    ) -> CustomResult<Option<common_utils::pii::SecretSerdeValue>, errors::ConnectorError> {
+        let metadata = gotyme_sanlam::GotymeSanlamFrmMetadata {
+            profile_id: payout_attempt.profile_id.get_string_repr().to_owned(),
+            connector_id: payout_attempt
+                .merchant_connector_id
+                .as_ref()
+                .map(|id| id.get_string_repr().to_owned()),
+            created_at: payout_attempt.created_at,
+        };
+        serde_json::to_value(metadata)
+            .change_context(errors::ConnectorError::RequestEncodingFailed)
+            .map(|value| Some(hyperswitch_masking::Secret::new(value)))
     }
 }
