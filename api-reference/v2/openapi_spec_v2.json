@@ -17556,22 +17556,6 @@
           }
         }
       },
-      "GooglePayCryptogramData": {
-        "type": "object",
-        "description": "One-purchase Google Pay authentication data; never included in durable wallet data.",
-        "required": [
-          "cryptogram"
-        ],
-        "properties": {
-          "cryptogram": {
-            "type": "string"
-          },
-          "eci_indicator": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
       "GooglePayDecrypt": {
         "type": "object",
         "required": [
@@ -32275,12 +32259,14 @@
                     ],
                     "nullable": true
                   },
-                  "payment_data": {
-                    "allOf": [
-                      {
-                        "$ref": "#/components/schemas/GooglePayCryptogramData"
-                      }
-                    ],
+                  "cryptogram": {
+                    "type": "string",
+                    "description": "Transaction cryptogram; null after one-time consumption or expiry.",
+                    "nullable": true
+                  },
+                  "eci": {
+                    "type": "string",
+                    "description": "ECI associated with the one-time transaction cryptogram.",
                     "nullable": true
                   }
                 }

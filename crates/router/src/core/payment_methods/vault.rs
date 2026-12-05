@@ -3008,6 +3008,14 @@ struct GooglePayCryptogramRef<'a> {
     eci_indicator: Option<&'a str>,
 }
 
+/// Redis payload for the one-time Google Pay cryptogram; not part of the API.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize)]
+pub struct GooglePayCryptogramData {
+    pub cryptogram: hyperswitch_masking::Secret<String>,
+    pub eci_indicator: Option<String>,
+}
+
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
 pub async fn store_google_pay_cryptogram(
@@ -3044,7 +3052,7 @@ pub async fn consume_google_pay_cryptogram(
     state: &routes::SessionState,
     payment_reference: &str,
     key_store: &domain::MerchantKeyStore,
-) -> RouterResult<Option<api_models::payment_methods::GooglePayCryptogramData>> {
+) -> RouterResult<Option<GooglePayCryptogramData>> {
     consume_wallet_cryptogram(
         state,
         payment_reference,

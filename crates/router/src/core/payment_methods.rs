@@ -6801,22 +6801,26 @@ pub async fn retrieve_payment_method(
                         expiry_month,
                         expiry_year,
                         auth_method,
-                        payment_data: _,
+                        cryptogram: _,
+                        eci: _,
                     },
                 )) => {
-                    let payment_data = vault::consume_google_pay_cryptogram(
+                    let (cryptogram, eci) = vault::consume_google_pay_cryptogram(
                         &state,
                         &pm.payment_method_id,
                         platform.get_provider().get_key_store(),
                     )
-                    .await?;
+                    .await?
+                    .map(|data| (Some(data.cryptogram), data.eci_indicator))
+                    .unwrap_or_default();
                     Some(payment_methods::RawPaymentMethodData::Wallet(
                         payment_methods::RawWalletDetail::GooglePayDecryptedData {
                             application_primary_account_number,
                             expiry_month,
                             expiry_year,
                             auth_method,
-                            payment_data,
+                            cryptogram,
+                            eci,
                         },
                     ))
                 }

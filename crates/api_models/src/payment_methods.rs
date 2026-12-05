@@ -878,16 +878,12 @@ pub enum RawWalletDetail {
         expiry_year: hyperswitch_masking::Secret<String>,
         #[schema(value_type = Option<GooglePayAuthMethod>)]
         auth_method: Option<common_enums::GooglePayAuthMethod>,
-        payment_data: Option<GooglePayCryptogramData>,
+        /// Transaction cryptogram; null after one-time consumption or expiry.
+        #[schema(value_type = Option<String>)]
+        cryptogram: Option<hyperswitch_masking::Secret<String>>,
+        /// ECI associated with the one-time transaction cryptogram.
+        eci: Option<String>,
     },
-}
-
-/// One-purchase Google Pay authentication data; never included in durable wallet data.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
-pub struct GooglePayCryptogramData {
-    #[schema(value_type = String)]
-    pub cryptogram: hyperswitch_masking::Secret<String>,
-    pub eci_indicator: Option<String>,
 }
 
 impl From<WalletDetail> for RawWalletDetail {
@@ -912,7 +908,8 @@ impl From<WalletDetail> for RawWalletDetail {
                 expiry_month,
                 expiry_year,
                 auth_method,
-                payment_data: None,
+                cryptogram: None,
+                eci: None,
             },
         }
     }

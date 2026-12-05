@@ -1900,12 +1900,9 @@ impl
                         expiry_month,
                         expiry_year,
                         auth_method,
-                        payment_data,
+                        cryptogram,
+                        eci: eci_indicator,
                     } => {
-                        let (cryptogram, eci_indicator) = match payment_data {
-                            Some(data) => (Some(data.cryptogram), data.eci_indicator),
-                            None => (None, None),
-                        };
                         domain::WalletData::GooglePay(domain::GooglePayWalletData {
                             pm_type: card_type,
                             description: String::new(),

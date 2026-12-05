@@ -1043,7 +1043,6 @@ Never share your secret api keys. Keep them guarded and secure.
         api_models::payment_methods::PaymentMethodSessionWalletData,
         api_models::payment_methods::PaymentMethodSessionGooglePayData,
         api_models::payment_methods::PaymentMethodSessionGooglePayTokenizationData,
-        api_models::payment_methods::GooglePayCryptogramData,
         api_models::payment_methods::PaymentMethodSessionResponse,
         api_models::payment_methods::AuthenticationDetails,
         api_models::process_tracker::revenue_recovery::RevenueRecoveryResponse,
