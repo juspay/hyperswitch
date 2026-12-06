@@ -149,6 +149,7 @@ mod tests {
                     daily_retry_history: HashMap::new(),
                     scheduled_at: None,
                     is_hard_decline: Some(card.hard_declined),
+                    daily_hard_decline_history: HashMap::new(),
                     modified_at: None,
                     is_active: Some(card.active),
                     account_update_history: None,

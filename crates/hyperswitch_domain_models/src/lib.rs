@@ -967,6 +967,7 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
             revenue_recovery_ab_routing: from.revenue_recovery_ab_routing,
             external_trigger_state: from.external_trigger_state,
             last_failure_code: from.last_failure_code,
+            total_hard_decline_count: from.total_hard_decline_count,
         }
     }
 
@@ -995,6 +996,7 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
             revenue_recovery_ab_routing: self.revenue_recovery_ab_routing,
             external_trigger_state: self.external_trigger_state,
             last_failure_code: self.last_failure_code,
+            total_hard_decline_count: self.total_hard_decline_count,
         }
     }
 }

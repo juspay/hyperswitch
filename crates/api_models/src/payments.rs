@@ -14649,6 +14649,10 @@ pub struct PaymentRevenueRecoveryMetadata {
     #[schema(value_type = Option<StandardisedCode>)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure_code: Option<common_enums::StandardisedCode>,
+    /// Number of hard declined transactions recorded on the invoice.
+    #[schema(value_type = u16, example = "0")]
+    #[serde(default)]
+    pub total_hard_decline_count: u16,
 }
 
 #[cfg(feature = "v2")]
@@ -14825,6 +14829,10 @@ pub struct PaymentsAttemptRecordRequest {
     /// Standardised error code of the attempt, when it failed.
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_error_code: Option<common_enums::StandardisedCode>,
+
+    /// Whether the attempt failed with a hard decline.
+    #[serde(default)]
+    pub is_hard_decline: bool,
 }
 
 // Serialize is required because the api event requires Serialize to be implemented
