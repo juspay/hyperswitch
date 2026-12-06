@@ -320,10 +320,10 @@ pub struct RevenueRecoveryAttempt(revenue_recovery::RevenueRecoveryAttemptData);
 
 /// Whether the merchant initiated an attempt, by what it was recorded with.
 #[cfg(feature = "v2")]
-fn is_merchant_initiated_attempt(attempt: &api_payments::PaymentAttemptResponse) -> bool {
-    attempt
-        .feature_metadata
-        .as_ref()
+fn is_merchant_initiated_attempt(
+    feature_metadata: Option<&api_payments::PaymentAttemptFeatureMetadata>,
+) -> bool {
+    feature_metadata
         .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
         .is_none_or(|recovery_data| {
             revenue_recovery::is_merchant_initiated(
@@ -356,7 +356,7 @@ fn count_retries(attempts: &[api_payments::PaymentAttemptResponse]) -> usize {
     attempts
         .into_iter()
         .skip(1)
-        .filter(|attempt| is_merchant_initiated_attempt(attempt))
+        .filter(|attempt| is_merchant_initiated_attempt(attempt.feature_metadata.as_ref()))
         .count()
 }
 
@@ -1333,6 +1333,9 @@ impl RevenueRecoveryAttempt {
 
         let is_hard_decline =
             is_hard_declined_transaction(recovery_attempt.attempt_status, gsm_record);
+        // Like the invoice's count, the card's counts only merchant-initiated hard declines.
+        let is_merchant_initiated_hard_decline = is_hard_decline
+            && is_merchant_initiated_attempt(recovery_attempt.feature_metadata.as_ref());
 
         let reference_time = time::PrimitiveDateTime::new(
             recovery_attempt.created_at.date(),
@@ -1350,7 +1353,7 @@ impl RevenueRecoveryAttempt {
             daily_retry_history: HashMap::from([(reference_time, 1)]),
             scheduled_at: None,
             is_hard_decline: Some(is_hard_decline),
-            daily_hard_decline_history: if is_hard_decline {
+            daily_hard_decline_history: if is_merchant_initiated_hard_decline {
                 HashMap::from([(reference_time, 1)])
             } else {
                 HashMap::new()

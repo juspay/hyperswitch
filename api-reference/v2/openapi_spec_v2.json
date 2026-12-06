@@ -32445,7 +32445,6 @@
           "recovered",
           "retries_exhausted",
           "grace_period_expired",
-          "hard_declined",
           "hard_decline_limit_exceeded",
           "monitoring",
           "cancelled",
@@ -33771,7 +33770,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of hard declined transactions on an invoice after which it is not retried, 0 and 1\nboth stopping at the first. Defaults to 0 when not provided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0
@@ -33825,7 +33824,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of hard declined transactions on an invoice after which it is not retried, 0 and 1\nboth stopping at the first. Defaults to 0 when not provided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0

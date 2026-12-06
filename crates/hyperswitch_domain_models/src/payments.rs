@@ -1785,7 +1785,7 @@ where
             });
         // A merchant-initiated transaction the merchant reported makes its card the invoice's. A
         // customer-initiated one keeps the invoice's card, and its last error code only on that
-        // card. Only a merchant-initiated transaction counts as a retry.
+        // card. Only a merchant-initiated transaction counts as a retry or a hard decline.
         let kept_invoice_card = revenue_recovery.as_ref().filter(|_| {
             !is_merchant_initiated
                 && matches!(
@@ -1883,7 +1883,9 @@ where
                 total_hard_decline_count: revenue_recovery
                     .as_ref()
                     .map_or(0, |data| data.total_hard_decline_count)
-                    .saturating_add(u16::from(self.revenue_recovery_data.is_hard_decline)),
+                    .saturating_add(u16::from(
+                        is_merchant_initiated && self.revenue_recovery_data.is_hard_decline,
+                    )),
             });
         Ok(Some(FeatureMetadata {
             multi_currency_processing: payment_intent_feature_metadata

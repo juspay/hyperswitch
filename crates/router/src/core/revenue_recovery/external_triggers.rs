@@ -74,7 +74,7 @@ struct NextRetryInputs<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 struct RetryLimitChecks {
     is_retry_budget_spent: bool,
-    is_hard_decline_limit_reached: bool,
+    is_hard_decline_limit_exceeded: bool,
     is_below_retry_threshold: bool,
 }
 
@@ -283,8 +283,8 @@ async fn decide_next_retry(
             inputs.retry_count,
             inputs.retry_config.max_retry_count,
         ),
-        is_hard_decline_limit_reached: inputs.hard_decline_count > 0
-            && inputs.hard_decline_count >= inputs.retry_config.max_hard_decline_retries,
+        is_hard_decline_limit_exceeded: inputs.hard_decline_count
+            > inputs.retry_config.max_hard_decline_retries,
         is_below_retry_threshold: inputs.retry_count
             < inputs.retry_config.billing_connector_retry_threshold,
     };
@@ -607,7 +607,7 @@ fn check_retry_limits(
             Ok(grace_window_end) if *grace_window_end <= now => Err(RetryLimitStop::NoRetry(
                 RecoveryNoRetryReason::GracePeriodExpired,
             )),
-            Ok(_) if limit_checks.is_hard_decline_limit_reached => Err(RetryLimitStop::NoRetry(
+            Ok(_) if limit_checks.is_hard_decline_limit_exceeded => Err(RetryLimitStop::NoRetry(
                 RecoveryNoRetryReason::HardDeclineLimitExceeded,
             )),
             Ok(_) if limit_checks.is_below_retry_threshold => Err(RetryLimitStop::NoRetry(
@@ -692,7 +692,6 @@ impl RecoveryRequestOutcome {
             Some(
                 reason @ (RecoveryNoRetryReason::RetriesExhausted
                 | RecoveryNoRetryReason::GracePeriodExpired
-                | RecoveryNoRetryReason::HardDeclined
                 | RecoveryNoRetryReason::HardDeclineLimitExceeded),
             ) => Self::LimitsExhausted(reason),
             Some(
@@ -776,7 +775,6 @@ fn reason_name(reason: RecoveryNoRetryReason) -> &'static str {
         RecoveryNoRetryReason::Recovered => "recovered",
         RecoveryNoRetryReason::RetriesExhausted => "retries_exhausted",
         RecoveryNoRetryReason::GracePeriodExpired => "grace_period_expired",
-        RecoveryNoRetryReason::HardDeclined => "hard_declined",
         RecoveryNoRetryReason::HardDeclineLimitExceeded => "hard_decline_limit_exceeded",
         RecoveryNoRetryReason::Monitoring => "monitoring",
         RecoveryNoRetryReason::Cancelled => "cancelled",
