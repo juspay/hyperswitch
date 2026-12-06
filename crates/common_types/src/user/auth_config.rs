@@ -1,0 +1,105 @@
+//! Types related to user authentication config
+
+use hyperswitch_masking::Secret;
+use serde::{Deserialize, Serialize};
+
+/// Versioned authentication config of an owner
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(tag = "auth_config_version", rename_all = "snake_case")]
+pub enum AuthConfig {
+    /// Version 1 of the authentication config
+    V1(AuthConfigV1),
+}
+
+/// Version 1 of the authentication config
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AuthConfigV1 {
+    /// The authentication methods available to the owner
+    pub auth_methods: Vec<AuthMethod>,
+}
+
+/// Versioned authentication method
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(tag = "auth_method_version", rename_all = "snake_case")]
+pub enum AuthMethod {
+    /// Version 1 of the authentication method
+    V1(AuthMethodV1),
+}
+
+/// Version 1 of the authentication method
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMethodV1 {
+    /// Magic link authentication
+    MagicLink(MagicLinkConfig),
+    /// Okta SSO authentication
+    Okta(SSOConfig),
+    /// Google SSO authentication
+    Google(SSOConfig),
+}
+
+/// Versioned SSO config
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SSOConfig {
+    /// Version 1 of the SSO config
+    V1(SSOConfigV1),
+}
+
+/// Version 1 of the SSO config
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SSOConfigV1 {
+    /// The domain of the identity provider
+    pub domain: String,
+    /// The client id issued by the identity provider
+    pub client_id: Secret<String>,
+    /// The client secret issued by the identity provider
+    pub client_secret: Secret<String>,
+    /// The private key used with the identity provider
+    pub private_key: Secret<String>,
+    /// The restrictions applied to this authentication method
+    pub restrictions: Vec<Restriction>,
+}
+
+/// Versioned magic link config
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MagicLinkConfig {
+    /// Version 1 of the magic link config
+    V1(MagicLinkConfigV1),
+}
+
+/// Version 1 of the magic link config
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct MagicLinkConfigV1 {
+    /// The restrictions applied to this authentication method
+    pub restrictions: Vec<Restriction>,
+}
+
+/// Restriction applied to an authentication method
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Restriction {
+    /// Restriction based on the email of the user
+    Email(EmailRestriction),
+    /// Restriction based on the role of the user
+    RoleRestriction(RoleRestriction),
+}
+
+/// Restriction based on the email of the user
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailRestriction {
+    /// The email must contain the given value
+    Contains(String),
+    /// The email must not contain the given value
+    NotContains(String),
+}
+
+/// Restriction based on the role of the user
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoleRestriction {
+    /// The user must not have the given role
+    NotHasRole(String),
+}

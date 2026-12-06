@@ -1,6 +1,5 @@
 use common_utils::{encryption::Encryption, id_type};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
-use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use crate::{enums, schema::user_authentication_methods};
@@ -84,75 +83,4 @@ impl From<UserAuthenticationMethodUpdate> for OrgAuthenticationMethodUpdateInter
             },
         }
     }
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(tag = "auth_config_version", rename_all = "snake_case")]
-pub enum AuthConfig {
-    V1(AuthConfigV1),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-pub struct AuthConfigV1 {
-    pub auth_methods: Vec<AuthMethod>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(tag = "auth_method_version", rename_all = "snake_case")]
-pub enum AuthMethod {
-    V1(AuthMethodV1),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub enum AuthMethodV1 {
-    MagicLink(MagicLinkConfig),
-    Okta(SSOConfig),
-    Google(SSOConfig),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub enum SSOConfig {
-    V1(SSOConfigV1),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-pub struct SSOConfigV1 {
-    pub domain: String,
-    pub client_id: Secret<String>,
-    pub client_secret: Secret<String>,
-    pub private_key: Secret<String>,
-    pub restrictions: Vec<Restriction>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub enum MagicLinkConfig {
-    V1(MagicLinkConfigV1),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-pub struct MagicLinkConfigV1 {
-    pub restrictions: Vec<Restriction>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub enum Restriction {
-    Email(EmailRestriction),
-    RoleRestriction(RoleRestriction),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub enum EmailRestriction {
-    Contains(String),
-    NotContains(String),
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub enum RoleRestriction {
-    NotHasRole(String),
 }
