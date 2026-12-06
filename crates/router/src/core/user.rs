@@ -2948,6 +2948,9 @@ pub async fn create_user_authentication_method(
             created_at: now,
             last_modified_at: now,
             email_domain,
+            org_id: None,
+            config: None,
+            owner_name: None,
         })
         .await
         .to_duplicate_response(UserErrors::UserAuthMethodAlreadyExists)?;
