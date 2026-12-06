@@ -4,6 +4,28 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.04.0
+
+### Features
+
+- **refactor:** Remove v2 api from api-reference ([#15495](https://github.com/juspay/hyperswitch/pull/15495)) ([`33f91ab`](https://github.com/juspay/hyperswitch/commit/33f91abeb3b62b2ed1eb78da2937b452252e6782))
+
+### Bug Fixes
+
+- **ucs:** Send a Google Pay payment method on the redirect-completion authorize ([#15451](https://github.com/juspay/hyperswitch/pull/15451)) ([`74ed6bf`](https://github.com/juspay/hyperswitch/commit/74ed6bf6463c87cbd840e0cdb64c57f8abe50d26))
+
+### Documentation
+
+- **api-reference:** Add Revenue Recovery APIs back to navigation ([#15504](https://github.com/juspay/hyperswitch/pull/15504)) ([`3b701e0`](https://github.com/juspay/hyperswitch/commit/3b701e093eadce7241cee438b8a8ec16abe6b285))
+
+### Miscellaneous Tasks
+
+- **ci:** Update connector creds S3 source file name ([#15491](https://github.com/juspay/hyperswitch/pull/15491)) ([`e63e852`](https://github.com/juspay/hyperswitch/commit/e63e852b3788754175d6d7c7a6621534a7b3c743))
+
+**Full Changelog:** [`2026.12.03.0...2026.12.04.0`](https://github.com/juspay/hyperswitch/compare/2026.12.03.0...2026.12.04.0)
+
+- - -
+
 ## 2026.12.03.0
 
 ### Features
