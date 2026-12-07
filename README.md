@@ -275,3 +275,6 @@ Check the [CHANGELOG.md](./CHANGELOG.md) file for details.
 </a>
 
 This product is licensed under the [Apache 2.0 License](LICENSE).
+## Related MCP resources
+
+- [Coinbase Spot Exchange Rates MCP](https://mcpstamp.com/free-servers/coinbase-spot-exchange-rates-mcp/) provides zero-key fiat and crypto spot exchange rates from Coinbase public endpoints for MCP payment and treasury agents.
