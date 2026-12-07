@@ -72,15 +72,15 @@ export function resultTestCases(summary){
       observed=recovery?`${value(recovery)} recovery`:'Pending verification';
       if(failureCounts.length){
         for(let i=checks.length-1;i>=0;i--)if(checks[i].id==='failed')checks.splice(i,1);
-        checks.push({id:'total-failed',label:'Total failed requests',actual:failureCounts.every(c=>c.actual!=null)?failureCounts.reduce((sum,c)=>sum+c.actual,0):null,limit:null,unit:'requests',comparison:'≤',outcome:'recorded'});
+        checks.push({id:'total-failed',label:'Total failed requests',actual:failureCounts.every(c=>c.actual!=null)?failureCounts.reduce((sum,c)=>sum+c.actual,0):null,limit:null,unit:'requests',comparison:'≤',outcome:'recorded',byFlow:sumFlows(failureCounts)});
       }
       if(entry.id==='TC-05'){
         // A successful payment confirmation after DB recovery proves that
         // application payment traffic resumed; it makes no claim about pods.
         const recoveries=parts.filter(g=>g.kind==='recovery');
         const reconnect=recoveries.map(g=>{
-          const actual=g.checks.find(c=>c.id==='completed')?.actual??null;
-          return {id:'application-reconnection',label:'Successful payment confirmations after recovery',actual,limit:1,unit:'confirmations',comparison:'≥',source:g.id,sourceLabel:g.title,
+          const completed=g.checks.find(c=>c.id==='completed'),actual=completed?.actual??null;
+          return {byFlow:completed?.byFlow,id:'application-reconnection',label:'Successful payment confirmations after recovery',actual,limit:1,unit:'confirmations',comparison:'≥',source:g.id,sourceLabel:g.title,
             outcome:g.state==='not_run'?'not_run':actual==null?'not_measured':actual>0?'pass':g.state==='complete'?'fail':'in_progress'};
         });
         checks.splice(0,checks.length,...(reconnect.length?reconnect:[missing('application-reconnection','Successful payment confirmations after recovery',1,'confirmations')]));
@@ -109,4 +109,15 @@ export function resultTestCases(summary){
   }
   return [{id:'load',title:'Load & performance'},{id:'faults',title:'Faults & recovery'}].map(section=>({...section,cases:rows.filter(row=>row.section===section.id)})).filter(section=>section.cases.length);
 }
-export {value as formatTestCaseValue,threshold as formatTestCaseLimit};
+// Adds per-flow values across several checks of the same id (for example
+// failures in two outages of one test case).
+function sumFlows(checks){
+  const withFlows=checks.filter(c=>Array.isArray(c.byFlow));
+  if(!withFlows.length)return undefined;
+  const names=[...new Map(withFlows.flatMap(c=>c.byFlow.map(f=>[f.name,f.label]))).entries()];
+  return names.map(([name,label])=>{
+    const values=withFlows.map(c=>c.byFlow.find(f=>f.name===name)?.actual);
+    return {name,label,actual:values.every(v=>v!=null)?values.reduce((sum,v)=>sum+v,0):null,samples:null,parts:null};
+  });
+}
+export {value as formatTestCaseValue,threshold as formatTestCaseLimit,sumFlows};

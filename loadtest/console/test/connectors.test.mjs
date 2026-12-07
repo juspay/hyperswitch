@@ -30,7 +30,7 @@ test('encrypted credentials never appear in references or plaintext files',async
  assert.ok(!JSON.stringify(refs).includes(sentinel));for(const file of await readdir(path.join(root,'connector-secrets')))assert.ok(!(await readFile(path.join(root,'connector-secrets',file))).includes(Buffer.from(sentinel)));
  assert.equal(resolveConnectorAccounts(refs,root)[0].connector_account_details.api_key,sentinel);assert.throws(()=>connectorSecretStore(root).get('../key'));assert.throws(()=>provisionConnectorAccounts(plan,{stripe:{credentials:{api_key:sentinel}}},root),/Enter Adyen/);
 });
-test('Results separate assignments and reported routing, with HS-only and full latency',async()=>{
+test('Results separate assignments and reported routing, with HS overhead and full latency',async()=>{
  const directory=await mkdtemp(path.join(os.tmpdir(),'connector-results-'));const db=new DatabaseSync(path.join(directory,'results.sqlite'));db.exec(await readFile(new URL('../../k6/scenario-mix/recorder/schema.sql',import.meta.url),'utf8'));
  const insert=db.prepare("INSERT INTO request_events(run_id,attempt_id,flow_id,operation,role,observed_at,method,url,api_status_code,status,latency_ms,server_latency_ms,requested_connector,connector) VALUES('r',1,?,'payment_confirm','measured',1,'POST','/confirm',?,?,?,?,?,?)");
  insert.run('a',200,'succeeded',100,30,'stripe','stripe');insert.run('b',500,'failed',90,null,'adyen',null);insert.run('c',200,'succeeded',120,40,'stripe','adyen');db.close();
@@ -99,4 +99,19 @@ test('connector latency uses settled whole-flow windows and retains genuine stea
  assert.equal(unavailable.latencyScope,null);assert.equal(unavailable.rows[0].hsP99,null);
  assert.equal(unavailable.rows[0].latency.full.count,0,'missing state evidence never falls back to all-period latency');
  assert.equal(connectorResults(directory,plan,{latencyWindows:[]}).rows[0].latency.full.count,0,'a run with no steady period has no eligible samples');
+});
+test('connector results split by flow for multi-flow runs and add up to each connector',async()=>{
+ const directory=await mkdtemp(path.join(os.tmpdir(),'connector-flows-'));const db=new DatabaseSync(path.join(directory,'results.sqlite'));db.exec(await readFile(new URL('../../k6/scenario-mix/recorder/schema.sql',import.meta.url),'utf8'));
+ const insert=db.prepare("INSERT INTO request_events(run_id,attempt_id,flow_id,operation,role,observed_at,method,url,api_status_code,status,latency_ms,server_latency_ms,requested_connector,connector) VALUES('r',1,?,'payment_confirm','measured',1,'POST','/confirm',?,?,?,?,?,?)");
+ insert.run('r:guest:1:1',200,'succeeded',100,30,'stripe','stripe');insert.run('r:guest:1:2',200,'succeeded',110,35,'stripe','stripe');
+ insert.run('r:sdk_checkout:1:1',500,'failed',90,null,'stripe','stripe');insert.run('r:sdk_checkout:1:2',200,'succeeded',120,60,'stripe','stripe');db.close();
+ const scenarios=[{name:'guest',scenario:'guest',weight:50},{name:'sdk_checkout',scenario:'sdk_checkout',weight:50}];
+ const stripe=connectorResults(directory,plan,{latencyWindows:[{from:-1000,to:1000}],scenarios}).rows.find(r=>r.connector==='stripe');
+ assert.deepEqual(stripe.flows.map(f=>[f.label,f.assigned,f.confirmations,f.successes,f.failures,f.latency.hs.count]),[['Guest payment',2,2,2,0,2],['SDK checkout',2,2,1,1,1]]);
+ for(const key of ['assigned','confirmations','successes','failures'])assert.equal(stripe.flows.reduce((sum,f)=>sum+f[key],0),stripe[key]);
+ assert.equal(connectorResults(directory,plan,{scenarios:[scenarios[0]]}).rows[0].flows,undefined);
+});
+test('connector results are empty, not an error, before a new run has a recording',async()=>{
+ const directory=await mkdtemp(path.join(os.tmpdir(),'connector-results-missing-'));
+ assert.equal(connectorResults(directory,{mix:[{connector:'stripe_test',weight:100}]}),null);
 });

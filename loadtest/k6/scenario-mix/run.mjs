@@ -58,7 +58,9 @@ export async function fixtures(configPath,output,{onProgress=async()=>{},connect
   } finally { setFixtureRecorder(null); }
 }
 
-export async function load(configPath,fixturePath,output,binary = path.join(root,"bin/k6-sqlite"),{ recording = true, telemetry = false, timing = false } = {}) {
+// fixtureInputs are the fixture set's decrypted values (network tokens). They go
+// only into the config k6 reads, never into run metadata.
+export async function load(configPath,fixturePath,output,binary = path.join(root,"bin/k6-sqlite"),{ recording = true, telemetry = false, timing = false, fixtureInputs = null } = {}) {
   const config = JSON.parse(await readFile(configPath,"utf8"));
   if(config.environment)requireSupportedEnvironment(config.environment);
   if(config.connectors)config.connectors=normalizeConnectorPlan(config.connectors);
@@ -77,19 +79,22 @@ export async function load(configPath,fixturePath,output,binary = path.join(root
   try { await access(database); throw new Error("Run database already exists; use a new output directory"); } catch (error) { if (error.code !== "ENOENT") throw error; }
   config.merchant_pool = { file: merchantsFile }; delete config.merchant;
   const generatedConfig = path.join(output,"load-config.json");
-  await atomicJson(generatedConfig,config);
+  await atomicJson(generatedConfig,fixtureInputs?{...config,fixture_inputs:fixtureInputs}:config);
   // Preserve the original plain-k6 entrypoint. The recorded variant imports the native extension.
   const source = (await readFile(path.join(root,"scenario-mix.js"),"utf8"))
     .replace('"./recording-client.js"','"k6/x/sqlite-recorder"')
     .replace("'./connectors.mjs'",JSON.stringify(path.join(root,'connectors.mjs')))
+    .replace("'../../console/src/flow-requests.mjs'",JSON.stringify(path.join(root,'../../console/src/flow-requests.mjs')))
     .replace('"./server-latency.mjs"',JSON.stringify(path.join(root,'server-latency.mjs')));
   const script = path.join(output,"scenario-mix.generated.js");
   await writeFile(script,source,{ mode: 0o600 });
   const runId = randomUUID();
-  const metadata = { fixtures_sha256: digest(JSON.stringify(manifest)), load_config_sha256: digest(JSON.stringify(config)),
+  // Run metadata never carries fixture values, even when this config holds them (distributed workers).
+  const { fixture_inputs: _fixtureInputs, ...recorded } = config;
+  const metadata = { fixtures_sha256: digest(JSON.stringify(manifest)), load_config_sha256: digest(JSON.stringify(recorded)),
     environment:config.environment??null,mode: config.mode ?? null, profile:config.profile ?? null,fixture_set:config.fixtureSet ?? null,
     offered_tps:config.load.total_rps ?? Math.max(config.load.start_rps || 0,...(config.load.stages || []).map(s=>s.target_rps)),
-    superposition: manifest.superposition, load: config.load, scenarios: config.scenarios };
+    superposition: manifest.superposition, load: config.load, scenarios: recorded.scenarios };
   // Smoke tests reuse the recorder output's bounded metrics collector without
   // calling its response-recording API. Its temporary database is removed
   // below, leaving only the lightweight progress samples used by the UI.

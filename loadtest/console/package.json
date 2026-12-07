@@ -34,7 +34,7 @@
     "typescript": "^6.0.0"
   },
   "overrides": {
-    "cookie": "0.7.2"
+    "cookie": "^2.0.2"
   },
   "engines": {
     "node": ">=24.22.3 <25"

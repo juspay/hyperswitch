@@ -4,6 +4,7 @@ import { initializeConfig } from '../server/state.mjs';
 import { building } from '$app/env';
 import {boundedRequest} from '../server/request-body.mjs';
 
+/** @type {import('@sveltejs/kit/hooks').Handle} */
 export async function handle({ event, resolve }) {
   if(building)return resolve(event);
   initializeConfig();

@@ -147,7 +147,7 @@ export function publicSettings(environment=null) {
   };
 }
 
-export const flows = ['guest','cit_on_session','cit_off_session','ptv_on_session','ptv_off_session','cit_metadata_changed','sdk_checkout','mit','saved_card_checkout'];
+export const flows = ['guest','cit_on_session','cit_off_session','ptv_on_session','ptv_off_session','cit_metadata_changed','sdk_checkout','mit','saved_card_checkout','nt_mit_ntid','nt_cit_cryptogram'];
 export function configuredVus(load={}) {
   const pre=Number(load.pre_allocated_vus_multiplier ?? 3),max=Number(load.max_vus_multiplier ?? 10);
   if(!(Number.isFinite(pre)&&Number.isFinite(max)&&pre>0&&max>=pre))throw new Error('VU multipliers must satisfy 0 < preallocated <= max');
@@ -227,6 +227,7 @@ export function validateSettings(input) {
   if(criteria.minimumSuccessRatio>1||criteria.maximumErrorPercent>100)throw new Error('Invalid acceptance percentage');
   next.acceptance=Object.fromEntries(Object.keys(defaultCriteria).map(k=>[k,Number(criteria[k])]));
   next.resultsLimits=validateResultsLimits(input.resultsLimits??current.resultsLimits);
+  // Request edits belong to fixture sets (fixture-inputs.mjs), not scenarios.
   next.scenarios = normalizePaymentFlows(input.scenarios).map(f=>({name:f.name,scenario:f.scenario,merchant_path:f.merchant_path,weight:Number(f.weight)}));
   next.fixtures.router = input.router;
   if (input.adminApiKey) next.fixtures.admin_api_key = input.adminApiKey;

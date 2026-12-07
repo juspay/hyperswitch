@@ -19,6 +19,7 @@ import Icon from './Icon.svelte';
   import ResponseBrowser from './ResponseBrowser.svelte';
   import ReconciliationSummary from './ReconciliationSummary.svelte';
   import RunSummary from './RunSummary.svelte';
+  import EvidenceRow from './EvidenceRow.svelte';
   import MetricsView from './MetricsView.svelte';
   import ConnectorResults from './ConnectorResults.svelte';
   import {connectorSet} from './connector-config.mjs';
@@ -28,7 +29,8 @@ import Icon from './Icon.svelte';
     ['cit_off_session', 'CIT off-session'], ['sdk_checkout', 'SDK checkout'],
     ['guest', 'Guest payment'], ['cit_on_session', 'CIT on-session'],
     ['ptv_on_session', 'Pay to vault · on-session'], ['ptv_off_session', 'Pay to vault · off-session'],
-    ['cit_metadata_changed', 'Card metadata update'], ['mit', 'Merchant-initiated payment'], ['saved_card_checkout', 'Saved-card checkout']
+    ['cit_metadata_changed', 'Card metadata update'], ['mit', 'Merchant-initiated payment'], ['saved_card_checkout', 'Saved-card checkout'],
+    ['nt_mit_ntid', 'Network token · MIT (NTID)'], ['nt_cit_cryptogram', 'Network token · CIT (cryptogram)']
   ];
   import {goto} from '$app/navigation';
   export let tab='performance';
@@ -72,7 +74,15 @@ import Icon from './Icon.svelte';
 
   let reconciliationJob=data.reconciliationJob || null,reconciling=['starting','running','cancelling'].includes(data.reconciliationJob?.status),reconciliationEvents;
   let reconciliation = selectedRun?.reconciliation || null;
-  let allowIncomplete = false,responsesOpen=false;
+  let allowIncomplete = false, responsesOpen=false, responseSection;
+  async function toggleResponses(){
+    responsesOpen=!responsesOpen;
+    if(responsesOpen){
+      await tick();
+      responseSection?.focus();
+    }
+  }
+  const count=value=>value==null?'—':Number(value).toLocaleString();
 
 
   onMount(() => {
@@ -279,11 +289,25 @@ import Icon from './Icon.svelte';
   {/if}
 
   {#if tab === 'results'}
-    <div class="section-head results-header"><div><h1>Results</h1>{#if selectedRun}<p>{(selectedRun.payments+(selectedRun.failedCreates||0)).toLocaleString()} outcomes · recording {selectedRun.recordingState}</p>{/if}</div><label class="run-select">Run<select value={selectedRun?.id || ''} disabled={reconciling} onchange={e=>{const run=runs.find(r=>r.id===e.currentTarget.value);if(run)selectRun(run);}}>{#if !runs.length}<option value="">No runs yet</option>{/if}{#each runs as run}<option value={run.id}>{run.profile?.name || 'Load test'} · {formatDate(run.startedAt)}</option>{/each}</select></label></div>
+    <div class="section-head results-header"><div><h1>Results</h1>{#if selectedRun && selectedRun.recordingState!=='complete'}<p>Recording {selectedRun.recordingState}</p>{/if}</div><label class="run-select">Run<select value={selectedRun?.id || ''} disabled={reconciling} onchange={e=>{const run=runs.find(r=>r.id===e.currentTarget.value);if(run)selectRun(run);}}>{#if !runs.length}<option value="">No runs yet</option>{/if}{#each runs as run}<option value={run.id}>{run.profile?.name || 'Load test'} · {formatDate(run.startedAt)}</option>{/each}</select></label></div>
     {#if !runs.length}<section class="empty-state"><h2>No load-test runs yet</h2><p>Start a load test from Performance. Results and reconciliation will appear here when recording begins.</p><a class="button" href="/performance">Open Performance</a></section>{/if}
-    {#if selectedRun}<RunSummary run={selectedRun}/><ConnectorResults result={selectedRun.connectors} completion={selectedRun.scenarioChecks?.completion}/><section class="reconcile results-comparison">
+    {#if selectedRun}
+    <RunSummary run={selectedRun}>
+      <button slot="recording" type="button" class="quiet recording-link" aria-expanded={responsesOpen} aria-controls="recorded-responses" onclick={toggleResponses}>
+        {responsesOpen?'Hide':'View'} recorded responses · {count(selectedRun.payments+(selectedRun.failedCreates||0))} outcomes
+      </button>
+      <ConnectorResults result={selectedRun.connectors} completion={selectedRun.scenarioChecks?.completion}/>
+      <EvidenceRow title="Payment reconciliation"
+        first={reconciling?'Comparing…':reconciliationJob?.status==='failed'?'Comparison failed':reconciliation?count(reconciliation.match)+' matched':'Awaiting comparison'}
+        second={reconciliation?.creationUnknown!=null?count(reconciliation.creationUnknown)+' unverified':''}>
+      <section class="results-comparison">
       <div class="section-head"><h2>Reconciliation</h2><button disabled={reconciling || (!selectedRun.complete && !allowIncomplete)} onclick={reconcile}>{reconciling?'Comparing…':'Reconcile'}</button></div>
       {#if selectedRun}
+      {#if reconciliation && !reconciling && reconciliationJob?.status!=='failed'}
+        <div class="table-wrap"><table aria-label="Payment reconciliation counts"><thead><tr><th>Compared IDs</th><th>Matched</th><th>Missing</th><th>Mismatched</th></tr></thead>
+          <tbody><tr><td>{count(reconciliation.total)}</td><td>{count(reconciliation.match)}</td><td>{count(reconciliation.missing)}</td><td>{count(reconciliation.mismatch)}</td></tr></tbody>
+        </table></div>
+      {/if}
       {#if !selectedRun.complete}<label><input type="checkbox" bind:checked={allowIncomplete}/> Allow incomplete recording</label>{/if}
       <ReconciliationSummary result={reconciliation} job={reconciliationJob?.runId===selectedRun.id?reconciliationJob:null} running={reconciling}>
       {#if reconciliation||reconciling}{#key selectedRun.id}<PaymentChart run={selectedRun} result={reconciliation} revision={reconciliation?.comparedAt||reconciliationJob?.progress?.compared||0} running={reconciling}/>{/key}{:else}<p>Check recorded outcomes against the configured database.</p>{/if}
@@ -299,14 +323,17 @@ import Icon from './Icon.svelte';
       {/if}
 
       {/if}
+      </section></EvidenceRow>
+    </RunSummary>
+    <section id="recorded-responses" aria-label="Recorded responses" tabindex="-1" bind:this={responseSection} hidden={!responsesOpen}>
+      {#if responsesOpen}<h2>Recorded responses</h2>{#key selectedRun.id}<ResponseBrowser runId={selectedRun.id} initial={Object.fromEntries($page.url.searchParams)}/>{/key}{/if}
     </section>{/if}
-    {#if selectedRun}<details class="result-details" bind:open={responsesOpen}><summary>Recorded responses</summary>{#if responsesOpen}{#key selectedRun.id}<ResponseBrowser runId={selectedRun.id} initial={Object.fromEntries($page.url.searchParams)}/>{/key}{/if}</details>{/if}
   {/if}
 </main>
 
 <style>
 .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
-.blocker{font-size:12px;color:var(--warning);padding:0 2px}.blocker a{margin-left:8px}.worker-strip{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}.worker-strip span{display:flex;align-items:center;gap:6px;background:white;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:11px}.worker-strip i{width:6px;height:6px;border-radius:50%;background:var(--accent)}.worker-strip i.complete{background:var(--success)}.worker-strip i.failed{background:var(--danger)}.results-header .run-select{max-width:560px;width:48%}.results-comparison{padding:24px}.results-comparison>.section-head{margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border)}.discrepancies{margin-top:20px;padding-top:18px;border-top:1px solid var(--border)}.discrepancies[open]>summary{margin-bottom:14px}.execution-inputs{gap:16px}.execution-inputs>small{grid-column:1/-1;font-size:11px}.activity ol{margin-top:14px}.smoke-dialog .section-head{align-items:flex-start;margin-bottom:12px}.smoke-dialog .eyebrow{margin:0 0 4px}.smoke-intro{margin:0 0 18px}.smoke-context{display:flex;align-items:flex-start;gap:12px;padding:14px;background:var(--accent-soft);border-radius:9px;color:var(--accent)}.smoke-context>div{display:flex;flex-direction:column;gap:3px;min-width:0}.smoke-context strong{font-size:13px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.smoke-context span{font-size:11px;color:var(--muted)}.smoke-fields{margin-top:20px}.number-field{position:relative}.number-field input{padding-right:48px}.number-field span{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--muted);pointer-events:none}.smoke-dialog .actions{justify-content:space-between}
-@media(max-width:800px){.results-header .run-select{width:100%;max-width:none}.results-comparison>.section-head{align-items:flex-start;flex-wrap:wrap}.results-comparison{padding:16px}}
+.blocker{font-size:12px;color:var(--warning);padding:0 2px}.blocker a{margin-left:8px}.worker-strip{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}.worker-strip span{display:flex;align-items:center;gap:6px;background:white;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:11px}.worker-strip i{width:6px;height:6px;border-radius:50%;background:var(--accent)}.worker-strip i.complete{background:var(--success)}.worker-strip i.failed{background:var(--danger)}.results-header .run-select{max-width:560px;width:48%}.recording-link{font-size:12px}#recorded-responses:not([hidden]){min-width:0;padding:16px;margin-top:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius)}.results-comparison{min-width:0}.results-comparison>.section-head{margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border)}.discrepancies{margin-top:20px;padding-top:18px;border-top:1px solid var(--border)}.discrepancies[open]>summary{margin-bottom:14px}.execution-inputs{gap:16px}.execution-inputs>small{grid-column:1/-1;font-size:11px}.activity ol{margin-top:14px}.smoke-dialog .section-head{align-items:flex-start;margin-bottom:12px}.smoke-dialog .eyebrow{margin:0 0 4px}.smoke-intro{margin:0 0 18px}.smoke-context{display:flex;align-items:flex-start;gap:12px;padding:14px;background:var(--accent-soft);border-radius:9px;color:var(--accent)}.smoke-context>div{display:flex;flex-direction:column;gap:3px;min-width:0}.smoke-context strong{font-size:13px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.smoke-context span{font-size:11px;color:var(--muted)}.smoke-fields{margin-top:20px}.number-field{position:relative}.number-field input{padding-right:48px}.number-field span{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--muted);pointer-events:none}.smoke-dialog .actions{justify-content:space-between}
+@media(max-width:800px){.results-header .run-select{width:100%;max-width:none}.results-comparison>.section-head{align-items:flex-start;flex-wrap:wrap}}
 @media(max-width:900px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';import os from 'node:os';
-import {evaluateScenarioChecks,scenarioChecks,faultOccurrences} from '../server/scenario-checks.mjs';
+import {evaluateScenarioChecks,scenarioChecks,faultOccurrences,scenarioChecksVersion} from '../server/scenario-checks.mjs';
 import {defaultResultsLimits,validateResultsLimits} from '../src/results-limits.mjs';
 import {executionSample,executionClock,stageIntervals} from '../server/execution-clock.mjs';
 
@@ -188,7 +188,7 @@ test('SQLite-backed summaries persist, honor snapshots and refresh after reconci
   await writeFile(path.join(directory,'execution.jsonl'),samples.map(s=>JSON.stringify(s)).join('\n'));
   const input={config:faultConfig,recording,events,jobStatus:'complete'};
   const first=await scenarioChecks(directory,input),artifact=JSON.parse(await readFile(path.join(directory,'scenario-checks.json')));
-  assert.equal(row(first.groups[0],'completed').actual,100);assert.equal(artifact.summary.version,18);
+  assert.equal(row(first.groups[0],'completed').actual,100);assert.equal(artifact.summary.version,scenarioChecksVersion);
   const second=await scenarioChecks(directory,{...input,reconciliation:{recordingState:'complete',total:300,expected:300,missing:0}});
   assert.equal(row(second.groups.at(-1),'lost').outcome,'pass');
   assert.notEqual(JSON.parse(await readFile(path.join(directory,'scenario-checks.json'))).fingerprint,artifact.fingerprint);

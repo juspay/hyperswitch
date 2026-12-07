@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /opt/hyperswitch/loadtest
 COPY loadtest/worker ./worker
 COPY loadtest/k6/scenario-mix ./k6/scenario-mix
-COPY loadtest/console/src/connector-config.mjs loadtest/console/src/connector-catalog.json loadtest/console/src/payment-flows.mjs loadtest/console/src/environments.mjs ./console/src/
+COPY loadtest/console/src/connector-config.mjs loadtest/console/src/connector-catalog.json loadtest/console/src/payment-flows.mjs loadtest/console/src/environments.mjs loadtest/console/src/flow-requests.mjs ./console/src/
 COPY --from=recorder /k6-sqlite /usr/local/bin/k6-sqlite
 RUN useradd --create-home worker && mkdir /data && chown worker:worker /data
 USER worker
