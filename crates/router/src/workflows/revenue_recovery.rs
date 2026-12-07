@@ -25,6 +25,8 @@ use external_services::{
     date_time, grpc_client::revenue_recovery::recovery_decider_client as external_grpc_client,
 };
 #[cfg(feature = "v2")]
+use hyperswitch_domain_models::revenue_recovery::retry_stats_cluster_key::RetryStatsClusterKey;
+#[cfg(feature = "v2")]
 use hyperswitch_domain_models::revenue_recovery::retry_stats_document::{
     SlotCounter, StatsDocument,
 };
@@ -72,6 +74,7 @@ use crate::{
         revenue_recovery::{
             self as pcr,
             card_selection::{self, CardAvailability, CardSelection},
+            retry_stats::events::get_cluster_key_for_card,
         },
     },
     db::StorageInterface,
@@ -683,7 +686,7 @@ impl PaymentProcessorTokenResponse {
 async fn get_retry_time_for_error_code(
     state: &SessionState,
     algorithm: common_enums::RevenueRecoveryABAlgorithm,
-    payment_intent: &PaymentIntent,
+    cluster_key: &RetryStatsClusterKey,
     prev_attempt_error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
@@ -703,7 +706,7 @@ async fn get_retry_time_for_error_code(
 
     compute_model_retry_time(
         state,
-        payment_intent,
+        cluster_key,
         error_code,
         remaining_grace_days,
         remaining_budget,
@@ -719,6 +722,7 @@ async fn get_retry_time_for_error_code(
 async fn get_ab_routed_retry_time(
     state: &SessionState,
     payment_intent: &PaymentIntent,
+    cluster_key: &RetryStatsClusterKey,
     prev_attempt_error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
@@ -768,7 +772,7 @@ async fn get_ab_routed_retry_time(
     let schedule_time = get_retry_time_for_error_code(
         state,
         assigned_algorithm,
-        payment_intent,
+        cluster_key,
         prev_attempt_error_code,
         remaining_grace_days,
         remaining_budget,
@@ -890,6 +894,28 @@ pub(crate) async fn get_retry_timing(
                 .await;
 
             if ab_enabled || adaptive_retry_enabled {
+                // Keyed on the invoice's card, as the card the retry is made with is chosen after
+                // its time.
+                let cluster_key = get_cluster_key_for_card(
+                    state,
+                    prev_attempt_error_code,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
+                    payment_intent
+                        .feature_metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
+                        .map(|metadata| {
+                            metadata
+                                .billing_connector_payment_details
+                                .payment_processor_token
+                                .as_str()
+                        }),
+                )
+                .await;
                 // Same shape as the cascading arm — compute the schedule time, then gate on the
                 // token. The addition is the model's candidate, and the variant says both how it
                 // is produced and whether the static ladder bounds it; the cascading ladder covers
@@ -903,6 +929,7 @@ pub(crate) async fn get_retry_timing(
                     let (time, algorithm) = get_ab_routed_retry_time(
                         state,
                         payment_intent,
+                        &cluster_key,
                         prev_attempt_error_code,
                         remaining_grace_days,
                         remaining_budget,
@@ -916,7 +943,7 @@ pub(crate) async fn get_retry_timing(
                         // Not enrolled in A/B routing, so this runs the baseline pairing.
                         Some(error_code) => compute_model_retry_time(
                             state,
-                            payment_intent,
+                            &cluster_key,
                             error_code,
                             remaining_grace_days,
                             remaining_budget,
@@ -2561,7 +2588,7 @@ pub fn compute_predicted_retry_time(
 #[cfg(feature = "v2")]
 pub async fn compute_model_retry_time(
     state: &SessionState,
-    payment_intent: &PaymentIntent,
+    cluster_key: &RetryStatsClusterKey,
     error_code: common_enums::StandardisedCode,
     remaining_grace_days: u32,
     remaining_budget: u32,
@@ -2571,26 +2598,8 @@ pub async fn compute_model_retry_time(
     // and a failed lookup both decline, but they are different problems, so they are logged apart —
     // a cluster with no history yet is the ordinary reason this path produces no time.
     let store = state.store.get_revenue_recovery_retry_stats_store();
-    // The invoice's card, as the card the retry is made with is chosen after its time.
-    let invoice_card = payment_intent
-        .feature_metadata
-        .as_ref()
-        .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
-        .map(|metadata| {
-            metadata
-                .billing_connector_payment_details
-                .payment_processor_token
-                .clone()
-        });
-    let cluster_key = crate::core::revenue_recovery::retry_stats::events::get_cluster_key_for_card(
-        state,
-        Some(error_code),
-        payment_intent,
-        invoice_card.as_deref(),
-    )
-    .await;
     let cluster_record = store
-        .find_revenue_recovery_retry_stats_by_cluster_key(&cluster_key)
+        .find_revenue_recovery_retry_stats_by_cluster_key(cluster_key)
         .await
         .unwrap_or_else(|error| {
             logger::error!(

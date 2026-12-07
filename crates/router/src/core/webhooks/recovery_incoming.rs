@@ -1048,23 +1048,30 @@ impl RevenueRecoveryAttempt {
 
         // Recorded after the card is stored, as its issuer and funding type are read from there.
         if response.0.attempt_status.is_terminal_status() && is_on_invoice_card {
-            retry_stats::RetryOutcomeEvent::from_retry_outcome(
+            let cluster_key = retry_stats::events::get_cluster_key_for_card(
                 state,
-                response.0.created_at,
-                &recorded_payment_intent,
-                self.0.processor_payment_method_token.as_deref(),
                 payment_intent
                     .feature_metadata
                     .as_ref()
                     .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
                     .and_then(|recovery_metadata| recovery_metadata.last_failure_code),
+                recorded_payment_intent.get_billing_country(),
+                recorded_payment_intent
+                    .extract_connector_customer_id_from_payment_intent()
+                    .ok()
+                    .as_deref(),
+                self.0.processor_payment_method_token.as_deref(),
+            )
+            .await;
+            retry_stats::RetryOutcomeEvent::from_retry_outcome(
+                response.0.created_at,
+                cluster_key,
                 matches!(
                     response.0.attempt_status,
                     common_enums::AttemptStatus::Charged
                         | common_enums::AttemptStatus::PartialCharged
                 ),
             )
-            .await
             .record(state)
             .await;
         }

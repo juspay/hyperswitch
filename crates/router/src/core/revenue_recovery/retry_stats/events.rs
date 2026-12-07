@@ -1,7 +1,7 @@
-use common_enums::{CardNetwork, StandardisedCode};
+use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
-    payments::{payment_attempt::PaymentAttempt, PaymentIntent},
+    payments::payment_attempt::PaymentAttempt,
     revenue_recovery::{
         retry_stats_cluster_key::RetryStatsClusterKey,
         retry_stats_document::{EventSlots, StatsDelta},
@@ -29,50 +29,40 @@ pub struct RetryOutcomeEvent {
 }
 
 impl RetryOutcomeEvent {
-    /// Build an event from the retry's freshly resolved attempt, the invoice it ran for and the
-    /// previous attempt's standardised error code, resolved once at ingestion time (see
-    /// [`resolve_standardised_error_code`]) and carried on the workflow tracking data, so
-    /// the recorder never re-reads the previous attempt from the payments store. A `None`
-    /// code maps to the `Unknown` error-code dimension. The card is the one the retry was made
-    /// with.
+    /// Build an event from the retry's freshly resolved attempt, its invoice's billing country and
+    /// customer at the billing connector, and the previous attempt's standardised error code,
+    /// resolved once at ingestion time (see [`resolve_standardised_error_code`]) and carried on the
+    /// workflow tracking data, so the recorder never re-reads the previous attempt from the
+    /// payments store. A `None` code maps to the `Unknown` error-code dimension. The card is the
+    /// one the retry was made with.
     pub async fn from_attempt(
         state: &SessionState,
         payment_attempt: &PaymentAttempt,
-        payment_intent: &PaymentIntent,
+        billing_country: Option<CountryAlpha2>,
+        connector_customer_id: Option<&str>,
         standardised_error_code: Option<StandardisedCode>,
         success: bool,
     ) -> Self {
         let payment_processor_token =
             get_payment_processor_token_id_from_payment_attempt(payment_attempt);
-        Self::from_retry_outcome(
-            state,
-            payment_attempt.created_at,
-            payment_intent,
-            payment_processor_token.as_deref(),
-            standardised_error_code,
-            success,
-        )
-        .await
-    }
-
-    /// Build an event from when a transaction ran, its invoice, the card it was made with, the
-    /// previous attempt's standardised error code and whether the transaction succeeded. A `None`
-    /// code maps to the `Unknown` error-code dimension.
-    pub async fn from_retry_outcome(
-        state: &SessionState,
-        created_at: PrimitiveDateTime,
-        payment_intent: &PaymentIntent,
-        payment_processor_token: Option<&str>,
-        standardised_error_code: Option<StandardisedCode>,
-        success: bool,
-    ) -> Self {
         let key = get_cluster_key_for_card(
             state,
             standardised_error_code,
-            payment_intent,
-            payment_processor_token,
+            billing_country,
+            connector_customer_id,
+            payment_processor_token.as_deref(),
         )
         .await;
+        Self::from_retry_outcome(payment_attempt.created_at, key, success)
+    }
+
+    /// Build an event from when a transaction ran, the cluster key of the card it was made with
+    /// and whether it succeeded.
+    pub fn from_retry_outcome(
+        created_at: PrimitiveDateTime,
+        key: RetryStatsClusterKey,
+        success: bool,
+    ) -> Self {
         Self::build(key, created_at, success)
     }
 
@@ -95,22 +85,21 @@ impl RetryOutcomeEvent {
     }
 }
 
-/// The cluster key of a card on an invoice, with the card's issuer and funding type read from its
-/// record in redis. A card without a record there has both as `Unknown`.
+/// The cluster key of a card, with its funding type and issuer read from its record in redis,
+/// stored under the customer at the billing connector. A card without a record there has both as
+/// `Unknown`.
 pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
-    payment_intent: &PaymentIntent,
+    billing_country: Option<CountryAlpha2>,
+    connector_customer_id: Option<&str>,
     payment_processor_token: Option<&str>,
 ) -> RetryStatsClusterKey {
-    let connector_customer_id = payment_intent
-        .extract_connector_customer_id_from_payment_intent()
-        .ok();
     let card = match (connector_customer_id, payment_processor_token) {
         (Some(connector_customer_id), Some(payment_processor_token)) => {
             RedisTokenManager::get_payment_processor_token_using_token_id(
                 state,
-                &connector_customer_id,
+                connector_customer_id,
                 payment_processor_token,
             )
             .await
@@ -132,9 +121,9 @@ pub async fn get_cluster_key_for_card(
 
     RetryStatsClusterKey::for_card(
         standardised_error_code,
-        payment_intent,
-        card_details.and_then(|details| details.card_issuer.as_deref()),
+        billing_country,
         card_details.and_then(|details| details.card_type.as_deref()),
+        card_details.and_then(|details| details.card_issuer.as_deref()),
     )
 }
 

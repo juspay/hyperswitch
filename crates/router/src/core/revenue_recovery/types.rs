@@ -165,7 +165,11 @@ impl RevenueRecoveryPaymentIntentStatus {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
                     &payment_attempt,
-                    payment_intent,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
@@ -316,7 +320,11 @@ impl RevenueRecoveryPaymentIntentStatus {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
                     &payment_attempt,
-                    payment_intent,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
@@ -908,7 +916,11 @@ impl Action {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
                     payment_attempt,
-                    payment_intent,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
@@ -931,7 +943,11 @@ impl Action {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
                     payment_attempt,
-                    payment_intent,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
@@ -1215,7 +1231,11 @@ impl Action {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
                     payment_attempt,
-                    payment_intent,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
@@ -1237,7 +1257,11 @@ impl Action {
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
                     payment_attempt,
-                    payment_intent,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
