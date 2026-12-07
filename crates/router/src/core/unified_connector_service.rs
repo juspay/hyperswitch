@@ -1951,9 +1951,14 @@ async fn should_call_ucs_for_webhooks_via_superposition(
 /// On a redirect-complete callback the inbound request carries only redirect params, so
 /// `payment_method_data` is `None`. UCS still requires `payment_method` on the authorize call,
 /// so rebuild a minimal one from the attempt's payment method type.
+///
+/// For Google Pay the card details (type, network, last4) come from the non-sensitive
+/// payment method data stored on the attempt. The Google Pay token itself is never persisted,
+/// so its payload is empty: the connector settles the order it already holds and does not read it.
 pub fn reconstruct_payment_method_data_for_redirect_completion(
     payment_method_type: Option<PaymentMethodType>,
     email: Option<common_utils::pii::Email>,
+    additional_payment_method_data: Option<&api_models::payments::AdditionalPaymentData>,
 ) -> Option<hyperswitch_domain_models::payment_method_data::PaymentMethodData> {
     match payment_method_type {
         Some(PaymentMethodType::Paypal) => Some(
@@ -1966,6 +1971,53 @@ pub fn reconstruct_payment_method_data_for_redirect_completion(
                 ),
             ),
         ),
+        Some(PaymentMethodType::GooglePay) => {
+            let stored_google_pay = match additional_payment_method_data {
+                Some(api_models::payments::AdditionalPaymentData::Wallet {
+                    google_pay: Some(google_pay),
+                    ..
+                }) => Some(google_pay.as_ref()),
+                _ => None,
+            };
+            let pm_type = stored_google_pay
+                .and_then(|google_pay| google_pay.payment_method_data_type.clone())
+                .unwrap_or_else(|| "CARD".to_string());
+            let card_network = stored_google_pay
+                .and_then(|google_pay| google_pay.card_network.clone())
+                .unwrap_or_default();
+            let card_details = stored_google_pay
+                .and_then(|google_pay| google_pay.last4.clone())
+                .unwrap_or_default();
+            let description = if card_network.is_empty() || card_details.is_empty() {
+                String::new()
+            } else {
+                format!("{card_network} {card_details}")
+            };
+
+            Some(
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::Wallet(
+                hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(
+                    hyperswitch_domain_models::payment_method_data::GooglePayWalletData {
+                        pm_type,
+                        description,
+                        info: hyperswitch_domain_models::payment_method_data::GooglePayPaymentMethodInfo {
+                            card_network,
+                            card_details,
+                            assurance_details: None,
+                            card_funding_source: None,
+                        },
+                        tokenization_data: common_types::payments::GpayTokenizationData::Encrypted(
+                            common_types::payments::GpayEcryptedTokenizationData {
+                                token_type: "PAYMENT_GATEWAY".to_string(),
+                                token: String::new(),
+                                auth_method: None,
+                            },
+                        ),
+                    },
+                ),
+            ),
+        )
+        }
         _ => None,
     }
 }
