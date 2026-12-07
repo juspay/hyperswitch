@@ -1,11 +1,7 @@
 diff --git a/crates/diesel_models/src/schema.rs b/crates/diesel_models/src/schema.rs
-index b35e809a0..749a5dd47 100644
 --- a/crates/diesel_models/src/schema.rs
 +++ b/crates/diesel_models/src/schema.rs
-@@ -142,14 +142,35 @@ diesel::table! {
- }
- 
- diesel::table! {
+@@ -220,8 +220,29 @@
      use diesel::sql_types::*;
      use crate::enums::diesel_exports::*;
  
@@ -37,13 +33,7 @@ index b35e809a0..749a5dd47 100644
          #[max_length = 64]
          merchant_id -> Varchar,
          #[max_length = 64]
-         fingerprint_id -> Varchar,
-         data_kind -> BlocklistDataKind,
-         encrypted_fingerprint -> Text,
-@@ -158,14 +179,13 @@ diesel::table! {
- }
- 
- diesel::table! {
+@@ -236,8 +257,7 @@
      use diesel::sql_types::*;
      use crate::enums::diesel_exports::*;
  
@@ -53,13 +43,7 @@ index b35e809a0..749a5dd47 100644
          #[max_length = 64]
          merchant_id -> Varchar,
          fingerprint -> Text,
-     }
- }
- 
-@@ -300,13 +320,12 @@ diesel::table! {
- 
- diesel::table! {
-     use diesel::sql_types::*;
+@@ -457,7 +477,6 @@
      use crate::enums::diesel_exports::*;
  
      configs (key) {
@@ -67,13 +51,7 @@ index b35e809a0..749a5dd47 100644
          #[max_length = 255]
          key -> Varchar,
          config -> Text,
-     }
- }
- 
-@@ -615,14 +634,13 @@ diesel::table! {
- }
- 
- diesel::table! {
+@@ -876,8 +895,7 @@
      use diesel::sql_types::*;
      use crate::enums::diesel_exports::*;
  
@@ -83,14 +61,59 @@ index b35e809a0..749a5dd47 100644
          #[max_length = 255]
          card_id -> Varchar,
          #[max_length = 255]
-         external_id -> Varchar,
-         #[max_length = 255]
-         card_fingerprint -> Varchar,
-@@ -1982,6 +2000,7 @@
-     api_keys,
-     authentication,
-     batch_blocklist_jobs,
+@@ -2007,4 +2025,54 @@
+ }
+ 
+ diesel::allow_tables_to_appear_in_same_query!(
+-    address,api_keys,authentication,batch_blocklist_jobs,blocklist_fingerprint,blocklist_lookup,business_profile,callback_mapper,captures,card_issuers,cards_info,configs,customers,dashboard_metadata,dispute,dynamic_routing_stats,events,file_metadata,fraud_check,gateway_status_map,generic_link,hierarchical_resources,incremental_authorization,invoice,locker_mock_up,mandate,merchant_account,merchant_connector_account,merchant_key_store,organization,payment_attempt,payment_intent,payment_link,payment_methods,payout_attempt,payouts,process_tracker,refund,relay,reverse_lookup,roles,routing_algorithm,subscription,themes,unified_translations,user_authentication_methods,user_key_store,user_roles,users,);
++    address,
++    api_keys,
++    authentication,
++    batch_blocklist_jobs,
 +    blocklist,
-     blocklist_fingerprint,
-     blocklist_lookup,
-     business_profile,
++    blocklist_fingerprint,
++    blocklist_lookup,
++    business_profile,
++    callback_mapper,
++    captures,
++    card_issuers,
++    cards_info,
++    configs,
++    customers,
++    dashboard_metadata,
++    dispute,
++    dynamic_routing_stats,
++    events,
++    file_metadata,
++    fraud_check,
++    gateway_status_map,
++    generic_link,
++    hierarchical_resources,
++    incremental_authorization,
++    invoice,
++    locker_mock_up,
++    mandate,
++    merchant_account,
++    merchant_connector_account,
++    merchant_key_store,
++    organization,
++    payment_attempt,
++    payment_intent,
++    payment_link,
++    payment_methods,
++    payout_attempt,
++    payouts,
++    process_tracker,
++    refund,
++    relay,
++    reverse_lookup,
++    roles,
++    routing_algorithm,
++    subscription,
++    themes,
++    unified_translations,
++    user_authentication_methods,
++    user_key_store,
++    user_roles,
++    users,
++);
