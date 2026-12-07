@@ -8877,6 +8877,14 @@ key1 = "Merchant Token"
 [[loonio_payout.bank_redirect]]
 payment_method_type = "interac"
 
+[tensorustpay]
+[[tensorustpay.crypto]]
+payment_method_type = "crypto_currency"
+[tensorustpay.connector_auth.HeaderKey]
+api_key = "API Key"
+[tensorustpay.connector_webhook_details]
+merchant_secret = "Webhook Secret"
+
 [tesouro]
 [[tesouro.credit]]
 payment_method_type = "Mastercard"

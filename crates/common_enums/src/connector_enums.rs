@@ -202,6 +202,7 @@ pub enum Connector {
     Threedsecureio,
     // Tokenio,
     //Thunes,
+    Tensorustpay,
     Tesouro,
     Tokenex,
     Tokenio,
@@ -474,6 +475,7 @@ impl Connector {
             | Self::Stripebilling
             | Self::Taxjar
             | Self::Interpayments
+            | Self::Tensorustpay
             | Self::Tesouro
             // | Self::Thunes
             | Self::Truelayer
