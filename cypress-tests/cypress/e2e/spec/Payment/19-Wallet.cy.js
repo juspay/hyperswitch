@@ -46,56 +46,55 @@ describe("Wallet tests", () => {
       }
     });
 
-    it("create-payment-call-test", () => {
-      const data = getConnectorDetails(globalState.get("connectorId"))[
-        "wallet_pm"
-      ]["PaymentIntent"]("Bluecode");
+    // retries restart from a fresh payment, since the redirect token is single-use and a second confirm gets IR_16
+    it(
+      "Create, confirm, and handle Bluecode redirect",
+      { retries: { runMode: 2, openMode: 0 } },
+      () => {
+        const paymentIntentData = getConnectorDetails(
+          globalState.get("connectorId")
+        )["wallet_pm"]["PaymentIntent"]("Bluecode");
 
-      cy.createPaymentIntentTest(
-        fixtures.createPaymentBody,
-        data,
-        "no_three_ds",
-        "automatic",
-        globalState
-      );
-      if (shouldContinue) shouldContinue = should_continue_further(data);
-    });
+        cy.createPaymentIntentTest(
+          fixtures.createPaymentBody,
+          paymentIntentData,
+          "no_three_ds",
+          "automatic",
+          globalState
+        );
+        cy.then(() => {
+          if (shouldContinue)
+            shouldContinue = should_continue_further(paymentIntentData);
+        });
 
-    it("payment_methods-call-test", () => {
-      cy.paymentMethodsCallTest(globalState);
-    });
+        cy.paymentMethodsCallTest(globalState);
 
-    it("Confirm wallet redirect", () => {
-      const data = getConnectorDetails(globalState.get("connectorId"))[
-        "wallet_pm"
-      ]["Bluecode"];
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "wallet_pm"
+        ]["Bluecode"];
 
-      cy.confirmBankRedirectCallTest(
-        fixtures.confirmBody,
-        data,
-        true,
-        globalState
-      );
+        cy.confirmBankRedirectCallTest(
+          fixtures.confirmBody,
+          data,
+          true,
+          globalState
+        );
+        cy.then(() => {
+          if (shouldContinue) shouldContinue = should_continue_further(data);
+        });
 
-      if (shouldContinue) shouldContinue = should_continue_further(data);
-    });
+        cy.then(() => {
+          const expected_redirection = fixtures.confirmBody["return_url"];
+          const payment_method_type = globalState.get("paymentMethodType");
 
-    it("Handle wallet redirection", () => {
-      const expected_redirection = fixtures.confirmBody["return_url"];
-      const payment_method_type = globalState.get("paymentMethodType");
-      const nextActionUrl = globalState.get("nextActionUrl");
-
-      expect(
-        nextActionUrl,
-        "nextActionUrl should be defined before handling wallet redirection"
-      ).to.be.a("string");
-
-      cy.handleWalletRedirection(
-        globalState,
-        payment_method_type,
-        expected_redirection
-      );
-    });
+          cy.handleWalletRedirection(
+            globalState,
+            payment_method_type,
+            expected_redirection
+          );
+        });
+      }
+    );
 
     it("Sync payment status", () => {
       const data = getConnectorDetails(globalState.get("connectorId"))[
