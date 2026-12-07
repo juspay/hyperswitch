@@ -132,6 +132,13 @@ test('fixture list exposes created/imported sources and excludes unverified impo
  const list=profiles.listFixtureSets();
  assert.deepEqual(list.filter(row=>row.id.startsWith('import-list-')).map(row=>row.id),['import-list-ready']);
  assert.equal(list.find(row=>row.id==='import-list-ready').source,'imported');
+ // A created set names the scenario it was made for, taken from the job that created it.
+ assert.equal(list.find(row=>row.id==='created-list').scenario,null,'sets without a recorded scenario show none');
+ const jobConfig=path.join(temporary,'named-job-config.json');await writeFile(jobConfig,JSON.stringify({profile:{id:'p1',version:4,name:'Checkout peak'},fixtures:{}}));
+ db.prepare('INSERT INTO jobs(id,kind,mode,status,started_at,config_path) VALUES(?,?,?,?,?,?)').run('named-job','fixtures','single','complete',1,jobConfig);
+ const named=path.join(temporary,'created-named');await mkdir(named);
+ db.prepare('INSERT INTO fixture_sets VALUES(?,?,?,?,?,?,?,?)').run('created-named','single',1,'signature',named,'ready','named-job',2);
+ assert.deepEqual(profiles.listFixtureSets().find(row=>row.id==='created-named').scenario,{name:'Checkout peak',version:4});
  assert.equal(list.find(row=>row.id==='created-list').source,'created');
  // Failed import evidence remains available to its inline attempt, not the fixture catalogue.
  assert.equal(profiles.getFixtureSet('import-list-failed').status,'failed');
