@@ -969,6 +969,8 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                         consts::FINGERPRINT_SECRET_LENGTH,
                         "fs",
                     ))),
+                    apple_pay_certificates: None,
+                    apple_pay_certificates_encrypted: None,
                     google_pay_decryption_config: None,
                     google_pay_decryption_config_encrypted: None,
                 }),
