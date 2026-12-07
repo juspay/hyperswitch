@@ -68,9 +68,15 @@ impl SPTFlow {
             Self::AcceptInvitationFromEmail | Self::ResetPassword => Ok(true),
             Self::VerifyEmail => Ok(true),
             // Final Checks
-            Self::ForceSetPassword => user
-                .is_password_rotate_required(state)
-                .map(|rotate_required| rotate_required && !path.contains(&TokenPurpose::SSO)),
+            Self::ForceSetPassword => {
+                if utils::user::is_password_flow_disabled(state.superposition_service.as_ref())
+                    .await
+                {
+                    return Ok(false);
+                }
+                user.is_password_rotate_required(state)
+                    .map(|rotate_required| rotate_required && !path.contains(&TokenPurpose::SSO))
+            }
             Self::MerchantSelect => Ok(state
                 .global_store
                 .list_user_roles_by_user_id(ListUserRolesByUserIdPayload {

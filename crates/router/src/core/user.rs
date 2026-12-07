@@ -107,22 +107,42 @@ pub async fn signup_with_merchant_id(
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
-    let email_contents = email_types::ResetPassword {
-        recipient_email: user_from_db.get_email().try_into()?,
-        user_name: domain::UserName::new(user_from_db.get_name())?,
-        settings: state.conf.clone(),
-        auth_id,
-        theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
-        theme_config: theme
-            .map(|theme| theme.email_config())
-            .unwrap_or(state.conf.theme.email_config.clone()),
-    };
+    let recipient_email: domain::UserEmail = user_from_db.get_email().try_into()?;
+    let user_name = domain::UserName::new(user_from_db.get_name())?;
+    let settings = state.conf.clone();
+    let theme_id = theme.as_ref().map(|theme| theme.theme_id.clone());
+    let theme_config = theme
+        .map(|theme| theme.email_config())
+        .unwrap_or(state.conf.theme.email_config.clone());
+
+    // When the password flow is disabled, a set password link would dead-end at the
+    // reset_password API, so send a magic link to sign in instead.
+    let email_contents: Box<dyn external_services::email::EmailData + Send> =
+        if utils::user::is_password_flow_disabled(state.superposition_service.as_ref()).await {
+            Box::new(email_types::MagicLink {
+                recipient_email,
+                user_name,
+                settings,
+                auth_id,
+                theme_id,
+                theme_config,
+            })
+        } else {
+            Box::new(email_types::ResetPassword {
+                recipient_email,
+                user_name,
+                settings,
+                auth_id,
+                theme_id,
+                theme_config,
+            })
+        };
 
     let send_email_result = state
         .email_client
         .compose_and_send_email(
             user_utils::get_base_url(&state),
-            Box::new(email_contents),
+            email_contents,
             state.conf.proxy.https_url.as_ref(),
         )
         .await;
@@ -1804,23 +1824,41 @@ pub async fn create_internal_user(
         .await
         .change_context(UserErrors::InternalServerError)?;
 
-    // Internal users are created without a password, so send them a link to set one
+    // Internal users are created without a password, so send them a link to set one, or a
+    // magic link to sign in when the password flow is disabled
     #[cfg(feature = "email")]
     {
-        let email_contents = email_types::ResetPassword {
-            recipient_email: user_from_storage.get_email().try_into()?,
-            user_name: domain::UserName::new(user_from_storage.get_name())?,
-            settings: state.conf.clone(),
-            auth_id: None,
-            theme_id: None,
-            theme_config: state.conf.theme.email_config.clone(),
-        };
+        let recipient_email: domain::UserEmail = user_from_storage.get_email().try_into()?;
+        let user_name = domain::UserName::new(user_from_storage.get_name())?;
+        let settings = state.conf.clone();
+        let theme_config = state.conf.theme.email_config.clone();
+
+        let email_contents: Box<dyn external_services::email::EmailData + Send> =
+            if utils::user::is_password_flow_disabled(state.superposition_service.as_ref()).await {
+                Box::new(email_types::MagicLink {
+                    recipient_email,
+                    user_name,
+                    settings,
+                    auth_id: None,
+                    theme_id: None,
+                    theme_config,
+                })
+            } else {
+                Box::new(email_types::ResetPassword {
+                    recipient_email,
+                    user_name,
+                    settings,
+                    auth_id: None,
+                    theme_id: None,
+                    theme_config,
+                })
+            };
 
         let send_email_result = state
             .email_client
             .compose_and_send_email(
                 user_utils::get_base_url(&state),
-                Box::new(email_contents),
+                email_contents,
                 state.conf.proxy.https_url.as_ref(),
             )
             .await;
@@ -2758,7 +2796,9 @@ pub async fn terminate_two_factor_auth(
             return Err(UserErrors::TwoFactorAuthRequired.into());
         }
 
-        if user_from_db.get_recovery_codes().is_none() {
+        if user_from_db.get_recovery_codes().is_none()
+            && !utils::user::is_recovery_codes_disabled(state.superposition_service.as_ref()).await
+        {
             return Err(UserErrors::TwoFactorAuthNotSetup.into());
         }
 
