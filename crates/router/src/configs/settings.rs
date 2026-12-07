@@ -1201,6 +1201,9 @@ pub struct Server {
     pub keep_alive: u64,
     pub client_request_timeout: u64,
     pub client_disconnect_timeout: u64,
+    /// Header carrying the client IP of incoming requests. The edge proxy must set it, overwriting
+    /// any value sent by the client.
+    pub source_ip_header: Option<String>,
     #[cfg(feature = "tls")]
     pub tls: Option<ServerTls>,
 }
@@ -1344,7 +1347,6 @@ pub struct WebhooksSettings {
 #[serde(default)]
 pub struct IncomingWebhooksSettings {
     pub mtls_verified_header: Option<String>,
-    pub source_ip_header: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

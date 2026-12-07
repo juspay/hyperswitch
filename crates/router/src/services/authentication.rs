@@ -63,6 +63,8 @@ pub mod cookies;
 pub mod decision;
 pub mod embedded;
 pub mod idle_session;
+#[cfg(feature = "v1")]
+mod ip_restriction;
 
 #[cfg(feature = "partial-auth")]
 mod detached;
@@ -782,6 +784,9 @@ where
             .await
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
 
+        ip_restriction::check_api_key_ip_restriction(state, request_headers, &initiator_merchant)
+            .await?;
+
         // Validate access based on merchant type and header presence
         check_merchant_access(
             state,
@@ -1021,6 +1026,9 @@ where
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)
             .attach_printable("Merchant account not found")?;
 
+        ip_restriction::check_api_key_ip_restriction(state, request_headers, &merchant_account)
+            .await?;
+
         if !(state.conf().platform.enabled && merchant_account.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized)
                 .attach_printable("Platform authentication check failed"));
@@ -1106,6 +1114,13 @@ where
             .await
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)
             .attach_printable("Merchant account not found")?;
+
+        ip_restriction::check_api_key_ip_restriction(
+            state,
+            request_headers,
+            &initiator_merchant_account,
+        )
+        .await?;
 
         if !(state.conf().platform.enabled && initiator_merchant_account.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized)
@@ -1247,6 +1262,9 @@ where
         let (platform_key_store, platform_merchant) =
             Self::fetch_key_store_and_account(&stored_api_key.merchant_id, state).await?;
 
+        ip_restriction::check_api_key_ip_restriction(state, request_headers, &platform_merchant)
+            .await?;
+
         if !(state.conf().platform.enabled && platform_merchant.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized))
                 .attach_printable("Platform authentication check failed");
@@ -1369,6 +1387,7 @@ where
                         profile_id,
                         self.0.is_connected_scope_operation_allowed(),
                         self.0.is_platform_self_operation_allowed(),
+                        true,
                     )
                     .await?;
                     Ok((
@@ -1391,6 +1410,7 @@ where
                         profile_id,
                         self.0.is_connected_scope_operation_allowed(),
                         self.0.is_platform_self_operation_allowed(),
+                        false,
                     )
                     .await?;
                     Ok((
@@ -1469,6 +1489,7 @@ async fn construct_authentication_data<A>(
     profile_id: Option<id_type::ProfileId>,
     allow_connected_scope_operation: bool,
     allow_platform_self_operation: bool,
+    is_api_key: bool,
 ) -> RouterResult<AuthenticationData>
 where
     A: SessionStateInfo + Sync,
@@ -1486,6 +1507,11 @@ where
         .find_merchant_account_by_merchant_id(merchant_id, &key_store)
         .await
         .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
+
+    if is_api_key {
+        ip_restriction::check_api_key_ip_restriction(state, request_headers, &initiator_merchant)
+            .await?;
+    }
 
     // Validate access based on merchant type and header presence
     check_merchant_access(
@@ -2009,6 +2035,8 @@ where
             .await
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
 
+        ip_restriction::check_api_key_ip_restriction(state, request_headers, &merchant).await?;
+
         fp_utils::when(
             self.organization_id
                 .as_ref()
@@ -2150,6 +2178,8 @@ where
             let (api_key_store, api_key_merchant) =
                 Self::fetch_merchant_key_store_and_account(&stored_api_key.merchant_id, state)
                     .await?;
+            ip_restriction::check_api_key_ip_restriction(state, request_headers, &api_key_merchant)
+                .await?;
             let (route_key_store, route_merchant) =
                 Self::fetch_merchant_key_store_and_account(&merchant_id_from_route, state).await?;
             if api_key_merchant.get_org_id() == route_merchant.get_org_id() {
