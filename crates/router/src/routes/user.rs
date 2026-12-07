@@ -924,6 +924,46 @@ pub async fn update_user_authentication_method(
     .await
 }
 
+pub async fn get_user_authentication_method(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::GetUserAuthenticationMethod;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        id,
+        |state, _, id, _| user_core::get_user_authentication_method(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn delete_user_authentication_method(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::DeleteUserAuthenticationMethod;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        id,
+        |state, _, id, _| user_core::delete_user_authentication_method(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn list_user_authentication_methods(
     state: web::Data<AppState>,
     req: HttpRequest,

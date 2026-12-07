@@ -68,6 +68,17 @@ impl UserAuthenticationMethod {
         .await
     }
 
+    pub async fn delete_user_authentication_method_by_id(
+        conn: &DatabaseConnectionWithContext<'_>,
+        id: &str,
+    ) -> StorageResult<Self> {
+        generics::generic_delete_one_with_result::<<Self as HasTable>::Table, _, _>(
+            conn,
+            dsl::id.eq(id.to_owned()),
+        )
+        .await
+    }
+
     pub async fn list_user_authentication_methods_for_email_domain(
         conn: &DatabaseConnectionWithContext<'_>,
         email_domain: &str,
