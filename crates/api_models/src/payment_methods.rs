@@ -76,7 +76,7 @@ pub struct PaymentMethodCreate {
     #[schema(example = "Visa")]
     pub card_network: Option<String>,
 
-    /// Payment method details from locker. Deprecated - use `bank_transfer_data` instead.
+    /// Payment method details from the locker. Use `bank_transfer_data` instead.
     #[cfg(feature = "payouts")]
     #[schema(value_type = Option<Bank>, deprecated)]
     pub bank_transfer: Option<payouts::Bank>,
@@ -276,7 +276,7 @@ pub struct PaymentMethodMigrate {
     /// The card network
     pub card_network: Option<String>,
 
-    /// Payment method details from locker. Deprecated, use bank_transfer_data instead
+    /// Payment method details from the locker. Use `bank_transfer_data` instead.
     #[cfg(feature = "payouts")]
     pub bank_transfer: Option<payouts::Bank>,
 
@@ -602,8 +602,11 @@ pub struct PaymentMethodUpdate {
 #[serde(rename_all = "snake_case")]
 #[serde(rename = "payment_method_data")]
 pub enum PaymentMethodUpdateData {
+    #[schema(title = "Card")]
     Card(CardDetailUpdate),
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetailUpdate),
+    #[schema(title = "Wallet")]
     Wallet(WalletDetailUpdate),
 }
 
@@ -659,11 +662,16 @@ pub enum BankDebitDetailUpdate {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodData {
+    #[schema(title = "Apple Pay")]
     ApplePay(Box<PaymentMethodDataWalletInfo>),
+    #[schema(title = "Apple Pay decrypted")]
     ApplePayDecrypted(Box<ApplePayDecryptedInfo>),
+    #[schema(title = "Google Pay")]
     GooglePay(Box<PaymentMethodDataWalletInfo>),
+    #[schema(title = "Google Pay decrypted")]
     GooglePayDecrypted(Box<GooglePayDecryptedInfo>),
     #[schema(value_type = PaypalRedirection)]
+    #[schema(title = "PayPal")]
     PayPal(Box<payments::PaypalRedirection>),
 }
 
@@ -679,10 +687,15 @@ pub enum BankRedirectDetail {
 #[serde(rename_all = "snake_case")]
 #[serde(rename = "payment_method_data")]
 pub enum PaymentMethodCreateData {
+    #[schema(title = "Card")]
     Card(CardDetail),
+    #[schema(title = "Proxy card")]
     ProxyCard(ProxyCardDetails),
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetail),
+    #[schema(title = "Wallet")]
     Wallet(WalletPaymentMethodData),
+    #[schema(title = "Bank redirect")]
     BankRedirect(BankRedirectDetail),
 }
 
@@ -702,9 +715,13 @@ impl PaymentMethodCreateData {
 #[serde(rename_all = "snake_case")]
 #[serde(rename = "payment_method_data")]
 pub enum PaymentMethodCreateData {
+    #[schema(title = "Card")]
     Card(CardDetail),
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetail),
+    #[schema(title = "Wallet")]
     Wallet(WalletDetail),
+    #[schema(title = "Bank redirect")]
     BankRedirect(BankRedirectData),
 }
 
@@ -755,6 +772,7 @@ pub enum BankDebitDetail {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletDetail {
+    #[schema(title = "Apple Pay decrypted data")]
     ApplePayDecryptedData {
         /// The application primary account number associated with the card
         #[schema(value_type = String, example = "4242424242424242")]
@@ -768,6 +786,7 @@ pub enum WalletDetail {
         #[schema(value_type = String)]
         expiry_year: hyperswitch_masking::Secret<String>,
     },
+    #[schema(title = "Google Pay decrypted data")]
     GooglePayDecryptedData {
         /// The application primary account number (PAN) associated with the card
         #[schema(value_type = String, example = "4242424242424242")]
@@ -918,7 +937,7 @@ pub struct CardDetail {
     pub card_exp_month: hyperswitch_masking::Secret<String>,
 
     /// Card Expiry Year
-    #[schema(value_type = String,example = "25")]
+    #[schema(value_type = String,example = "30")]
     pub card_exp_year: hyperswitch_masking::Secret<String>,
 
     /// Card CVC for Volatile Storage
@@ -997,7 +1016,7 @@ pub struct CardDetail {
     pub card_exp_month: hyperswitch_masking::Secret<String>,
 
     /// Card Expiry Year
-    #[schema(value_type = String,example = "25")]
+    #[schema(value_type = String,example = "30")]
     pub card_exp_year: hyperswitch_masking::Secret<String>,
 
     /// Card Holder Name
@@ -1054,7 +1073,7 @@ pub struct ProxyCardDetails {
     pub card_exp_month: hyperswitch_masking::Secret<String>,
 
     /// Card Expiry Year
-    #[schema(value_type = String,example = "25")]
+    #[schema(value_type = String,example = "30")]
     pub card_exp_year: hyperswitch_masking::Secret<String>,
 
     /// First Six Digit of Card Number
@@ -1102,7 +1121,7 @@ pub struct MigrateCardDetail {
     pub card_exp_month: hyperswitch_masking::Secret<String>,
 
     /// Card Expiry Year
-    #[schema(value_type = String,example = "25")]
+    #[schema(value_type = String,example = "30")]
     pub card_exp_year: hyperswitch_masking::Secret<String>,
 
     /// Card Holder Name
@@ -1153,7 +1172,7 @@ pub struct MigrateNetworkTokenData {
     pub network_token_exp_month: hyperswitch_masking::Secret<String>,
 
     /// Network Token Expiry Year
-    #[schema(value_type = String,example = "25")]
+    #[schema(value_type = String,example = "30")]
     pub network_token_exp_year: hyperswitch_masking::Secret<String>,
 
     /// Card Holder Name
@@ -1211,7 +1230,7 @@ pub struct CardDetailUpdate {
     pub card_exp_month: Option<hyperswitch_masking::Secret<String>>,
 
     /// Card Expiry Year
-    #[schema(value_type = String, example = "25")]
+    #[schema(value_type = String, example = "30")]
     pub card_exp_year: Option<hyperswitch_masking::Secret<String>>,
 
     /// Card Holder Name
@@ -1325,8 +1344,11 @@ impl CardDetailUpdate {
 #[serde(rename_all = "snake_case")]
 #[serde(rename = "payment_method_data")]
 pub enum PaymentMethodResponseData {
+    #[schema(title = "Card")]
     Card(Box<CardDetailFromLocker>),
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetailsPaymentMethod),
+    #[schema(title = "Wallet")]
     Wallet(WalletPaymentMethodData),
 }
 
@@ -1348,7 +1370,7 @@ pub struct RawProxyCardDataResponse {
     #[schema(value_type = String, example = "4111111145551142")]
     pub card_number: hyperswitch_masking::Secret<String>,
 
-    #[schema(value_type = Option<String>, example = "25")]
+    #[schema(value_type = Option<String>, example = "30")]
     pub card_exp_year: Option<hyperswitch_masking::Secret<String>>,
 
     #[schema(value_type = Option<String>, example = "10")]
@@ -1360,10 +1382,15 @@ pub struct RawProxyCardDataResponse {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum RawPaymentMethodData {
+    #[schema(title = "Card")]
     Card(CardDetail),
+    #[schema(title = "Card with network token")]
     CardWithNT(Box<RawCardWithNTDetails>),
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetail),
+    #[schema(title = "Wallet")]
     Wallet(WalletDetail),
+    #[schema(title = "Proxy card")]
     ProxyCard(RawProxyCardDataResponse),
 }
 
@@ -1933,7 +1960,7 @@ pub struct PaymentMethodDataWalletInfo {
     #[schema(value_type = Option<String>,example = "10")]
     pub card_exp_month: Option<hyperswitch_masking::Secret<String>>,
     /// The card's expiry year
-    #[schema(value_type = Option<String>,example = "25")]
+    #[schema(value_type = Option<String>,example = "30")]
     pub card_exp_year: Option<hyperswitch_masking::Secret<String>>,
     /// Unique authorisation code for the payment
     #[schema(value_type = Option<String>,example = "003225")]
@@ -2217,7 +2244,7 @@ pub struct CardDetailFromLocker {
     #[schema(value_type=Option<String>, example = "10")]
     pub expiry_month: Option<hyperswitch_masking::Secret<String>>,
 
-    #[schema(value_type=Option<String>, example = "25")]
+    #[schema(value_type=Option<String>, example = "30")]
     pub expiry_year: Option<hyperswitch_masking::Secret<String>>,
 
     #[schema(value_type=Option<String>, example = "John Doe")]
@@ -2558,7 +2585,7 @@ pub struct ResponsePaymentMethodTypes {
     pub card_networks: Option<Vec<CardNetworkTypes>>,
 
     #[schema(deprecated)]
-    /// The list of banks enabled, if applicable for a payment method type . To be deprecated soon.
+    /// The list of banks enabled, if applicable for a payment method type.
     pub bank_names: Option<Vec<BankCodeResponse>>,
 
     /// The Bank debit payment method information, if applicable for a payment method type.
@@ -2667,8 +2694,10 @@ impl SurchargeDetailsResponse {
 #[serde(rename_all = "snake_case", tag = "type", content = "value")]
 pub enum SurchargeResponse {
     /// Fixed Surcharge value
+    #[schema(title = "Fixed")]
     Fixed(MinorUnit),
     /// Surcharge percentage
+    #[schema(title = "Rate")]
     Rate(SurchargePercentage),
 }
 
@@ -3254,11 +3283,13 @@ pub struct PaymentMethodListIntentData {
 #[serde(untagged)]
 pub enum PaymentMethodSubtypeSpecificDataForClient {
     /// Card payment method — contains card network info
+    #[schema(title = "Card networks")]
     Card {
         #[schema(value_type = Vec<CardNetwork>)]
         card_networks: Vec<api_enums::CardNetwork>,
     },
     /// Bank payment method (bank_redirect) — contains supported bank names
+    #[schema(title = "Bank names")]
     Bank {
         #[schema(value_type = Vec<BankNames>)]
         bank_names: Vec<common_enums::BankNames>,
@@ -3313,9 +3344,12 @@ pub struct ResponsePaymentMethodsEnabledForClient {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodDataForClient {
+    #[schema(title = "Apple Pay")]
     ApplePay(Box<PaymentMethodDataWalletInfo>),
+    #[schema(title = "Google Pay")]
     GooglePay(Box<PaymentMethodDataWalletInfo>),
     #[schema(value_type = PaypalRedirection)]
+    #[schema(title = "PayPal")]
     PayPal(Box<payments::PaypalRedirection>),
 }
 
@@ -3344,12 +3378,16 @@ pub enum BankDebitDataForClient {
 #[serde(rename_all = "snake_case")]
 pub enum CustomerPaymentMethodDataForClient {
     /// Masked card details from the card locker.
+    #[schema(title = "Card")]
     Card(Box<CardDetailFromLocker>),
     /// Wallet details (Apple Pay, Google Pay, PayPal).
+    #[schema(title = "Wallet")]
     Wallet(WalletPaymentMethodDataForClient),
     /// Bank debit details (ACH, …).
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDataForClient),
     /// Masked bank redirect details.
+    #[schema(title = "Bank redirect")]
     BankRedirect(MaskedBankDetails),
 }
 
@@ -3405,6 +3443,7 @@ pub struct CustomerPaymentMethodForClient {
 /// Response for the GET /payments/{payment_id}/payment-methods/client endpoint
 #[cfg(feature = "v1")]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, ToSchema)]
+#[schema(title = "Payment methods")]
 pub struct ClientPaymentMethodsListResponse {
     /// Flat list of enabled payment methods — one entry per (payment_method_type × payment_method_subtype)
     pub payment_methods_enabled: Vec<ResponsePaymentMethodsEnabledForClient>,
@@ -3420,13 +3459,13 @@ pub struct ClientPaymentMethodsListResponse {
     pub intent_data: PaymentMethodListIntentData,
 }
 
-/// The combined payment-method list, or the error that prevented it being built.
-///
-/// Serialized untagged: a success is the listing object itself, a failure is `{ "error": {...} }`.
-/// Gated on `errors` as well as `v1`: it holds [`crate::errors::types::ErrorResponse`], which
-/// lives behind that feature because it pulls in `reqwest`. `euclid_wasm` builds
-/// `api_models/v1` without `errors`, and cannot take `actix-web` in via that feature on a
-/// wasm target, so the section types simply do not exist there.
+/// The payment methods available for this payment, or the error that prevented the list from
+/// being built. On success this is the list itself; on failure it is `{ "error": {...} }`.
+// Serialized untagged: a success is the listing object itself, a failure is `{ "error": {...} }`.
+// Gated on `errors` as well as `v1`: it holds [`crate::errors::types::ErrorResponse`], which
+// lives behind that feature because it pulls in `reqwest`. `euclid_wasm` builds
+// `api_models/v1` without `errors`, and cannot take `actix-web` in via that feature on a
+// wasm target, so the section types simply do not exist there.
 #[cfg(all(feature = "v1", feature = "errors"))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, ToSchema)]
 #[serde(untagged)]
@@ -3434,6 +3473,7 @@ pub enum PaymentMethodListResult {
     Success(Box<ClientPaymentMethodsListResponse>),
     /// Serializes as `{ "error": { ... } }` — the same envelope the HTTP layer puts around
     /// `ErrorResponse`, so this reads identically to the standalone endpoint's error body.
+    #[schema(title = "Error")]
     Failed {
         #[schema(value_type = GenericErrorResponseOpenApi)]
         error: Box<ErrorResponse>,
@@ -3881,11 +3921,15 @@ pub struct CustomerPaymentMethodResponseItem {
 #[derive(Debug, Clone, serde::Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PaymentMethodListData {
+    #[schema(title = "Card")]
     Card(CardDetailFromLocker),
+    #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetailsPaymentMethod),
     #[cfg(feature = "payouts")]
     #[schema(value_type = Bank)]
+    #[schema(title = "Bank")]
     Bank(payouts::Bank),
+    #[schema(title = "Wallet")]
     Wallet(WalletPaymentMethodData),
 }
 
@@ -4709,7 +4753,9 @@ impl common_utils::events::ApiEventMetric for CardNetworkTokenizeRequest {}
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TokenizeDataRequest {
+    #[schema(title = "Card")]
     Card(TokenizeCardRequest),
+    #[schema(title = "Existing payment method")]
     ExistingPaymentMethod(TokenizePaymentMethodRequest),
 }
 
@@ -4725,7 +4771,7 @@ pub struct TokenizeCardRequest {
     pub card_expiry_month: hyperswitch_masking::Secret<String>,
 
     /// Card Expiry Year
-    #[schema(value_type = String, example = "25")]
+    #[schema(value_type = String, example = "30")]
     pub card_expiry_year: hyperswitch_masking::Secret<String>,
 
     /// The CVC number for the card
@@ -5115,8 +5161,10 @@ pub struct NetworkTokenStatusCheckFailureResponse {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NetworkTokenStatusCheckResponse {
     /// Successful network token status check response
+    #[schema(title = "Success response")]
     SuccessResponse(NetworkTokenStatusCheckSuccessResponse),
     /// Error response for network token status check
+    #[schema(title = "Failure response")]
     FailureResponse(NetworkTokenStatusCheckFailureResponse),
 }
 

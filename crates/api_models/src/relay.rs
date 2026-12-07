@@ -24,10 +24,15 @@ pub struct RelayRequest {
 #[serde(rename_all = "snake_case")]
 pub enum RelayData {
     /// The data that is associated with a refund relay request
+    #[schema(title = "Refund")]
     Refund(RelayRefundRequestData),
+    #[schema(title = "Capture")]
     Capture(RelayCaptureRequestData),
+    #[schema(title = "Incremental authorization")]
     IncrementalAuthorization(RelayIncrementalAuthorizationRequestData),
+    #[schema(title = "Void")]
     Void(RelayVoidRequestData),
+    #[schema(title = "Unreferenced refund")]
     UnreferencedRefund(RelayUnreferencedRefundData),
 }
 

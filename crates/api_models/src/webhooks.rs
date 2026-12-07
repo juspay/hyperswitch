@@ -486,18 +486,18 @@ pub struct OutgoingWebhook {
 #[serde(tag = "type", content = "object", rename_all = "snake_case")]
 #[cfg(feature = "v1")]
 pub enum OutgoingWebhookContent {
-    #[schema(value_type = PaymentsResponse, title = "PaymentsResponse")]
+    #[schema(value_type = PaymentsResponse, title = "Payment")]
     PaymentDetails(Box<payments::PaymentsResponse>),
-    #[schema(value_type = RefundResponse, title = "RefundResponse")]
+    #[schema(value_type = RefundResponse, title = "Refund")]
     RefundDetails(Box<refunds::RefundResponse>),
-    #[schema(value_type = DisputeResponse, title = "DisputeResponse")]
+    #[schema(value_type = DisputeResponse, title = "Dispute")]
     DisputeDetails(Box<disputes::DisputeResponse>),
-    #[schema(value_type = MandateResponse, title = "MandateResponse")]
+    #[schema(value_type = MandateResponse, title = "Mandate")]
     MandateDetails(Box<mandates::MandateResponse>),
     #[cfg(feature = "payouts")]
-    #[schema(value_type = PayoutCreateResponse, title = "PayoutCreateResponse")]
+    #[schema(value_type = PayoutCreateResponse, title = "Payout")]
     PayoutDetails(Box<payouts::PayoutCreateResponse>),
-    #[schema(value_type = ConfirmSubscriptionResponse, title = "ConfirmSubscriptionResponse")]
+    #[schema(value_type = ConfirmSubscriptionResponse, title = "Subscription")]
     SubscriptionDetails(Box<subscription::ConfirmSubscriptionResponse>),
 }
 
@@ -505,18 +505,18 @@ pub enum OutgoingWebhookContent {
 #[serde(tag = "type", content = "object", rename_all = "snake_case")]
 #[cfg(feature = "v2")]
 pub enum OutgoingWebhookContent {
-    #[schema(value_type = PaymentsResponse, title = "PaymentsResponse")]
+    #[schema(value_type = PaymentsResponse, title = "Payment")]
     PaymentDetails(Box<payments::PaymentsResponse>),
-    #[schema(value_type = RefundResponse, title = "RefundResponse")]
+    #[schema(value_type = RefundResponse, title = "Refund")]
     RefundDetails(Box<refunds::RefundResponse>),
-    #[schema(value_type = DisputeResponse, title = "DisputeResponse")]
+    #[schema(value_type = DisputeResponse, title = "Dispute")]
     DisputeDetails(Box<disputes::DisputeResponse>),
-    #[schema(value_type = MandateResponse, title = "MandateResponse")]
+    #[schema(value_type = MandateResponse, title = "Mandate")]
     MandateDetails(Box<mandates::MandateResponse>),
     #[cfg(feature = "payouts")]
-    #[schema(value_type = PayoutCreateResponse, title = "PayoutCreateResponse")]
+    #[schema(value_type = PayoutCreateResponse, title = "Payout")]
     PayoutDetails(Box<payouts::PayoutCreateResponse>),
-    #[schema(value_type = RecoveryRetryWebhookDetails, title = "RecoveryRetryWebhookDetails")]
+    #[schema(value_type = RecoveryRetryWebhookDetails, title = "Recovery retry")]
     RecoveryRetryDetails(Box<payments::RecoveryRetryWebhookDetails>),
 }
 

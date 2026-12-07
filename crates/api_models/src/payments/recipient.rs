@@ -15,12 +15,14 @@ use crate::payments::AddressDetails;
 #[serde(tag = "bank_account_type", rename_all = "snake_case")]
 pub enum RecipientBankAccount {
     /// An International Bank Account Number.
+    #[schema(title = "IBAN")]
     Iban {
         /// The recipient's IBAN.
         #[schema(value_type = String, example = "GB29NWBK70361331946864")]
         iban: Secret<String>,
     },
     /// A bank account number paired with the routing number of the holding bank.
+    #[schema(title = "Routing number")]
     RoutingNumber {
         /// The recipient's bank account number.
         #[schema(value_type = String, example = "000123456789")]
@@ -30,6 +32,7 @@ pub enum RecipientBankAccount {
         routing_number: Secret<String>,
     },
     /// A bank account number paired with the BIC of the holding bank.
+    #[schema(title = "BIC")]
     Bic {
         /// The recipient's bank account number.
         #[schema(value_type = String, example = "09875432")]
@@ -39,12 +42,14 @@ pub enum RecipientBankAccount {
         bic: Secret<String>,
     },
     /// A bare bank account number, where the scheme does not require a bank identifier.
+    #[schema(title = "Account number")]
     AccountNumber {
         /// The recipient's bank account number.
         #[schema(value_type = String, example = "000123456789")]
         account_number: Secret<String>,
     },
     /// A truncated primary account number, made up of the first six and last four digits.
+    #[schema(title = "Truncated PAN")]
     TruncatedPan {
         /// The first six digits of the recipient's PAN.
         #[schema(value_type = String, max_length = 6, example = "411111")]
@@ -60,32 +65,38 @@ pub enum RecipientBankAccount {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RecipientAccount {
     /// Funds are credited to a bank account.
+    #[schema(title = "Bank account")]
     BankAccount(RecipientBankAccount),
     /// Funds are credited to a card.
+    #[schema(title = "Card")]
     Card {
         /// The recipient's card number.
         #[schema(value_type = String, example = "4111111111111111")]
         card_number: cards::CardNumber,
     },
     /// Funds are credited to a wallet held for the recipient.
+    #[schema(title = "Wallet")]
     Wallet {
         /// The identifier of the recipient's wallet.
         #[schema(value_type = String, example = "wallet_8891")]
         wallet_id: Secret<String>,
     },
     /// The recipient's account is identified by their email address.
+    #[schema(title = "Email")]
     Email {
         /// The email address that identifies the recipient's account.
         #[schema(value_type = String, example = "jane.doe@example.com")]
         email: Email,
     },
     /// The recipient's account is identified by their phone number.
+    #[schema(title = "Phone")]
     Phone {
         /// The phone number that identifies the recipient's account.
         #[schema(value_type = String, example = "9123456789")]
         phone_number: Secret<String>,
     },
     /// The recipient's account is identified by a social network handle.
+    #[schema(title = "Social network")]
     SocialNetwork {
         /// The social network identifier of the recipient.
         #[schema(value_type = String, example = "jane.doe")]
@@ -119,12 +130,14 @@ pub struct RecipientDetails {
 #[serde(tag = "bank_account_type", rename_all = "snake_case")]
 pub enum MaskedRecipientBankAccount {
     /// A partially masked International Bank Account Number.
+    #[schema(title = "IBAN")]
     Iban {
         /// The recipient's partially masked IBAN.
         #[schema(value_type = String, example = "GB29N************46864")]
         iban: MaskedIban,
     },
     /// A partially masked account number and routing number.
+    #[schema(title = "Routing number")]
     RoutingNumber {
         /// The recipient's partially masked bank account number.
         #[schema(value_type = String, example = "0001****6789")]
@@ -134,6 +147,7 @@ pub enum MaskedRecipientBankAccount {
         routing_number: MaskedRoutingNumber,
     },
     /// A partially masked account number and BIC.
+    #[schema(title = "BIC")]
     Bic {
         /// The recipient's partially masked bank account number.
         #[schema(value_type = String, example = "0987****5432")]
@@ -143,6 +157,7 @@ pub enum MaskedRecipientBankAccount {
         bic: MaskedBic,
     },
     /// A partially masked bare bank account number.
+    #[schema(title = "Account number")]
     AccountNumber {
         /// The recipient's partially masked bank account number.
         #[schema(value_type = String, example = "0001****6789")]
@@ -150,6 +165,7 @@ pub enum MaskedRecipientBankAccount {
     },
     /// A truncated primary account number. This is already the industry standard truncated form,
     /// so it is returned as supplied.
+    #[schema(title = "Truncated PAN")]
     TruncatedPan {
         /// The first six digits of the recipient's PAN.
         #[schema(value_type = String, example = "411111")]
@@ -165,32 +181,38 @@ pub enum MaskedRecipientBankAccount {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MaskedRecipientAccount {
     /// A partially masked bank account.
+    #[schema(title = "Bank account")]
     BankAccount(MaskedRecipientBankAccount),
     /// A partially masked card.
+    #[schema(title = "Card")]
     Card {
         /// The recipient's partially masked card number.
         #[schema(value_type = String, example = "411111******1111")]
         card_number: MaskedCardNumber,
     },
     /// A partially masked wallet.
+    #[schema(title = "Wallet")]
     Wallet {
         /// The partially masked identifier of the recipient's wallet.
         #[schema(value_type = String, example = "wall****8891")]
         wallet_id: MaskedValue,
     },
     /// A masked email address.
+    #[schema(title = "Email")]
     Email {
         /// The email address that identifies the recipient's account.
         #[schema(value_type = String, example = "ja******@example.com")]
         email: MaskedEmail,
     },
     /// A partially masked phone number.
+    #[schema(title = "Phone")]
     Phone {
         /// The phone number that identifies the recipient's account.
         #[schema(value_type = String, example = "9123****6789")]
         phone_number: MaskedPhoneNumber,
     },
     /// A partially masked social network handle.
+    #[schema(title = "Social network")]
     SocialNetwork {
         /// The social network identifier of the recipient.
         #[schema(value_type = String, example = "jane****.doe")]

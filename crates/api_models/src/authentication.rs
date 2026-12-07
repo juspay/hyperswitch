@@ -369,10 +369,13 @@ pub struct AuthenticationEligibilityCheckResponse {
 #[serde(rename_all = "snake_case")]
 pub enum AuthenticationSdkNextAction {
     /// The next action is to await for a merchant callback
+    #[schema(title = "Await merchant callback")]
     AwaitMerchantCallback,
     /// The next action is to deny the payment with an error message
+    #[schema(title = "Deny")]
     Deny { message: String },
     /// The next action is to proceed with the payment
+    #[schema(title = "Proceed")]
     Proceed,
 }
 
@@ -768,10 +771,13 @@ pub struct AuthenticationSyncResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AuthenticationDetails {
     // Three Ds Data after external authentication
+    #[schema(value_type = Option<AuthenticationThreeDsData>)]
     pub three_ds_data: Option<ExternalThreeDsData>,
 }
 
+/// 3DS authentication data returned after external authentication.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[schema(as = AuthenticationThreeDsData)]
 pub struct ExternalThreeDsData {
     /// Contains the authentication cryptogram data (CAVV or TAVV).
     #[schema(value_type = Option<Cryptogram>)]
@@ -806,6 +812,7 @@ pub enum Cryptogram {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuthenticationPaymentMethodDataResponse {
+    #[schema(title = "Card data")]
     CardData {
         /// card expiry year
         #[schema(value_type = Option<String>)]
@@ -815,6 +822,7 @@ pub enum AuthenticationPaymentMethodDataResponse {
         #[schema(value_type = Option<String>)]
         card_expiry_month: Option<Secret<String>>,
     },
+    #[schema(title = "Network token data")]
     NetworkTokenData {
         /// network token expiry month
         #[schema(value_type = Option<String>)]
@@ -830,6 +838,7 @@ pub enum AuthenticationPaymentMethodDataResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuthenticationVaultTokenData {
+    #[schema(title = "Card data")]
     CardData {
         /// token representing card_number
         #[schema(value_type = Option<String>)]
@@ -851,6 +860,7 @@ pub enum AuthenticationVaultTokenData {
         #[serde(rename = "card_cvc")]
         tokenized_card_cvc: Option<Secret<String>>,
     },
+    #[schema(title = "Network token data")]
     NetworkTokenData {
         /// token representing payment_token
         #[schema(value_type = Option<String>)]
@@ -984,7 +994,9 @@ pub struct AuthenticationSessionResponse {
 #[serde(rename_all = "snake_case")]
 pub enum AuthenticationSessionToken {
     /// The sessions response structure for ClickToPay
+    #[schema(title = "Click to pay")]
     ClickToPay(Box<ClickToPaySessionResponse>),
+    #[schema(title = "No session token received")]
     NoSessionTokenReceived,
 }
 

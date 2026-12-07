@@ -1,7 +1,10 @@
 /// Payments - Create
 ///
 /// Creates a payment resource, which represents a customer's intent to pay.
-/// This endpoint is the starting point for various payment flows:
+/// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments,
+/// manual capture, saving a card, setting up mandates, recurring payments and split payments.
+/// Send `confirm: true` with payment method details to create and authorize the payment in one
+/// call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
 ///
 #[utoipa::path(
     post,
@@ -19,14 +22,14 @@
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
-                    "payment_id": "abcdefghijklmnopqrstuvwxyz",
+                    "payment_id": "pay_mbabizu24mvu3mela5njyhpit4",
                     "customer": {
                       "id": "cus_abcdefgh",
                       "name": "John Dough",
                       "phone": "9123456789",
                       "email": "john@example.com"
                     },
-                    "description": "Its my first payment request",
+                    "description": "It's my first payment request",
                     "statement_descriptor_name": "joseph",
                     "statement_descriptor_suffix": "JS",
                     "metadata": {
@@ -67,7 +70,7 @@
                       "card": {
                         "card_number": "4242424242424242",
                         "card_exp_month": "10",
-                        "card_exp_year": "25",
+                        "card_exp_year": "2030",
                         "card_holder_name": "joseph Doe",
                         "card_cvc": "123"
                       }
@@ -76,10 +79,10 @@
                     "mandate_data": {
                       "customer_acceptance": {
                         "acceptance_type": "online",
-                        "accepted_at": "1963-05-03T04:07:52.723Z",
+                        "accepted_at": "2026-12-01T10:00:00.000Z",
                         "online": {
                           "ip_address": "127.0.0.1",
-                          "user_agent": "amet irure esse"
+                          "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                         }
                       },
                       "mandate_type": {
@@ -91,10 +94,10 @@
                     },
                     "customer_acceptance": {
                       "acceptance_type": "online",
-                      "accepted_at": "1963-05-03T04:07:52.723Z",
+                      "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
                         "ip_address": "127.0.0.1",
-                        "user_agent": "amet irure esse"
+                        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     }
                   })
@@ -126,17 +129,17 @@
                       "card": {
                         "card_number": "4242424242424242",
                         "card_exp_month": "10",
-                        "card_exp_year": "25",
+                        "card_exp_year": "2030",
                         "card_holder_name": "joseph Doe",
                         "card_cvc": "123"
                       }
                     },
                     "customer_acceptance": {
                       "acceptance_type": "online",
-                      "accepted_at": "1963-05-03T04:07:52.723Z",
+                      "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
                         "ip_address": "127.0.0.1",
-                        "user_agent": "amet irure esse"
+                        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     },
                     "setup_future_usage": "off_session"
@@ -149,10 +152,13 @@
                     "amount": 6540,
                     "currency": "USD",
                     "confirm": true,
-                    "client_secret": "{{client_secret}}",
                     "payment_method": "card",
                     "payment_token": "{{payment_token}}",
-                    "card_cvc": "123"
+                    "payment_method_data": {
+                      "card_token": {
+                        "card_cvc": "123"
+                      }
+                    }
                   })
                 )
             ),
@@ -169,7 +175,7 @@
                         "line1": "1467",
                         "line2": "Harrison Street",
                         "line3": "Harrison Street",
-                        "city": "San Fransico",
+                        "city": "San Francisco",
                         "state": "California",
                         "zip": "94122",
                         "country": "US",
@@ -178,7 +184,7 @@
                       },
                       "phone": {
                         "number": "9123456789",
-                        "country_code": "+91"
+                        "country_code": "+1"
                       }
                     }
                 })
@@ -196,26 +202,23 @@
                   "customer_id": "StripeCustomer123",
                   "setup_future_usage": "off_session",
                   "customer_acceptance": {
-                      "acceptance_type": "offline",
-                      "accepted_at": "1963-05-03T04:07:52.723Z",
+                      "acceptance_type": "online",
+                      "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
                           "ip_address": "125.0.0.1",
-                          "user_agent": "amet irure esse"
+                          "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                   },
                   "authentication_type": "no_three_ds",
                   "return_url": "https://hyperswitch.io",
-                  "name": "John Doe",
-                  "phone": "999999999",
-                  "phone_country_code": "+65",
-                  "description": "Its my first payment request",
+                  "description": "It's my first payment request",
                   "payment_method": "card",
                   "payment_method_type": "debit",
                   "payment_method_data": {
                       "card": {
                           "card_number": "4242424242424242",
                           "card_exp_month": "09",
-                          "card_exp_year": "25",
+                          "card_exp_year": "2030",
                           "card_holder_name": "joseph Doe",
                           "card_cvc": "123"
                       }
@@ -225,7 +228,7 @@
                           "line1": "1467",
                           "line2": "Harrison Street",
                           "line3": "Harrison Street",
-                          "city": "San Fransico",
+                          "city": "San Francisco",
                           "state": "California",
                           "zip": "94122",
                           "country": "US",
@@ -234,7 +237,7 @@
                       },
                       "phone": {
                           "number": "9999999999",
-                          "country_code": "+91"
+                          "country_code": "+1"
                       }
                   },
                   "split_payments": {
@@ -305,7 +308,7 @@
                             "email": "john@example.com",
                             "phone": "9123456789"
                         },
-                        "description": "Its my first payment request",
+                        "description": "It's my first payment request",
                         "statement_descriptor_name": "joseph",
                         "statement_descriptor_suffix": "JS",
                         "metadata": {
@@ -364,15 +367,15 @@
                         "mandate_data": {
                             "customer_acceptance": {
                                 "acceptance_type": "online",
-                                "accepted_at": "1963-05-03T04:07:52.723Z",
-                                "online": { "ip_address": "127.0.0.1", "user_agent": "amet irure esse" }
+                                "accepted_at": "2026-12-01T10:00:00.000Z",
+                                "online": { "ip_address": "127.0.0.1", "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }
                             },
                             "mandate_type": { "single_use": { "amount": 6540, "currency": "USD" } }
                         },
                         "setup_future_usage": "on_session",
                         "payment_method": "card",
                         "payment_method_data": {
-                            "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "25", "card_holder_name": "joseph Doe" }
+                            "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "2030", "card_holder_name": "joseph Doe" }
                         },
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_mandatesetup_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
@@ -420,7 +423,7 @@
                         "setup_future_usage": "on_session",
                         "payment_method": "card",
                         "payment_method_data": {
-                            "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "25", "card_holder_name": "joseph Doe" }
+                            "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "2030", "card_holder_name": "joseph Doe" }
                         },
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_savecard_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
@@ -468,11 +471,11 @@
                         },
                         "billing": {
                             "address": {
-                                "line1": "1467", "line2": "Harrison Street", "city": "San Fransico",
+                                "line1": "1467", "line2": "Harrison Street", "city": "San Francisco",
                                 "state": "California", "zip": "94122", "country": "US",
                                 "first_name": "joseph", "last_name": "Doe"
                             },
-                            "phone": { "number": "9123456789", "country_code": "+91" }
+                            "phone": { "number": "9123456789", "country_code": "+1" }
                         },
                         "client_secret": "pay_manualbill_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
                         "created": "2023-10-26T10:30:00Z",
@@ -500,11 +503,11 @@
                       },
                       "billing": {
                           "address": {
-                              "line1": "1467", "line2": "Harrison Street", "city": "San Fransico",
+                              "line1": "1467", "line2": "Harrison Street", "city": "San Francisco",
                               "state": "California", "zip": "94122", "country": "US",
                               "first_name": "joseph", "last_name": "Doe"
                           },
-                          "phone": { "number": "9123456789", "country_code": "+91" }
+                          "phone": { "number": "9123456789", "country_code": "+1" }
                       },
                       "client_secret": "pay_manualbill_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
                       "created": "2023-10-26T10:30:00Z",
@@ -532,11 +535,11 @@
                     },
                     "billing": {
                         "address": {
-                            "line1": "1467", "line2": "Harrison Street", "city": "San Fransico",
+                            "line1": "1467", "line2": "Harrison Street", "city": "San Francisco",
                             "state": "California", "zip": "94122", "country": "US",
                             "first_name": "joseph", "last_name": "Doe"
                         },
-                        "phone": { "number": "9123456789", "country_code": "+91" }
+                        "phone": { "number": "9123456789", "country_code": "+1" }
                     },
                     "client_secret": "pay_manualbill_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
                     "created": "2023-10-26T10:30:00Z",
@@ -624,7 +627,15 @@
             ))
             )
         ),
-        (status = 400, description = "Missing Mandatory fields", body = GenericErrorResponseOpenApi),
+        (status = 400, description = "Missing Mandatory fields", body = GenericErrorResponseOpenApi,
+            example = json!({
+                "error": {
+                    "type": "invalid_request",
+                    "message": "Missing required param: amount",
+                    "code": "IR_04"
+                }
+            })
+        ),
     ),
     params(
         ("X-Integration-Type" = Option<String>, Header, description = "Selects the response shape. `server` returns the payment together with \
@@ -858,14 +869,14 @@ pub fn payments_update() {}
                 "card": {
                   "card_number": "4242424242424242",
                   "card_exp_month": "10",
-                  "card_exp_year": "25",
+                  "card_exp_year": "2030",
                   "card_holder_name": "joseph Doe",
                   "card_cvc": "123"
                 }
               },
               "customer_acceptance": {
                 "acceptance_type": "online",
-                "accepted_at": "1963-05-03T04:07:52.723Z",
+                "accepted_at": "2026-12-01T10:00:00.000Z",
                 "online": {
                   "ip_address": "127.0.0.1",
                   "user_agent": "amet irure esse"
@@ -1461,7 +1472,7 @@ pub fn payments_update_intent() {}
                       "card": {
                         "card_number": "4242424242424242",
                         "card_exp_month": "10",
-                        "card_exp_year": "25",
+                        "card_exp_year": "2030",
                         "card_holder_name": "joseph Doe",
                         "card_cvc": "123"
                       }
@@ -1534,7 +1545,7 @@ pub fn payment_status() {}
                       "card": {
                         "card_number": "4242424242424242",
                         "card_exp_month": "10",
-                        "card_exp_year": "25",
+                        "card_exp_year": "2030",
                         "card_holder_name": "joseph Doe",
                         "card_cvc": "123"
                       }

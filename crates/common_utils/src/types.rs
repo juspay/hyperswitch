@@ -406,7 +406,7 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
-/// This Unit struct represents MinorUnit in which core amount works
+/// An amount in the smallest unit of the currency, for example cents for USD (6540 means $65.40).
 #[derive(
     Default,
     Debug,

@@ -1276,7 +1276,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// Optional. A merchant-provided unique identifier for the payment, contains 30 characters long (e.g., "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
+    /// Your unique identifier for the payment, exactly 30 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
     #[schema(
         value_type = Option<String>,
         min_length = 30,
@@ -1334,31 +1334,28 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CustomerDetails>")]
     pub customer: Option<CustomerDetails>,
 
-    /// The identifier for the customer
+    /// The ID of the customer this payment belongs to. Use `customer.id` instead.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub customer_id: Option<id_type::CustomerId>,
 
-    /// The customer's email address.
-    /// This field will be deprecated soon, use the customer object instead
+    /// The customer's email address. Use `customer.email` instead.
     #[schema(max_length = 255, value_type = Option<String>, example = "johntest@test.com", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub email: Option<Email>,
 
-    /// The customer's name.
-    /// This field will be deprecated soon, use the customer object instead.
+    /// The customer's name. Use `customer.name` instead.
     #[schema(value_type = Option<String>, max_length = 255, example = "John Test", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub name: Option<Secret<String>>,
 
-    /// The customer's phone number
-    /// This field will be deprecated soon, use the customer object instead
+    /// The customer's phone number. Use `customer.phone` instead.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub phone: Option<Secret<String>>,
 
-    /// The country code for the customer phone number
-    /// This field will be deprecated soon, use the customer object instead
+    /// The country calling code of the customer's phone number. Use `customer.phone_country_code`
+    /// instead.
     #[schema(max_length = 255, example = "+1", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub phone_country_code: Option<String>,
@@ -1396,7 +1393,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub payment_token: Option<String>,
 
-    /// This is used along with the payment_token field while collecting during saved card payments. This field will be deprecated soon, use the payment_method_data.card_token object instead
+    /// The card's CVC, sent with `payment_token` when paying with a saved card. Use
+    /// `payment_method_data.card_token.card_cvc` instead.
     #[schema(value_type = Option<String>, deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub card_cvc: Option<Secret<String>>,
@@ -1405,12 +1403,17 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<Address>")]
     pub shipping: Option<Address>,
 
-    /// For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. To be deprecated soon, use billing_descriptor instead.
+    /// For non-card charges, you can use this value as the complete description that appears on
+    /// your customers’ statements. Must contain at least one letter, maximum 22 characters. Use
+    /// `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Hyperswitch Router", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_name: Option<String>,
 
-    /// Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 22 characters for the concatenated descriptor. To be deprecated soon, use billing_descriptor instead.
+    /// Provides information about a card payment that customers see on their statements.
+    /// Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on
+    /// the account to form the complete statement descriptor. Maximum 22 characters for the
+    /// concatenated descriptor. Use `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Payment for shoes purchase", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_suffix: Option<String>,
@@ -1441,7 +1444,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CustomerAcceptance>")]
     pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
 
-    /// A unique identifier to link the payment to a mandate. To do Recurring payments after a mandate has been created, pass the mandate_id instead of payment_method_data
+    /// The ID of an existing mandate to charge for this payment. Use `recurring_details` with
+    /// `type: mandate_id` instead.
     #[schema(max_length = 64, example = "mandate_iwer89rnjef349dni3", deprecated)]
     #[remove_in(PaymentsUpdateRequest)]
     #[smithy(value_type = "Option<String>")]
@@ -1472,15 +1476,13 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<PaymentMethodType>")]
     pub payment_method_type: Option<api_enums::PaymentMethodType>,
 
-    /// Business country of the merchant for this payment.
-    /// To be deprecated soon. Pass the profile_id instead
+    /// Business country of the merchant for this payment. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsConfirmRequest)]
     #[smithy(value_type = "Option<CountryAlpha2>")]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// Business label of the merchant for this payment.
-    /// To be deprecated soon. Pass the profile_id instead
+    /// Business label of the merchant for this payment. Use `profile_id` instead.
     #[schema(example = "food", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsConfirmRequest)]
     #[smithy(value_type = "Option<String>")]
@@ -1495,7 +1497,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<Vec<PaymentMethodType>>")]
     pub allowed_payment_method_types: Option<Vec<api_enums::PaymentMethodType>>,
 
-    /// Business sub label for the payment. To be deprecated soon. Pass the profile_id instead
+    /// Business sub-label for the payment. Use `profile_id` instead.
     #[schema(deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsConfirmRequest, PaymentsCreateRequest)]
     pub business_sub_label: Option<String>,
@@ -1556,8 +1558,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<bool>")]
     pub request_incremental_authorization: Option<bool>,
 
-    ///Will be used to expire client secret after certain amount of time to be supplied in seconds
-    ///(900) for 15 mins
+    /// How long the client secret stays valid, in seconds. For example, 900 means 15 minutes.
     #[schema(example = 900)]
     #[smithy(value_type = "Option<u32>")]
     pub session_expiry: Option<u32>,
@@ -1584,9 +1585,9 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<SplitPaymentsRequest>")]
     pub split_payments: Option<common_types::payments::SplitPaymentsRequest>,
 
-    /// Optional boolean value to extent authorization period of this payment
+    /// Request a longer authorization period for this payment, where the connector supports it.
     ///
-    /// capture method must be manual or manual_multiple
+    /// Requires `capture_method` to be `manual` or `manual_multiple`.
     #[schema(value_type = Option<bool>, default = false)]
     #[smithy(value_type = "Option<bool>")]
     pub request_extended_authorization: Option<RequestExtendedAuthorizationBool>,
@@ -1600,7 +1601,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub merchant_order_reference_id: Option<String>,
 
-    /// Whether to calculate tax for this payment intent
+    /// Set to `true` to skip tax calculation by the external tax connector for this payment. Defaults to `false`.
     #[smithy(value_type = "Option<bool>")]
     pub skip_external_tax_calculation: Option<bool>,
 
@@ -1614,7 +1615,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CtpServiceDetails>")]
     pub ctp_service_details: Option<CtpServiceDetails>,
 
-    /// Indicates if 3ds challenge is forced
+    /// Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's
+    /// `force_3ds_challenge` setting is used.
     #[smithy(value_type = "Option<bool>")]
     pub force_3ds_challenge: Option<bool>,
 
@@ -1651,7 +1653,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<i64>")]
     pub discount_amount: Option<MinorUnit>,
 
-    /// Tax amount applied to shipping charges.
+    /// Tax amount applied to shipping charges, in the smallest currency unit.
+    #[schema(value_type = Option<i64>, example = 120)]
     #[smithy(value_type = "Option<i64>")]
     pub shipping_amount_tax: Option<MinorUnit>,
 
@@ -1665,7 +1668,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<f64>")]
     pub value_added_tax_percent: Option<VatPercentage>,
 
-    /// Duty or customs fee amount for international transactions.
+    /// Duty or customs fee amount for international transactions, in the smallest currency unit.
+    #[schema(value_type = Option<i64>, example = 500)]
     #[smithy(value_type = "Option<i64>")]
     pub duty_amount: Option<MinorUnit>,
 
@@ -1680,7 +1684,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub vat_invoice_reference_number: Option<String>,
 
-    /// Date the payer placed the order.
+    /// When the customer placed the order, as an ISO 8601 date-time with a time zone, for example
+    /// `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     pub order_date: Option<PrimitiveDateTime>,
 
@@ -1767,6 +1772,8 @@ pub struct PaymentsRequest {
     pub settlement_conclusion_applied: Option<bool>,
 }
 
+/// Details of a Click to Pay session, for payments authenticated through a Click to Pay
+/// provider such as Visa or Mastercard.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CtpServiceDetails {
@@ -2640,7 +2647,8 @@ pub struct VerifyRequest {
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
 }
 
-/// Passing this object during payments creates a mandate. The mandate_type sub object is passed by the server.
+/// Sets up a mandate together with this payment: the customer's consent, and whether the mandate
+/// can be used once or many times.
 // The fields on this struct are optional, as we want to allow the merchant to provide partial
 // information about creating mandates
 #[derive(
@@ -2715,6 +2723,8 @@ pub struct MandateAmountData {
     pub metadata: Option<pii::SecretSerdeValue>,
 }
 
+/// Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the
+/// amount and validity period it allows.
 #[derive(
     Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema, SmithyModel,
 )]
@@ -2722,9 +2732,11 @@ pub struct MandateAmountData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum MandateType {
     /// If the mandate should only be valid for 1 off-session use
+    #[schema(title = "Single use")]
     #[smithy(value_type = "MandateAmountData")]
     SingleUse(MandateAmountData),
     /// If the mandate should be valid for multiple debits
+    #[schema(title = "Multi use")]
     #[smithy(value_type = "Option<MandateAmountData>")]
     MultiUse(Option<MandateAmountData>),
 }
@@ -2763,12 +2775,12 @@ pub struct Card {
     pub card_number: CardNumber,
 
     /// The card's expiry month
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "12")]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The card's expiry year, as two or four digits (for example `30` or `2030`)
+    #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
 
@@ -2792,6 +2804,7 @@ pub struct Card {
     #[smithy(value_type = "Option<CardNetwork>")]
     pub card_network: Option<api_enums::CardNetwork>,
 
+    /// The card type, for example `CREDIT` or `DEBIT`.
     #[schema(example = "CREDIT")]
     #[smithy(value_type = "Option<String>")]
     pub card_type: Option<String>,
@@ -2812,14 +2825,18 @@ pub struct Card {
     #[smithy(value_type = "Option<FundingSource>")]
     pub funding_source: Option<api_enums::FundingSource>,
 
+    /// The name of the country where the card was issued, for example `INDIA`.
     #[schema(example = "INDIA")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country: Option<String>,
 
+    /// The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for
+    /// example `IN`.
     #[schema(example = "IN")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country_code: Option<String>,
 
+    /// A code identifying the bank that issued the card, for example `JP_AMEX`.
     #[schema(example = "JP_AMEX")]
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
@@ -2848,12 +2865,12 @@ pub struct CardWithNoCVC {
     pub card_number: CardNumber,
 
     /// The card's expiry month
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "12")]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The card's expiry year, as two or four digits (for example `30` or `2030`)
+    #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
 
@@ -2960,11 +2977,11 @@ pub struct ExtendedCardInfo {
     pub card_number: CardNumber,
 
     /// The card's expiry month
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "12")]
     pub card_exp_month: Secret<String>,
 
     /// The card's expiry year
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "30")]
     pub card_exp_year: Secret<String>,
 
     /// The card holder's name
@@ -3153,12 +3170,16 @@ pub struct VaultCardToken {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum CardRedirectData {
     #[smithy(nested_value_type)]
+    #[schema(title = "KNET")]
     Knet {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Benefit")]
     Benefit {},
     #[smithy(nested_value_type)]
+    #[schema(title = "MoMo ATM")]
     MomoAtm {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Card redirect")]
     CardRedirect {},
 }
 
@@ -3170,6 +3191,7 @@ pub enum CardRedirectData {
 pub enum PayLaterData {
     /// For KlarnaRedirect as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Klarna redirect")]
     KlarnaRedirect {
         /// The billing email
         #[schema(value_type = Option<String>)]
@@ -3182,6 +3204,7 @@ pub enum PayLaterData {
     },
     /// For Klarna Sdk as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Klarna SDK")]
     KlarnaSdk {
         /// The token for the sdk workflow
         #[smithy(value_type = "String")]
@@ -3189,9 +3212,11 @@ pub enum PayLaterData {
     },
     /// For Affirm redirect as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Affirm redirect")]
     AffirmRedirect {},
     /// For AfterpayClearpay redirect as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Afterpay Clearpay redirect")]
     AfterpayClearpayRedirect {
         /// The billing email
         #[schema(value_type = Option<String>)]
@@ -3204,20 +3229,27 @@ pub enum PayLaterData {
     },
     /// For PayBright Redirect as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "PayBright redirect")]
     PayBrightRedirect {},
     /// For Flexiti Redirect as PayLater long term finance Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Flexiti redirect")]
     FlexitiRedirect {},
     /// For WalleyRedirect as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Walley redirect")]
     WalleyRedirect {},
     /// For Alma Redirection as PayLater Option
     #[smithy(nested_value_type)]
+    #[schema(title = "Alma redirect")]
     AlmaRedirect {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Atome redirect")]
     AtomeRedirect {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Bread Pay redirect")]
     BreadpayRedirect {},
+    #[schema(title = "PayJustNow redirect")]
     PayjustnowRedirect {},
 }
 
@@ -3275,6 +3307,7 @@ impl GetAddressFromPaymentMethodData for PayLaterData {
 pub enum BankDebitData {
     /// Payment Method data for Ach bank debit
     #[smithy(nested_value_type)]
+    #[schema(title = "ACH bank debit")]
     AchBankDebit {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3305,6 +3338,7 @@ pub enum BankDebitData {
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "SEPA bank debit")]
     SepaBankDebit {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3319,6 +3353,7 @@ pub enum BankDebitData {
         bank_account_holder_name: Option<Secret<String>>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "SEPA guaranteed bank debit")]
     SepaGuarenteedBankDebit {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3333,6 +3368,7 @@ pub enum BankDebitData {
         bank_account_holder_name: Option<Secret<String>>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "BECS bank debit")]
     BecsBankDebit {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3351,6 +3387,7 @@ pub enum BankDebitData {
         bank_account_holder_name: Option<Secret<String>>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "BACS bank debit")]
     BacsBankDebit {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3369,6 +3406,7 @@ pub enum BankDebitData {
         bank_account_holder_name: Option<Secret<String>>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "EFT debit order")]
     EftDebitOrder {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3694,7 +3732,7 @@ pub struct ProxyPaymentMethodDataRequest {
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyPaymentMethodData {
-    #[schema(title = "ProxyCardData")]
+    #[schema(title = "Proxy card")]
     ProxyCard(Box<ProxyCardData>),
     VaultToken(VaultToken),
 }
@@ -3706,11 +3744,11 @@ pub struct ProxyCardData {
     pub card_number: Secret<String>,
 
     /// The card's expiry month
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "12")]
     pub card_exp_month: Secret<String>,
 
     /// The card's expiry year
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "30")]
     pub card_exp_year: Secret<String>,
 
     /// The card holder's name
@@ -3785,7 +3823,7 @@ pub struct NetworkTokenData {
     pub token_exp_month: Secret<String>,
 
     /// The token's expiry year
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "30")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
 
@@ -3904,34 +3942,34 @@ pub enum PaymentMethodData {
     #[schema(title = "Card")]
     #[smithy(value_type = "Card")]
     Card(Card),
-    #[schema(title = "CardWithNoCVC")]
+    #[schema(title = "Card without CVC")]
     #[serde(rename = "card_with_no_cvc")]
     #[smithy(value_type = "CardWithNoCVC")]
     CardWithNoCVC(CardWithNoCVC),
-    #[schema(title = "CardRedirect")]
+    #[schema(title = "Card redirect")]
     #[smithy(value_type = "CardRedirectData")]
     CardRedirect(CardRedirectData),
     #[schema(title = "Wallet")]
     Wallet(WalletData),
-    #[schema(title = "PayLater")]
+    #[schema(title = "Pay later")]
     #[smithy(value_type = "PayLaterData")]
     PayLater(PayLaterData),
-    #[schema(title = "BankRedirect")]
+    #[schema(title = "Bank redirect")]
     #[smithy(value_type = "BankRedirectData")]
     BankRedirect(BankRedirectData),
-    #[schema(title = "BankDebit")]
+    #[schema(title = "Bank debit")]
     #[smithy(value_type = "BankDebitData")]
     BankDebit(BankDebitData),
-    #[schema(title = "BankTransfer")]
+    #[schema(title = "Bank transfer")]
     #[smithy(value_type = "BankTransferData")]
     BankTransfer(Box<BankTransferData>),
-    #[schema(title = "RealTimePayment")]
+    #[schema(title = "Real-time payment")]
     #[smithy(value_type = "RealTimePaymentData")]
     RealTimePayment(Box<RealTimePaymentData>),
     #[schema(title = "Crypto")]
     #[smithy(value_type = "CryptoData")]
     Crypto(CryptoData),
-    #[schema(title = "MandatePayment")]
+    #[schema(title = "Mandate payment")]
     #[smithy(value_type = "smithy.api#Unit")]
     MandatePayment,
     #[schema(title = "Reward")]
@@ -3943,46 +3981,49 @@ pub enum PaymentMethodData {
     #[schema(title = "Voucher")]
     #[smithy(value_type = "VoucherData")]
     Voucher(VoucherData),
-    #[schema(title = "GiftCard")]
+    #[schema(title = "Gift card")]
     #[smithy(value_type = "GiftCardData")]
     GiftCard(Box<GiftCardData>),
-    #[schema(title = "CardToken")]
+    #[schema(title = "Card token")]
     #[smithy(value_type = "CardToken")]
     CardToken(CardToken),
-    #[schema(title = "OpenBanking")]
+    #[schema(title = "Open banking")]
     #[smithy(value_type = "OpenBankingData")]
     OpenBanking(OpenBankingData),
-    #[schema(title = "MobilePayment")]
+    #[schema(title = "Mobile payment")]
     #[smithy(value_type = "MobilePaymentData")]
     MobilePayment(MobilePaymentData),
-    #[schema(title = "NetworkToken")]
+    #[schema(title = "Network token")]
     NetworkToken(NetworkTokenData),
     /// Network transaction ID and Card Details for MIT payments when payment_method_data
     /// is not stored in the application
     #[smithy(value_type = "NetworkTransactionIdAndCardDetails")]
+    #[schema(title = "Network transaction ID and card")]
     NetworkTransactionIdAndCardDetails(Box<NetworkTransactionIdAndCardDetails>),
     /// Network transaction ID and Network Token Details for MIT payments when payment_method_data
     /// is not stored in the application
     #[smithy(value_type = "NetworkTransactionIdAndNetworkTokenDetails")]
+    #[schema(title = "Network transaction ID and network token")]
     NetworkTransactionIdAndNetworkTokenDetails(Box<NetworkTransactionIdAndNetworkTokenDetails>),
     /// Network transaction ID and Wallet Token details for MIT payments when payment_method_data
     /// is not stored in the application
     /// Applicable for wallet tokens such as Apple Pay and Google Pay.
     #[smithy(value_type = "NetworkTransactionIdAndDecryptedWalletTokenDetails")]
     #[schema(value_type = NetworkTransactionIdAndDecryptedWalletTokenDetails)]
+    #[schema(title = "Network transaction ID and decrypted wallet token")]
     NetworkTransactionIdAndDecryptedWalletTokenDetails(
         Box<common_payments_types::NetworkTransactionIdAndDecryptedWalletTokenDetails>,
     ),
     /// Vault card data used for external vault proxy payments.
     /// When this variant is used, the payment will be routed through the external vault proxy flow.
-    #[schema(title = "VaultDataCard")]
+    #[schema(title = "Vault card")]
     #[serde(rename = "vault_data_card", alias = "vault_card")]
     ProxyCard(Box<ProxyCardData>),
     /// Vault card token data used for external vault proxy payments with an already-saved card.
     /// The top-level `payment_token` resolves to a stored payment method whose external vault
     /// tokens are retrieved from the modular PM service; this variant carries the CVC / card
     /// holder name to combine with those tokens. Routed through the external vault proxy flow.
-    #[schema(title = "VaultCardTokenData")]
+    #[schema(title = "Vault card token")]
     #[serde(rename = "vault_card_token_data", alias = "vault_card_token")]
     VaultCardTokenData(VaultCardToken),
 }
@@ -4295,10 +4336,13 @@ impl GetPaymentMethodType for GiftCardData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum GiftCardData {
     #[smithy(value_type = "GiftCardDetails")]
+    #[schema(title = "Givex")]
     Givex(GiftCardDetails),
     #[smithy(nested_value_type)]
+    #[schema(title = "Paysafecard")]
     PaySafeCard {},
     #[smithy(value_type = "BHNGiftCardDetails")]
+    #[schema(title = "BHN card network")]
     BhnCardNetwork(BHNGiftCardDetails),
 }
 
@@ -4329,7 +4373,9 @@ pub struct PMBalanceCheckFailureResponse {
 #[derive(Debug, serde::Serialize, Clone, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PMBalanceCheckEligibilityResponse {
+    #[schema(title = "Success")]
     Success(PMBalanceCheckSuccessResponse),
+    #[schema(title = "Failure")]
     Failure(PMBalanceCheckFailureResponse),
 }
 
@@ -4452,7 +4498,7 @@ pub struct AdditionalCardInfo {
     #[schema(value_type = Option<String>, example = "01")]
     pub card_exp_month: Option<Secret<String>>,
 
-    #[schema(value_type = Option<String>, example = "2026")]
+    #[schema(value_type = Option<String>, example = "2030")]
     pub card_exp_year: Option<Secret<String>>,
 
     #[schema(value_type = Option<String>, example = "John Doe")]
@@ -4636,18 +4682,19 @@ pub struct InteracPaymentMethod {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankRedirectData {
     #[smithy(nested_value_type)]
+    #[schema(title = "Bancontact card")]
     BancontactCard {
         /// The card number
         #[schema(value_type = String, example = "4242424242424242")]
         #[smithy(value_type = "Option<String>")]
         card_number: Option<CardNumber>,
         /// The card's expiry month
-        #[schema(value_type = String, example = "24")]
+        #[schema(value_type = String, example = "12")]
         #[smithy(value_type = "Option<String>")]
         card_exp_month: Option<Secret<String>>,
 
         /// The card's expiry year
-        #[schema(value_type = String, example = "24")]
+        #[schema(value_type = String, example = "30")]
         #[smithy(value_type = "Option<String>")]
         card_exp_year: Option<Secret<String>>,
 
@@ -4661,14 +4708,17 @@ pub enum BankRedirectData {
         billing_details: Option<BankRedirectBilling>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Bizum")]
     Bizum {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Blik")]
     Blik {
         // Blik Code
         #[smithy(value_type = "Option<String>")]
         blik_code: Option<String>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "EPS")]
     Eps {
         /// The billing details for bank redirection
         #[smithy(value_type = "Option<BankRedirectBilling>")]
@@ -4685,6 +4735,7 @@ pub enum BankRedirectData {
         country: Option<api_enums::CountryAlpha2>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Giropay")]
     Giropay {
         /// The billing details for bank redirection
         #[smithy(value_type = "Option<BankRedirectBilling>")]
@@ -4706,6 +4757,7 @@ pub enum BankRedirectData {
         country: Option<api_enums::CountryAlpha2>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "iDEAL")]
     Ideal {
         /// The billing details for bank redirection
         #[smithy(value_type = "Option<BankRedirectBilling>")]
@@ -4722,6 +4774,7 @@ pub enum BankRedirectData {
         country: Option<api_enums::CountryAlpha2>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Interac")]
     Interac {
         /// The country for bank payment
         #[schema(value_type = Option<CountryAlpha2>, example = "US")]
@@ -4733,6 +4786,7 @@ pub enum BankRedirectData {
         email: Option<Email>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Online banking Czech Republic")]
     OnlineBankingCzechRepublic {
         // Issuer banks
         #[schema(value_type = BankNames)]
@@ -4740,6 +4794,7 @@ pub enum BankRedirectData {
         issuer: common_enums::BankNames,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Online banking Finland")]
     OnlineBankingFinland {
         // Shopper Email
         #[schema(value_type = Option<String>)]
@@ -4747,6 +4802,7 @@ pub enum BankRedirectData {
         email: Option<Email>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Online banking Poland")]
     OnlineBankingPoland {
         // Issuer banks
         #[schema(value_type = BankNames)]
@@ -4754,6 +4810,7 @@ pub enum BankRedirectData {
         issuer: common_enums::BankNames,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Online banking Slovakia")]
     OnlineBankingSlovakia {
         // Issuer value corresponds to the bank
         #[schema(value_type = BankNames)]
@@ -4761,6 +4818,7 @@ pub enum BankRedirectData {
         issuer: common_enums::BankNames,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Open banking UK")]
     OpenBankingUk {
         // Issuer banks
         #[schema(value_type = BankNames)]
@@ -4772,6 +4830,7 @@ pub enum BankRedirectData {
         country: Option<api_enums::CountryAlpha2>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Przelewy24")]
     Przelewy24 {
         //Issuer banks
         #[schema(value_type = Option<BankNames>)]
@@ -4783,6 +4842,7 @@ pub enum BankRedirectData {
         billing_details: Option<BankRedirectBilling>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Sofort")]
     Sofort {
         /// The billing details for bank redirection
         #[smithy(value_type = "Option<BankRedirectBilling>")]
@@ -4799,6 +4859,7 @@ pub enum BankRedirectData {
         preferred_language: Option<String>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Trustly")]
     Trustly {
         /// The country for bank payment
         #[schema(value_type = Option<CountryAlpha2>, example = "US")]
@@ -4806,6 +4867,7 @@ pub enum BankRedirectData {
         country: Option<api_enums::CountryAlpha2>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Online banking FPX")]
     OnlineBankingFpx {
         // Issuer banks
         #[schema(value_type = BankNames)]
@@ -4813,20 +4875,24 @@ pub enum BankRedirectData {
         issuer: common_enums::BankNames,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Online banking Thailand")]
     OnlineBankingThailand {
         #[schema(value_type = BankNames)]
         #[smithy(value_type = "BankNames")]
         issuer: common_enums::BankNames,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Local bank redirect")]
     LocalBankRedirect {},
     #[smithy(nested_value_type)]
+    #[schema(title = "EFT")]
     Eft {
         /// The preferred eft provider
         #[schema(example = "ozow")]
         #[smithy(value_type = "String")]
         provider: String,
     },
+    #[schema(title = "Open banking")]
     OpenBanking {},
 }
 
@@ -5085,9 +5151,12 @@ pub struct CryptoData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum UpiData {
     #[smithy(value_type = "UpiCollectData")]
+    #[schema(title = "UPI collect")]
     UpiCollect(UpiCollectData),
     #[smithy(value_type = "UpiIntentData")]
+    #[schema(title = "UPI intent")]
     UpiIntent(UpiIntentData),
+    #[schema(title = "UPI QR")]
     UpiQr(UpiQrData),
 }
 
@@ -5203,12 +5272,14 @@ impl GetAddressFromPaymentMethodData for BankRedirectBilling {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankTransferData {
     #[smithy(nested_value_type)]
+    #[schema(title = "ACH bank transfer")]
     AchBankTransfer {
         /// The billing details for ACH Bank Transfer
         #[smithy(value_type = "Option<AchBillingDetails>")]
         billing_details: Option<AchBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "SEPA bank transfer")]
     SepaBankTransfer {
         /// The billing details for SEPA
         #[smithy(value_type = "Option<SepaAndBacsBillingDetails>")]
@@ -5220,60 +5291,70 @@ pub enum BankTransferData {
         country: Option<api_enums::CountryAlpha2>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "BACS bank transfer")]
     BacsBankTransfer {
         /// The billing details for SEPA
         #[smithy(value_type = "Option<SepaAndBacsBillingDetails>")]
         billing_details: Option<SepaAndBacsBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Multibanco bank transfer")]
     MultibancoBankTransfer {
         /// The billing details for Multibanco
         #[smithy(value_type = "Option<MultibancoBillingDetails>")]
         billing_details: Option<MultibancoBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Permata bank transfer")]
     PermataBankTransfer {
         /// The billing details for Permata Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "BCA bank transfer")]
     BcaBankTransfer {
         /// The billing details for BCA Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "BNI VA bank transfer")]
     BniVaBankTransfer {
         /// The billing details for BniVa Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "BRI VA bank transfer")]
     BriVaBankTransfer {
         /// The billing details for BniVa Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "CIMB VA bank transfer")]
     CimbVaBankTransfer {
         /// The billing details for BniVa Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Danamon VA bank transfer")]
     DanamonVaBankTransfer {
         /// The billing details for BniVa Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Mandiri VA bank transfer")]
     MandiriVaBankTransfer {
         /// The billing details for BniVa Bank Transfer
         #[smithy(value_type = "Option<DokuBillingDetails>")]
         billing_details: Option<DokuBillingDetails>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix")]
     Pix {
         /// Unique key for pix transfer
         #[schema(value_type = Option<String>, example = "a1f4102e-a446-4a57-bcce-6fa48899c1d1")]
@@ -5291,7 +5372,7 @@ pub enum BankTransferData {
         #[schema(value_type = Option<String>, example = "8b******-****-****-****-*******08bc5")]
         #[smithy(value_type = "Option<String>")]
         source_bank_account_id: Option<MaskedBankAccount>,
-        /// Partially masked destination bank account number _Deprecated: Will be removed in next stable release._
+        /// Partially masked destination bank account number.
         #[schema(value_type = Option<String>, example = "********-****-460b-****-f23b4e71c97b", deprecated)]
         #[smithy(value_type = "Option<String>")]
         destination_bank_account_id: Option<MaskedBankAccount>,
@@ -5302,12 +5383,16 @@ pub enum BankTransferData {
         expiry_date: Option<PrimitiveDateTime>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix EMV")]
     PixEmv {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix QR")]
     PixQr {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix Automático QR")]
     PixAutomaticoQr {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix Automático push")]
     PixAutomaticoPush {
         /// Account number for Pix Automatico Push payment method
         #[schema(value_type = Option<String>, example = "550689")]
@@ -5323,19 +5408,25 @@ pub enum BankTransferData {
         bank_identifier: Option<Secret<String>>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "PSE")]
     Pse {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Local bank transfer")]
     LocalBankTransfer {
         #[smithy(value_type = "Option<String>")]
         bank_code: Option<String>,
     },
     #[smithy(nested_value_type)]
+    #[schema(title = "Instant bank transfer")]
     InstantBankTransfer {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Instant bank transfer Finland")]
     InstantBankTransferFinland {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Instant bank transfer Poland")]
     InstantBankTransferPoland {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Indonesian bank transfer")]
     IndonesianBankTransfer {
         #[schema(value_type = Option<BankNames>, example = "bri")]
         #[smithy(value_type = "Option<BankNames>")]
@@ -5374,14 +5465,19 @@ impl DocumentDetails {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum RealTimePaymentData {
     #[smithy(nested_value_type)]
+    #[schema(title = "FPS")]
     Fps {},
     #[smithy(nested_value_type)]
+    #[schema(title = "DuitNow")]
     DuitNow {},
     #[smithy(nested_value_type)]
+    #[schema(title = "PromptPay")]
     PromptPay {},
     #[smithy(nested_value_type)]
+    #[schema(title = "VietQR")]
     VietQr {},
     #[smithy(nested_value_type)]
+    #[schema(title = "QRIS")]
     Qris {},
 }
 
@@ -5506,75 +5602,75 @@ impl GetAddressFromPaymentMethodData for BankDebitBilling {
 #[allow(clippy::large_enum_variant)]
 pub enum WalletData {
     /// The wallet data for Ali Pay HK redirect
-    #[schema(title = "AliPayHkRedirect")]
+    #[schema(title = "AliPayHK redirect")]
     #[smithy(value_type = "AliPayHkRedirection")]
     AliPayHkRedirect(AliPayHkRedirection),
     /// The wallet data for Ali Pay QrCode
-    #[schema(title = "AliPayQr")]
+    #[schema(title = "Alipay QR")]
     #[smithy(value_type = "AliPayQr")]
     AliPayQr(Box<AliPayQr>),
     /// The wallet data for Ali Pay redirect
-    #[schema(title = "AliPayRedirect")]
+    #[schema(title = "Alipay redirect")]
     #[smithy(value_type = "AliPayRedirection")]
     AliPayRedirect(AliPayRedirection),
     /// The wallet data for Amazon Pay
-    #[schema(title = "AmazonPay")]
+    #[schema(title = "Amazon Pay")]
     #[smithy(value_type = "AmazonPayWalletData")]
     AmazonPay(AmazonPayWalletData),
     /// The wallet data for Amazon Pay redirect
-    #[schema(title = "AmazonPayRedirect")]
+    #[schema(title = "Amazon Pay redirect")]
     #[smithy(value_type = "AmazonPayRedirectData")]
     AmazonPayRedirect(AmazonPayRedirectData),
     /// The wallet data for Apple pay
-    #[schema(title = "ApplePay")]
+    #[schema(title = "Apple Pay")]
     #[smithy(value_type = "ApplePayWalletData")]
     ApplePay(ApplePayWalletData),
     /// Wallet data for apple pay redirect flow
-    #[schema(title = "ApplePayRedirect")]
+    #[schema(title = "Apple Pay redirect")]
     #[smithy(value_type = "ApplePayRedirectData")]
     ApplePayRedirect(Box<ApplePayRedirectData>),
     /// Wallet data for apple pay third party sdk flow
-    #[schema(title = "ApplePayThirdPartySdk")]
+    #[schema(title = "Apple Pay third-party SDK")]
     #[smithy(value_type = "ApplePayThirdPartySdkData")]
     ApplePayThirdPartySdk(Box<ApplePayThirdPartySdkData>),
     /// The wallet data for Bluecode QR Code Redirect
-    #[schema(title = "BluecodeRedirect")]
+    #[schema(title = "Bluecode redirect")]
     #[smithy(nested_value_type)]
     BluecodeRedirect {},
     /// The wallet data for Cashapp Qr
-    #[schema(title = "CashappQr")]
+    #[schema(title = "Cash App QR")]
     #[smithy(value_type = "CashappQr")]
     CashappQr(Box<CashappQr>),
     /// Wallet data for DANA redirect flow
-    #[schema(title = "DanaRedirect")]
+    #[schema(title = "DANA redirect")]
     #[smithy(nested_value_type)]
     DanaRedirect {},
     /// The wallet data for Gcash redirect
-    #[schema(title = "GcashRedirect")]
+    #[schema(title = "GCash redirect")]
     #[smithy(value_type = "GcashRedirection")]
     GcashRedirect(GcashRedirection),
     /// The wallet data for GoPay redirect
-    #[schema(title = "GoPayRedirect")]
+    #[schema(title = "GoPay redirect")]
     #[smithy(value_type = "GoPayRedirection")]
     GoPayRedirect(GoPayRedirection),
     /// The wallet data for Google pay
-    #[schema(title = "GooglePay")]
+    #[schema(title = "Google Pay")]
     #[smithy(value_type = "GooglePayWalletData")]
     GooglePay(GooglePayWalletData),
     /// Wallet data for google pay redirect flow
-    #[schema(title = "GooglePayRedirect")]
+    #[schema(title = "Google Pay redirect")]
     #[smithy(value_type = "GooglePayRedirectData")]
     GooglePayRedirect(Box<GooglePayRedirectData>),
     /// Wallet data for Google pay third party sdk flow
-    #[schema(title = "GooglePayThirdPartySdk")]
+    #[schema(title = "Google Pay third-party SDK")]
     #[smithy(value_type = "GooglePayThirdPartySdkData")]
     GooglePayThirdPartySdk(Box<GooglePayThirdPartySdkData>),
     /// The wallet data for KakaoPay redirect
-    #[schema(title = "KakaoPayRedirect")]
+    #[schema(title = "KakaoPay redirect")]
     #[smithy(value_type = "KakaoPayRedirection")]
     KakaoPayRedirect(KakaoPayRedirection),
     /// Wallet data for MbWay redirect flow
-    #[schema(title = "MbWayRedirect")]
+    #[schema(title = "MB WAY redirect")]
     #[smithy(value_type = "MbWayRedirection")]
     MbWayRedirect(Box<MbWayRedirection>),
     // The wallet data for Mifinity Ewallet
@@ -5582,19 +5678,19 @@ pub enum WalletData {
     #[smithy(value_type = "MifinityData")]
     Mifinity(MifinityData),
     /// The wallet data for MobilePay redirect
-    #[schema(title = "MobilePayRedirect")]
+    #[schema(title = "MobilePay redirect")]
     #[smithy(value_type = "MobilePayRedirection")]
     MobilePayRedirect(Box<MobilePayRedirection>),
     /// The wallet data for Momo redirect
-    #[schema(title = "MomoRedirect")]
+    #[schema(title = "MoMo redirect")]
     #[smithy(value_type = "MomoRedirection")]
     MomoRedirect(MomoRedirection),
     /// This is for paypal redirection
-    #[schema(title = "PaypalRedirect")]
+    #[schema(title = "PayPal redirect")]
     #[smithy(value_type = "PaypalRedirection")]
     PaypalRedirect(PaypalRedirection),
     /// The wallet data for Paypal
-    #[schema(title = "PaypalSdk")]
+    #[schema(title = "PayPal SDK")]
     #[smithy(value_type = "PayPalWalletData")]
     PaypalSdk(PayPalWalletData),
     /// The wallet data for Paysera
@@ -5606,11 +5702,11 @@ pub enum WalletData {
     #[smithy(value_type = "PazeWalletData")]
     Paze(PazeWalletData),
     // The wallet data for RevolutPay
-    #[schema(title = "RevolutPay")]
+    #[schema(title = "Revolut Pay")]
     #[smithy(value_type = "RevolutPayData")]
     RevolutPay(RevolutPayData),
     /// The wallet data for Samsung Pay
-    #[schema(title = "SamsungPay")]
+    #[schema(title = "Samsung Pay")]
     #[smithy(value_type = "SamsungPayWalletData")]
     SamsungPay(Box<SamsungPayWalletData>),
     /// The wallet data for Skrill
@@ -5622,30 +5718,30 @@ pub enum WalletData {
     #[smithy(value_type = "NetellerData")]
     Neteller(NetellerData),
     // The wallet data for Swish
-    #[schema(title = "SwishQr")]
+    #[schema(title = "Swish QR")]
     #[smithy(value_type = "SwishQrData")]
     SwishQr(SwishQrData),
     /// The wallet data for Touch n Go Redirection
-    #[schema(title = "TouchNGoRedirect")]
+    #[schema(title = "Touch 'n Go redirect")]
     #[smithy(value_type = "TouchNGoRedirection")]
     TouchNGoRedirect(Box<TouchNGoRedirection>),
     /// Wallet data for Twint Redirection
-    #[schema(title = "TwintRedirect")]
+    #[schema(title = "TWINT redirect")]
     #[smithy(nested_value_type)]
     TwintRedirect {},
     /// Wallet data for Vipps Redirection
-    #[schema(title = "VippsRedirect")]
+    #[schema(title = "Vipps redirect")]
     #[smithy(nested_value_type)]
     VippsRedirect {},
-    #[schema(title = "WeroRedirect")]
+    #[schema(title = "Wero redirect")]
     #[smithy(nested_value_type)]
     WeroRedirect {},
     /// The wallet data for WeChat Pay Display QrCode
-    #[schema(title = "WeChatPayQr")]
+    #[schema(title = "WeChat Pay QR")]
     #[smithy(value_type = "WeChatPayQr")]
     WeChatPayQr(Box<WeChatPayQr>),
     /// The wallet data for WeChat Pay Redirection
-    #[schema(title = "WeChatPayRedirect")]
+    #[schema(title = "WeChat Pay redirect")]
     #[smithy(value_type = "WeChatPayRedirection")]
     WeChatPayRedirect(Box<WeChatPayRedirection>),
 }
@@ -5777,6 +5873,7 @@ impl From<SamsungPayCardBrand> for common_enums::SamsungPayCardBrand {
 )]
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[schema(title = "App")]
 pub struct SamsungPayAppWalletData {
     /// Samsung Pay token data
     #[serde(rename = "3_d_s")]
@@ -5810,6 +5907,7 @@ pub struct SamsungPayAppWalletData {
 )]
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[schema(title = "Web")]
 pub struct SamsungPayWebWalletData {
     /// Specifies authentication method used
     #[smithy(value_type = "Option<String>")]
@@ -6368,32 +6466,46 @@ pub struct BoletoVoucherData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum VoucherData {
     #[smithy(value_type = "BoletoVoucherData")]
+    #[schema(title = "Boleto")]
     Boleto(Box<BoletoVoucherData>),
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "Efecty")]
     Efecty,
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "PagoEfectivo")]
     PagoEfectivo,
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "RedCompra")]
     RedCompra,
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "RedPagos")]
     RedPagos,
     #[smithy(value_type = "AlfamartVoucherData")]
+    #[schema(title = "Alfamart")]
     Alfamart(Box<AlfamartVoucherData>),
     #[smithy(value_type = "IndomaretVoucherData")]
+    #[schema(title = "Indomaret")]
     Indomaret(Box<IndomaretVoucherData>),
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "OXXO")]
     Oxxo,
     #[smithy(value_type = "JCSVoucherData")]
+    #[schema(title = "7-Eleven")]
     SevenEleven(Box<JCSVoucherData>),
     #[smithy(value_type = "JCSVoucherData")]
+    #[schema(title = "Lawson")]
     Lawson(Box<JCSVoucherData>),
     #[smithy(value_type = "JCSVoucherData")]
+    #[schema(title = "Ministop")]
     MiniStop(Box<JCSVoucherData>),
     #[smithy(value_type = "JCSVoucherData")]
+    #[schema(title = "FamilyMart")]
     FamilyMart(Box<JCSVoucherData>),
     #[smithy(value_type = "JCSVoucherData")]
+    #[schema(title = "Seicomart")]
     Seicomart(Box<JCSVoucherData>),
     #[smithy(value_type = "JCSVoucherData")]
+    #[schema(title = "Pay-easy")]
     PayEasy(Box<JCSVoucherData>),
 }
 
@@ -6494,39 +6606,57 @@ where
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum PaymentMethodDataResponse {
     #[smithy(value_type = "CardResponse")]
+    #[schema(title = "Card")]
     Card(Box<CardResponse>),
     #[smithy(value_type = "BankTransferResponse")]
+    #[schema(title = "Bank transfer")]
     BankTransfer(Box<BankTransferResponse>),
     #[smithy(value_type = "WalletResponse")]
+    #[schema(title = "Wallet")]
     Wallet(Box<WalletResponse>),
     #[smithy(value_type = "PaylaterResponse")]
+    #[schema(title = "Pay later")]
     PayLater(Box<PaylaterResponse>),
     #[smithy(value_type = "BankRedirectResponse")]
+    #[schema(title = "Bank redirect")]
     BankRedirect(Box<BankRedirectResponse>),
     #[smithy(value_type = "CryptoResponse")]
+    #[schema(title = "Crypto")]
     Crypto(Box<CryptoResponse>),
     #[smithy(value_type = "BankDebitResponse")]
+    #[schema(title = "Bank debit")]
     BankDebit(Box<BankDebitResponse>),
     #[smithy(nested_value_type)]
+    #[schema(title = "Mandate payment")]
     MandatePayment {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Reward")]
     Reward {},
     #[smithy(value_type = "RealTimePaymentDataResponse")]
+    #[schema(title = "Real time payment")]
     RealTimePayment(Box<RealTimePaymentDataResponse>),
     #[smithy(value_type = "UpiResponse")]
+    #[schema(title = "UPI")]
     Upi(Box<UpiResponse>),
     #[smithy(value_type = "VoucherResponse")]
+    #[schema(title = "Voucher")]
     Voucher(Box<VoucherResponse>),
     #[smithy(value_type = "GiftCardResponse")]
+    #[schema(title = "Gift card")]
     GiftCard(Box<GiftCardResponse>),
     #[smithy(value_type = "CardRedirectResponse")]
+    #[schema(title = "Card redirect")]
     CardRedirect(Box<CardRedirectResponse>),
     #[smithy(value_type = "CardTokenResponse")]
+    #[schema(title = "Card token")]
     CardToken(Box<CardTokenResponse>),
     #[smithy(value_type = "OpenBankingResponse")]
+    #[schema(title = "Open banking")]
     OpenBanking(Box<OpenBankingResponse>),
     #[smithy(value_type = "MobilePaymentResponse")]
+    #[schema(title = "Mobile payment")]
     MobilePayment(Box<MobilePaymentResponse>),
+    #[schema(title = "Network token")]
     NetworkToken(Box<NetworkTokenResponse>),
 }
 
@@ -6692,15 +6822,19 @@ pub struct WalletResponse {
 pub enum WalletResponseData {
     #[schema(value_type = WalletAdditionalDataForCard)]
     #[smithy(value_type = "Option<WalletAdditionalDataForCard>")]
+    #[schema(title = "Apple Pay")]
     ApplePay(Box<WalletAdditionalDataForCard>),
     #[schema(value_type = WalletAdditionalDataForCard)]
     #[smithy(value_type = "Option<WalletAdditionalDataForCard>")]
+    #[schema(title = "Google Pay")]
     GooglePay(Box<WalletAdditionalDataForCard>),
     #[schema(value_type = WalletAdditionalDataForCard)]
     #[smithy(value_type = "Option<WalletAdditionalDataForCard>")]
+    #[schema(title = "Samsung Pay")]
     SamsungPay(Box<WalletAdditionalDataForCard>),
     #[schema(value_type = PaypalWalletAdditionalData)]
     #[smithy(value_type = "Option<PaypalWalletAdditionalData>")]
+    #[schema(title = "PayPal")]
     Paypal(Box<PaypalWalletAdditionalData>),
 }
 
@@ -6798,6 +6932,7 @@ impl Default for PaymentIdType {
     }
 }
 
+/// A postal address, with an optional phone number and email.
 #[derive(
     Default,
     Clone,
@@ -6819,6 +6954,7 @@ pub struct Address {
     #[smithy(value_type = "Option<PhoneDetails>")]
     pub phone: Option<PhoneDetails>,
 
+    /// The email address of the contact at this address.
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
     pub email: Option<Email>,
@@ -6882,22 +7018,22 @@ pub struct AddressDetails {
     #[smithy(value_type = "Option<String>")]
     pub line3: Option<Secret<String>>,
 
-    /// The zip/postal code for the address
+    /// The ZIP or postal code of the address.
     #[schema(value_type = Option<String>, max_length = 50, example = "08807")]
     #[smithy(value_type = "Option<String>")]
     pub zip: Option<Secret<String>>,
 
-    /// The address state
+    /// The state, province or region of the address, for example `New York`.
     #[schema(value_type = Option<String>, example = "New York")]
     #[smithy(value_type = "Option<String>")]
     pub state: Option<Secret<String>>,
 
-    /// The first name for the address
+    /// The first name of the person at this address.
     #[schema(value_type = Option<String>, max_length = 255, example = "John")]
     #[smithy(value_type = "Option<String>")]
     pub first_name: Option<Secret<String>>,
 
-    /// The last name for the address
+    /// The last name of the person at this address.
     #[schema(value_type = Option<String>, max_length = 255, example = "Doe")]
     #[smithy(value_type = "Option<String>")]
     pub last_name: Option<Secret<String>>,
@@ -7006,14 +7142,17 @@ pub struct PaymentsCaptureRequest {
     /// Decider to refund the uncaptured amount. (Currently not fully supported or behavior may vary by connector).
     #[smithy(value_type = "Option<bool>")]
     pub refund_uncaptured_amount: Option<bool>,
-    /// A dynamic suffix that appears on your customer's credit card statement. This is concatenated with the (shortened) descriptor prefix set on your account to form the complete statement descriptor. The combined length should not exceed connector-specific limits (typically 22 characters). To be deprecated soon, use billing_descriptor instead.
+    /// A dynamic suffix that appears on your customer's credit card statement. This is concatenated
+    /// with the (shortened) descriptor prefix set on your account to form the complete statement
+    /// descriptor. The combined length should not exceed connector-specific limits (typically 22
+    /// characters). Use `billing_descriptor` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_suffix: Option<String>,
     /// An optional prefix for the statement descriptor that appears on your customer's credit card statement. This can override the default prefix set on your merchant account. The combined length of prefix and suffix should not exceed connector-specific limits (typically 22 characters).
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_prefix: Option<String>,
-    /// Merchant connector details used to make payments. (Deprecated)
+    /// Merchant connector details used to make payments.
     #[schema(value_type = Option<MerchantConnectorDetailsWrap>, deprecated)]
     #[smithy(value_type = "Option<MerchantConnectorDetailsWrap>")]
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
@@ -7139,12 +7278,14 @@ pub enum NextActionType {
 pub enum NextActionData {
     /// Contains the url for redirection flow
     #[cfg(feature = "v1")]
+    #[schema(title = "Redirect to URL")]
     RedirectToUrl {
         #[smithy(value_type = "String")]
         #[schema(value_type = String)]
         redirect_to_url: Secret<String>,
     },
     #[cfg(feature = "v1")]
+    #[schema(title = "Redirect inside popup")]
     RedirectInsidePopup {
         #[smithy(value_type = "String")]
         #[schema(value_type = String)]
@@ -7155,21 +7296,25 @@ pub enum NextActionData {
     },
     /// Contains the url for redirection flow
     #[cfg(feature = "v2")]
+    #[schema(title = "Redirect to URL")]
     RedirectToUrl {
         #[schema(value_type = String, example = "https://example.com/redirect")]
         redirect_to_url: Url,
     },
     /// Informs the next steps for bank transfer and also contains the charges details (ex: amount received, amount charged etc)
+    #[schema(title = "Display bank transfer information")]
     DisplayBankTransferInformation {
         #[smithy(value_type = "BankTransferNextStepsData")]
         bank_transfer_steps_and_charges_details: BankTransferNextStepsData,
     },
     /// Contains third party sdk session token response
+    #[schema(title = "Third-party SDK session token")]
     ThirdPartySdkSessionToken {
         #[smithy(value_type = "Option<Object>")]
         session_token: Option<SessionToken>,
     },
     /// Contains url for Qr code image, this qr code has to be shown in sdk
+    #[schema(title = "QR code information")]
     QrCodeInformation {
         #[schema(value_type = String)]
         #[smithy(value_type = "String")]
@@ -7191,11 +7336,13 @@ pub enum NextActionData {
         raw_qr_data: Option<String>,
     },
     /// Contains url to fetch Qr code data
+    #[schema(title = "Fetch QR code information")]
     FetchQrCodeInformation {
         #[schema(value_type = String)]
         #[smithy(value_type = "String")]
         qr_code_fetch_url: Url,
     },
+    #[schema(title = "Invoke UPI intent SDK")]
     InvokeUpiIntentSdk {
         #[schema(value_type = String)]
         sdk_uri: Url,
@@ -7206,6 +7353,7 @@ pub enum NextActionData {
         #[smithy(value_type = "Option<PollConfig>")]
         poll_config: Option<PollConfig>,
     },
+    #[schema(title = "Invoke UPI QR flow")]
     InvokeUpiQrFlow {
         #[schema(value_type = String)]
         qr_code_url: Url,
@@ -7217,12 +7365,14 @@ pub enum NextActionData {
         poll_config: Option<PollConfig>,
     },
     /// Contains the download url and the reference number for transaction
+    #[schema(title = "Display voucher information")]
     DisplayVoucherInformation {
         #[schema(value_type = String)]
         #[smithy(value_type = "VoucherNextStepData")]
         voucher_details: VoucherNextStepData,
     },
     /// Contains duration for displaying a wait screen, wait screen with timer is displayed by sdk
+    #[schema(title = "Wait screen information")]
     WaitScreenInformation {
         #[smithy(value_type = "i128")]
         display_from_timestamp: i128,
@@ -7232,25 +7382,30 @@ pub enum NextActionData {
         poll_config: Option<PollConfig>,
     },
     /// Contains the information regarding three_ds_method_data submission, three_ds authentication, and authorization flows
+    #[schema(title = "3DS invoke")]
     ThreeDsInvoke {
         #[smithy(value_type = "ThreeDsData")]
         three_ds_data: ThreeDsData,
     },
+    #[schema(title = "Invoke SDK client")]
     InvokeSdkClient {
         #[smithy(value_type = "SdkNextActionData")]
         next_action_data: SdkNextActionData,
     },
     /// Contains consent to collect otp for mobile payment
+    #[schema(title = "Collect OTP")]
     CollectOtp {
         #[smithy(value_type = "MobilePaymentConsent")]
         consent_data_required: MobilePaymentConsent,
     },
     /// Contains data required to invoke hidden iframe
+    #[schema(title = "Invoke hidden iframe")]
     InvokeHiddenIframe {
         #[smithy(value_type = "IframeData")]
         iframe_data: IframeData,
     },
     /// The data required to trigger the DDC (Device Data Collection) flow by rendering the provided URL in a hidden iframe.
+    #[schema(title = "Invoke DDC")]
     InvokeDdc {
         #[smithy(value_type = "DDCData")]
         ddc_data: DDCData,
@@ -7566,18 +7721,23 @@ pub struct PollConfig {
 pub enum BankTransferInstructions {
     /// The instructions for Doku bank transactions
     #[smithy(value_type = "DokuBankTransferInstructions")]
+    #[schema(title = "DOKU bank transfer instructions")]
     DokuBankTransferInstructions(Box<DokuBankTransferInstructions>),
     /// The credit transfer for ACH transactions
     #[smithy(value_type = "AchTransfer")]
+    #[schema(title = "ACH credit transfer")]
     AchCreditTransfer(Box<AchTransfer>),
     /// The instructions for SEPA bank transactions
     #[smithy(value_type = "SepaBankTransferInstructions")]
+    #[schema(title = "SEPA bank instructions")]
     SepaBankInstructions(Box<SepaBankTransferInstructions>),
     /// The instructions for BACS bank transactions
     #[smithy(value_type = "BacsBankTransferInstructions")]
+    #[schema(title = "BACS bank instructions")]
     BacsBankInstructions(Box<BacsBankTransferInstructions>),
     /// The instructions for Multibanco bank transactions
     #[smithy(value_type = "MultibancoTransferInstructions")]
+    #[schema(title = "Multibanco")]
     Multibanco(Box<MultibancoTransferInstructions>),
 }
 
@@ -7831,8 +7991,7 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Currency")]
     pub currency: String,
 
-    /// The identifier for the customer object. If not provided the customer ID will be autogenerated.
-    /// This field will be deprecated soon. Please refer to `customer.id`
+    /// The ID of the customer this payment belongs to. Use `customer.id` instead.
     #[schema(
         max_length = 64,
         min_length = 1,
@@ -7873,7 +8032,7 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<Vec<CaptureResponse>>")]
     pub captures: Option<Vec<CaptureResponse>>,
 
-    /// A unique identifier to link the payment to a mandate, can be used instead of payment_method_data, in case of setting up recurring payments
+    /// The ID of the mandate linked to this payment, if any.
     #[schema(max_length = 255, example = "mandate_iwer89rnjef349dni3", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub mandate_id: Option<String>,
@@ -7952,20 +8111,17 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<Vec<OrderDetailsWithAmount>>")]
     pub order_details: Option<Vec<pii::SecretSerdeValue>>,
 
-    /// description: The customer's email address
-    /// This field will be deprecated soon. Please refer to `customer.email` object
+    /// The customer's email address. Use `customer.email` instead.
     #[schema(max_length = 255, value_type = Option<String>, example = "johntest@test.com", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub email: Option<Email>,
 
-    /// description: The customer's name
-    /// This field will be deprecated soon. Please refer to `customer.name` object
+    /// The customer's name. Use `customer.name` instead.
     #[schema(value_type = Option<String>, max_length = 255, example = "John Test", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub name: Option<Secret<String>>,
 
-    /// The customer's phone number
-    /// This field will be deprecated soon. Please refer to `customer.phone` object
+    /// The customer's phone number. Use `customer.phone` instead.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub phone: Option<Secret<String>>,
@@ -7980,12 +8136,17 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<AuthenticationType>")]
     pub authentication_type: Option<api_enums::AuthenticationType>,
 
-    /// For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. To be deprecated soon, use billing_descriptor instead.
+    /// For non-card charges, you can use this value as the complete description that appears on
+    /// your customers’ statements. Must contain at least one letter, maximum 22 characters. Use
+    /// `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Hyperswitch Router", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_name: Option<String>,
 
-    /// Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 255 characters for the concatenated descriptor. To be deprecated soon, use billing_descriptor instead.
+    /// Provides information about a card payment that customers see on their statements.
+    /// Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on
+    /// the account to form the complete statement descriptor. Maximum 255 characters for the
+    /// concatenated descriptor. Use `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Payment for shoes purchase", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_suffix: Option<String>,
@@ -8038,17 +8199,19 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<String>")]
     pub connector_label: Option<String>,
 
-    /// The two-letter ISO country code (e.g., US, GB) of the business unit or profile under which this payment was processed. To be deprecated soon. Pass the profile_id instead
+    /// The two-letter ISO country code (for example US or GB) of the business unit under which this
+    /// payment was processed. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     #[smithy(value_type = "Option<CountryAlpha2>")]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// The label identifying the specific business unit or profile under which this payment was processed by the merchant. To be deprecated soon. Pass the profile_id instead
+    /// The label of the business unit under which this payment was processed. Use `profile_id`
+    /// instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub business_label: Option<String>,
 
-    /// An optional sub-label for further categorization of the business unit or profile used for this payment. To be deprecated soon. Pass the profile_id instead
+    /// An optional sub-label of the business unit used for this payment. Use `profile_id` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub business_sub_label: Option<String>,
@@ -10577,8 +10740,8 @@ pub struct PaymentsUpdateMetadataRequest {
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Object, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// Additional data that might be required by hyperswitch based on the requested features by the merchants.
-    /// Deprecated because feature_metadata update will be done via the /update api from now on
+    /// Additional data that Hyperswitch may need for features the merchant has requested. Use the
+    /// payments update API to change it instead.
     #[schema(value_type = Option<FeatureMetadata>, deprecated)]
     pub feature_metadata: Option<FeatureMetadata>,
 }
@@ -10591,12 +10754,12 @@ pub struct PaymentsUpdateMetadataResponse {
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// The status of the payment intent after the metadata update
-    /// Deprecated because there is no change in the status of payment intent after metadata update, and it might create confusion for the integrators.
+    /// The status of the payment intent after the metadata update. A metadata update doesn't change
+    /// the status.
     #[schema(value_type = Option<IntentStatus>, example = "failed", default = "requires_confirmation", deprecated)]
     pub status: Option<api_enums::IntentStatus>,
-    /// Additional data that might be required by hyperswitch, to enable some specific features.
-    /// Deprecated because feature_metadata update will be done via the /update api from now on
+    /// Additional data that Hyperswitch may need to enable specific features. Use the payments
+    /// update API to change it instead.
     #[deprecated(note = "feature_metadata update will be done via the /update api from now on")]
     #[schema(value_type = Option<FeatureMetadata>)]
     pub feature_metadata: Option<FeatureMetadata>,
@@ -11151,7 +11314,9 @@ pub enum WorldpayxmlPaymentPurpose {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorMetadataResponse {
+    #[schema(title = "Santander")]
     Santander(SantanderData),
+    #[schema(title = "Revolv3")]
     Revolv3(Revolv3Data),
 }
 
@@ -11471,8 +11636,10 @@ pub enum ApplepayInitiative {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum PaymentProcessingDetailsAt {
     #[smithy(value_type = "PaymentProcessingDetails")]
+    #[schema(title = "Hyperswitch")]
     Hyperswitch(PaymentProcessingDetails),
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "Connector")]
     Connector,
 }
 
@@ -11640,11 +11807,11 @@ impl IntegrationType {
     }
 }
 
-/// Wallet session tokens, or the error that prevented them being minted.
-///
-/// Serialized untagged: a success is the whole `PaymentsSessionResponse` object, a failure is
-/// `{ "error": {...} }`.
-/// Gated on `errors` as well as `v1` — see [`crate::payment_methods::PaymentMethodListResult`].
+/// Wallet session tokens for this payment, or the error that prevented them from being created.
+/// On success this is the session tokens object; on failure it is `{ "error": {...} }`.
+// Serialized untagged: a success is the whole `PaymentsSessionResponse` object, a failure is
+// `{ "error": {...} }`.
+// Gated on `errors` as well as `v1` — see [`crate::payment_methods::PaymentMethodListResult`].
 #[cfg(all(feature = "v1", feature = "errors"))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, ToSchema)]
 #[serde(untagged)]
@@ -11654,6 +11821,7 @@ pub enum SessionTokensResult {
     Success(Box<PaymentsSessionResponse>),
     /// Serializes as `{ "error": { ... } }` — the same envelope the HTTP layer puts around
     /// `ErrorResponse`, so this reads identically to the standalone endpoint's error body.
+    #[schema(title = "Error")]
     Failed {
         #[schema(value_type = GenericErrorResponseOpenApi)]
         error: Box<ErrorResponse>,
@@ -11667,33 +11835,43 @@ pub enum SessionTokensResult {
 pub enum SessionToken {
     /// The session response structure for Google Pay
     #[smithy(value_type = "GpaySessionTokenResponse")]
+    #[schema(title = "Google Pay")]
     GooglePay(Box<GpaySessionTokenResponse>),
     /// The session response structure for Samsung Pay
     #[smithy(value_type = "SamsungPaySessionTokenResponse")]
+    #[schema(title = "Samsung Pay")]
     SamsungPay(Box<SamsungPaySessionTokenResponse>),
     /// The session response structure for Klarna
     #[smithy(value_type = "KlarnaSessionTokenResponse")]
+    #[schema(title = "Klarna")]
     Klarna(Box<KlarnaSessionTokenResponse>),
     /// The session response structure for PayPal
     #[smithy(value_type = "PaypalSessionTokenResponse")]
+    #[schema(title = "PayPal")]
     Paypal(Box<PaypalSessionTokenResponse>),
     /// The session response structure for Apple Pay
     #[smithy(value_type = "ApplepaySessionTokenResponse")]
+    #[schema(title = "Apple Pay")]
     ApplePay(Box<ApplepaySessionTokenResponse>),
     /// Session token for OpenBanking PIS flow
     #[smithy(value_type = "OpenBankingSessionToken")]
+    #[schema(title = "Open banking")]
     OpenBanking(OpenBankingSessionToken),
     /// The session response structure for Paze
     #[smithy(value_type = "PazeSessionTokenResponse")]
+    #[schema(title = "Paze")]
     Paze(Box<PazeSessionTokenResponse>),
     /// The sessions response structure for ClickToPay
     #[smithy(value_type = "ClickToPaySessionResponse")]
+    #[schema(title = "Click to pay")]
     ClickToPay(Box<ClickToPaySessionResponse>),
     /// The session response structure for Amazon Pay
     #[smithy(value_type = "AmazonPaySessionTokenResponse")]
+    #[schema(title = "Amazon Pay")]
     AmazonPay(Box<AmazonPaySessionTokenResponse>),
     /// Whenever there is no session token response or an error in session response
     #[smithy(value_type = "smithy.api#Unit")]
+    #[schema(title = "No session token received")]
     NoSessionTokenReceived,
 }
 
@@ -11718,7 +11896,9 @@ pub struct InternalVaultSessionDetails {
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultSessionDetails {
+    #[schema(title = "VGS")]
     Vgs(VgsSessionDetails),
+    #[schema(title = "Hyperswitch vault")]
     HyperswitchVault(HyperswitchVaultSessionDetails),
 }
 
@@ -11746,8 +11926,10 @@ pub struct HyperswitchVaultSessionDetails {
 #[serde(tag = "vault_type", content = "vault_data", rename_all = "snake_case")]
 pub enum VaultDetailsResponse {
     /// Internal/default Hyperswitch vault session
+    #[schema(title = "Hyperswitch")]
     Hyperswitch(HyperswitchVaultData),
     /// External VGS vault session
+    #[schema(title = "VGS")]
     Vgs(VgsVaultData),
 }
 
@@ -11841,6 +12023,7 @@ pub enum GpaySessionTokenResponse {
 )]
 #[serde(rename_all = "lowercase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[schema(title = "Third-party SDK")]
 pub struct GooglePayThirdPartySdk {
     /// Identifier for the delayed session response
     #[smithy(value_type = "bool")]
@@ -11858,6 +12041,7 @@ pub struct GooglePayThirdPartySdk {
 )]
 #[serde(rename_all = "lowercase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[schema(title = "Google Pay session")]
 pub struct GooglePaySessionResponse {
     /// The merchant info
     #[smithy(value_type = "GpayMerchantInfo")]
@@ -12147,16 +12331,22 @@ pub struct SdkNextAction {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum NextActionCall {
     /// The next action call is Post Session Tokens
+    #[schema(title = "Post session tokens")]
     PostSessionTokens,
     /// The next action call is confirm
+    #[schema(title = "Confirm")]
     Confirm,
     /// The next action call is sync
+    #[schema(title = "Sync")]
     Sync,
     /// The next action call is Complete Authorize
+    #[schema(title = "Complete authorize")]
     CompleteAuthorize,
     /// The next action is to await for a merchant callback
+    #[schema(title = "Await merchant callback")]
     AwaitMerchantCallback,
     /// The next action is to deny the payment with an error message
+    #[schema(title = "Deny")]
     Deny {
         message: String,
         /// A stable, machine-readable identifier for the reason the payment was denied
@@ -12165,6 +12355,7 @@ pub enum NextActionCall {
         code: Option<api_enums::BlockReasonCode>,
     },
     /// The next action is to perform eligibility check
+    #[schema(title = "Eligibility check")]
     EligibilityCheck,
 }
 
@@ -12188,6 +12379,7 @@ pub enum ApplePaySessionResponse {
     Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[schema(title = "Third-party SDK")]
 pub struct ThirdPartySdkSessionResponse {
     #[smithy(value_type = "SecretInfoToInitiateSdk")]
     pub secrets: SecretInfoToInitiateSdk,
@@ -12518,6 +12710,7 @@ impl AmazonPayDeliveryOptions {
 
 #[cfg(feature = "v1")]
 #[derive(Default, Debug, serde::Serialize, Clone, PartialEq, ToSchema)]
+#[schema(title = "Session tokens")]
 pub struct PaymentsSessionResponse {
     /// The identifier for the payment
     #[schema(value_type = String)]
@@ -13352,12 +13545,12 @@ pub struct BoletoAdditionalDetails {
     #[schema(value_type = Option<String>, example="2026-12-31")]
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
     pub due_date: Option<PrimitiveDateTime>,
-    /// It tells the bank what type of commercial document created the boleto. Why does this boleto exist? What kind of transaction or contract caused it?
-    /// Deprecated since it has been moved to connector_metadata
-    #[schema(value_type = Option<BoletoDocumentKind>, example="commercial_invoice")]
+    /// The type of commercial document behind the boleto: what kind of transaction or contract it
+    /// was issued for. Use `connector_metadata` instead.
+    #[schema(value_type = Option<BoletoDocumentKind>, example="commercial_invoice", deprecated)]
     pub document_kind: Option<common_enums::BoletoDocumentKind>,
-    /// This field tells the bank how the boleto can be paid — whether the payer must pay the exact amount, can pay a different amount, or pay in parts.
-    /// Deprecated since it has been moved to connector_metadata
+    /// How the boleto can be paid: the exact amount only, a different amount, or in parts. Use
+    /// `connector_metadata` instead.
     #[schema(value_type = Option<BoletoPaymentType>, example="fixed_amount", deprecated)]
     pub payment_type: Option<common_enums::BoletoPaymentType>,
     // It is a number which shows a contract between merchant and bank
@@ -13426,8 +13619,10 @@ pub struct FinixAdditionalDetails {
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub enum PixAdditionalDetails {
     #[serde(rename = "immediate")]
+    #[schema(title = "Immediate")]
     Immediate(ImmediateExpirationTime),
     #[serde(rename = "scheduled")]
+    #[schema(title = "Scheduled")]
     Scheduled(ScheduledExpirationTime),
 }
 
@@ -13472,10 +13667,13 @@ pub struct ScheduledExpirationTime {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PixAutomaticoAdditionalDetails {
     /// Customer Initiated Transaction - used during mandate setup for PixAutomaticoPush Payment Method Type
+    #[schema(title = "Pix Automático push")]
     PixAutomaticoPush(PixAutomaticoPushData),
     /// Customer Initiated Transaction - used during mandate setup + non 0$ mandate setup for PixAutomaticoQr Payment Method Type
+    #[schema(title = "Pix Automático QR")]
     PixAutomaticoQr(PixAutomaticoQrData),
     /// Merchant Initiated Transaction - used during recurring charge creation
+    #[schema(title = "Pix Automático MIT")]
     PixAutomaticoMit(PixAutomaticoMitData),
 }
 
@@ -14256,11 +14454,11 @@ pub struct EligibilityCard {
     pub card_number: CardNumber,
 
     /// The card's expiry month
-    #[schema(value_type = Option<String>, example = "24")]
+    #[schema(value_type = Option<String>, example = "12")]
     pub card_exp_month: Option<Secret<String>>,
 
     /// The card's expiry year
-    #[schema(value_type = Option<String>, example = "24")]
+    #[schema(value_type = Option<String>, example = "30")]
     pub card_exp_year: Option<Secret<String>>,
 
     /// The card's CVC/CVV
@@ -14313,36 +14511,36 @@ pub struct EligibilityCardBin {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum EligibilityPaymentMethodData {
-    #[schema(title = "EligibilityCard")]
+    #[schema(title = "Card")]
     #[smithy(value_type = "EligibilityCard")]
     Card(EligibilityCard),
-    #[schema(title = "EligibilityCardBin")]
+    #[schema(title = "Card BIN")]
     #[smithy(value_type = "EligibilityCardBin")]
     CardBin(EligibilityCardBin),
-    #[schema(title = "CardRedirect")]
+    #[schema(title = "Card redirect")]
     #[smithy(value_type = "CardRedirectData")]
     CardRedirect(CardRedirectData),
     #[schema(title = "Wallet")]
     Wallet(WalletData),
-    #[schema(title = "PayLater")]
+    #[schema(title = "Pay later")]
     #[smithy(value_type = "PayLaterData")]
     PayLater(PayLaterData),
-    #[schema(title = "BankRedirect")]
+    #[schema(title = "Bank redirect")]
     #[smithy(value_type = "BankRedirectData")]
     BankRedirect(BankRedirectData),
-    #[schema(title = "BankDebit")]
+    #[schema(title = "Bank debit")]
     #[smithy(value_type = "BankDebitData")]
     BankDebit(BankDebitData),
-    #[schema(title = "BankTransfer")]
+    #[schema(title = "Bank transfer")]
     #[smithy(value_type = "BankTransferData")]
     BankTransfer(Box<BankTransferData>),
-    #[schema(title = "RealTimePayment")]
+    #[schema(title = "Real-time payment")]
     #[smithy(value_type = "RealTimePaymentData")]
     RealTimePayment(Box<RealTimePaymentData>),
     #[schema(title = "Crypto")]
     #[smithy(value_type = "CryptoData")]
     Crypto(CryptoData),
-    #[schema(title = "MandatePayment")]
+    #[schema(title = "Mandate payment")]
     #[smithy(value_type = "smithy.api#Unit")]
     MandatePayment,
     #[schema(title = "Reward")]
@@ -14354,19 +14552,19 @@ pub enum EligibilityPaymentMethodData {
     #[schema(title = "Voucher")]
     #[smithy(value_type = "VoucherData")]
     Voucher(VoucherData),
-    #[schema(title = "GiftCard")]
+    #[schema(title = "Gift card")]
     #[smithy(value_type = "GiftCardData")]
     GiftCard(Box<GiftCardData>),
-    #[schema(title = "CardToken")]
+    #[schema(title = "Card token")]
     #[smithy(value_type = "CardToken")]
     CardToken(CardToken),
-    #[schema(title = "OpenBanking")]
+    #[schema(title = "Open banking")]
     #[smithy(value_type = "OpenBankingData")]
     OpenBanking(OpenBankingData),
-    #[schema(title = "MobilePayment")]
+    #[schema(title = "Mobile payment")]
     #[smithy(value_type = "MobilePaymentData")]
     MobilePayment(MobilePaymentData),
-    #[schema(title = "NetworkToken")]
+    #[schema(title = "Network token")]
     NetworkToken(NetworkTokenData),
 }
 
@@ -15168,19 +15366,22 @@ pub struct CollectionActions {
     pub auto_write_off_days: Option<u32>,
 }
 
-/// Represents the rules for legal protest (official debt registration) for non-payment, including the type of protest and the number of days after which the protest is initiated.
+/// Which amounts the payer may pay against the Boleto: only the exact amount, any amount within a range, or several partial payments.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[serde(rename_all = "snake_case", tag = "type", content = "details")]
 pub enum BoletoPaymentTypeConstraints {
     /// Only the exact nominal amount can be paid.
+    #[schema(title = "Fixed amount")]
     FixedAmount,
     /// The payer may pay any amount within an allowed range.
+    #[schema(title = "Flexible amount")]
     FlexibleAmount(FlexibleAmountDetails),
     /// The payer may make multiple payments, up to a specific limit.
+    #[schema(title = "Installment")]
     Installment(InstallmentDetails),
 }
 
-/// Represents the rules for legal protest (official debt registration) for non-payment, including the type of protest and the number of days after which the protest is initiated.
+/// The range of amounts the payer may pay against the Boleto.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 pub struct FlexibleAmountDetails {
     /// Minimum value allowed (e.g., "10.00")
@@ -15197,7 +15398,7 @@ pub struct FlexibleAmountDetails {
     pub value_type: Option<CalculationType>,
 }
 
-/// Represents the rules for legal protest (official debt registration) for non-payment, including the type of protest and the number of days after which the protest is initiated.
+/// The limits on paying the Boleto in several partial payments.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 pub struct InstallmentDetails {
     /// Maximum number of partial payments allowed (Up to 99 for Santander).

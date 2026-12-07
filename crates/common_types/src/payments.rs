@@ -34,7 +34,7 @@ use crate::{
     consts::PERCENTAGE_BASE,
     domain::{AdyenSplitData, PostCaptureVoidData, XenditSplitSubMerchantData},
 };
-/// Phone contact details shared by payment and payout API models.
+/// A phone number and its country calling code.
 #[derive(
     Debug,
     Clone,
@@ -48,11 +48,11 @@ use crate::{
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct PhoneDetails {
-    /// The contact number
+    /// The phone number, without the country calling code.
     #[schema(value_type = Option<String>, example = "9123456789")]
     #[smithy(value_type = "Option<String>")]
     pub number: Option<Secret<String>>,
-    /// The country code attached to the number
+    /// The country calling code, including the `+`, for example `+1`.
     #[schema(example = "+1")]
     #[smithy(value_type = "Option<String>")]
     pub country_code: Option<String>,
@@ -106,18 +106,23 @@ impl_to_sql_from_sql_json!(CaptureFeatureMetadata);
 #[serde(rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Fee information for Split Payments to be charged on the payment being collected
+/// Splits the payment between your platform and one or more connected accounts. Send exactly one
+/// provider object, matching the connector that processes the payment.
 pub enum SplitPaymentsRequest {
     /// StripeSplitPayment
+    #[schema(title = "Stripe")]
     #[smithy(value_type = "StripeSplitPaymentRequest")]
     StripeSplitPayment(StripeSplitPaymentRequest),
     /// AdyenSplitPayment
+    #[schema(title = "Adyen")]
     #[smithy(value_type = "AdyenSplitData")]
     AdyenSplitPayment(AdyenSplitData),
     /// XenditSplitPayment
+    #[schema(title = "Xendit")]
     #[smithy(value_type = "XenditSplitRequest")]
     XenditSplitPayment(XenditSplitRequest),
     /// PayloadSplitPayment
+    #[schema(title = "Payload")]
     #[smithy(value_type = "PayloadSplitPaymentRequest")]
     PayloadSplitPayment(PayloadSplitPaymentRequest),
 }
@@ -128,19 +133,21 @@ impl_to_sql_from_sql_json!(SplitPaymentsRequest);
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Fee information for Split Payments to be charged on the payment being collected for Stripe
+/// Split settings for Stripe Connect: how the charge is created, which connected account receives
+/// the funds, and the fee your platform keeps.
 pub struct StripeSplitPaymentRequest {
     /// Stripe's charge type
-    #[schema(value_type = PaymentChargeType, example = "direct")]
+    #[schema(value_type = StripeChargeType, example = "direct")]
     #[smithy(value_type = "PaymentChargeType")]
     pub charge_type: enums::PaymentChargeType,
 
-    /// Platform fees to be collected on the payment
-    #[schema(value_type = i64, example = 6540)]
+    /// The fee your platform keeps from this payment, in the smallest currency unit (for example,
+    /// cents for USD).
+    #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub application_fees: Option<MinorUnit>,
 
-    /// Identifier for the reseller's account where the funds were transferred
+    /// The connected Stripe account that receives the funds, for example `acct_1234567890`.
     #[smithy(value_type = "String")]
     pub transfer_account_id: String,
 
@@ -162,7 +169,7 @@ pub struct PayloadLedgerItem {
     #[schema(value_type = i64, example = 995)]
     #[smithy(value_type = "i64")]
     pub amount: MinorUnit,
-    /// processing_id of the receiver
+    /// The Payload processing account ID of the receiver.
     #[smithy(value_type = "String")]
     pub receiver_id: String,
 }
@@ -298,7 +305,8 @@ impl EuclidDirFilter for ConditionalConfigs {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(ConditionalConfigs);
 
-/// This "CustomerAcceptance" object is passed during Payments-Confirm request, it enlists the type, time, and mode of acceptance properties related to an acceptance done by the customer. The customer_acceptance sub object is usually passed by the SDK or client.
+/// Records the customer's consent to save their payment method or set up a mandate: how it was
+/// given (online or offline), when, and from which device. Usually sent by the SDK or client.
 #[derive(
     Default,
     Eq,
@@ -315,12 +323,14 @@ impl_to_sql_from_sql_json!(ConditionalConfigs);
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerAcceptance {
-    /// Type of acceptance provided by the
+    /// How the customer gave consent: `online` or `offline`.
     #[schema(example = "online")]
     #[smithy(value_type = "AcceptanceType")]
     pub acceptance_type: AcceptanceType,
-    /// Specifying when the customer acceptance was provided
-    #[schema(example = "2022-09-10T10:11:12Z")]
+    /// When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an
+    /// offset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are
+    /// optional. Responses always return the time in UTC with milliseconds.
+    #[schema(example = "2026-12-01T10:00:00.000Z")]
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     #[smithy(value_type = "Option<PrimitiveDateTime>")]
     pub accepted_at: Option<PrimitiveDateTime>,
@@ -393,7 +403,7 @@ pub enum AcceptanceType {
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct OnlineMandate {
-    /// Ip address of the customer machine from which the mandate was created
+    /// The IP address of the device the customer used to accept the mandate.
     #[schema(value_type = String, example = "123.32.25.123")]
     #[smithy(value_type = "String")]
     pub ip_address: Option<Secret<String, pii::IpAddress>>,
@@ -440,16 +450,17 @@ pub struct StripeChargeResponseData {
     pub charge_id: Option<String>,
 
     /// Type of charge (connector specific)
-    #[schema(value_type = PaymentChargeType, example = "direct")]
+    #[schema(value_type = StripeChargeType, example = "direct")]
     #[smithy(value_type = "PaymentChargeType")]
     pub charge_type: enums::PaymentChargeType,
 
-    /// Platform fees collected on the payment
-    #[schema(value_type = i64, example = 6540)]
+    /// The fee your platform kept from this payment, in the smallest currency unit (for example,
+    /// cents for USD).
+    #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub application_fees: Option<MinorUnit>,
 
-    /// Identifier for the reseller's account where the funds were transferred
+    /// The connected Stripe account that receives the funds, for example `acct_1234567890`.
     #[smithy(value_type = "String")]
     pub transfer_account_id: String,
 
@@ -471,15 +482,19 @@ impl_to_sql_from_sql_json!(StripeChargeResponseData);
 pub enum ConnectorChargeResponseData {
     /// StripeChargeResponseData
     #[smithy(value_type = "StripeChargeResponseData")]
+    #[schema(title = "Stripe split payment")]
     StripeSplitPayment(StripeChargeResponseData),
     /// AdyenChargeResponseData
     #[smithy(value_type = "AdyenSplitData")]
+    #[schema(title = "Adyen split payment")]
     AdyenSplitPayment(AdyenSplitData),
     /// XenditChargeResponseData
     #[smithy(value_type = "XenditChargeResponseData")]
+    #[schema(title = "Xendit split payment")]
     XenditSplitPayment(XenditChargeResponseData),
     /// PayloadChargeResponseData
     #[smithy(value_type = "PayloadSplitPaymentRequest")]
+    #[schema(title = "Payload split payment")]
     PayloadSplitPayment(PayloadSplitPaymentRequest),
 }
 
@@ -536,7 +551,8 @@ pub struct XenditMultipleSplitRequest {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditMultipleSplitRequest);
 
-/// Xendit Charge Request
+/// Split settings for Xendit. Send `multiple_splits` to split the payment across several
+/// accounts, or `single_split` to make the payment on behalf of one sub-account.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
@@ -545,9 +561,11 @@ impl_to_sql_from_sql_json!(XenditMultipleSplitRequest);
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum XenditSplitRequest {
     /// Split Between Multiple Accounts
+    #[schema(title = "Multiple splits")]
     #[smithy(value_type = "XenditMultipleSplitRequest")]
     MultipleSplits(XenditMultipleSplitRequest),
     /// Collect Fee for Single Account
+    #[schema(title = "Single split")]
     #[smithy(value_type = "XenditSplitSubMerchantData")]
     SingleSplit(XenditSplitSubMerchantData),
 }
@@ -565,9 +583,11 @@ impl_to_sql_from_sql_json!(XenditSplitRequest);
 pub enum XenditChargeResponseData {
     /// Split Between Multiple Accounts
     #[smithy(value_type = "XenditMultipleSplitResponse")]
+    #[schema(title = "Multiple splits")]
     MultipleSplits(XenditMultipleSplitResponse),
     /// Collect Fee for Single Account
     #[smithy(value_type = "XenditSplitSubMerchantData")]
+    #[schema(title = "Single split")]
     SingleSplit(XenditSplitSubMerchantData),
 }
 
@@ -621,6 +641,7 @@ pub enum GpayTokenizationData {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the encrypted Gpay payment data
+#[schema(title = "Encrypted")]
 pub struct GpayEcryptedTokenizationData {
     /// The type of the token
     #[serde(rename = "type")]
@@ -642,6 +663,7 @@ pub struct GpayEcryptedTokenizationData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the decrypted Google Pay payment data
+#[schema(title = "Decrypted")]
 pub struct GPayPredecryptData {
     /// Indicates whether Google Pay supplied a funding PAN or a tokenized device PAN.
     #[schema(value_type = Option<GooglePayAuthMethod>)]
@@ -825,6 +847,7 @@ pub enum ApplePayPaymentData {
     Decrypted(ApplePayPredecryptData),
     /// This variant contains the encrypted Apple Pay payment data as a string.
     #[smithy(value_type = "String")]
+    #[schema(title = "Encrypted")]
     Encrypted(String),
 }
 
@@ -834,6 +857,7 @@ pub enum ApplePayPaymentData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the decrypted Apple Pay payment data
+#[schema(title = "Decrypted")]
 pub struct ApplePayPredecryptData {
     /// The primary account number
     #[schema(value_type = String, example = "4242424242424242")]
@@ -844,7 +868,7 @@ pub struct ApplePayPredecryptData {
     #[smithy(value_type = "String")]
     pub application_expiration_month: Secret<String>,
     /// The application expiration date (PAN expiry year)
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "30")]
     #[smithy(value_type = "String")]
     pub application_expiration_year: Secret<String>,
     /// The payment data, which contains the cryptogram and ECI indicator
@@ -1276,7 +1300,7 @@ impl_to_sql_from_sql_json!(PartnerApplicationDetails);
 #[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct MerchantApplicationDetails {
-    /// Name of the the merchant application
+    /// Name of the merchant application
     #[schema(value_type = Option<String>)]
     pub name: Option<String>,
     /// Version of the merchant application
@@ -1544,7 +1568,7 @@ pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
     pub token_exp_month: Secret<String>,
 
     /// The token's expiry year
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "30")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
 

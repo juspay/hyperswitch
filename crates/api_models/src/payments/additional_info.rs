@@ -15,15 +15,21 @@ use crate::{enums as api_enums, payments};
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankDebitAdditionalData {
     #[smithy(value_type = "AchBankDebitAdditionalData")]
+    #[schema(title = "ACH")]
     Ach(Box<AchBankDebitAdditionalData>),
     #[smithy(value_type = "BacsBankDebitAdditionalData")]
+    #[schema(title = "BACS")]
     Bacs(Box<BacsBankDebitAdditionalData>),
     #[smithy(value_type = "BecsBankDebitAdditionalData")]
+    #[schema(title = "BECS")]
     Becs(Box<BecsBankDebitAdditionalData>),
     #[smithy(value_type = "SepaBankDebitAdditionalData")]
+    #[schema(title = "SEPA")]
     Sepa(Box<SepaBankDebitAdditionalData>),
+    #[schema(title = "SEPA guaranteed debit")]
     SepaGuarenteedDebit(Box<SepaBankDebitAdditionalData>),
     #[smithy(value_type = "EftDebitOrderAdditionalData")]
+    #[schema(title = "EFT debit order")]
     EftDebitOrder(Box<EftDebitOrderAdditionalData>),
 }
 
@@ -158,10 +164,13 @@ pub struct EftDebitOrderAdditionalData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankRedirectDetails {
     #[smithy(value_type = "BancontactBankRedirectAdditionalData")]
+    #[schema(title = "Bancontact card")]
     BancontactCard(Box<BancontactBankRedirectAdditionalData>),
     #[smithy(value_type = "BlikBankRedirectAdditionalData")]
+    #[schema(title = "Blik")]
     Blik(Box<BlikBankRedirectAdditionalData>),
     #[smithy(value_type = "GiropayBankRedirectAdditionalData")]
+    #[schema(title = "Giropay")]
     Giropay(Box<GiropayBankRedirectAdditionalData>),
 }
 
@@ -181,7 +190,7 @@ pub struct BancontactBankRedirectAdditionalData {
     pub card_exp_month: Option<Secret<String>>,
 
     /// The card's expiry year
-    #[schema(value_type = Option<String>, example = "24")]
+    #[schema(value_type = Option<String>, example = "30")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_year: Option<Secret<String>>,
 
@@ -254,48 +263,70 @@ pub struct SepaBankTransferPaymentAdditionalData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankTransferAdditionalData {
     #[smithy(nested_value_type)]
+    #[schema(title = "ACH")]
     Ach {},
     #[smithy(value_type = "SepaBankTransferPaymentAdditionalData")]
+    #[schema(title = "SEPA")]
     Sepa(Box<SepaBankTransferPaymentAdditionalData>),
     #[smithy(nested_value_type)]
+    #[schema(title = "BACS")]
     Bacs {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Multibanco")]
     Multibanco {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Permata")]
     Permata {},
     #[smithy(nested_value_type)]
+    #[schema(title = "BCA")]
     Bca {},
     #[smithy(nested_value_type)]
+    #[schema(title = "BNI VA")]
     BniVa {},
     #[smithy(nested_value_type)]
+    #[schema(title = "BRI VA")]
     BriVa {},
     #[smithy(nested_value_type)]
+    #[schema(title = "CIMB VA")]
     CimbVa {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Danamon VA")]
     DanamonVa {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Mandiri VA")]
     MandiriVa {},
     #[smithy(value_type = "PixBankTransferAdditionalData")]
+    #[schema(title = "Pix")]
     Pix(Box<PixBankTransferAdditionalData>),
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix EMV")]
     PixEmv {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix QR")]
     PixQr {},
     #[smithy(value_type = "PixAutomaticoPushAdditionalData")]
+    #[schema(title = "Pix Automático push")]
     PixAutomaticoPush(Box<PixAutomaticoPushAdditionalData>),
     #[smithy(nested_value_type)]
+    #[schema(title = "Pix Automático QR")]
     PixAutomaticoQr {},
     #[smithy(nested_value_type)]
+    #[schema(title = "PSE")]
     Pse {},
     #[smithy(value_type = "LocalBankTransferAdditionalData")]
+    #[schema(title = "Local bank transfer")]
     LocalBankTransfer(Box<LocalBankTransferAdditionalData>),
     #[smithy(nested_value_type)]
+    #[schema(title = "Instant bank transfer")]
     InstantBankTransfer {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Instant bank transfer Finland")]
     InstantBankTransferFinland {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Instant bank transfer Poland")]
     InstantBankTransferPoland {},
     #[smithy(nested_value_type)]
+    #[schema(title = "Indonesian bank transfer")]
     IndonesianBankTransfer {
         #[schema(value_type = Option<BankNames>, example = "bri")]
         #[smithy(value_type = "Option<BankNames>")]
@@ -328,6 +359,7 @@ pub struct PixAutomaticoPushAdditionalData {
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[schema(title = "Pix")]
 pub struct PixBankTransferAdditionalData {
     /// Partially masked unique key for pix transfer
     #[schema(value_type = Option<String>, example = "a1f4102e ****** 6fa48899c1d1")]
@@ -349,7 +381,7 @@ pub struct PixBankTransferAdditionalData {
     #[smithy(value_type = "Option<String>")]
     pub source_bank_account_id: Option<MaskedBankAccount>,
 
-    /// Partially masked destination bank account number _Deprecated: Will be removed in next stable release._
+    /// Partially masked destination bank account number.
     #[schema(value_type = Option<String>, example = "********-****-460b-****-f23b4e71c97b", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub destination_bank_account_id: Option<MaskedBankAccount>,
@@ -379,10 +411,13 @@ pub struct LocalBankTransferAdditionalData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum GiftCardAdditionalData {
     #[smithy(value_type = "String")]
+    #[schema(title = "Givex")]
     Givex(Box<GivexGiftCardAdditionalData>),
     #[smithy(nested_value_type)]
+    #[schema(title = "Paysafecard")]
     PaySafeCard {},
     #[smithy(nested_value_type)]
+    #[schema(title = "BHN card network")]
     BhnCardNetwork {},
 }
 
@@ -415,11 +450,14 @@ pub struct CardTokenAdditionalData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum UpiAdditionalData {
     #[smithy(value_type = "UpiCollectAdditionalData")]
+    #[schema(title = "UPI collect")]
     UpiCollect(Box<UpiCollectAdditionalData>),
     #[schema(value_type = UpiIntentData)]
     #[smithy(value_type = "UpiIntentData")]
+    #[schema(title = "UPI intent")]
     UpiIntent(Box<super::UpiIntentData>),
     #[schema(value_type = UpiQrData)]
+    #[schema(title = "UPI QR")]
     UpiQr(Box<super::UpiQrData>),
 }
 
@@ -487,7 +525,7 @@ pub struct WalletAdditionalDataForCard {
     #[schema(value_type = Option<String>, example = "03")]
     pub card_exp_month: Option<Secret<String>>,
     /// The card's expiry year
-    #[schema(value_type = Option<String>, example = "25")]
+    #[schema(value_type = Option<String>, example = "30")]
     pub card_exp_year: Option<Secret<String>>,
     /// The name of the card issuer, as returned by the connector
     pub issuer_name: Option<String>,

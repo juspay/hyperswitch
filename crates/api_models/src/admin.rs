@@ -374,11 +374,8 @@ pub struct CardBlockingConfig {
 /// Wallet-specific blocking configuration for Apple Pay and Google Pay
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct WalletBlockingConfig {
-    /// Set of card types to block for all wallet payments (e.g., ["Credit", "Debit"]).
-    ///
-    /// Deprecated: this applies one rule to every wallet, so a card type cannot be blocked on
-    /// Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and
-    /// `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.
+    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Use
+    /// `apple_pay.card_types` and `google_pay.card_types` instead, which apply per wallet.
     #[schema(value_type = Option<Vec<CardType>>, deprecated)]
     pub card_types: Option<HashSet<common_enums::CardType>>,
     /// Apple Pay-specific blocking configuration
@@ -1327,15 +1324,15 @@ pub struct MerchantConnectorCreate {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -1472,6 +1469,7 @@ pub struct RevenueRecoveryConfig {
 #[serde(rename_all = "snake_case")]
 pub enum MerchantAccountData {
     /// IBAN-based account for international transfers
+    #[schema(title = "IBAN")]
     Iban {
         /// International Bank Account Number (up to 34 characters)
         #[schema(value_type = String)]
@@ -1484,6 +1482,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK BACS payment system
+    #[schema(title = "BACS")]
     Bacs {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -1501,6 +1500,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK Faster Payments (instant transfers)
+    #[schema(title = "Faster payments")]
     FasterPayments {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -1518,6 +1518,7 @@ pub enum MerchantAccountData {
     },
 
     /// SEPA payments (Euro zone)
+    #[schema(title = "SEPA")]
     Sepa {
         /// IBAN for SEPA transfers
         #[schema(value_type = String, example = "FR1420041010050500013M02606")]
@@ -1530,6 +1531,7 @@ pub enum MerchantAccountData {
     },
 
     /// SEPA Instant payments (10-second transfers)
+    #[schema(title = "SEPA instant")]
     SepaInstant {
         /// IBAN for instant SEPA transfers
         #[schema(value_type = String, example = "DE89370400440532013000")]
@@ -1544,6 +1546,7 @@ pub enum MerchantAccountData {
     },
 
     /// Polish Elixir payment system
+    #[schema(title = "Elixir")]
     Elixir {
         /// Polish account number (26 digits)
         #[schema(value_type = String, example = "12345678901234567890123456")]
@@ -1562,6 +1565,7 @@ pub enum MerchantAccountData {
     },
 
     /// Swedish Bankgiro system
+    #[schema(title = "Bankgiro")]
     Bankgiro {
         /// Bankgiro number (7-8 digits)
         #[schema(value_type = String, example = "5402-9656")]
@@ -1577,6 +1581,7 @@ pub enum MerchantAccountData {
     },
 
     /// Swedish Plusgiro system
+    #[schema(title = "Plusgiro")]
     Plusgiro {
         /// Plusgiro number (2-8 digits)
         #[schema(value_type = String, example = "4789-2")]
@@ -1596,9 +1601,12 @@ pub enum MerchantAccountData {
 #[serde(rename_all = "snake_case")]
 pub enum MerchantRecipientData {
     #[schema(value_type= Option<String>)]
+    #[schema(title = "Connector recipient ID")]
     ConnectorRecipientId(Secret<String>),
     #[schema(value_type= Option<String>)]
+    #[schema(title = "Wallet ID")]
     WalletId(Secret<String>),
+    #[schema(title = "Account data")]
     AccountData(MerchantAccountData),
 }
 
@@ -1865,15 +1873,15 @@ pub struct MerchantConnectorResponse {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    ///The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "travel", deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -1977,15 +1985,15 @@ pub struct MerchantConnectorListResponse {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    ///The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "travel", deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -2290,7 +2298,7 @@ pub struct FrmPaymentMethod {
     ///payment methods(card, wallet, etc) that can be used in the payment
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: Option<common_enums::PaymentMethod>,
-    ///payment method types(credit, debit) that can be used in the payment. This field is deprecated. It has not been removed to provide backward compatibility.
+    /// Payment method types (for example credit or debit) that can be used in the payment.
     #[schema(deprecated)]
     pub payment_method_types: Option<Vec<FrmPaymentMethodType>>,
     ///frm flow type to be used, can be pre/post
@@ -2351,9 +2359,12 @@ impl PaymentMethodsEnabled {
 )]
 pub enum AcceptedCurrencies {
     #[schema(value_type = Vec<Currency>)]
+    #[schema(title = "Enable only")]
     EnableOnly(Vec<api_enums::Currency>),
     #[schema(value_type = Vec<Currency>)]
+    #[schema(title = "Disable only")]
     DisableOnly(Vec<api_enums::Currency>),
+    #[schema(title = "All accepted")]
     AllAccepted,
 }
 
@@ -2367,9 +2378,12 @@ pub enum AcceptedCurrencies {
 /// Object to filter the customer countries for which the payment method is displayed
 pub enum AcceptedCountries {
     #[schema(value_type = Vec<CountryAlpha2>)]
+    #[schema(title = "Enable only")]
     EnableOnly(Vec<api_enums::CountryAlpha2>),
     #[schema(value_type = Vec<CountryAlpha2>)]
+    #[schema(title = "Disable only")]
     DisableOnly(Vec<api_enums::CountryAlpha2>),
+    #[schema(title = "All accepted")]
     AllAccepted,
 }
 
@@ -3049,7 +3063,7 @@ pub struct ProfileResponse {
     #[schema(default = false, example = false)]
     pub is_pre_network_tokenization_enabled: bool,
 
-    /// Acquirer configs (Deprecated - use `acquirer_config_bucket` instead)
+    /// Acquirer configs. Use `acquirer_config_bucket` instead.
     #[schema(value_type = Option<Vec<ProfileAcquirerResponse>>, deprecated)]
     pub acquirer_configs: Option<Vec<profile_acquirer::ProfileAcquirerResponse>>,
 

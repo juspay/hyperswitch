@@ -810,8 +810,8 @@ impl PaymentResourceUpdateStatus {
     }
 }
 
-/// `card_bin` (6 digits) and `extended_card_bin` (8 digits) are deprecated, use
-/// `generic_card_bin`, which accepts 6 to 10 digits.
+/// The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of
+/// `card_bin` (6 digits) or `extended_card_bin` (8 digits).
 #[derive(
     Clone,
     Copy,
@@ -833,9 +833,9 @@ impl PaymentResourceUpdateStatus {
 #[strum(serialize_all = "snake_case")]
 pub enum BlocklistDataKind {
     PaymentMethod,
-    /// Deprecated, superseded by `GenericCardBin`
+    /// Use `generic_card_bin` instead.
     CardBin,
-    /// Deprecated, superseded by `GenericCardBin`
+    /// Use `generic_card_bin` instead.
     ExtendedCardBin,
     GenericCardBin,
 }
@@ -1066,7 +1066,7 @@ pub enum IncomingWebhookEventType {
     Other,
 }
 
-/// The three-letter ISO 4217 currency code (e.g., "USD", "EUR") for the payment amount. This field is mandatory for creating a payment.
+/// The three-letter ISO 4217 currency code, for example `USD` or `EUR`.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(
     Clone,
@@ -3413,14 +3413,19 @@ pub enum ScaExemptionType {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Describes the channel through which the payment was initiated.
+/// Describes the channel through which the payment was initiated: `ecommerce`, `mail_order`,
+/// `telephone_order`, or any other channel name sent as a plain string.
 pub enum PaymentChannel {
     #[default]
+    #[schema(title = "Ecommerce")]
     Ecommerce,
+    #[schema(title = "Mail order")]
     MailOrder,
+    #[schema(title = "Telephone order")]
     TelephoneOrder,
     #[serde(untagged)]
     #[strum(default)]
+    #[schema(title = "Other")]
     Other(String),
 }
 
@@ -3775,6 +3780,7 @@ pub enum PanOrToken {
     Token,
 }
 
+/// How the card is funded: credit, debit, deferred debit, prepaid or charge card.
 #[derive(
     Clone,
     Debug,
@@ -3804,6 +3810,7 @@ pub enum FundingSource {
     ChargeCard,
 }
 
+/// The segment the card is issued to: business, commercial, consumer or government.
 #[derive(
     Clone,
     Copy,
@@ -4266,6 +4273,7 @@ pub struct MerchantCategoryCodeWithName {
     pub name: String,
 }
 
+/// A two-letter country code (ISO 3166-1 alpha-2), for example `US`.
 #[derive(
     Clone,
     Debug,
@@ -9647,6 +9655,8 @@ pub enum MerchantDecision {
     Rejected,
     AutoRefunded,
 }
+/// Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 /
+/// Level 3 card data.
 #[derive(
     Clone,
     Copy,
@@ -9666,7 +9676,9 @@ pub enum MerchantDecision {
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum TaxStatus {
+    /// The order is taxable.
     Taxable,
+    /// The order is exempt from tax.
     Exempt,
 }
 
@@ -12603,14 +12615,19 @@ pub enum ExpiryType {
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum PixKey {
     #[schema(value_type = String)]
+    #[schema(title = "CPF")]
     Cpf(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "CNPJ")]
     Cnpj(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "Email")]
     Email(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "Phone")]
     Phone(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "EVP token")]
     EvpToken(Secret<String>),
 }
 
@@ -12642,7 +12659,9 @@ impl PixKey {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum ConnectorWebhookEventType {
+    #[schema(title = "All events")]
     AllEvents,
+    #[schema(title = "Specific event")]
     SpecificEvent(EventType),
 }
 

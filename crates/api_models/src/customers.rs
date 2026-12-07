@@ -488,6 +488,8 @@ pub struct CustomerListResponse {
     pub total_count: usize,
 }
 
+/// A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax
+/// purposes.
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema, PartialEq)]
 pub struct CustomerDocumentDetails {
     /// The customer's document type

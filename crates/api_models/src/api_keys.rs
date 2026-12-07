@@ -244,11 +244,13 @@ impl<'a> ToSchema<'a> for ApiKeyExpiration {
             OneOfBuilder::new()
                 .item(
                     ObjectBuilder::new()
+                        .title(Some("Never"))
                         .schema_type(SchemaType::String)
                         .enum_values(Some(["never"])),
                 )
                 .item(
                     ObjectBuilder::new()
+                        .title(Some("Date and time"))
                         .schema_type(SchemaType::String)
                         .format(Some(SchemaFormat::KnownFormat(KnownFormat::DateTime))),
                 )

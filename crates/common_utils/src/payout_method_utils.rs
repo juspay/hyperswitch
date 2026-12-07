@@ -17,14 +17,19 @@ use crate::new_type::{
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub enum AdditionalPayoutMethodData {
     /// Additional data for card payout method
+    #[schema(title = "Card")]
     Card(Box<CardAdditionalData>),
     /// Additional data for bank payout method
+    #[schema(title = "Bank")]
     Bank(Box<BankAdditionalData>),
     /// Additional data for wallet payout method
+    #[schema(title = "Wallet")]
     Wallet(Box<WalletAdditionalData>),
     /// Additional data for Bank Redirect payout method
+    #[schema(title = "Bank redirect")]
     BankRedirect(Box<BankRedirectAdditionalData>),
     /// Additional data for Passthrough payout method
+    #[schema(title = "Passthrough")]
     Passthrough(Box<PassthroughAdditionalData>),
 }
 
@@ -66,7 +71,7 @@ pub struct CardAdditionalData {
     pub card_exp_month: Option<Secret<String>>,
 
     /// Card expiry year
-    #[schema(value_type = String, example = "2026")]
+    #[schema(value_type = String, example = "2030")]
     pub card_exp_year: Option<Secret<String>>,
 
     /// Card holder name
@@ -107,6 +112,7 @@ crate::impl_to_sql_from_sql_json!(BankAdditionalData);
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "ACH")]
 pub struct AchBankTransferAdditionalData {
     /// Partially masked account number for ach bank debit payment
     #[schema(value_type = String, example = "0001****3456")]
@@ -137,6 +143,7 @@ pub struct AchBankTransferAdditionalData {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "BACS")]
 pub struct BacsBankTransferAdditionalData {
     /// Partially masked sort code for Bacs payment method
     #[schema(value_type = String, example = "108800")]
@@ -167,6 +174,7 @@ pub struct BacsBankTransferAdditionalData {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "SEPA")]
 pub struct SepaBankTransferAdditionalData {
     /// Partially masked international bank account number (iban) for SEPA
     #[schema(value_type = String, example = "DE8937******013000")]
@@ -244,6 +252,7 @@ pub struct PixBankTransferAdditionalData {
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
+#[schema(title = "PayShap")]
 pub struct PayshapBankTransferAdditionalData {
     /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "**** 67890")]
@@ -263,6 +272,7 @@ pub struct PayshapBankTransferAdditionalData {
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
+#[schema(title = "PayShap proxy")]
 pub struct PayshapProxyBankTransferAdditionalData {
     /// Cellphone proxy.
     #[schema(value_type = Option<String>, example = "******* 4567")]
@@ -277,6 +287,7 @@ pub struct PayshapProxyBankTransferAdditionalData {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "TED")]
 pub struct TedBankTransferAdditionalData {
     /// Partially masked bank account number
     #[schema(value_type = Option<String>, example = "0001****3456")]
@@ -311,6 +322,7 @@ pub struct TedBankTransferAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Trustly")]
 pub struct TrustlyBankTransferAdditionalData {
     /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
     #[schema(value_type = String, example = "token_12345")]
@@ -348,6 +360,7 @@ pub enum WalletAdditionalData {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "MiFinity")]
 pub struct MifinityAdditionalData {
     /// Recipient email address or MiFinity account number.
     #[schema(value_type = String, example = "john.doe@example.com")]
@@ -362,18 +375,21 @@ pub struct MifinityAdditionalData {
 pub enum PaypalAdditionalData {
     // Exactly one of the three identifiers will always be present
     /// Email linked with paypal account
+    #[schema(title = "Email")]
     Email {
         /// Email linked with paypal account
         #[schema(value_type = String, example = "john.doe@example.com")]
         email: MaskedEmail,
     },
     /// id of the paypal account
+    #[schema(title = "PayPal ID")]
     PaypalId {
         /// id of the paypal account
         #[schema(value_type = String, example = "G83K*****HCQ2")]
         paypal_id: MaskedBankAccount,
     },
     /// mobile number linked to paypal account
+    #[schema(title = "Telephone number")]
     TelephoneNumber {
         /// mobile number linked to paypal account
         #[schema(value_type = Option<String>, example = "G83K ***** HCQ2")]
@@ -385,6 +401,7 @@ pub enum PaypalAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Venmo")]
 pub struct VenmoAdditionalData {
     /// mobile number linked to venmo account
     #[schema(value_type = Option<String>, example = "******* 3349")]
@@ -395,13 +412,14 @@ pub struct VenmoAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Apple Pay (decrypted)")]
 pub struct ApplePayDecryptAdditionalData {
     /// Card expiry month
     #[schema(value_type = String, example = "01")]
     pub card_exp_month: Secret<String>,
 
     /// Card expiry year
-    #[schema(value_type = String, example = "2026")]
+    #[schema(value_type = String, example = "2030")]
     pub card_exp_year: Secret<String>,
 
     /// Card holder name
@@ -413,13 +431,14 @@ pub struct ApplePayDecryptAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Google Pay (decrypted)")]
 pub struct GooglePayDecryptAdditionalData {
     /// Card expiry month
     #[schema(value_type = String, example = "01")]
     pub card_exp_month: Secret<String>,
 
     /// Card expiry year
-    #[schema(value_type = String, example = "2026")]
+    #[schema(value_type = String, example = "2030")]
     pub card_exp_year: Secret<String>,
 
     /// Card holder name
@@ -443,6 +462,7 @@ pub enum BankRedirectAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Interac")]
 pub struct InteracAdditionalData {
     /// Email linked with interac account
     #[schema(value_type = Option<String>, example = "john.doe@example.com")]
@@ -453,6 +473,7 @@ pub struct InteracAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Open banking UK")]
 pub struct OpenBankingUkAdditionalData {
     /// Account holder name
     #[schema(value_type = String, example = "John Doe")]
@@ -466,6 +487,7 @@ pub struct OpenBankingUkAdditionalData {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(title = "Open banking")]
 pub struct OpenBankingAdditionalData {
     /// Account holder name
     #[schema(value_type = String, example = "John Doe")]

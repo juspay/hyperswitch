@@ -2394,7 +2394,7 @@
                       "card": {
                         "card_cvc": "123",
                         "card_exp_month": "10",
-                        "card_exp_year": "25",
+                        "card_exp_year": "2030",
                         "card_holder_name": "joseph Doe",
                         "card_number": "4242424242424242"
                       }
@@ -2524,7 +2524,7 @@
                       "card": {
                         "card_cvc": "123",
                         "card_exp_month": "10",
-                        "card_exp_year": "25",
+                        "card_exp_year": "2030",
                         "card_holder_name": "joseph Doe",
                         "card_number": "4242424242424242"
                       }
@@ -4980,7 +4980,7 @@
                     "payment_method_data": {
                       "payment_method_metadata": {
                         "card_exp_month": "01",
-                        "card_exp_year": "2026",
+                        "card_exp_year": "2030",
                         "card_extended_bin": "42424242",
                         "card_isin": "424242",
                         "card_network": "Visa",
@@ -5033,7 +5033,7 @@
                     "payment_method_data": {
                       "payment_method_metadata": {
                         "card_exp_month": "01",
-                        "card_exp_year": "2026",
+                        "card_exp_year": "2030",
                         "card_extended_bin": "42424242",
                         "card_isin": "424242",
                         "card_network": "Visa",
@@ -5467,6 +5467,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Enable only",
             "required": [
               "type",
               "list"
@@ -5488,6 +5489,7 @@
           },
           {
             "type": "object",
+            "title": "Disable only",
             "required": [
               "type",
               "list"
@@ -5509,6 +5511,7 @@
           },
           {
             "type": "object",
+            "title": "All accepted",
             "required": [
               "type"
             ],
@@ -5531,6 +5534,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Enable only",
             "required": [
               "type",
               "list"
@@ -5552,6 +5556,7 @@
           },
           {
             "type": "object",
+            "title": "Disable only",
             "required": [
               "type",
               "list"
@@ -5573,6 +5578,7 @@
           },
           {
             "type": "object",
+            "title": "All accepted",
             "required": [
               "type"
             ],
@@ -5650,6 +5656,7 @@
       },
       "AchBankTransfer": {
         "type": "object",
+        "title": "ACH",
         "required": [
           "bank_account_number",
           "bank_routing_number"
@@ -5695,6 +5702,7 @@
       },
       "AchBankTransferAdditionalData": {
         "type": "object",
+        "title": "ACH",
         "description": "Masked payout method details for ach bank transfer payout method",
         "required": [
           "bank_account_number",
@@ -5861,7 +5869,7 @@
           },
           "card_exp_year": {
             "type": "string",
-            "example": "2026",
+            "example": "2030",
             "nullable": true
           },
           "card_holder_name": {
@@ -5930,6 +5938,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "Card"
             ],
@@ -5941,6 +5950,7 @@
           },
           {
             "type": "object",
+            "title": "Bank",
             "required": [
               "Bank"
             ],
@@ -5952,6 +5962,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "Wallet"
             ],
@@ -5963,6 +5974,7 @@
           },
           {
             "type": "object",
+            "title": "Bank redirect",
             "required": [
               "BankRedirect"
             ],
@@ -5974,6 +5986,7 @@
           },
           {
             "type": "object",
+            "title": "Passthrough",
             "required": [
               "Passthrough"
             ],
@@ -5988,6 +6001,7 @@
       },
       "Address": {
         "type": "object",
+        "description": "A postal address, with an optional phone number and email.",
         "properties": {
           "address": {
             "allOf": [
@@ -6007,6 +6021,7 @@
           },
           "email": {
             "type": "string",
+            "description": "The email address of the contact at this address.",
             "nullable": true
           }
         }
@@ -6053,27 +6068,27 @@
           },
           "zip": {
             "type": "string",
-            "description": "The zip/postal code for the address",
+            "description": "The ZIP or postal code of the address.",
             "example": "08807",
             "nullable": true,
             "maxLength": 50
           },
           "state": {
             "type": "string",
-            "description": "The address state",
+            "description": "The state, province or region of the address, for example `New York`.",
             "example": "New York",
             "nullable": true
           },
           "first_name": {
             "type": "string",
-            "description": "The first name for the address",
+            "description": "The first name of the person at this address.",
             "example": "John",
             "nullable": true,
             "maxLength": 255
           },
           "last_name": {
             "type": "string",
-            "description": "The last name for the address",
+            "description": "The last name of the person at this address.",
             "example": "Doe",
             "nullable": true,
             "maxLength": 255
@@ -6100,7 +6115,7 @@
       },
       "AdyenSplitData": {
         "type": "object",
-        "description": "Fee information for Split Payments to be charged on the payment being collected for Adyen",
+        "description": "Split settings for Adyen for Platforms: the store and the list of split items that say how the\npayment is divided.",
         "required": [
           "split_items"
         ],
@@ -6124,7 +6139,6 @@
         "type": "object",
         "description": "Data for the split items",
         "required": [
-          "amount",
           "split_type",
           "reference"
         ],
@@ -6133,7 +6147,8 @@
             "type": "integer",
             "format": "int64",
             "description": "The amount of the split item",
-            "example": 6540
+            "example": 6540,
+            "nullable": true
           },
           "split_type": {
             "$ref": "#/components/schemas/AdyenSplitType"
@@ -6617,12 +6632,14 @@
         "oneOf": [
           {
             "type": "string",
+            "title": "Never",
             "enum": [
               "never"
             ]
           },
           {
             "type": "string",
+            "title": "Date and time",
             "format": "date-time"
           }
         ]
@@ -6700,6 +6717,7 @@
       },
       "ApplePayDecryptAdditionalData": {
         "type": "object",
+        "title": "Apple Pay (decrypted)",
         "description": "Masked payout method details for Apple pay decrypt wallet payout method",
         "required": [
           "card_exp_month",
@@ -6715,7 +6733,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "Card expiry year",
-            "example": "2026"
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -6746,6 +6764,7 @@
           },
           {
             "type": "string",
+            "title": "Encrypted",
             "description": "This variant contains the encrypted Apple Pay payment data as a string."
           }
         ],
@@ -6823,6 +6842,7 @@
       },
       "ApplePayPredecryptData": {
         "type": "object",
+        "title": "Decrypted",
         "description": "This struct represents the decrypted Apple Pay payment data",
         "required": [
           "application_primary_account_number",
@@ -6844,7 +6864,7 @@
           "application_expiration_year": {
             "type": "string",
             "description": "The application expiration date (PAN expiry year)",
-            "example": "24"
+            "example": "30"
           },
           "payment_data": {
             "$ref": "#/components/schemas/ApplePayCryptogramData"
@@ -7465,6 +7485,7 @@
       },
       "BacsBankTransfer": {
         "type": "object",
+        "title": "BACS",
         "required": [
           "bank_account_number",
           "bank_sort_code"
@@ -7510,6 +7531,7 @@
       },
       "BacsBankTransferAdditionalData": {
         "type": "object",
+        "title": "BACS",
         "description": "Masked payout method details for bacs bank transfer payout method",
         "required": [
           "bank_sort_code",
@@ -7609,7 +7631,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "24",
+            "example": "30",
             "nullable": true
           },
           "card_holder_name": {
@@ -7650,7 +7672,7 @@
             "$ref": "#/components/schemas/TedBankTransfer"
           }
         ],
-        "description": "Deprecated - Use `BankTransfer` instead"
+        "description": "Bank details for a payout. Use `BankTransfer` instead."
       },
       "BankAdditionalData": {
         "oneOf": [
@@ -7709,6 +7731,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "ACH",
             "required": [
               "ach"
             ],
@@ -7720,6 +7743,7 @@
           },
           {
             "type": "object",
+            "title": "BACS",
             "required": [
               "bacs"
             ],
@@ -7731,6 +7755,7 @@
           },
           {
             "type": "object",
+            "title": "BECS",
             "required": [
               "becs"
             ],
@@ -7742,6 +7767,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA",
             "required": [
               "sepa"
             ],
@@ -7753,6 +7779,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA guaranteed debit",
             "required": [
               "sepa_guarenteed_debit"
             ],
@@ -7764,6 +7791,7 @@
           },
           {
             "type": "object",
+            "title": "EFT debit order",
             "required": [
               "eft_debit_order"
             ],
@@ -7804,6 +7832,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "ACH bank debit",
             "required": [
               "ach_bank_debit"
             ],
@@ -7860,6 +7889,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA bank debit",
             "required": [
               "sepa_bank_debit"
             ],
@@ -7895,6 +7925,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA guaranteed bank debit",
             "required": [
               "sepa_guarenteed_bank_debit"
             ],
@@ -7930,6 +7961,7 @@
           },
           {
             "type": "object",
+            "title": "BECS bank debit",
             "required": [
               "becs_bank_debit"
             ],
@@ -7971,6 +8003,7 @@
           },
           {
             "type": "object",
+            "title": "BACS bank debit",
             "required": [
               "bacs_bank_debit"
             ],
@@ -8012,6 +8045,7 @@
           },
           {
             "type": "object",
+            "title": "EFT debit order",
             "required": [
               "eft_debit_order"
             ],
@@ -8921,6 +8955,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Interac",
             "required": [
               "interac"
             ],
@@ -8932,6 +8967,7 @@
           },
           {
             "type": "object",
+            "title": "Open banking UK",
             "required": [
               "open_banking_uk"
             ],
@@ -8977,6 +9013,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Bancontact card",
             "required": [
               "bancontact_card"
             ],
@@ -8998,12 +9035,12 @@
                   "card_exp_month": {
                     "type": "string",
                     "description": "The card's expiry month",
-                    "example": "24"
+                    "example": "12"
                   },
                   "card_exp_year": {
                     "type": "string",
                     "description": "The card's expiry year",
-                    "example": "24"
+                    "example": "30"
                   },
                   "card_holder_name": {
                     "type": "string",
@@ -9024,6 +9061,7 @@
           },
           {
             "type": "object",
+            "title": "Bizum",
             "required": [
               "bizum"
             ],
@@ -9035,6 +9073,7 @@
           },
           {
             "type": "object",
+            "title": "Blik",
             "required": [
               "blik"
             ],
@@ -9052,6 +9091,7 @@
           },
           {
             "type": "object",
+            "title": "EPS",
             "required": [
               "eps"
             ],
@@ -9083,6 +9123,7 @@
           },
           {
             "type": "object",
+            "title": "Giropay",
             "required": [
               "giropay"
             ],
@@ -9120,6 +9161,7 @@
           },
           {
             "type": "object",
+            "title": "iDEAL",
             "required": [
               "ideal"
             ],
@@ -9151,6 +9193,7 @@
           },
           {
             "type": "object",
+            "title": "Interac",
             "required": [
               "interac"
             ],
@@ -9177,6 +9220,7 @@
           },
           {
             "type": "object",
+            "title": "Online banking Czech Republic",
             "required": [
               "online_banking_czech_republic"
             ],
@@ -9196,6 +9240,7 @@
           },
           {
             "type": "object",
+            "title": "Online banking Finland",
             "required": [
               "online_banking_finland"
             ],
@@ -9213,6 +9258,7 @@
           },
           {
             "type": "object",
+            "title": "Online banking Poland",
             "required": [
               "online_banking_poland"
             ],
@@ -9232,6 +9278,7 @@
           },
           {
             "type": "object",
+            "title": "Online banking Slovakia",
             "required": [
               "online_banking_slovakia"
             ],
@@ -9251,6 +9298,7 @@
           },
           {
             "type": "object",
+            "title": "Open banking UK",
             "required": [
               "open_banking_uk"
             ],
@@ -9274,6 +9322,7 @@
           },
           {
             "type": "object",
+            "title": "Przelewy24",
             "required": [
               "przelewy24"
             ],
@@ -9303,6 +9352,7 @@
           },
           {
             "type": "object",
+            "title": "Sofort",
             "required": [
               "sofort"
             ],
@@ -9336,6 +9386,7 @@
           },
           {
             "type": "object",
+            "title": "Trustly",
             "required": [
               "trustly"
             ],
@@ -9357,6 +9408,7 @@
           },
           {
             "type": "object",
+            "title": "Online banking FPX",
             "required": [
               "online_banking_fpx"
             ],
@@ -9376,6 +9428,7 @@
           },
           {
             "type": "object",
+            "title": "Online banking Thailand",
             "required": [
               "online_banking_thailand"
             ],
@@ -9395,6 +9448,7 @@
           },
           {
             "type": "object",
+            "title": "Local bank redirect",
             "required": [
               "local_bank_redirect"
             ],
@@ -9406,6 +9460,7 @@
           },
           {
             "type": "object",
+            "title": "EFT",
             "required": [
               "eft"
             ],
@@ -9427,6 +9482,7 @@
           },
           {
             "type": "object",
+            "title": "Open banking",
             "required": [
               "open_banking"
             ],
@@ -9457,6 +9513,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Bancontact card",
             "required": [
               "BancontactCard"
             ],
@@ -9468,6 +9525,7 @@
           },
           {
             "type": "object",
+            "title": "Blik",
             "required": [
               "Blik"
             ],
@@ -9479,6 +9537,7 @@
           },
           {
             "type": "object",
+            "title": "Giropay",
             "required": [
               "Giropay"
             ],
@@ -9544,7 +9603,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "ACH"
           },
           {
             "allOf": [
@@ -9565,7 +9625,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "BACS"
           },
           {
             "allOf": [
@@ -9586,7 +9647,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "SEPA"
           },
           {
             "allOf": [
@@ -9607,7 +9669,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Pix"
           },
           {
             "allOf": [
@@ -9628,7 +9691,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Pix key"
           },
           {
             "allOf": [
@@ -9649,7 +9713,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Pix EMV"
           },
           {
             "allOf": [
@@ -9670,7 +9735,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Trustly"
           },
           {
             "allOf": [
@@ -9691,7 +9757,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Open banking"
           },
           {
             "allOf": [
@@ -9712,7 +9779,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "PayShap"
           },
           {
             "allOf": [
@@ -9733,7 +9801,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "PayShap proxy"
           },
           {
             "allOf": [
@@ -9754,7 +9823,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "TED"
           }
         ],
         "discriminator": {
@@ -9765,6 +9835,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "ACH",
             "required": [
               "ach"
             ],
@@ -9776,6 +9847,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA",
             "required": [
               "sepa"
             ],
@@ -9787,6 +9859,7 @@
           },
           {
             "type": "object",
+            "title": "BACS",
             "required": [
               "bacs"
             ],
@@ -9798,6 +9871,7 @@
           },
           {
             "type": "object",
+            "title": "Multibanco",
             "required": [
               "multibanco"
             ],
@@ -9809,6 +9883,7 @@
           },
           {
             "type": "object",
+            "title": "Permata",
             "required": [
               "permata"
             ],
@@ -9820,6 +9895,7 @@
           },
           {
             "type": "object",
+            "title": "BCA",
             "required": [
               "bca"
             ],
@@ -9831,6 +9907,7 @@
           },
           {
             "type": "object",
+            "title": "BNI VA",
             "required": [
               "bni_va"
             ],
@@ -9842,6 +9919,7 @@
           },
           {
             "type": "object",
+            "title": "BRI VA",
             "required": [
               "bri_va"
             ],
@@ -9853,6 +9931,7 @@
           },
           {
             "type": "object",
+            "title": "CIMB VA",
             "required": [
               "cimb_va"
             ],
@@ -9864,6 +9943,7 @@
           },
           {
             "type": "object",
+            "title": "Danamon VA",
             "required": [
               "danamon_va"
             ],
@@ -9875,6 +9955,7 @@
           },
           {
             "type": "object",
+            "title": "Mandiri VA",
             "required": [
               "mandiri_va"
             ],
@@ -9886,6 +9967,7 @@
           },
           {
             "type": "object",
+            "title": "Pix",
             "required": [
               "pix"
             ],
@@ -9897,6 +9979,7 @@
           },
           {
             "type": "object",
+            "title": "Pix EMV",
             "required": [
               "pix_emv"
             ],
@@ -9908,6 +9991,7 @@
           },
           {
             "type": "object",
+            "title": "Pix QR",
             "required": [
               "pix_qr"
             ],
@@ -9919,6 +10003,7 @@
           },
           {
             "type": "object",
+            "title": "Pix Automático push",
             "required": [
               "pix_automatico_push"
             ],
@@ -9930,6 +10015,7 @@
           },
           {
             "type": "object",
+            "title": "Pix Automático QR",
             "required": [
               "pix_automatico_qr"
             ],
@@ -9941,6 +10027,7 @@
           },
           {
             "type": "object",
+            "title": "PSE",
             "required": [
               "pse"
             ],
@@ -9952,6 +10039,7 @@
           },
           {
             "type": "object",
+            "title": "Local bank transfer",
             "required": [
               "local_bank_transfer"
             ],
@@ -9963,6 +10051,7 @@
           },
           {
             "type": "object",
+            "title": "Instant bank transfer",
             "required": [
               "instant_bank_transfer"
             ],
@@ -9974,6 +10063,7 @@
           },
           {
             "type": "object",
+            "title": "Instant bank transfer Finland",
             "required": [
               "instant_bank_transfer_finland"
             ],
@@ -9985,6 +10075,7 @@
           },
           {
             "type": "object",
+            "title": "Instant bank transfer Poland",
             "required": [
               "instant_bank_transfer_poland"
             ],
@@ -9996,6 +10087,7 @@
           },
           {
             "type": "object",
+            "title": "Indonesian bank transfer",
             "required": [
               "indonesian_bank_transfer"
             ],
@@ -10021,6 +10113,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "ACH bank transfer",
             "required": [
               "ach_bank_transfer"
             ],
@@ -10042,6 +10135,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA bank transfer",
             "required": [
               "sepa_bank_transfer"
             ],
@@ -10069,6 +10163,7 @@
           },
           {
             "type": "object",
+            "title": "BACS bank transfer",
             "required": [
               "bacs_bank_transfer"
             ],
@@ -10090,6 +10185,7 @@
           },
           {
             "type": "object",
+            "title": "Multibanco bank transfer",
             "required": [
               "multibanco_bank_transfer"
             ],
@@ -10111,6 +10207,7 @@
           },
           {
             "type": "object",
+            "title": "Permata bank transfer",
             "required": [
               "permata_bank_transfer"
             ],
@@ -10132,6 +10229,7 @@
           },
           {
             "type": "object",
+            "title": "BCA bank transfer",
             "required": [
               "bca_bank_transfer"
             ],
@@ -10153,6 +10251,7 @@
           },
           {
             "type": "object",
+            "title": "BNI VA bank transfer",
             "required": [
               "bni_va_bank_transfer"
             ],
@@ -10174,6 +10273,7 @@
           },
           {
             "type": "object",
+            "title": "BRI VA bank transfer",
             "required": [
               "bri_va_bank_transfer"
             ],
@@ -10195,6 +10295,7 @@
           },
           {
             "type": "object",
+            "title": "CIMB VA bank transfer",
             "required": [
               "cimb_va_bank_transfer"
             ],
@@ -10216,6 +10317,7 @@
           },
           {
             "type": "object",
+            "title": "Danamon VA bank transfer",
             "required": [
               "danamon_va_bank_transfer"
             ],
@@ -10237,6 +10339,7 @@
           },
           {
             "type": "object",
+            "title": "Mandiri VA bank transfer",
             "required": [
               "mandiri_va_bank_transfer"
             ],
@@ -10258,6 +10361,7 @@
           },
           {
             "type": "object",
+            "title": "Pix",
             "required": [
               "pix"
             ],
@@ -10291,7 +10395,7 @@
                   },
                   "destination_bank_account_id": {
                     "type": "string",
-                    "description": "Partially masked destination bank account number _Deprecated: Will be removed in next stable release._",
+                    "description": "Partially masked destination bank account number.",
                     "deprecated": true,
                     "example": "********-****-460b-****-f23b4e71c97b",
                     "nullable": true
@@ -10308,6 +10412,7 @@
           },
           {
             "type": "object",
+            "title": "Pix EMV",
             "required": [
               "pix_emv"
             ],
@@ -10319,6 +10424,7 @@
           },
           {
             "type": "object",
+            "title": "Pix QR",
             "required": [
               "pix_qr"
             ],
@@ -10330,6 +10436,7 @@
           },
           {
             "type": "object",
+            "title": "Pix Automático QR",
             "required": [
               "pix_automatico_qr"
             ],
@@ -10341,6 +10448,7 @@
           },
           {
             "type": "object",
+            "title": "Pix Automático push",
             "required": [
               "pix_automatico_push"
             ],
@@ -10372,6 +10480,7 @@
           },
           {
             "type": "object",
+            "title": "PSE",
             "required": [
               "pse"
             ],
@@ -10383,6 +10492,7 @@
           },
           {
             "type": "object",
+            "title": "Local bank transfer",
             "required": [
               "local_bank_transfer"
             ],
@@ -10400,6 +10510,7 @@
           },
           {
             "type": "object",
+            "title": "Instant bank transfer",
             "required": [
               "instant_bank_transfer"
             ],
@@ -10411,6 +10522,7 @@
           },
           {
             "type": "object",
+            "title": "Instant bank transfer Finland",
             "required": [
               "instant_bank_transfer_finland"
             ],
@@ -10422,6 +10534,7 @@
           },
           {
             "type": "object",
+            "title": "Instant bank transfer Poland",
             "required": [
               "instant_bank_transfer_poland"
             ],
@@ -10433,6 +10546,7 @@
           },
           {
             "type": "object",
+            "title": "Indonesian bank transfer",
             "required": [
               "indonesian_bank_transfer"
             ],
@@ -10458,6 +10572,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "DOKU bank transfer instructions",
             "required": [
               "doku_bank_transfer_instructions"
             ],
@@ -10469,6 +10584,7 @@
           },
           {
             "type": "object",
+            "title": "ACH credit transfer",
             "required": [
               "ach_credit_transfer"
             ],
@@ -10480,6 +10596,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA bank instructions",
             "required": [
               "sepa_bank_instructions"
             ],
@@ -10491,6 +10608,7 @@
           },
           {
             "type": "object",
+            "title": "BACS bank instructions",
             "required": [
               "bacs_bank_instructions"
             ],
@@ -10502,6 +10620,7 @@
           },
           {
             "type": "object",
+            "title": "Multibanco",
             "required": [
               "multibanco"
             ],
@@ -10738,7 +10857,7 @@
       },
       "BlocklistDataKind": {
         "type": "string",
-        "description": "`card_bin` (6 digits) and `extended_card_bin` (8 digits) are deprecated, use\n`generic_card_bin`, which accepts 6 to 10 digits.",
+        "description": "The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of\n`card_bin` (6 digits) or `extended_card_bin` (8 digits).",
         "enum": [
           "payment_method",
           "card_bin",
@@ -10750,6 +10869,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card BIN",
             "required": [
               "type",
               "data"
@@ -10763,13 +10883,14 @@
               },
               "data": {
                 "type": "string",
-                "description": "Deprecated, use `generic_card_bin`. A card number prefix of exactly 6 digits.",
+                "description": "A card number prefix of exactly 6 digits. Use `generic_card_bin` instead.",
                 "deprecated": true
               }
             }
           },
           {
             "type": "object",
+            "title": "Fingerprint",
             "required": [
               "type",
               "data"
@@ -10788,6 +10909,7 @@
           },
           {
             "type": "object",
+            "title": "Extended card BIN",
             "required": [
               "type",
               "data"
@@ -10801,13 +10923,14 @@
               },
               "data": {
                 "type": "string",
-                "description": "Deprecated, use `generic_card_bin`. A card number prefix of exactly 8 digits.",
+                "description": "A card number prefix of exactly 8 digits. Use `generic_card_bin` instead.",
                 "deprecated": true
               }
             }
           },
           {
             "type": "object",
+            "title": "Generic card BIN",
             "required": [
               "type",
               "data"
@@ -10976,6 +11099,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Fixed amount",
             "required": [
               "type"
             ],
@@ -10990,6 +11114,7 @@
           },
           {
             "type": "object",
+            "title": "Flexible amount",
             "required": [
               "type",
               "details"
@@ -11008,6 +11133,7 @@
           },
           {
             "type": "object",
+            "title": "Installment",
             "required": [
               "type",
               "details"
@@ -11025,7 +11151,7 @@
             }
           }
         ],
-        "description": "Represents the rules for legal protest (official debt registration) for non-payment, including the type of protest and the number of days after which the protest is initiated.",
+        "description": "Which amounts the payer may pay against the Boleto: only the exact amount, any amount within a range, or several partial payments.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -11442,12 +11568,12 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24"
+            "example": "12"
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
-            "example": "24"
+            "description": "The card's expiry year, as two or four digits (for example `30` or `2030`)",
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -11475,6 +11601,7 @@
           },
           "card_type": {
             "type": "string",
+            "description": "The card type, for example `CREDIT` or `DEBIT`.",
             "example": "CREDIT",
             "nullable": true
           },
@@ -11502,16 +11629,19 @@
           },
           "card_issuing_country": {
             "type": "string",
+            "description": "The name of the country where the card was issued, for example `INDIA`.",
             "example": "INDIA",
             "nullable": true
           },
           "card_issuing_country_code": {
             "type": "string",
+            "description": "The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for\nexample `IN`.",
             "example": "IN",
             "nullable": true
           },
           "bank_code": {
             "type": "string",
+            "description": "A code identifying the bank that issued the card, for example `JP_AMEX`.",
             "example": "JP_AMEX",
             "nullable": true
           },
@@ -11583,7 +11713,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "Card expiry year",
-            "example": "2026"
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -11636,7 +11766,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "Card Expiry Year",
-            "example": "25"
+            "example": "30"
           },
           "card_holder_name": {
             "type": "string",
@@ -11727,7 +11857,7 @@
           },
           "expiry_year": {
             "type": "string",
-            "example": "25",
+            "example": "30",
             "nullable": true
           },
           "card_holder_name": {
@@ -12010,6 +12140,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "KNET",
             "required": [
               "knet"
             ],
@@ -12021,6 +12152,7 @@
           },
           {
             "type": "object",
+            "title": "Benefit",
             "required": [
               "benefit"
             ],
@@ -12032,6 +12164,7 @@
           },
           {
             "type": "object",
+            "title": "MoMo ATM",
             "required": [
               "momo_atm"
             ],
@@ -12043,6 +12176,7 @@
           },
           {
             "type": "object",
+            "title": "Card redirect",
             "required": [
               "card_redirect"
             ],
@@ -12151,6 +12285,7 @@
       },
       "CardSegmentType": {
         "type": "string",
+        "description": "The segment the card is issued to: business, commercial, consumer or government.",
         "enum": [
           "business",
           "commercial",
@@ -12318,13 +12453,13 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24",
+            "example": "12",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "24",
+            "example": "2030",
             "nullable": true
           },
           "card_holder_name": {
@@ -12367,12 +12502,12 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24"
+            "example": "12"
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
-            "example": "24"
+            "description": "The card's expiry year, as two or four digits (for example `30` or `2030`)",
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -12910,6 +13045,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Stripe split payment",
             "required": [
               "stripe_split_payment"
             ],
@@ -12921,6 +13057,7 @@
           },
           {
             "type": "object",
+            "title": "Adyen split payment",
             "required": [
               "adyen_split_payment"
             ],
@@ -12932,6 +13069,7 @@
           },
           {
             "type": "object",
+            "title": "Xendit split payment",
             "required": [
               "xendit_split_payment"
             ],
@@ -12943,6 +13081,7 @@
           },
           {
             "type": "object",
+            "title": "Payload split payment",
             "required": [
               "payload_split_payment"
             ],
@@ -13138,6 +13277,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Santander",
             "required": [
               "santander"
             ],
@@ -13149,6 +13289,7 @@
           },
           {
             "type": "object",
+            "title": "Revolv3",
             "required": [
               "revolv3"
             ],
@@ -13164,6 +13305,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Priority",
             "required": [
               "type",
               "data"
@@ -13185,6 +13327,7 @@
           },
           {
             "type": "object",
+            "title": "Volume split",
             "required": [
               "type",
               "data"
@@ -13312,6 +13455,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Not specific",
             "required": [
               "type"
             ],
@@ -13326,6 +13470,7 @@
           },
           {
             "type": "object",
+            "title": "Payment method type",
             "required": [
               "value",
               "type"
@@ -13344,6 +13489,7 @@
           },
           {
             "type": "object",
+            "title": "Event type",
             "required": [
               "value",
               "type"
@@ -13368,6 +13514,7 @@
       },
       "ContractBasedRoutingConfig": {
         "type": "object",
+        "title": "Contract based",
         "properties": {
           "config": {
             "allOf": [
@@ -13502,6 +13649,7 @@
       },
       "CountryAlpha2": {
         "type": "string",
+        "description": "A two-letter country code (ISO 3166-1 alpha-2), for example `US`.",
         "enum": [
           "AF",
           "AX",
@@ -14142,6 +14290,7 @@
       },
       "CtpServiceDetails": {
         "type": "object",
+        "description": "Details of a Click to Pay session, for payments authenticated through a Click to Pay\nprovider such as Visa or Mastercard.",
         "properties": {
           "merchant_transaction_id": {
             "type": "string",
@@ -14182,7 +14331,7 @@
       },
       "Currency": {
         "type": "string",
-        "description": "The three-letter ISO 4217 currency code (e.g., \"USD\", \"EUR\") for the payment amount. This field is mandatory for creating a payment.",
+        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`.",
         "enum": [
           "AED",
           "AFN",
@@ -14415,7 +14564,7 @@
       },
       "CustomerAcceptance": {
         "type": "object",
-        "description": "This \"CustomerAcceptance\" object is passed during Payments-Confirm request, it enlists the type, time, and mode of acceptance properties related to an acceptance done by the customer. The customer_acceptance sub object is usually passed by the SDK or client.",
+        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was\ngiven (online or offline), when, and from which device. Usually sent by the SDK or client.",
         "required": [
           "acceptance_type"
         ],
@@ -14426,8 +14575,8 @@
           "accepted_at": {
             "type": "string",
             "format": "date-time",
-            "description": "Specifying when the customer acceptance was provided",
-            "example": "2022-09-10T10:11:12Z",
+            "description": "When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an\noffset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are\noptional. Responses always return the time in UTC with milliseconds.",
+            "example": "2026-12-01T10:00:00.000Z",
             "nullable": true
           },
           "online": {
@@ -14622,6 +14771,7 @@
       },
       "CustomerDocumentDetails": {
         "type": "object",
+        "description": "A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax\npurposes.",
         "required": [
           "document_type",
           "document_number"
@@ -15717,6 +15867,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Variants",
             "required": [
               "Variants"
             ],
@@ -15728,6 +15879,7 @@
           },
           {
             "type": "object",
+            "title": "Percentage",
             "required": [
               "Percentage"
             ],
@@ -15741,6 +15893,7 @@
           },
           {
             "type": "object",
+            "title": "Pixels",
             "required": [
               "Pixels"
             ],
@@ -15789,6 +15942,7 @@
       },
       "EliminationRoutingConfig": {
         "type": "object",
+        "title": "Elimination",
         "required": [
           "decision_engine_configs"
         ],
@@ -16096,12 +16250,12 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24"
+            "example": "12"
           },
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "24"
+            "example": "30"
           },
           "card_holder_name": {
             "type": "string",
@@ -16506,72 +16660,84 @@
         "oneOf": [
           {
             "type": "string",
+            "title": "User card number",
             "enum": [
               "user_card_number"
             ]
           },
           {
             "type": "string",
+            "title": "User gift card number",
             "enum": [
               "user_gift_card_number"
             ]
           },
           {
             "type": "string",
+            "title": "User card expiry month",
             "enum": [
               "user_card_expiry_month"
             ]
           },
           {
             "type": "string",
+            "title": "User card expiry year",
             "enum": [
               "user_card_expiry_year"
             ]
           },
           {
             "type": "string",
+            "title": "User card CVC",
             "enum": [
               "user_card_cvc"
             ]
           },
           {
             "type": "string",
+            "title": "User gift card pin",
             "enum": [
               "user_gift_card_pin"
             ]
           },
           {
             "type": "string",
+            "title": "User card network",
             "enum": [
               "user_card_network"
             ]
           },
           {
             "type": "string",
+            "title": "User full name",
             "enum": [
               "user_full_name"
             ]
           },
           {
             "type": "string",
+            "title": "User email address",
             "enum": [
               "user_email_address"
             ]
           },
           {
             "type": "string",
+            "title": "User phone number",
             "enum": [
               "user_phone_number"
             ]
           },
           {
             "type": "string",
+            "title": "User phone number country code",
             "enum": [
               "user_phone_number_country_code"
             ]
           },
           {
             "type": "object",
+            "title": "User country",
             "required": [
               "user_country"
             ],
@@ -16594,6 +16760,7 @@
           },
           {
             "type": "object",
+            "title": "User currency",
             "required": [
               "user_currency"
             ],
@@ -16616,48 +16783,56 @@
           },
           {
             "type": "string",
+            "title": "User crypto currency network",
             "enum": [
               "user_crypto_currency_network"
             ]
           },
           {
             "type": "string",
+            "title": "User billing name",
             "enum": [
               "user_billing_name"
             ]
           },
           {
             "type": "string",
+            "title": "User address line 1",
             "enum": [
               "user_address_line1"
             ]
           },
           {
             "type": "string",
+            "title": "User address line 2",
             "enum": [
               "user_address_line2"
             ]
           },
           {
             "type": "string",
+            "title": "User address city",
             "enum": [
               "user_address_city"
             ]
           },
           {
             "type": "string",
+            "title": "User address pincode",
             "enum": [
               "user_address_pincode"
             ]
           },
           {
             "type": "string",
+            "title": "User address state",
             "enum": [
               "user_address_state"
             ]
           },
           {
             "type": "object",
+            "title": "User address country",
             "required": [
               "user_address_country"
             ],
@@ -16680,42 +16855,49 @@
           },
           {
             "type": "string",
+            "title": "User shipping name",
             "enum": [
               "user_shipping_name"
             ]
           },
           {
             "type": "string",
+            "title": "User shipping address line 1",
             "enum": [
               "user_shipping_address_line1"
             ]
           },
           {
             "type": "string",
+            "title": "User shipping address line 2",
             "enum": [
               "user_shipping_address_line2"
             ]
           },
           {
             "type": "string",
+            "title": "User shipping address city",
             "enum": [
               "user_shipping_address_city"
             ]
           },
           {
             "type": "string",
+            "title": "User shipping address pincode",
             "enum": [
               "user_shipping_address_pincode"
             ]
           },
           {
             "type": "string",
+            "title": "User shipping address state",
             "enum": [
               "user_shipping_address_state"
             ]
           },
           {
             "type": "object",
+            "title": "User shipping address country",
             "required": [
               "user_shipping_address_country"
             ],
@@ -16738,6 +16920,7 @@
           },
           {
             "type": "object",
+            "title": "User document type",
             "required": [
               "user_document_type"
             ],
@@ -16760,24 +16943,28 @@
           },
           {
             "type": "string",
+            "title": "User social security number",
             "enum": [
               "user_social_security_number"
             ]
           },
           {
             "type": "string",
+            "title": "User BLIK code",
             "enum": [
               "user_blik_code"
             ]
           },
           {
             "type": "string",
+            "title": "User bank",
             "enum": [
               "user_bank"
             ]
           },
           {
             "type": "object",
+            "title": "User bank options",
             "required": [
               "user_bank_options"
             ],
@@ -16800,30 +16987,35 @@
           },
           {
             "type": "string",
+            "title": "User bank account number",
             "enum": [
               "user_bank_account_number"
             ]
           },
           {
             "type": "string",
+            "title": "User source bank account ID",
             "enum": [
               "user_source_bank_account_id"
             ]
           },
           {
             "type": "string",
+            "title": "User destination bank account ID",
             "enum": [
               "user_destination_bank_account_id"
             ]
           },
           {
             "type": "string",
+            "title": "Text",
             "enum": [
               "text"
             ]
           },
           {
             "type": "object",
+            "title": "Drop down",
             "required": [
               "drop_down"
             ],
@@ -16846,18 +17038,21 @@
           },
           {
             "type": "string",
+            "title": "User date of birth",
             "enum": [
               "user_date_of_birth"
             ]
           },
           {
             "type": "string",
+            "title": "User VPA ID",
             "enum": [
               "user_vpa_id"
             ]
           },
           {
             "type": "object",
+            "title": "Language preference",
             "required": [
               "language_preference"
             ],
@@ -16880,48 +17075,56 @@
           },
           {
             "type": "string",
+            "title": "User Pix key",
             "enum": [
               "user_pix_key"
             ]
           },
           {
             "type": "string",
+            "title": "User CPF",
             "enum": [
               "user_cpf"
             ]
           },
           {
             "type": "string",
+            "title": "User CNPJ",
             "enum": [
               "user_cnpj"
             ]
           },
           {
             "type": "string",
+            "title": "User IBAN",
             "enum": [
               "user_iban"
             ]
           },
           {
             "type": "string",
+            "title": "User BSB number",
             "enum": [
               "user_bsb_number"
             ]
           },
           {
             "type": "string",
+            "title": "User bank sort code",
             "enum": [
               "user_bank_sort_code"
             ]
           },
           {
             "type": "string",
+            "title": "User bank routing number",
             "enum": [
               "user_bank_routing_number"
             ]
           },
           {
             "type": "object",
+            "title": "User bank type",
             "required": [
               "user_bank_type"
             ],
@@ -16944,42 +17147,49 @@
           },
           {
             "type": "string",
+            "title": "User bank account holder name",
             "enum": [
               "user_bank_account_holder_name"
             ]
           },
           {
             "type": "string",
+            "title": "User MSISDN",
             "enum": [
               "user_msisdn"
             ]
           },
           {
             "type": "string",
+            "title": "User client identifier",
             "enum": [
               "user_client_identifier"
             ]
           },
           {
             "type": "string",
+            "title": "Order details product name",
             "enum": [
               "order_details_product_name"
             ]
           },
           {
             "type": "string",
+            "title": "User branch code",
             "enum": [
               "user_branch_code"
             ]
           },
           {
             "type": "string",
+            "title": "User bank identifier",
             "enum": [
               "user_bank_identifier"
             ]
           },
           {
             "type": "string",
+            "title": "User Pix account number",
             "enum": [
               "user_pix_account_number"
             ]
@@ -17000,7 +17210,7 @@
       },
       "FlexibleAmountDetails": {
         "type": "object",
-        "description": "Represents the rules for legal protest (official debt registration) for non-payment, including the type of protest and the number of days after which the protest is initiated.",
+        "description": "The range of amounts the payer may pay against the Boleto.",
         "properties": {
           "min_value": {
             "type": "string",
@@ -17111,7 +17321,7 @@
             "items": {
               "$ref": "#/components/schemas/FrmPaymentMethodType"
             },
-            "description": "payment method types(credit, debit) that can be used in the payment. This field is deprecated. It has not been removed to provide backward compatibility.",
+            "description": "Payment method types (for example credit or debit) that can be used in the payment.",
             "deprecated": true,
             "nullable": true
           },
@@ -17160,6 +17370,7 @@
       },
       "FundingSource": {
         "type": "string",
+        "description": "How the card is funded: credit, debit, deferred debit, prepaid or charge card.",
         "enum": [
           "CREDIT",
           "DEBIT",
@@ -17178,6 +17389,7 @@
       },
       "GPayPredecryptData": {
         "type": "object",
+        "title": "Decrypted",
         "description": "This struct represents the decrypted Google Pay payment data",
         "required": [
           "card_exp_month",
@@ -17320,6 +17532,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Givex",
             "required": [
               "givex"
             ],
@@ -17331,6 +17544,7 @@
           },
           {
             "type": "object",
+            "title": "Paysafecard",
             "required": [
               "pay_safe_card"
             ],
@@ -17342,6 +17556,7 @@
           },
           {
             "type": "object",
+            "title": "BHN card network",
             "required": [
               "bhn_card_network"
             ],
@@ -17357,6 +17572,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Givex",
             "required": [
               "givex"
             ],
@@ -17368,6 +17584,7 @@
           },
           {
             "type": "object",
+            "title": "Paysafecard",
             "required": [
               "pay_safe_card"
             ],
@@ -17379,6 +17596,7 @@
           },
           {
             "type": "object",
+            "title": "BHN card network",
             "required": [
               "bhn_card_network"
             ],
@@ -17533,6 +17751,7 @@
       },
       "GooglePayDecryptAdditionalData": {
         "type": "object",
+        "title": "Google Pay (decrypted)",
         "description": "Masked payout method details for Google pay decrypt wallet payout method",
         "required": [
           "card_exp_month",
@@ -17548,7 +17767,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "Card expiry year",
-            "example": "2026"
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -17610,6 +17829,7 @@
       },
       "GooglePaySessionResponse": {
         "type": "object",
+        "title": "Google Pay session",
         "required": [
           "merchant_info",
           "shipping_address_required",
@@ -17669,6 +17889,7 @@
       },
       "GooglePayThirdPartySdk": {
         "type": "object",
+        "title": "Third-party SDK",
         "required": [
           "delayed_session_token",
           "connector",
@@ -17821,6 +18042,7 @@
       },
       "GpayEcryptedTokenizationData": {
         "type": "object",
+        "title": "Encrypted",
         "description": "This struct represents the encrypted Gpay payment data",
         "required": [
           "type",
@@ -18016,7 +18238,7 @@
           },
           "step_up_possible": {
             "type": "boolean",
-            "description": "indicates if step_up retry is possible\n**Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.",
+            "description": "Whether a step-up retry is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true
           },
           "unified_code": {
@@ -18039,7 +18261,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "indicates if retry with pan is possible\n**Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
             "deprecated": true
           },
           "feature": {
@@ -18220,7 +18442,7 @@
           },
           "step_up_possible": {
             "type": "boolean",
-            "description": "indicates if step_up retry is possible\n**Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.",
+            "description": "Whether a step-up retry is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true
           },
           "unified_code": {
@@ -18243,7 +18465,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "indicates if retry with pan is possible\n**Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
             "deprecated": true
           },
           "feature": {
@@ -18353,7 +18575,7 @@
           },
           "step_up_possible": {
             "type": "boolean",
-            "description": "indicates if step_up retry is possible\n**Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.",
+            "description": "Whether a step-up retry is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -18377,7 +18599,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "indicates if retry with pan is possible\n**Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -18706,7 +18928,7 @@
       },
       "InstallmentDetails": {
         "type": "object",
-        "description": "Represents the rules for legal protest (official debt registration) for non-payment, including the type of protest and the number of days after which the protest is initiated.",
+        "description": "The limits on paying the Boleto in several partial payments.",
         "properties": {
           "max_partial_payments": {
             "type": "integer",
@@ -18764,6 +18986,7 @@
       },
       "InteracAdditionalData": {
         "type": "object",
+        "title": "Interac",
         "description": "Masked payout method details for interac bank redirect payout method",
         "properties": {
           "email": {
@@ -19160,7 +19383,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The mandate_type sub object is passed by the server.",
+        "description": "Sets up a mandate together with this payment: the customer's consent, and whether the mandate\ncan be used once or many times.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -19305,6 +19528,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Single use",
             "required": [
               "single_use"
             ],
@@ -19316,6 +19540,7 @@
           },
           {
             "type": "object",
+            "title": "Multi use",
             "required": [
               "multi_use"
             ],
@@ -19330,7 +19555,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the\namount and validity period it allows."
       },
       "MaskedBankDetails": {
         "type": "object",
@@ -19372,10 +19598,12 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Bank account"
           },
           {
             "type": "object",
+            "title": "Card",
             "description": "A partially masked card.",
             "required": [
               "card_number",
@@ -19397,6 +19625,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "description": "A partially masked wallet.",
             "required": [
               "wallet_id",
@@ -19418,6 +19647,7 @@
           },
           {
             "type": "object",
+            "title": "Email",
             "description": "A masked email address.",
             "required": [
               "email",
@@ -19439,6 +19669,7 @@
           },
           {
             "type": "object",
+            "title": "Phone",
             "description": "A partially masked phone number.",
             "required": [
               "phone_number",
@@ -19460,6 +19691,7 @@
           },
           {
             "type": "object",
+            "title": "Social network",
             "description": "A partially masked social network handle.",
             "required": [
               "social_network_id",
@@ -19489,6 +19721,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "IBAN",
             "description": "A partially masked International Bank Account Number.",
             "required": [
               "iban",
@@ -19510,6 +19743,7 @@
           },
           {
             "type": "object",
+            "title": "Routing number",
             "description": "A partially masked account number and routing number.",
             "required": [
               "account_number",
@@ -19537,6 +19771,7 @@
           },
           {
             "type": "object",
+            "title": "BIC",
             "description": "A partially masked account number and BIC.",
             "required": [
               "account_number",
@@ -19564,6 +19799,7 @@
           },
           {
             "type": "object",
+            "title": "Account number",
             "description": "A partially masked bare bank account number.",
             "required": [
               "account_number",
@@ -19585,6 +19821,7 @@
           },
           {
             "type": "object",
+            "title": "Truncated PAN",
             "description": "A truncated primary account number. This is already the industry standard truncated form,\nso it is returned as supplied.",
             "required": [
               "card_isin",
@@ -19720,6 +19957,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "IBAN",
             "required": [
               "iban"
             ],
@@ -19750,6 +19988,7 @@
           },
           {
             "type": "object",
+            "title": "BACS",
             "required": [
               "bacs"
             ],
@@ -19786,6 +20025,7 @@
           },
           {
             "type": "object",
+            "title": "Faster payments",
             "required": [
               "faster_payments"
             ],
@@ -19821,6 +20061,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA",
             "required": [
               "sepa"
             ],
@@ -19852,6 +20093,7 @@
           },
           {
             "type": "object",
+            "title": "SEPA instant",
             "required": [
               "sepa_instant"
             ],
@@ -19883,6 +20125,7 @@
           },
           {
             "type": "object",
+            "title": "Elixir",
             "required": [
               "elixir"
             ],
@@ -19920,6 +20163,7 @@
           },
           {
             "type": "object",
+            "title": "Bankgiro",
             "required": [
               "bankgiro"
             ],
@@ -19952,6 +20196,7 @@
           },
           {
             "type": "object",
+            "title": "Plusgiro",
             "required": [
               "plusgiro"
             ],
@@ -20726,6 +20971,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Connector recipient ID",
             "required": [
               "connector_recipient_id"
             ],
@@ -20738,6 +20984,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet ID",
             "required": [
               "wallet_id"
             ],
@@ -20750,6 +20997,7 @@
           },
           {
             "type": "object",
+            "title": "Account data",
             "required": [
               "account_data"
             ],
@@ -20855,6 +21103,7 @@
       },
       "MifinityAdditionalData": {
         "type": "object",
+        "title": "MiFinity",
         "description": "Masked payout method details for a MiFinity wallet payout.",
         "required": [
           "destination_account"
@@ -20886,7 +21135,7 @@
       "MinorUnit": {
         "type": "integer",
         "format": "int64",
-        "description": "This Unit struct represents MinorUnit in which core amount works"
+        "description": "An amount in the smallest unit of the currency, for example cents for USD (6540 means $65.40)."
       },
       "MitCategory": {
         "type": "string",
@@ -21112,7 +21361,7 @@
           "token_exp_year": {
             "type": "string",
             "description": "The token's expiry year",
-            "example": "24"
+            "example": "30"
           },
           "token_cryptogram": {
             "type": "string",
@@ -21196,7 +21445,7 @@
           "token_exp_year": {
             "type": "string",
             "description": "The token's expiry year",
-            "example": "24"
+            "example": "2030"
           },
           "card_network": {
             "allOf": [
@@ -21437,7 +21686,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Success response"
           },
           {
             "allOf": [
@@ -21458,7 +21708,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Failure response"
           }
         ],
         "discriminator": {
@@ -21582,12 +21833,12 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24"
+            "example": "12"
           },
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "24"
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -21691,7 +21942,7 @@
           "token_exp_year": {
             "type": "string",
             "description": "The token's expiry year",
-            "example": "24"
+            "example": "30"
           },
           "card_holder_name": {
             "type": "string",
@@ -21758,7 +22009,7 @@
           "token_exp_year": {
             "type": "string",
             "description": "The token's expiry year",
-            "example": "24"
+            "example": "2030"
           },
           "card_network": {
             "allOf": [
@@ -21845,6 +22096,7 @@
         "oneOf": [
           {
             "type": "string",
+            "title": "Post session tokens",
             "description": "The next action call is Post Session Tokens",
             "enum": [
               "post_session_tokens"
@@ -21852,6 +22104,7 @@
           },
           {
             "type": "string",
+            "title": "Confirm",
             "description": "The next action call is confirm",
             "enum": [
               "confirm"
@@ -21859,6 +22112,7 @@
           },
           {
             "type": "string",
+            "title": "Sync",
             "description": "The next action call is sync",
             "enum": [
               "sync"
@@ -21866,6 +22120,7 @@
           },
           {
             "type": "string",
+            "title": "Complete authorize",
             "description": "The next action call is Complete Authorize",
             "enum": [
               "complete_authorize"
@@ -21873,6 +22128,7 @@
           },
           {
             "type": "string",
+            "title": "Await merchant callback",
             "description": "The next action is to await for a merchant callback",
             "enum": [
               "await_merchant_callback"
@@ -21880,6 +22136,7 @@
           },
           {
             "type": "object",
+            "title": "Deny",
             "required": [
               "deny"
             ],
@@ -21908,6 +22165,7 @@
           },
           {
             "type": "string",
+            "title": "Eligibility check",
             "description": "The next action is to perform eligibility check",
             "enum": [
               "eligibility_check"
@@ -21919,6 +22177,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Redirect to URL",
             "description": "Contains the url for redirection flow",
             "required": [
               "redirect_to_url",
@@ -21939,6 +22198,7 @@
           },
           {
             "type": "object",
+            "title": "Display bank transfer information",
             "description": "Informs the next steps for bank transfer and also contains the charges details (ex: amount received, amount charged etc)",
             "required": [
               "bank_transfer_steps_and_charges_details",
@@ -21958,6 +22218,7 @@
           },
           {
             "type": "object",
+            "title": "Third-party SDK session token",
             "description": "Contains third party sdk session token response",
             "required": [
               "type"
@@ -21981,6 +22242,7 @@
           },
           {
             "type": "object",
+            "title": "QR code information",
             "description": "Contains url for Qr code image, this qr code has to be shown in sdk",
             "required": [
               "image_data_url",
@@ -22024,6 +22286,7 @@
           },
           {
             "type": "object",
+            "title": "Fetch QR code information",
             "description": "Contains url to fetch Qr code data",
             "required": [
               "qr_code_fetch_url",
@@ -22043,6 +22306,7 @@
           },
           {
             "type": "object",
+            "title": "Invoke UPI intent SDK",
             "required": [
               "sdk_uri",
               "display_from_timestamp",
@@ -22077,6 +22341,7 @@
           },
           {
             "type": "object",
+            "title": "Invoke UPI QR flow",
             "required": [
               "qr_code_url",
               "display_from_timestamp",
@@ -22111,6 +22376,7 @@
           },
           {
             "type": "object",
+            "title": "Display voucher information",
             "description": "Contains the download url and the reference number for transaction",
             "required": [
               "voucher_details",
@@ -22130,6 +22396,7 @@
           },
           {
             "type": "object",
+            "title": "Wait screen information",
             "description": "Contains duration for displaying a wait screen, wait screen with timer is displayed by sdk",
             "required": [
               "display_from_timestamp",
@@ -22161,6 +22428,7 @@
           },
           {
             "type": "object",
+            "title": "3DS invoke",
             "description": "Contains the information regarding three_ds_method_data submission, three_ds authentication, and authorization flows",
             "required": [
               "three_ds_data",
@@ -22180,6 +22448,7 @@
           },
           {
             "type": "object",
+            "title": "Invoke SDK client",
             "required": [
               "next_action_data",
               "type"
@@ -22198,6 +22467,7 @@
           },
           {
             "type": "object",
+            "title": "Collect OTP",
             "description": "Contains consent to collect otp for mobile payment",
             "required": [
               "consent_data_required",
@@ -22217,6 +22487,7 @@
           },
           {
             "type": "object",
+            "title": "Invoke hidden iframe",
             "description": "Contains data required to invoke hidden iframe",
             "required": [
               "iframe_data",
@@ -22236,6 +22507,7 @@
           },
           {
             "type": "object",
+            "title": "Invoke DDC",
             "description": "The data required to trigger the DDC (Device Data Collection) flow by rendering the provided URL in a hidden iframe.",
             "required": [
               "ddc_data",
@@ -22313,7 +22585,7 @@
         "properties": {
           "ip_address": {
             "type": "string",
-            "description": "Ip address of the customer machine from which the mandate was created",
+            "description": "The IP address of the device the customer used to accept the mandate.",
             "example": "123.32.25.123"
           },
           "user_agent": {
@@ -22325,6 +22597,7 @@
       },
       "OpenBanking": {
         "type": "object",
+        "title": "Open banking",
         "required": [
           "account_holder_name",
           "iban"
@@ -22344,6 +22617,7 @@
       },
       "OpenBankingAdditionalData": {
         "type": "object",
+        "title": "Open banking",
         "description": "Masked payout method details for OpenBanking bank transfer payout method",
         "required": [
           "account_holder_name",
@@ -22425,6 +22699,7 @@
       },
       "OpenBankingUkAdditionalData": {
         "type": "object",
+        "title": "Open banking UK",
         "description": "Masked payout method details for OpenBankingUK bank redirect payout method",
         "required": [
           "account_holder_name",
@@ -22747,7 +23022,7 @@
         "oneOf": [
           {
             "type": "object",
-            "title": "PaymentsResponse",
+            "title": "Payment",
             "required": [
               "type",
               "object"
@@ -22766,7 +23041,7 @@
           },
           {
             "type": "object",
-            "title": "RefundResponse",
+            "title": "Refund",
             "required": [
               "type",
               "object"
@@ -22785,7 +23060,7 @@
           },
           {
             "type": "object",
-            "title": "DisputeResponse",
+            "title": "Dispute",
             "required": [
               "type",
               "object"
@@ -22804,7 +23079,7 @@
           },
           {
             "type": "object",
-            "title": "MandateResponse",
+            "title": "Mandate",
             "required": [
               "type",
               "object"
@@ -22823,7 +23098,7 @@
           },
           {
             "type": "object",
-            "title": "PayoutCreateResponse",
+            "title": "Payout",
             "required": [
               "type",
               "object"
@@ -22842,7 +23117,7 @@
           },
           {
             "type": "object",
-            "title": "RecoveryRetryWebhookDetails",
+            "title": "Recovery retry",
             "required": [
               "type",
               "object"
@@ -22962,6 +23237,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Success",
             "required": [
               "success"
             ],
@@ -22973,6 +23249,7 @@
           },
           {
             "type": "object",
+            "title": "Failure",
             "required": [
               "failure"
             ],
@@ -23059,6 +23336,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Klarna redirect",
             "required": [
               "klarna_redirect"
             ],
@@ -23086,6 +23364,7 @@
           },
           {
             "type": "object",
+            "title": "Klarna SDK",
             "required": [
               "klarna_sdk"
             ],
@@ -23107,6 +23386,7 @@
           },
           {
             "type": "object",
+            "title": "Affirm redirect",
             "required": [
               "affirm_redirect"
             ],
@@ -23119,6 +23399,7 @@
           },
           {
             "type": "object",
+            "title": "Afterpay Clearpay redirect",
             "required": [
               "afterpay_clearpay_redirect"
             ],
@@ -23143,6 +23424,7 @@
           },
           {
             "type": "object",
+            "title": "PayBright redirect",
             "required": [
               "pay_bright_redirect"
             ],
@@ -23155,6 +23437,7 @@
           },
           {
             "type": "object",
+            "title": "Flexiti redirect",
             "required": [
               "flexiti_redirect"
             ],
@@ -23167,6 +23450,7 @@
           },
           {
             "type": "object",
+            "title": "Walley redirect",
             "required": [
               "walley_redirect"
             ],
@@ -23179,6 +23463,7 @@
           },
           {
             "type": "object",
+            "title": "Alma redirect",
             "required": [
               "alma_redirect"
             ],
@@ -23191,6 +23476,7 @@
           },
           {
             "type": "object",
+            "title": "Atome redirect",
             "required": [
               "atome_redirect"
             ],
@@ -23202,6 +23488,7 @@
           },
           {
             "type": "object",
+            "title": "Bread Pay redirect",
             "required": [
               "breadpay_redirect"
             ],
@@ -23213,6 +23500,7 @@
           },
           {
             "type": "object",
+            "title": "PayJustNow redirect",
             "required": [
               "payjustnow_redirect"
             ],
@@ -23274,7 +23562,7 @@
           },
           "receiver_id": {
             "type": "string",
-            "description": "processing_id of the receiver"
+            "description": "The Payload processing account ID of the receiver."
           }
         }
       },
@@ -24594,6 +24882,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -24605,6 +24894,7 @@
           },
           {
             "type": "object",
+            "title": "Proxy card",
             "required": [
               "proxy_card"
             ],
@@ -24616,6 +24906,7 @@
           },
           {
             "type": "object",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -24627,6 +24918,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -24638,6 +24930,7 @@
           },
           {
             "type": "object",
+            "title": "Bank redirect",
             "required": [
               "bank_redirect"
             ],
@@ -24665,7 +24958,7 @@
           },
           {
             "type": "object",
-            "title": "CardWithNoCVC",
+            "title": "Card without CVC",
             "required": [
               "card_with_no_cvc"
             ],
@@ -24677,7 +24970,7 @@
           },
           {
             "type": "object",
-            "title": "CardRedirect",
+            "title": "Card redirect",
             "required": [
               "card_redirect"
             ],
@@ -24701,7 +24994,7 @@
           },
           {
             "type": "object",
-            "title": "PayLater",
+            "title": "Pay later",
             "required": [
               "pay_later"
             ],
@@ -24713,7 +25006,7 @@
           },
           {
             "type": "object",
-            "title": "BankRedirect",
+            "title": "Bank redirect",
             "required": [
               "bank_redirect"
             ],
@@ -24725,7 +25018,7 @@
           },
           {
             "type": "object",
-            "title": "BankDebit",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -24737,7 +25030,7 @@
           },
           {
             "type": "object",
-            "title": "BankTransfer",
+            "title": "Bank transfer",
             "required": [
               "bank_transfer"
             ],
@@ -24749,7 +25042,7 @@
           },
           {
             "type": "object",
-            "title": "RealTimePayment",
+            "title": "Real-time payment",
             "required": [
               "real_time_payment"
             ],
@@ -24773,7 +25066,7 @@
           },
           {
             "type": "string",
-            "title": "MandatePayment",
+            "title": "Mandate payment",
             "enum": [
               "mandate_payment"
             ]
@@ -24811,7 +25104,7 @@
           },
           {
             "type": "object",
-            "title": "GiftCard",
+            "title": "Gift card",
             "required": [
               "gift_card"
             ],
@@ -24823,7 +25116,7 @@
           },
           {
             "type": "object",
-            "title": "CardToken",
+            "title": "Card token",
             "required": [
               "card_token"
             ],
@@ -24835,7 +25128,7 @@
           },
           {
             "type": "object",
-            "title": "OpenBanking",
+            "title": "Open banking",
             "required": [
               "open_banking"
             ],
@@ -24847,7 +25140,7 @@
           },
           {
             "type": "object",
-            "title": "MobilePayment",
+            "title": "Mobile payment",
             "required": [
               "mobile_payment"
             ],
@@ -24859,7 +25152,7 @@
           },
           {
             "type": "object",
-            "title": "NetworkToken",
+            "title": "Network token",
             "required": [
               "network_token"
             ],
@@ -24871,6 +25164,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and card",
             "required": [
               "network_transaction_id_and_card_details"
             ],
@@ -24882,6 +25176,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and network token",
             "required": [
               "network_transaction_id_and_network_token_details"
             ],
@@ -24893,6 +25188,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and decrypted wallet token",
             "required": [
               "network_transaction_id_and_decrypted_wallet_token_details"
             ],
@@ -24904,7 +25200,7 @@
           },
           {
             "type": "object",
-            "title": "VaultDataCard",
+            "title": "Vault card",
             "required": [
               "vault_data_card"
             ],
@@ -24916,7 +25212,7 @@
           },
           {
             "type": "object",
-            "title": "VaultCardTokenData",
+            "title": "Vault card token",
             "required": [
               "vault_card_token_data"
             ],
@@ -24958,6 +25254,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -24969,6 +25266,7 @@
           },
           {
             "type": "object",
+            "title": "Bank transfer",
             "required": [
               "bank_transfer"
             ],
@@ -24980,6 +25278,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -24991,6 +25290,7 @@
           },
           {
             "type": "object",
+            "title": "Pay later",
             "required": [
               "pay_later"
             ],
@@ -25002,6 +25302,7 @@
           },
           {
             "type": "object",
+            "title": "Bank redirect",
             "required": [
               "bank_redirect"
             ],
@@ -25013,6 +25314,7 @@
           },
           {
             "type": "object",
+            "title": "Crypto",
             "required": [
               "crypto"
             ],
@@ -25024,6 +25326,7 @@
           },
           {
             "type": "object",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -25035,6 +25338,7 @@
           },
           {
             "type": "object",
+            "title": "Mandate payment",
             "required": [
               "mandate_payment"
             ],
@@ -25046,6 +25350,7 @@
           },
           {
             "type": "object",
+            "title": "Reward",
             "required": [
               "reward"
             ],
@@ -25057,6 +25362,7 @@
           },
           {
             "type": "object",
+            "title": "Real time payment",
             "required": [
               "real_time_payment"
             ],
@@ -25068,6 +25374,7 @@
           },
           {
             "type": "object",
+            "title": "UPI",
             "required": [
               "upi"
             ],
@@ -25079,6 +25386,7 @@
           },
           {
             "type": "object",
+            "title": "Voucher",
             "required": [
               "voucher"
             ],
@@ -25090,6 +25398,7 @@
           },
           {
             "type": "object",
+            "title": "Gift card",
             "required": [
               "gift_card"
             ],
@@ -25101,6 +25410,7 @@
           },
           {
             "type": "object",
+            "title": "Card redirect",
             "required": [
               "card_redirect"
             ],
@@ -25112,6 +25422,7 @@
           },
           {
             "type": "object",
+            "title": "Card token",
             "required": [
               "card_token"
             ],
@@ -25123,6 +25434,7 @@
           },
           {
             "type": "object",
+            "title": "Open banking",
             "required": [
               "open_banking"
             ],
@@ -25134,6 +25446,7 @@
           },
           {
             "type": "object",
+            "title": "Mobile payment",
             "required": [
               "mobile_payment"
             ],
@@ -25145,6 +25458,7 @@
           },
           {
             "type": "object",
+            "title": "Network token",
             "required": [
               "network_token"
             ],
@@ -25208,7 +25522,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "25",
+            "example": "30",
             "nullable": true
           },
           "auth_code": {
@@ -25352,6 +25666,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -25363,6 +25678,7 @@
           },
           {
             "type": "object",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -25374,6 +25690,7 @@
           },
           {
             "type": "object",
+            "title": "Bank",
             "required": [
               "bank"
             ],
@@ -25385,6 +25702,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -25572,6 +25890,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -25583,6 +25902,7 @@
           },
           {
             "type": "object",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -25594,6 +25914,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -26214,6 +26535,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -26225,6 +26547,7 @@
           },
           {
             "type": "object",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -26236,6 +26559,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -26344,10 +26668,12 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Hyperswitch"
           },
           {
             "type": "object",
+            "title": "Connector",
             "required": [
               "payment_processing_details_at"
             ],
@@ -28717,7 +29043,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "Existing customer ID used at creation.\n_Deprecated: Use customer.id instead._",
+            "description": "Existing customer ID used at creation. Use `customer.id` instead.",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
@@ -28733,7 +29059,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "Deprecated. Payout execution requires an API key; this value is not used for authentication.",
+            "description": "Not used. Payout execution is authenticated with an API key.",
             "deprecated": true,
             "example": "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo",
             "nullable": true
@@ -28754,7 +29080,7 @@
           },
           "business_label": {
             "type": "string",
-            "description": "Business label of the merchant for this payout. _Deprecated: Use profile_id instead._",
+            "description": "Business label of the merchant for this payout. Use `profile_id` instead.",
             "deprecated": true,
             "example": "food",
             "nullable": true
@@ -28860,7 +29186,7 @@
           },
           "email": {
             "type": "string",
-            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
+            "description": "Ignored. Manage customer details through the Customers API instead.",
             "deprecated": true,
             "example": "johntest@test.com",
             "nullable": true,
@@ -28868,7 +29194,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
+            "description": "Ignored. Manage customer details through the Customers API instead.",
             "deprecated": true,
             "example": "John Test",
             "nullable": true,
@@ -28876,7 +29202,7 @@
           },
           "phone": {
             "type": "string",
-            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
+            "description": "Ignored. Manage customer details through the Customers API instead.",
             "deprecated": true,
             "example": "9123456789",
             "nullable": true,
@@ -28884,7 +29210,7 @@
           },
           "phone_country_code": {
             "type": "string",
-            "description": "Ignored. _Deprecated: Manage customer details through the Customers API._",
+            "description": "Ignored. Manage customer details through the Customers API instead.",
             "deprecated": true,
             "example": "+1",
             "nullable": true,
@@ -28999,7 +29325,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "Attached customer ID, if any. _Deprecated: Use customer.id instead._",
+            "description": "Attached customer ID, if any. Use `customer.id` instead.",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "maxLength": 255
@@ -29027,7 +29353,7 @@
           },
           "business_label": {
             "type": "string",
-            "description": "Business label of the merchant for this payout. _Deprecated: Use profile_id instead._",
+            "description": "Business label of the merchant for this payout. Use `profile_id` instead.",
             "deprecated": true,
             "example": "food",
             "nullable": true
@@ -29161,7 +29487,7 @@
           },
           "email": {
             "type": "string",
-            "description": "Customer's email. _Deprecated: Use customer object instead._",
+            "description": "Customer's email. Use `customer.email` instead.",
             "deprecated": true,
             "example": "johntest@test.com",
             "nullable": true,
@@ -29169,7 +29495,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Customer's name. _Deprecated: Use customer object instead._",
+            "description": "Customer's name. Use `customer.name` instead.",
             "deprecated": true,
             "example": "John Test",
             "nullable": true,
@@ -29177,7 +29503,7 @@
           },
           "phone": {
             "type": "string",
-            "description": "Customer's phone. _Deprecated: Use customer object instead._",
+            "description": "Customer's phone. Use `customer.phone` instead.",
             "deprecated": true,
             "example": "9123456789",
             "nullable": true,
@@ -29185,7 +29511,7 @@
           },
           "phone_country_code": {
             "type": "string",
-            "description": "Customer's phone country code. _Deprecated: Use customer object instead._",
+            "description": "Customer's phone country code. Use `customer.phone_country_code` instead.",
             "deprecated": true,
             "example": "+1",
             "nullable": true,
@@ -29447,6 +29773,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -29458,6 +29785,7 @@
           },
           {
             "type": "object",
+            "title": "Bank",
             "required": [
               "bank"
             ],
@@ -29469,6 +29797,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -29480,6 +29809,7 @@
           },
           {
             "type": "object",
+            "title": "Bank redirect",
             "required": [
               "bank_redirect"
             ],
@@ -29491,6 +29821,7 @@
           },
           {
             "type": "object",
+            "title": "Passthrough",
             "required": [
               "passthrough"
             ],
@@ -29502,6 +29833,7 @@
           },
           {
             "type": "object",
+            "title": "Bank transfer",
             "required": [
               "bank_transfer"
             ],
@@ -29518,6 +29850,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -29529,6 +29862,7 @@
           },
           {
             "type": "object",
+            "title": "Bank",
             "required": [
               "bank"
             ],
@@ -29540,6 +29874,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -29551,6 +29886,7 @@
           },
           {
             "type": "object",
+            "title": "Bank redirect",
             "required": [
               "bank_redirect"
             ],
@@ -29562,6 +29898,7 @@
           },
           {
             "type": "object",
+            "title": "Passthrough",
             "required": [
               "passthrough"
             ],
@@ -29737,6 +30074,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Email",
             "description": "Email linked with paypal account",
             "required": [
               "email",
@@ -29758,6 +30096,7 @@
           },
           {
             "type": "object",
+            "title": "PayPal ID",
             "description": "id of the paypal account",
             "required": [
               "paypal_id",
@@ -29779,6 +30118,7 @@
           },
           {
             "type": "object",
+            "title": "Telephone number",
             "description": "mobile number linked to paypal account",
             "required": [
               "field_type"
@@ -29956,6 +30296,7 @@
       },
       "PayshapBankTransfer": {
         "type": "object",
+        "title": "PayShap",
         "required": [
           "bank_account_number"
         ],
@@ -29983,6 +30324,7 @@
       },
       "PayshapBankTransferAdditionalData": {
         "type": "object",
+        "title": "PayShap",
         "description": "Masked payout method details for PayShap bank transfer payout method",
         "required": [
           "bank_account_number"
@@ -30012,6 +30354,7 @@
       },
       "PayshapProxyBankTransfer": {
         "type": "object",
+        "title": "PayShap proxy",
         "properties": {
           "cellphone": {
             "type": "string",
@@ -30029,6 +30372,7 @@
       },
       "PayshapProxyBankTransferAdditionalData": {
         "type": "object",
+        "title": "PayShap proxy",
         "description": "Masked payout method details for PayShap proxy bank transfer payout method",
         "properties": {
           "cellphone": {
@@ -30181,17 +30525,17 @@
       },
       "PhoneDetails": {
         "type": "object",
-        "description": "Phone contact details shared by payment and payout API models.",
+        "description": "A phone number and its country calling code.",
         "properties": {
           "number": {
             "type": "string",
-            "description": "The contact number",
+            "description": "The phone number, without the country calling code.",
             "example": "9123456789",
             "nullable": true
           },
           "country_code": {
             "type": "string",
-            "description": "The country code attached to the number",
+            "description": "The country calling code, including the `+`, for example `+1`.",
             "example": "+1",
             "nullable": true
           }
@@ -30258,6 +30602,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Immediate",
             "required": [
               "immediate"
             ],
@@ -30269,6 +30614,7 @@
           },
           {
             "type": "object",
+            "title": "Scheduled",
             "required": [
               "scheduled"
             ],
@@ -30301,7 +30647,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Pix Automático push"
           },
           {
             "allOf": [
@@ -30322,7 +30669,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Pix Automático QR"
           },
           {
             "allOf": [
@@ -30343,7 +30691,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Pix Automático MIT"
           }
         ],
         "description": "Represents the specific data for Santander Pix Automatico (recurring PIX payments)\nSplit into CIT (Customer Initiated Transaction) and MIT (Merchant Initiated Transaction) variants",
@@ -30452,6 +30801,7 @@
       },
       "PixBankTransfer": {
         "type": "object",
+        "title": "Pix",
         "required": [
           "bank_account_number",
           "pix_key",
@@ -30521,6 +30871,7 @@
       },
       "PixBankTransferAdditionalData": {
         "type": "object",
+        "title": "Pix",
         "properties": {
           "pix_key": {
             "type": "string",
@@ -30548,7 +30899,7 @@
           },
           "destination_bank_account_id": {
             "type": "string",
-            "description": "Partially masked destination bank account number _Deprecated: Will be removed in next stable release._",
+            "description": "Partially masked destination bank account number.",
             "deprecated": true,
             "example": "********-****-460b-****-f23b4e71c97b",
             "nullable": true
@@ -30578,6 +30929,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "CPF",
             "required": [
               "type",
               "value"
@@ -30596,6 +30948,7 @@
           },
           {
             "type": "object",
+            "title": "CNPJ",
             "required": [
               "type",
               "value"
@@ -30614,6 +30967,7 @@
           },
           {
             "type": "object",
+            "title": "Email",
             "required": [
               "type",
               "value"
@@ -30632,6 +30986,7 @@
           },
           {
             "type": "object",
+            "title": "Phone",
             "required": [
               "type",
               "value"
@@ -30650,6 +31005,7 @@
           },
           {
             "type": "object",
+            "title": "EVP token",
             "required": [
               "type",
               "value"
@@ -31603,12 +31959,12 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24"
+            "example": "12"
           },
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "24"
+            "example": "30"
           },
           "card_holder_name": {
             "type": "string",
@@ -31690,7 +32046,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "Card Expiry Year",
-            "example": "25"
+            "example": "30"
           },
           "bin_number": {
             "type": "string",
@@ -31809,6 +32165,7 @@
           },
           {
             "type": "string",
+            "title": "Text",
             "description": "Any other body, as UTF-8 text"
           }
         ],
@@ -31875,6 +32232,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -31886,6 +32244,7 @@
           },
           {
             "type": "object",
+            "title": "Card with network token",
             "required": [
               "card_with_n_t"
             ],
@@ -31897,6 +32256,7 @@
           },
           {
             "type": "object",
+            "title": "Bank debit",
             "required": [
               "bank_debit"
             ],
@@ -31908,6 +32268,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "required": [
               "wallet"
             ],
@@ -31919,6 +32280,7 @@
           },
           {
             "type": "object",
+            "title": "Proxy card",
             "required": [
               "proxy_card"
             ],
@@ -31942,7 +32304,7 @@
           },
           "card_exp_year": {
             "type": "string",
-            "example": "25",
+            "example": "30",
             "nullable": true
           },
           "card_exp_month": {
@@ -31956,6 +32318,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "FPS",
             "required": [
               "fps"
             ],
@@ -31967,6 +32330,7 @@
           },
           {
             "type": "object",
+            "title": "DuitNow",
             "required": [
               "duit_now"
             ],
@@ -31978,6 +32342,7 @@
           },
           {
             "type": "object",
+            "title": "PromptPay",
             "required": [
               "prompt_pay"
             ],
@@ -31989,6 +32354,7 @@
           },
           {
             "type": "object",
+            "title": "VietQR",
             "required": [
               "viet_qr"
             ],
@@ -32000,6 +32366,7 @@
           },
           {
             "type": "object",
+            "title": "QRIS",
             "required": [
               "qris"
             ],
@@ -32072,10 +32439,12 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Bank account"
           },
           {
             "type": "object",
+            "title": "Card",
             "description": "Funds are credited to a card.",
             "required": [
               "card_number",
@@ -32097,6 +32466,7 @@
           },
           {
             "type": "object",
+            "title": "Wallet",
             "description": "Funds are credited to a wallet held for the recipient.",
             "required": [
               "wallet_id",
@@ -32118,6 +32488,7 @@
           },
           {
             "type": "object",
+            "title": "Email",
             "description": "The recipient's account is identified by their email address.",
             "required": [
               "email",
@@ -32139,6 +32510,7 @@
           },
           {
             "type": "object",
+            "title": "Phone",
             "description": "The recipient's account is identified by their phone number.",
             "required": [
               "phone_number",
@@ -32160,6 +32532,7 @@
           },
           {
             "type": "object",
+            "title": "Social network",
             "description": "The recipient's account is identified by a social network handle.",
             "required": [
               "social_network_id",
@@ -32189,6 +32562,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "IBAN",
             "description": "An International Bank Account Number.",
             "required": [
               "iban",
@@ -32210,6 +32584,7 @@
           },
           {
             "type": "object",
+            "title": "Routing number",
             "description": "A bank account number paired with the routing number of the holding bank.",
             "required": [
               "account_number",
@@ -32237,6 +32612,7 @@
           },
           {
             "type": "object",
+            "title": "BIC",
             "description": "A bank account number paired with the BIC of the holding bank.",
             "required": [
               "account_number",
@@ -32264,6 +32640,7 @@
           },
           {
             "type": "object",
+            "title": "Account number",
             "description": "A bare bank account number, where the scheme does not require a bank identifier.",
             "required": [
               "account_number",
@@ -32285,6 +32662,7 @@
           },
           {
             "type": "object",
+            "title": "Truncated PAN",
             "description": "A truncated primary account number, made up of the first six and last four digits.",
             "required": [
               "card_isin",
@@ -32728,6 +33106,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Mandate ID",
             "required": [
               "type",
               "data"
@@ -32746,6 +33125,7 @@
           },
           {
             "type": "object",
+            "title": "Payment method ID",
             "required": [
               "type",
               "data"
@@ -32764,6 +33144,7 @@
           },
           {
             "type": "object",
+            "title": "Processor payment token",
             "required": [
               "type",
               "data"
@@ -32782,6 +33163,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and card",
             "required": [
               "type",
               "data"
@@ -32800,6 +33182,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and network token",
             "required": [
               "type",
               "data"
@@ -32818,6 +33201,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and wallet token",
             "required": [
               "type",
               "data"
@@ -32836,6 +33220,7 @@
           },
           {
             "type": "object",
+            "title": "Network transaction ID and vault card",
             "required": [
               "type",
               "data"
@@ -32854,6 +33239,7 @@
           },
           {
             "type": "object",
+            "title": "Card with limited data",
             "required": [
               "type",
               "data"
@@ -32872,6 +33258,7 @@
           },
           {
             "type": "object",
+            "title": "Network token with vault card fallback",
             "required": [
               "type",
               "data"
@@ -32889,7 +33276,7 @@
             }
           }
         ],
-        "description": "Details required for recurring payment",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference:\na mandate, a saved payment method, a processor token, or a network transaction ID with the\ncard, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or\n`payment_token`.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -34186,6 +34573,7 @@
       },
       "RoutingDictionary": {
         "type": "object",
+        "title": "Routing dictionary",
         "description": "Routing dictionary for a merchant.\n\nContains all routing configurations created by the merchant,\nalong with the currently active routing configuration.",
         "required": [
           "merchant_id",
@@ -34291,6 +34679,7 @@
       },
       "RoutingRetrieveResponse": {
         "type": "object",
+        "title": "Merchant account based",
         "description": "Response returned when retrieving routing configuration\nfor a merchant account.",
         "properties": {
           "algorithm": {
@@ -34378,6 +34767,7 @@
       },
       "SamsungPayAppWalletData": {
         "type": "object",
+        "title": "App",
         "required": [
           "3_d_s",
           "payment_card_brand",
@@ -34555,6 +34945,7 @@
       },
       "SamsungPayWebWalletData": {
         "type": "object",
+        "title": "Web",
         "required": [
           "card_brand",
           "card_last4digits",
@@ -34829,6 +35220,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Not specific",
             "required": [
               "type"
             ],
@@ -34843,6 +35235,7 @@
           },
           {
             "type": "object",
+            "title": "Payment method types",
             "required": [
               "type",
               "values"
@@ -34865,6 +35258,7 @@
           },
           {
             "type": "object",
+            "title": "Event types",
             "required": [
               "type",
               "values"
@@ -34895,12 +35289,14 @@
         "oneOf": [
           {
             "type": "string",
+            "title": "Not specific",
             "enum": [
               "NotSpecific"
             ]
           },
           {
             "type": "object",
+            "title": "Payment method type",
             "required": [
               "PaymentMethodType"
             ],
@@ -34912,6 +35308,7 @@
           },
           {
             "type": "object",
+            "title": "Event type",
             "required": [
               "EventType"
             ],
@@ -35078,7 +35475,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Individual"
           },
           {
             "allOf": [
@@ -35099,7 +35497,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Corporate"
           }
         ],
         "description": "Details of the party providing the funds.",
@@ -35128,7 +35527,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Individual"
           },
           {
             "allOf": [
@@ -35149,7 +35549,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Corporate"
           }
         ],
         "description": "A partially masked view of `SenderDetails`, safe to return in API responses. The sender's\ndate of birth is never returned.",
@@ -35195,6 +35596,7 @@
       },
       "SepaBankTransfer": {
         "type": "object",
+        "title": "SEPA",
         "required": [
           "iban",
           "bic"
@@ -35240,6 +35642,7 @@
       },
       "SepaBankTransferAdditionalData": {
         "type": "object",
+        "title": "SEPA",
         "description": "Masked payout method details for sepa bank transfer payout method",
         "required": [
           "iban"
@@ -35365,7 +35768,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Google Pay"
           },
           {
             "allOf": [
@@ -35386,7 +35790,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Samsung Pay"
           },
           {
             "allOf": [
@@ -35407,7 +35812,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Klarna"
           },
           {
             "allOf": [
@@ -35428,7 +35834,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "PayPal"
           },
           {
             "allOf": [
@@ -35449,7 +35856,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Apple Pay"
           },
           {
             "allOf": [
@@ -35470,7 +35878,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Open banking"
           },
           {
             "allOf": [
@@ -35491,7 +35900,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Paze"
           },
           {
             "allOf": [
@@ -35512,7 +35922,8 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Click to pay"
           },
           {
             "allOf": [
@@ -35533,10 +35944,12 @@
                   }
                 }
               }
-            ]
+            ],
+            "title": "Amazon Pay"
           },
           {
             "type": "object",
+            "title": "No session token received",
             "required": [
               "wallet_name"
             ],
@@ -35674,6 +36087,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Stripe",
             "required": [
               "stripe_split_payment"
             ],
@@ -35685,6 +36099,7 @@
           },
           {
             "type": "object",
+            "title": "Adyen",
             "required": [
               "adyen_split_payment"
             ],
@@ -35696,6 +36111,7 @@
           },
           {
             "type": "object",
+            "title": "Xendit",
             "required": [
               "xendit_split_payment"
             ],
@@ -35707,6 +36123,7 @@
           },
           {
             "type": "object",
+            "title": "Payload",
             "required": [
               "payload_split_payment"
             ],
@@ -35717,12 +36134,13 @@
             }
           }
         ],
-        "description": "Fee information for Split Payments to be charged on the payment being collected"
+        "description": "Splits the payment between your platform and one or more connected accounts. Send exactly one\nprovider object, matching the connector that processes the payment."
       },
       "SplitRefund": {
         "oneOf": [
           {
             "type": "object",
+            "title": "Stripe split refund",
             "required": [
               "stripe_split_refund"
             ],
@@ -35734,6 +36152,7 @@
           },
           {
             "type": "object",
+            "title": "Adyen split refund",
             "required": [
               "adyen_split_refund"
             ],
@@ -35745,6 +36164,7 @@
           },
           {
             "type": "object",
+            "title": "Xendit split refund",
             "required": [
               "xendit_split_refund"
             ],
@@ -35818,6 +36238,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Single",
             "required": [
               "type",
               "data"
@@ -35836,6 +36257,7 @@
           },
           {
             "type": "object",
+            "title": "Priority",
             "required": [
               "type",
               "data"
@@ -35857,6 +36279,7 @@
           },
           {
             "type": "object",
+            "title": "Volume split",
             "required": [
               "type",
               "data"
@@ -35878,6 +36301,7 @@
           },
           {
             "type": "object",
+            "title": "Advanced",
             "required": [
               "type",
               "data"
@@ -35896,6 +36320,7 @@
           },
           {
             "type": "object",
+            "title": "3DS decision rule",
             "required": [
               "type",
               "data"
@@ -35969,7 +36394,7 @@
           },
           {
             "type": "object",
-            "title": "VolumeSplit",
+            "title": "Volume split",
             "required": [
               "type",
               "data"
@@ -35990,6 +36415,7 @@
             }
           }
         ],
+        "description": "Chooses the processor for this payment directly, in place of the routing rules configured\non the profile: one processor (`single`), processors in order of preference (`priority`), or\na percentage split between processors (`volume_split`).",
         "discriminator": {
           "propertyName": "type"
         }
@@ -36003,7 +36429,6 @@
         "description": "Fee information to be charged on the payment being collected via Stripe",
         "required": [
           "charge_type",
-          "application_fees",
           "transfer_account_id"
         ],
         "properties": {
@@ -36013,17 +36438,18 @@
             "nullable": true
           },
           "charge_type": {
-            "$ref": "#/components/schemas/PaymentChargeType"
+            "$ref": "#/components/schemas/StripeChargeType"
           },
           "application_fees": {
             "type": "integer",
             "format": "int64",
-            "description": "Platform fees collected on the payment",
-            "example": 6540
+            "description": "The fee your platform kept from this payment, in the smallest currency unit (for example,\ncents for USD).",
+            "example": 6540,
+            "nullable": true
           },
           "transfer_account_id": {
             "type": "string",
-            "description": "Identifier for the reseller's account where the funds were transferred"
+            "description": "The connected Stripe account that receives the funds, for example `acct_1234567890`."
           },
           "on_behalf_of": {
             "type": "string",
@@ -36052,25 +36478,25 @@
       },
       "StripeSplitPaymentRequest": {
         "type": "object",
-        "description": "Fee information for Split Payments to be charged on the payment being collected for Stripe",
+        "description": "Split settings for Stripe Connect: how the charge is created, which connected account receives\nthe funds, and the fee your platform keeps.",
         "required": [
           "charge_type",
-          "application_fees",
           "transfer_account_id"
         ],
         "properties": {
           "charge_type": {
-            "$ref": "#/components/schemas/PaymentChargeType"
+            "$ref": "#/components/schemas/StripeChargeType"
           },
           "application_fees": {
             "type": "integer",
             "format": "int64",
-            "description": "Platform fees to be collected on the payment",
-            "example": 6540
+            "description": "The fee your platform keeps from this payment, in the smallest currency unit (for example,\ncents for USD).",
+            "example": 6540,
+            "nullable": true
           },
           "transfer_account_id": {
             "type": "string",
-            "description": "Identifier for the reseller's account where the funds were transferred"
+            "description": "The connected Stripe account that receives the funds, for example `acct_1234567890`."
           },
           "on_behalf_of": {
             "type": "string",
@@ -36099,6 +36525,7 @@
       },
       "SuccessBasedRoutingConfig": {
         "type": "object",
+        "title": "Success based",
         "required": [
           "decision_engine_configs"
         ],
@@ -36347,6 +36774,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Fixed",
             "required": [
               "type",
               "value"
@@ -36365,6 +36793,7 @@
           },
           {
             "type": "object",
+            "title": "Rate",
             "required": [
               "type",
               "value"
@@ -36398,6 +36827,7 @@
       },
       "TaxStatus": {
         "type": "string",
+        "description": "Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 /\nLevel 3 card data.",
         "enum": [
           "taxable",
           "exempt"
@@ -36405,6 +36835,7 @@
       },
       "TedBankTransfer": {
         "type": "object",
+        "title": "TED",
         "required": [
           "bank_account_number"
         ],
@@ -36464,6 +36895,7 @@
       },
       "TedBankTransferAdditionalData": {
         "type": "object",
+        "title": "TED",
         "description": "Masked payout method details for TED bank transfer payout method",
         "properties": {
           "bank_account_number": {
@@ -36516,6 +36948,7 @@
       },
       "ThirdPartySdkSessionResponse": {
         "type": "object",
+        "title": "Third-party SDK",
         "required": [
           "secrets"
         ],
@@ -36819,7 +37252,7 @@
           "card_expiry_year": {
             "type": "string",
             "description": "Card Expiry Year",
-            "example": "25"
+            "example": "30"
           },
           "card_cvc": {
             "type": "string",
@@ -36898,6 +37331,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Card",
             "required": [
               "card"
             ],
@@ -36909,6 +37343,7 @@
           },
           {
             "type": "object",
+            "title": "Existing payment method",
             "required": [
               "existing_payment_method"
             ],
@@ -36992,6 +37427,7 @@
       },
       "TrustlyBankTransfer": {
         "type": "object",
+        "title": "Trustly",
         "required": [
           "iban",
           "country_code",
@@ -37021,6 +37457,7 @@
       },
       "TrustlyBankTransferAdditionalData": {
         "type": "object",
+        "title": "Trustly",
         "description": "Masked payout method details for Trustly bank transfer payout method",
         "required": [
           "iban",
@@ -37099,6 +37536,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Set",
             "required": [
               "Set"
             ],
@@ -37112,6 +37550,7 @@
           },
           {
             "type": "string",
+            "title": "Unset",
             "description": "To unset the active attempt id",
             "enum": [
               "Unset"
@@ -37119,6 +37558,7 @@
           },
           {
             "type": "string",
+            "title": "No action",
             "description": "Leave the active attempt id as it is.",
             "enum": [
               "NoAction"
@@ -37160,6 +37600,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "UPI collect",
             "required": [
               "upi_collect"
             ],
@@ -37171,6 +37612,7 @@
           },
           {
             "type": "object",
+            "title": "UPI intent",
             "required": [
               "upi_intent"
             ],
@@ -37182,6 +37624,7 @@
           },
           {
             "type": "object",
+            "title": "UPI QR",
             "required": [
               "upi_qr"
             ],
@@ -37235,6 +37678,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "UPI collect",
             "required": [
               "upi_collect"
             ],
@@ -37246,6 +37690,7 @@
           },
           {
             "type": "object",
+            "title": "UPI intent",
             "required": [
               "upi_intent"
             ],
@@ -37257,6 +37702,7 @@
           },
           {
             "type": "object",
+            "title": "UPI QR",
             "required": [
               "upi_qr"
             ],
@@ -37330,6 +37776,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Number",
             "required": [
               "type",
               "value"
@@ -37348,6 +37795,7 @@
           },
           {
             "type": "object",
+            "title": "Enum variant",
             "required": [
               "type",
               "value"
@@ -37367,6 +37815,7 @@
           },
           {
             "type": "object",
+            "title": "Metadata variant",
             "required": [
               "type",
               "value"
@@ -37385,6 +37834,7 @@
           },
           {
             "type": "object",
+            "title": "String value",
             "required": [
               "type",
               "value"
@@ -37404,6 +37854,7 @@
           },
           {
             "type": "object",
+            "title": "Number array",
             "required": [
               "type",
               "value"
@@ -37426,6 +37877,7 @@
           },
           {
             "type": "object",
+            "title": "Enum variant array",
             "required": [
               "type",
               "value"
@@ -37448,6 +37900,7 @@
           },
           {
             "type": "object",
+            "title": "Number comparison array",
             "required": [
               "type",
               "value"
@@ -37491,12 +37944,12 @@
           "card_exp_month": {
             "type": "string",
             "description": "The card's expiry month",
-            "example": "24"
+            "example": "12"
           },
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "24"
+            "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
@@ -37608,6 +38061,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "VGS",
             "required": [
               "vgs"
             ],
@@ -37619,6 +38073,7 @@
           },
           {
             "type": "object",
+            "title": "Hyperswitch vault",
             "required": [
               "hyperswitch_vault"
             ],
@@ -37672,6 +38127,7 @@
       },
       "VenmoAdditionalData": {
         "type": "object",
+        "title": "Venmo",
         "description": "Masked payout method details for venmo wallet payout method",
         "properties": {
           "telephone_number": {
@@ -37703,6 +38159,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Boleto",
             "required": [
               "boleto"
             ],
@@ -37714,30 +38171,35 @@
           },
           {
             "type": "string",
+            "title": "Efecty",
             "enum": [
               "efecty"
             ]
           },
           {
             "type": "string",
+            "title": "PagoEfectivo",
             "enum": [
               "pago_efectivo"
             ]
           },
           {
             "type": "string",
+            "title": "RedCompra",
             "enum": [
               "red_compra"
             ]
           },
           {
             "type": "string",
+            "title": "RedPagos",
             "enum": [
               "red_pagos"
             ]
           },
           {
             "type": "object",
+            "title": "Alfamart",
             "required": [
               "alfamart"
             ],
@@ -37749,6 +38211,7 @@
           },
           {
             "type": "object",
+            "title": "Indomaret",
             "required": [
               "indomaret"
             ],
@@ -37760,12 +38223,14 @@
           },
           {
             "type": "string",
+            "title": "OXXO",
             "enum": [
               "oxxo"
             ]
           },
           {
             "type": "object",
+            "title": "7-Eleven",
             "required": [
               "seven_eleven"
             ],
@@ -37777,6 +38242,7 @@
           },
           {
             "type": "object",
+            "title": "Lawson",
             "required": [
               "lawson"
             ],
@@ -37788,6 +38254,7 @@
           },
           {
             "type": "object",
+            "title": "Ministop",
             "required": [
               "mini_stop"
             ],
@@ -37799,6 +38266,7 @@
           },
           {
             "type": "object",
+            "title": "FamilyMart",
             "required": [
               "family_mart"
             ],
@@ -37810,6 +38278,7 @@
           },
           {
             "type": "object",
+            "title": "Seicomart",
             "required": [
               "seicomart"
             ],
@@ -37821,6 +38290,7 @@
           },
           {
             "type": "object",
+            "title": "Pay-easy",
             "required": [
               "pay_easy"
             ],
@@ -37851,6 +38321,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Apple Pay decrypt",
             "required": [
               "apple_pay_decrypt"
             ],
@@ -37862,6 +38333,7 @@
           },
           {
             "type": "object",
+            "title": "Google Pay decrypt",
             "required": [
               "google_pay_decrypt"
             ],
@@ -37873,6 +38345,7 @@
           },
           {
             "type": "object",
+            "title": "MiFinity",
             "required": [
               "mifinity"
             ],
@@ -37884,6 +38357,7 @@
           },
           {
             "type": "object",
+            "title": "PayPal",
             "required": [
               "paypal"
             ],
@@ -37895,6 +38369,7 @@
           },
           {
             "type": "object",
+            "title": "Venmo",
             "required": [
               "venmo"
             ],
@@ -37994,7 +38469,7 @@
           "card_exp_year": {
             "type": "string",
             "description": "The card's expiry year",
-            "example": "25",
+            "example": "30",
             "nullable": true
           },
           "issuer_name": {
@@ -38032,7 +38507,7 @@
         "oneOf": [
           {
             "type": "object",
-            "title": "AliPayHkRedirect",
+            "title": "AliPayHK redirect",
             "required": [
               "ali_pay_hk_redirect"
             ],
@@ -38044,7 +38519,7 @@
           },
           {
             "type": "object",
-            "title": "AliPayQr",
+            "title": "Alipay QR",
             "required": [
               "ali_pay_qr"
             ],
@@ -38056,7 +38531,7 @@
           },
           {
             "type": "object",
-            "title": "AliPayRedirect",
+            "title": "Alipay redirect",
             "required": [
               "ali_pay_redirect"
             ],
@@ -38068,7 +38543,7 @@
           },
           {
             "type": "object",
-            "title": "AmazonPay",
+            "title": "Amazon Pay",
             "required": [
               "amazon_pay"
             ],
@@ -38080,7 +38555,7 @@
           },
           {
             "type": "object",
-            "title": "AmazonPayRedirect",
+            "title": "Amazon Pay redirect",
             "required": [
               "amazon_pay_redirect"
             ],
@@ -38092,7 +38567,7 @@
           },
           {
             "type": "object",
-            "title": "ApplePay",
+            "title": "Apple Pay",
             "required": [
               "apple_pay"
             ],
@@ -38104,7 +38579,7 @@
           },
           {
             "type": "object",
-            "title": "ApplePayRedirect",
+            "title": "Apple Pay redirect",
             "required": [
               "apple_pay_redirect"
             ],
@@ -38116,7 +38591,7 @@
           },
           {
             "type": "object",
-            "title": "ApplePayThirdPartySdk",
+            "title": "Apple Pay third-party SDK",
             "required": [
               "apple_pay_third_party_sdk"
             ],
@@ -38128,7 +38603,7 @@
           },
           {
             "type": "object",
-            "title": "BluecodeRedirect",
+            "title": "Bluecode redirect",
             "required": [
               "bluecode_redirect"
             ],
@@ -38141,7 +38616,7 @@
           },
           {
             "type": "object",
-            "title": "CashappQr",
+            "title": "Cash App QR",
             "required": [
               "cashapp_qr"
             ],
@@ -38153,7 +38628,7 @@
           },
           {
             "type": "object",
-            "title": "DanaRedirect",
+            "title": "DANA redirect",
             "required": [
               "dana_redirect"
             ],
@@ -38166,7 +38641,7 @@
           },
           {
             "type": "object",
-            "title": "GcashRedirect",
+            "title": "GCash redirect",
             "required": [
               "gcash_redirect"
             ],
@@ -38178,7 +38653,7 @@
           },
           {
             "type": "object",
-            "title": "GoPayRedirect",
+            "title": "GoPay redirect",
             "required": [
               "go_pay_redirect"
             ],
@@ -38190,7 +38665,7 @@
           },
           {
             "type": "object",
-            "title": "GooglePay",
+            "title": "Google Pay",
             "required": [
               "google_pay"
             ],
@@ -38202,7 +38677,7 @@
           },
           {
             "type": "object",
-            "title": "GooglePayRedirect",
+            "title": "Google Pay redirect",
             "required": [
               "google_pay_redirect"
             ],
@@ -38214,7 +38689,7 @@
           },
           {
             "type": "object",
-            "title": "GooglePayThirdPartySdk",
+            "title": "Google Pay third-party SDK",
             "required": [
               "google_pay_third_party_sdk"
             ],
@@ -38226,7 +38701,7 @@
           },
           {
             "type": "object",
-            "title": "KakaoPayRedirect",
+            "title": "KakaoPay redirect",
             "required": [
               "kakao_pay_redirect"
             ],
@@ -38238,7 +38713,7 @@
           },
           {
             "type": "object",
-            "title": "MbWayRedirect",
+            "title": "MB WAY redirect",
             "required": [
               "mb_way_redirect"
             ],
@@ -38262,7 +38737,7 @@
           },
           {
             "type": "object",
-            "title": "MobilePayRedirect",
+            "title": "MobilePay redirect",
             "required": [
               "mobile_pay_redirect"
             ],
@@ -38274,7 +38749,7 @@
           },
           {
             "type": "object",
-            "title": "MomoRedirect",
+            "title": "MoMo redirect",
             "required": [
               "momo_redirect"
             ],
@@ -38286,7 +38761,7 @@
           },
           {
             "type": "object",
-            "title": "PaypalRedirect",
+            "title": "PayPal redirect",
             "required": [
               "paypal_redirect"
             ],
@@ -38298,7 +38773,7 @@
           },
           {
             "type": "object",
-            "title": "PaypalSdk",
+            "title": "PayPal SDK",
             "required": [
               "paypal_sdk"
             ],
@@ -38334,7 +38809,7 @@
           },
           {
             "type": "object",
-            "title": "RevolutPay",
+            "title": "Revolut Pay",
             "required": [
               "revolut_pay"
             ],
@@ -38346,7 +38821,7 @@
           },
           {
             "type": "object",
-            "title": "SamsungPay",
+            "title": "Samsung Pay",
             "required": [
               "samsung_pay"
             ],
@@ -38382,7 +38857,7 @@
           },
           {
             "type": "object",
-            "title": "SwishQr",
+            "title": "Swish QR",
             "required": [
               "swish_qr"
             ],
@@ -38394,7 +38869,7 @@
           },
           {
             "type": "object",
-            "title": "TouchNGoRedirect",
+            "title": "Touch 'n Go redirect",
             "required": [
               "touch_n_go_redirect"
             ],
@@ -38406,7 +38881,7 @@
           },
           {
             "type": "object",
-            "title": "TwintRedirect",
+            "title": "TWINT redirect",
             "required": [
               "twint_redirect"
             ],
@@ -38419,7 +38894,7 @@
           },
           {
             "type": "object",
-            "title": "VippsRedirect",
+            "title": "Vipps redirect",
             "required": [
               "vipps_redirect"
             ],
@@ -38432,7 +38907,7 @@
           },
           {
             "type": "object",
-            "title": "WeroRedirect",
+            "title": "Wero redirect",
             "required": [
               "wero_redirect"
             ],
@@ -38444,7 +38919,7 @@
           },
           {
             "type": "object",
-            "title": "WeChatPayQr",
+            "title": "WeChat Pay QR",
             "required": [
               "we_chat_pay_qr"
             ],
@@ -38456,7 +38931,7 @@
           },
           {
             "type": "object",
-            "title": "WeChatPayRedirect",
+            "title": "WeChat Pay redirect",
             "required": [
               "we_chat_pay_redirect"
             ],
@@ -38472,6 +38947,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Apple Pay decrypted data",
             "required": [
               "apple_pay_decrypted_data"
             ],
@@ -38503,6 +38979,7 @@
           },
           {
             "type": "object",
+            "title": "Google Pay decrypted data",
             "required": [
               "google_pay_decrypted_data"
             ],
@@ -38563,6 +39040,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Apple Pay",
             "required": [
               "apple_pay"
             ],
@@ -38574,6 +39052,7 @@
           },
           {
             "type": "object",
+            "title": "Apple Pay decrypted",
             "required": [
               "apple_pay_decrypted"
             ],
@@ -38585,6 +39064,7 @@
           },
           {
             "type": "object",
+            "title": "Google Pay",
             "required": [
               "google_pay"
             ],
@@ -38596,6 +39076,7 @@
           },
           {
             "type": "object",
+            "title": "Google Pay decrypted",
             "required": [
               "google_pay_decrypted"
             ],
@@ -38607,6 +39088,7 @@
           },
           {
             "type": "object",
+            "title": "PayPal",
             "required": [
               "pay_pal"
             ],
@@ -38652,6 +39134,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Apple Pay",
             "required": [
               "apple_pay"
             ],
@@ -38663,6 +39146,7 @@
           },
           {
             "type": "object",
+            "title": "Google Pay",
             "required": [
               "google_pay"
             ],
@@ -38674,6 +39158,7 @@
           },
           {
             "type": "object",
+            "title": "Samsung Pay",
             "required": [
               "samsung_pay"
             ],
@@ -38685,6 +39170,7 @@
           },
           {
             "type": "object",
+            "title": "PayPal",
             "required": [
               "paypal"
             ],
@@ -39122,6 +39608,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Multiple splits",
             "required": [
               "multiple_splits"
             ],
@@ -39133,6 +39620,7 @@
           },
           {
             "type": "object",
+            "title": "Single split",
             "required": [
               "single_split"
             ],
@@ -39218,6 +39706,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Multiple splits",
             "required": [
               "multiple_splits"
             ],
@@ -39229,6 +39718,7 @@
           },
           {
             "type": "object",
+            "title": "Single split",
             "required": [
               "single_split"
             ],
@@ -39239,7 +39729,7 @@
             }
           }
         ],
-        "description": "Xendit Charge Request"
+        "description": "Split settings for Xendit. Send `multiple_splits` to split the payment across several\naccounts, or `single_split` to make the payment on behalf of one sub-account."
       },
       "XenditSplitRoute": {
         "type": "object",

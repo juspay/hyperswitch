@@ -55,12 +55,15 @@ impl_to_sql_from_sql_json!(RefundFeatureMetadata);
 pub enum SplitRefund {
     /// StripeSplitRefundRequest
     #[smithy(value_type = "StripeSplitRefundRequest")]
+    #[schema(title = "Stripe split refund")]
     StripeSplitRefund(StripeSplitRefundRequest),
     /// AdyenSplitRefundRequest
     #[smithy(value_type = "AdyenSplitData")]
+    #[schema(title = "Adyen split refund")]
     AdyenSplitRefund(AdyenSplitData),
     /// XenditSplitRefundRequest
     #[smithy(value_type = "XenditSplitSubMerchantData")]
+    #[schema(title = "Xendit split refund")]
     XenditSplitRefund(XenditSplitSubMerchantData),
 }
 #[cfg(feature = "diesel")]

@@ -45,8 +45,11 @@ pub enum ElementPosition {
     router_derive::diesel_enum(storage_type = "db_enum")
 )]
 pub enum ElementSize {
+    #[schema(title = "Variants")]
     Variants(SizeVariants),
+    #[schema(title = "Percentage")]
     Percentage(u32),
+    #[schema(title = "Pixels")]
     Pixels(u32),
 }
 
