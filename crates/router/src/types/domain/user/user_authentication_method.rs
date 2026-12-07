@@ -55,10 +55,10 @@ pub enum SSOConfig {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SSOConfigV1 {
-    pub domain: String,
+    pub base_url: String,
     pub client_id: Secret<String>,
     pub client_secret: Secret<String>,
-    pub private_key: Secret<String>,
+    pub private_key: Option<Secret<String>>,
     pub restrictions: Restrictions,
 }
 
