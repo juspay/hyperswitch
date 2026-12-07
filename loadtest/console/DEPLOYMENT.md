@@ -24,7 +24,7 @@ CONSOLE_BIND_ADDRESS=0.0.0.0
 CONSOLE_DATA_PATH=/srv/loadtest
 ```
 
-Run `docker compose up -d --build`. The image uses the pinned Go/k6 extension and
+Run `docker compose up -d --build`. The image uses the Go recorder, stock k6 and
 Node 24 runtime. Change service endpoints in Settings to the services' private
 DNS names; `127.0.0.1` inside a container refers to the container itself.
 The shared `.env.example` defaults to local development. Set `PGHOST` and

@@ -27,8 +27,23 @@ test('fault failures have a separate total line and recovery summaries show only
  const row=rows.find(c=>c.id==='TC-04');
  assert.equal(row.observed,'20 s recovery');
  assert.equal(row.checks.find(c=>c.id==='total-failed').actual,8);
- assert.equal(row.checks.find(c=>c.id==='total-failed').label,'Total failed requests');
+ assert.equal(row.checks.find(c=>c.id==='total-failed').label,'Failed requests during outage');
  assert.equal(row.checks.some(c=>c.id==='failed'),false);
+ assert.equal(row.checks.some(c=>c.id==='failed-other'),false,'no step split without step counts');
+ // With step counts, the total is followed by its parts and they add up, per flow too.
+ const flows=(a,b)=>[{name:'cit',label:'CIT',actual:a},{name:'guest',label:'Guest',actual:b}];
+ const split=index=>({...fault(index),checks:[check('recovery',20),{...check('failed',34,'recorded'),limit:null,byFlow:flows(21,13)},{...check('failed-creation',13,'recorded'),limit:null,byFlow:flows(0,13)}]});
+ const detailed=resultTestCases({groups:[split(1),split(2)],testCasePlan:[{id:'TC-04',groupIds:['fault-1','fault-2']}]}).flatMap(s=>s.cases)[0].checks;
+ const at=detailed.findIndex(c=>c.id==='total-failed');
+ assert.deepEqual(detailed.slice(at,at+3).map(c=>[c.id,c.actual]),[['total-failed',68],['failed-creation',26],['failed-other',42]]);
+ assert.deepEqual(detailed[at+2].byFlow.map(f=>f.actual),[42,0]);assert.equal(detailed.filter(c=>c.id==='failed-creation').length,1);
+ // When the steps are recorded, each is named instead of "other steps", summed across outages.
+ const step=(id,label,actual,byFlow)=>({...check(id,actual,'recorded'),label,limit:null,byFlow});
+ const named=index=>({...split(index),checks:[...split(index).checks,step('failed-step:customer_create','at customer creation',21,flows(21,null)),step('failed-step:payment_create','at payment creation',13,flows(0,13))]});
+ const byStep=resultTestCases({groups:[named(1),named(2)],testCasePlan:[{id:'TC-04',groupIds:['fault-1','fault-2']}]}).flatMap(s=>s.cases)[0].checks;
+ const from=byStep.findIndex(c=>c.id==='total-failed');
+ assert.deepEqual(byStep.slice(from,from+3).map(c=>[c.label,c.actual]),[['Failed requests during outage',68],['↳ at customer creation',42],['↳ at payment creation',26]]);
+ assert.deepEqual(byStep[from+1].byFlow.map(f=>f.actual),[42,0]);assert.equal(byStep.some(c=>['failed-creation','failed-other'].includes(c.id)),false);
 });
 test('reconnection and merchant coverage require evidence; vault checks use measured criteria',()=>{
  const groups=[hold(0),fault(1),fault(2)],cfg={...config,mode:'tenancy',fixtureSet:{merchantCount:1500}};
@@ -73,4 +88,11 @@ test('a hidden latency failure has an explicit reason even when throughput passe
  const pooled={checks:group.checks.map(c=>c.id==='p99'?{...c,actual:102,outcome:'pass'}:c)};
  const corrected=resultTestCases({groups:[group],steady:pooled}).flatMap(s=>s.cases)[0];
  assert.equal(corrected.outcome,'pass');assert.equal(corrected.failureReason,null);
+});
+
+test('confirmation summary explicitly scopes its observed counts outside the outage',()=>{
+ const completion={scope:'payment_confirm_outside_outage',expected:1445,successful:1445,outageAttempts:23,outageFailures:2,check:{id:'completion',actual:100,limit:99,unit:'%',comparison:'≥',outcome:'pass'}};
+ const row=resultTestCases({groups:[],testCasePlan:[],completion}).flatMap(section=>section.cases).find(row=>row.id==='completion');
+ assert.equal(row.expected,'99% outside outage');
+ assert.equal(row.observed,'1,445 / 1,445 confirmations outside outage · 100% · 2 failed during outage');
 });

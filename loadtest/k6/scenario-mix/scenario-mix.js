@@ -1,4 +1,5 @@
 import {connectorSchedule,selectedConnector,connectorRouting,connectorBrowserInfo,connectorTestCard} from './connectors.mjs';
+import {flowSteps,stepBody,renderBody,flowFixtureInputs} from '../../console/src/flow-requests.mjs';
 /**
  * scenario-mix.js — a single k6 load test that mixes all payment scenarios
  * with configurable traffic percentages (example: 50% guest, 40% CIT
@@ -107,6 +108,18 @@ const SCENARIOS = {
   // merchant.publishable_key for the SDK Authorization header, same as
   // sdk_checkout.
   saved_card_checkout: { requiresCustomer: true, requiresSavedCard: true, savedCardCheckout: true, setupFutureUsage: null, storageType: "persistent", nonModularOnly: true },
+  // Network-token flows (Worldpay RAFT). Neither can mint its own credentials:
+  // the token, NTID and cryptogram are entered in the flow's request body in
+  // the scenario editor. Both bypass the payment-method session — the token
+  // travels in the payment request itself.
+  //
+  // MIT: a single off-session create+confirm with
+  // recurring_details.type = network_transaction_id_and_network_token_details.
+  // The NTID comes from an earlier eligible CIT, so no CIT runs per iteration.
+  nt_mit_ntid: { requiresCustomer: true, usesPmService: false, setupFutureUsage: null, storageType: "volatile", networkToken: "mit" },
+  // CIT: payment create, then a measured confirm carrying
+  // payment_method_data.network_token with the token cryptogram and ECI.
+  nt_cit_cryptogram: { requiresCustomer: false, usesPmService: false, setupFutureUsage: null, storageType: "volatile", networkToken: "cit" },
 };
 
 // Payment statuses considered a successful measured confirm (workload.js).
@@ -121,6 +134,16 @@ function numberOr(value, fallback) {
 
 function statusCode(response) {
   return response.status || "invalid";
+}
+
+function requestTemplates(type, requests) {
+  const steps = flowSteps(type);
+  if (!steps) return null;
+  return Object.fromEntries(steps.map((step) => [step.id, stepBody({ scenario: type, requests }, step.id)]));
+}
+
+function requestBody(plan, step, values) {
+  return renderBody(plan.templates[step], values);
 }
 
 function buildPlan(entry, index) {
@@ -147,6 +170,9 @@ function buildPlan(entry, index) {
     scenarioName,
     usesPmService: merchantPath === "modular",
     ...scenario,
+    // Request bodies for each step: the scenario's edits over the defaults in
+    // console/src/flow-requests.mjs. Rendered with run values per request.
+    templates: requestTemplates(scenarioName, entry.requests),
   };
 }
 
@@ -155,7 +181,7 @@ const paymentConfig = config.payment || {};
 const connectorSlots=connectorSchedule(config.connectors);
 if(recordingEnabled&&config.connectors&&recorder.connectorAttribution!==1)fail("Rebuild k6-sqlite to enable connector attribution before running this scenario");
 
-const requestTimeoutMs = numberOr(load.request_timeout_ms, 40000);
+const requestTimeoutMs = numberOr(load.request_timeout_ms, 30000);
 if (!(requestTimeoutMs >= 100)) fail("load.request_timeout_ms must be >= 100");
 const thinkTimeMs = numberOr(load.think_time_ms, 0);
 if (thinkTimeMs < 0) fail("load.think_time_ms must be >= 0");
@@ -297,6 +323,17 @@ if (Math.abs(weightSum - 100) > 1e-6) {
 }
 const enabledPlans = plans.filter((plan) => plan.weight > 0);
 if (!enabledPlans.length) fail("at least one scenario must have weight > 0");
+
+// Every flow that can run is built from request templates. Network-token
+// values come from the fixture set (config.fixture_inputs, by flow name);
+// fail before traffic starts rather than recording a run of guaranteed
+// request failures.
+const fixtureInputs = config.fixture_inputs || {};
+for (const plan of enabledPlans) {
+  if (!plan.templates) fail(`scenario "${plan.name}": ${plan.scenarioName} has no request templates`);
+  const missing = flowFixtureInputs(plan.scenarioName).filter((input) => !String(fixtureInputs[plan.name]?.[input.name] ?? "").trim());
+  if (missing.length) fail(`scenario "${plan.name}": the fixture set has no ${missing.map((m) => m.name).join(", ")}; create fixtures for this scenario and fill them in under Requests`);
+}
 
 const services = config.services || {};
 const targetHeaders = config.target_headers || {};
@@ -516,8 +553,8 @@ if (rampPlan) {
   }
 }
 for (const plan of enabledPlans) planByName[plan.name] = plan;
-// Console runs use native Go admission pacing and a persistent VU pool. The
-// CLI keeps k6's arrival-rate executors. No HTTP round trip occurs per flow.
+// Console runs are paced by the recorder's admission controller with a persistent
+// VU pool. The CLI keeps k6's arrival-rate executors.
 if (__ENV.SQLITE_RECORDER_CONTROL_FILE) {
   const peak = rampPlan ? rampPlan.peakRps : flatTotalRps;
   for (const plan of enabledPlans) {
@@ -551,7 +588,7 @@ function stepNames(plan) {
   if (plan.requiresSavedCard) steps.push("baseline_create", "baseline_confirm");
   // mit's measured request is a single POST /payments with confirm:true —
   // there is no separate payment_create call to time.
-  if (!plan.mitFlow) steps.push("payment_create");
+  if (!plan.mitFlow && plan.networkToken !== "mit") steps.push("payment_create");
   if (plan.sdkFlow) steps.push("payment_method_list", "session", "eligibility");
   // saved_card_checkout calls the same combined list endpoint as
   // sdk_checkout's payment_method_list step, but on its own (no session/
@@ -842,6 +879,9 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
   const iteration = exec.scenario.iterationInTest;
   const defaultCard = pickCard(iteration);
   const card = config.connectors?.mode==='real'?connectorTestCard(flowContext.connectorChoice?.connector,defaultCard,paymentConfig.connector_cards):defaultCard;
+  // Values the request templates fill in; later steps add the ids they create.
+  const values = { amount: paymentAmount, currency: paymentCurrency, profile_id: merchant.profile_id, session_expiry: sessionExpiry,
+    description: `scenario-mix ${plan.merchantPath}:${plan.scenarioName}`, card, wallets: sdkWallets, return_url: mitReturnUrl, ...(fixtureInputs[plan.name] || {}) };
 
   // Step 1: customer (CIT and saved-card scenarios only; guests skip this).
   // Always through the payment-method service, regardless of merchant_path
@@ -853,22 +893,17 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
   // the baseline can race it and intermittently return IR_39.
   let customerId = null;
   if (plan.requiresCustomer) {
-    const reference = `customer_mix_${plan.name}_${iteration}_${__VU}_${Date.now()}`;
+    values.customer_reference = `customer_mix_${plan.name}_${iteration}_${__VU}_${Date.now()}`;
     const response = post(
       `${modularPmUrl}/customers`,
-      {
-        merchant_reference_id: reference,
-        name: "Loadtest User",
-        phone: "6168205362",
-        email: `${reference}@example.com`,
-        phone_country_code: "+1",
-      },
+      requestBody(plan, "customer_create", values),
       modularApiKeyHeaders(merchant),
       "customer_create",
     );
     plan.trends.customer_create.add(response.timings.duration);
     const body = json(response);
     customerId = body.id || body.customer_id;
+    values.customer_id = customerId;
     if (response.status < 200 || response.status >= 300 || !customerId) {
       failIteration(merchant, plan, startedAt, `customer_create_${statusCode(response)}`, phaseInfo, response);
       return;
@@ -881,11 +916,7 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
   if (plan.usesPmService) {
     const response = post(
       `${modularPmUrl}/payment-method-sessions`,
-      {
-        ...(customerId ? { customer_id: customerId } : {}),
-        expires_in: sessionExpiry,
-        storage_type: plan.storageType,
-      },
+      requestBody(plan, "pm_session_create", values),
       modularApiKeyHeaders(merchant),
       "pm_session_create",
     );
@@ -951,15 +982,17 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
   // Step 4: create the payment that the measured confirm operates on. mit
   // skips this — its measured step is a single create+confirm call (Step 6).
   let payment = null;
-  if (!plan.mitFlow) {
+  if (!plan.mitFlow && plan.networkToken !== "mit") {
     const createResponse = post(
       `${routerUrl}/payments`,
-      paymentCreateBody(merchant, plan, customerId, `scenario-mix ${plan.merchantPath}:${plan.scenarioName}`),
+      requestBody(plan, "payment_create", values),
       apiKeyHeaders(merchant),
       "payment_create",
     );
     plan.trends.payment_create.add(createResponse.timings.duration);
     payment = json(createResponse);
+    values.payment_id = payment.payment_id;
+    values.client_secret = payment.client_secret;
     if (createResponse.status < 200 || createResponse.status >= 300 || !payment.payment_id) {
       failIteration(merchant, plan, startedAt, `payment_create_${statusCode(createResponse)}`, phaseInfo, createResponse);
       return;
@@ -984,7 +1017,7 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
 
     const sessionResponse = post(
       `${routerUrl}/payments/session_tokens`,
-      { payment_id: payment.payment_id, client_secret: payment.client_secret, wallets: sdkWallets },
+      requestBody(plan, "session", values),
       sdkAuthHeaders(merchant, payment),
       "session",
     );
@@ -996,11 +1029,7 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
 
     const eligibilityResponse = post(
       `${routerUrl}/payments/${payment.payment_id}/eligibility`,
-      {
-        payment_method_type: "card",
-        payment_method_subtype: "credit",
-        payment_method_data: { card },
-      },
+      requestBody(plan, "eligibility", values),
       sdkAuthHeaders(merchant, payment),
       "eligibility",
     );
@@ -1053,14 +1082,11 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
   // Step 5: confirm the payment-method session to obtain a payment token
   // (modular merchant path only).
   if (plan.usesPmService) {
-    const body = {
-      payment_method_data: { card },
-      payment_method_type: "card",
-      payment_method_subtype: "credit",
-    };
     // PM Modular persists a session-backed card only after recording the
-    // customer's acceptance. Guest sessions intentionally remain volatile.
-    if (plan.setupFutureUsage) body.customer_acceptance = customerAcceptance();
+    // customer's acceptance; the save-card templates include it. Guest
+    // sessions intentionally remain volatile.
+    values.customer_acceptance = customerAcceptance();
+    const body = requestBody(plan, "pm_session_confirm", values);
     const response = post(
       `${modularPmUrl}/payment-method-sessions/${pmSessionId}/confirm`,
       body,
@@ -1081,7 +1107,17 @@ function runFlow(merchant, plan, phaseInfo, startedAt) {
   // against the saved payment method (no payment.payment_id to confirm
   // against, no card data) rather than confirming the Step 4 intent.
   let confirmResponse;
-  if (plan.mitFlow) {
+  if (plan.templates) {
+    values.payment_token = token;
+    values.customer_acceptance = customerAcceptance();
+    // The network-token MIT is a single create+confirm call: no intent to confirm.
+    confirmResponse = post(
+      plan.networkToken === "mit" ? `${routerUrl}/payments` : `${routerUrl}/payments/${payment.payment_id}/confirm`,
+      requestBody(plan, "payment_confirm", values),
+      apiKeyHeaders(merchant),
+      "payment_confirm",
+    );
+  } else if (plan.mitFlow) {
     confirmResponse = post(
       `${routerUrl}/payments`,
       mitConfirmBody(merchant, customerId, savedPaymentMethodId, `scenario-mix ${plan.merchantPath}:${plan.scenarioName}`),
@@ -1295,10 +1331,13 @@ function summaryRow(data, plan) {
 }
 
 export function handleSummary(data) {
+  if (__ENV.SQLITE_RECORDER_CONTROL_FILE) {
+    // These include admission calls, not only traffic under test. run.mjs reads threshold results from here.
+    for (const name of ["grpc_req_duration", "data_sent", "data_received"]) if (!data.metrics[name]?.thresholds) delete data.metrics[name];
+  }
   injectAchievedTpsMetrics(data);
   const header = `scenario-mix | config=${configPath} | ${loadDescription}`;
   const rows = [header, globalSummaryRow(data)];
-  if (!__ENV.RECORDING_DISABLED && __ENV.SQLITE_RECORDER_REQUIRED) rows.push(`recorder: ${JSON.stringify(recorder.stats())}`);
   const columns = [
     "scenario", "weight%", "target rps", "achieved tps",
     "confirm p50", "confirm p90", "confirm p99",
