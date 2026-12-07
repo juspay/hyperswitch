@@ -89,7 +89,7 @@ impl ProcessTrackerWorkflow<SessionState> for PayoutSyncWorkFlow {
                 );
 
                 // Load payout state under the lock so queued syncs observe API and webhook updates.
-                let result = async {
+                let result = Box::pin(async {
                     let mut payout_data = Box::pin(payouts::make_payout_data(
                         state,
                         &platform,
@@ -169,7 +169,7 @@ impl ProcessTrackerWorkflow<SessionState> for PayoutSyncWorkFlow {
                             }
                         }
                     }
-                }
+                })
                 .await;
 
                 lock_action.free_lock_action(state, merchant_id).await?;
