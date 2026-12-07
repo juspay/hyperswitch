@@ -288,22 +288,22 @@ pub struct ProcessorPaymentTokenDetails {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch.
 pub struct NetworkTransactionIdAndCardDetails {
-    /// The card number
+    /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
     #[smithy(value_type = "String")]
     pub card_number: cards::CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String, example = "12")]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
@@ -378,22 +378,22 @@ pub struct NetworkTransactionIdAndCardDetails {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// Card details without the CVC, used to charge a card that isn't saved in Hyperswitch.
 pub struct CardWithLimitedData {
-    /// The card number
+    /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
     #[smithy(value_type = "String")]
     pub card_number: cards::CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = Option<String>, example = "12")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_month: Option<Secret<String>>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = Option<String>, example = "2030")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_year: Option<Secret<String>>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
@@ -427,12 +427,12 @@ pub struct NetworkTransactionIdAndNetworkTokenDetails {
     #[smithy(value_type = "String")]
     pub network_token: cards::NetworkToken,
 
-    /// The token's expiry month
+    /// The token's expiry month.
     #[schema(value_type = String, example = "05")]
     #[smithy(value_type = "String")]
     pub token_exp_month: Secret<String>,
 
-    /// The token's expiry year
+    /// The token's expiry year.
     #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
@@ -457,7 +457,7 @@ pub struct NetworkTransactionIdAndNetworkTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
@@ -501,12 +501,12 @@ pub struct NetworkTokenDetails {
     #[smithy(value_type = "String")]
     pub network_token: cards::NetworkToken,
 
-    /// The token's expiry month
+    /// The token's expiry month.
     #[schema(value_type = String, example = "05")]
     #[smithy(value_type = "String")]
     pub token_exp_month: Secret<String>,
 
-    /// The token's expiry year
+    /// The token's expiry year.
     #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
@@ -531,7 +531,7 @@ pub struct NetworkTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
@@ -563,17 +563,17 @@ pub struct VaultCardData {
     #[smithy(value_type = "String")]
     pub card_number: Secret<String>,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String, example = "12")]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,

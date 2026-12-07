@@ -148,7 +148,7 @@
                     "setup_future_usage": "off_session"
                   }
                 },
-                "06. Create a recurring payment with mandate_id": {
+                "06. Create a recurring payment with a mandate": {
                   "value": {
                     "amount": 6540,
                     "authentication_type": "no_three_ds",
@@ -157,8 +157,11 @@
                     "customer": {
                       "id": "StripeCustomer"
                     },
-                    "mandate_id": "{{mandate_id}}",
-                    "off_session": true
+                    "off_session": true,
+                    "recurring_details": {
+                      "data": "{{mandate_id}}",
+                      "type": "mandate_id"
+                    }
                   }
                 },
                 "07. Create a payment and save the card": {
@@ -449,7 +452,7 @@
                       "status": "succeeded"
                     }
                   },
-                  "06. Response for successful recurring payment with mandate_id": {
+                  "06. Response for a successful recurring payment with a mandate": {
                     "value": {
                       "amount": 6540,
                       "amount_capturable": 0,
@@ -757,13 +760,13 @@
           "Payments"
         ],
         "summary": "Payments - Update",
-        "description": "To update the properties of a *PaymentIntent* object. This may include attaching a payment method, or attaching customer object or metadata fields after the Payment is created",
+        "description": "Updates a payment before it's confirmed. Use it to change the amount, attach a customer or\npayment method, or set metadata.\n\nYou can update a payment only while its status is `requires_payment_method`,\n`requires_confirmation` or `requires_customer_action`.",
         "operationId": "Update a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -808,7 +811,7 @@
                   "value": {
                     "shipping": {
                       "address": {
-                        "city": "San Fransico",
+                        "city": "San Francisco",
                         "country": "US",
                         "first_name": "joseph",
                         "last_name": "Doe",
@@ -832,7 +835,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment updated",
+            "description": "The updated payment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -952,13 +955,13 @@
           "Payments"
         ],
         "summary": "Payments - Retrieve",
-        "description": "Retrieves a Payment. This API can also be used to get the status of a previously initiated payment or next action for an ongoing payment",
+        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action`\nthe customer still has to complete.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need\nto charge it later without the customer: `mandate_id`, `payment_method_id` and\n`network_transaction_id`.",
         "operationId": "Retrieve a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -967,7 +970,7 @@
           {
             "name": "force_sync",
             "in": "query",
-            "description": "Decider to enable or disable the connector call for retrieve request",
+            "description": "If `true`, Hyperswitch gets the latest status from the processor before it responds.",
             "required": false,
             "schema": {
               "type": "boolean",
@@ -977,7 +980,7 @@
           {
             "name": "client_secret",
             "in": "query",
-            "description": "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "The payment's client secret. Send it when you call this endpoint from the client with a publishable key.",
             "required": false,
             "schema": {
               "type": "string",
@@ -987,7 +990,7 @@
           {
             "name": "expand_attempts",
             "in": "query",
-            "description": "If enabled provides list of attempts linked to payment intent",
+            "description": "If `true`, the response lists every attempt for this payment in `attempts`.",
             "required": false,
             "schema": {
               "type": "boolean",
@@ -997,7 +1000,7 @@
           {
             "name": "expand_captures",
             "in": "query",
-            "description": "If enabled provides list of captures linked to latest attempt",
+            "description": "If `true`, the response lists the captures for the latest attempt in `captures`.",
             "required": false,
             "schema": {
               "type": "boolean",
@@ -1018,7 +1021,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Gets the payment with final status",
+            "description": "The payment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1028,7 +1031,14 @@
             }
           },
           "404": {
-            "description": "No payment found"
+            "description": "No payment with this ID was found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1047,13 +1057,13 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment intent that was previously created with `confirm: false`. This action attempts to authorize the payment with the payment processor.\n\nExpected status transitions after confirmation:\n- `succeeded`: If authorization is successful and `capture_method` is `automatic`.\n- `requires_capture`: If authorization is successful and `capture_method` is `manual`.\n- `failed`: If authorization fails.\nProfile-restricted requests are authorized against the stored payment before payment-method\nprefetch, retry records, address updates, or other confirmation side effects.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor\nfor authorization.\n\nTo save the customer's payment method for later payments, send `customer_acceptance` and\n`setup_future_usage: off_session` here if you didn't send them when you created the payment.\n\nThe payment's status after confirmation:\n- `succeeded`: authorization succeeded and `capture_method` is `automatic`.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1078,14 +1088,14 @@
                 "$ref": "#/components/schemas/PaymentsConfirmRequest"
               },
               "examples": {
-                "Confirm a payment with payment method data": {
+                "Confirm a payment and save the card for later payments": {
                   "value": {
                     "customer_acceptance": {
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
                         "ip_address": "192.0.2.1",
-                        "user_agent": "amet irure esse"
+                        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     },
                     "payment_method": "card",
@@ -1098,7 +1108,8 @@
                         "card_number": "4242424242424242"
                       }
                     },
-                    "payment_method_type": "credit"
+                    "payment_method_type": "credit",
+                    "setup_future_usage": "off_session"
                   }
                 }
               }
@@ -1108,7 +1119,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment confirmed",
+            "description": "The confirmed payment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1144,13 +1155,13 @@
           "Payments"
         ],
         "summary": "Payments - Capture",
-        "description": "Captures the funds for a previously authorized payment intent where `capture_method` was set to `manual` and the payment is in a `requires_capture` state.\n\nUpon successful capture, the payment status usually transitions to `succeeded`.\nThe `amount_to_capture` can be specified in the request body; it must be less than or equal to the payment's `amount_capturable`. If omitted, the full capturable amount is captured.\n\nA payment must be in a capturable state (e.g., `requires_capture`). Attempting to capture an already `succeeded` (and fully captured) payment or one in an invalid state will lead to an error.\nWhen authentication restricts access to a profile, the payment must belong to that profile.\nThis authorization is checked before creating a capture record, including for multiple captures.\nPayments outside the authenticated merchant/profile scope are treated as not found.\n",
+        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is\nin `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's\n`amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment\nthat can't be captured, such as one that is already fully captured, returns an error.\n\nWith a profile-level API key, you can capture only payments in that profile. Other payments\nreturn `404`.",
         "operationId": "Capture a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1175,7 +1186,7 @@
                 "$ref": "#/components/schemas/PaymentsCaptureRequest"
               },
               "examples": {
-                "Capture partial amount": {
+                "Capture part of the amount": {
                   "value": {
                     "amount_to_capture": 654
                   }
@@ -1190,7 +1201,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment captured",
+            "description": "The captured payment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1210,7 +1221,7 @@
             }
           },
           "404": {
-            "description": "Payment not found in the authenticated merchant/profile scope",
+            "description": "No payment with this ID was found for your account or profile.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1280,13 +1291,13 @@
           "Payments"
         ],
         "summary": "Payments - Cancel",
-        "description": "A Payment could can be cancelled when it is in one of these statuses: `requires_payment_method`, `requires_capture`, `requires_confirmation`, `requires_customer_action`.\nProfile-restricted authentication can cancel only payments in that profile.\nPayments outside the authenticated merchant/profile scope are treated as not found before cancellation side effects.",
+        "description": "Cancels a payment before it's captured, and voids the authorization with the processor.\n\nYou can cancel a payment when its status is `requires_payment_method`, `requires_capture`,\n`requires_confirmation` or `requires_customer_action`.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments\nreturn `404`.",
         "operationId": "Cancel a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1311,13 +1322,13 @@
                 "$ref": "#/components/schemas/PaymentsCancelRequest"
               },
               "examples": {
-                "Cancel the payment with cancellation reason": {
+                "Cancel a payment": {
+                  "value": {}
+                },
+                "Cancel a payment with a reason": {
                   "value": {
                     "cancellation_reason": "requested_by_customer"
                   }
-                },
-                "Cancel the payment with minimal fields": {
-                  "value": {}
                 }
               }
             }
@@ -1326,7 +1337,14 @@
         },
         "responses": {
           "200": {
-            "description": "Payment canceled"
+            "description": "The cancelled payment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentsResponse"
+                }
+              }
+            }
           },
           "400": {
             "description": "Missing mandatory fields",
@@ -1339,7 +1357,7 @@
             }
           },
           "404": {
-            "description": "Payment not found in the authenticated merchant/profile scope",
+            "description": "No payment with this ID was found for your account or profile.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1368,7 +1386,7 @@
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1445,7 +1463,7 @@
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1498,13 +1516,13 @@
           "Payments"
         ],
         "summary": "Payments - Extended Authorization",
-        "description": "Extended authorization is available for payments currently in the `requires_capture` status\nCall this endpoint to increase the authorization validity period",
+        "description": "Extends how long the authorization on a payment stays valid, so you can capture it later.\n\nThe payment must be in `requires_capture` or `partially_authorized_and_requires_capture`\nstatus.",
         "operationId": "Extend authorization period for a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1524,7 +1542,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Extended authorization for the payment"
+            "description": "The payment with its extended authorization.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentsResponse"
+                }
+              }
+            }
           },
           "400": {
             "description": "Missing mandatory fields",
@@ -1692,13 +1717,13 @@
           "Payments"
         ],
         "summary": "Payments - Incremental Authorization",
-        "description": "Authorized amount for a payment can be incremented if it is in status: requires_capture",
+        "description": "Increases the authorized amount of a payment in `requires_capture` status, for example when\nthe final amount turns out higher than the amount first authorized.\n\nSend the new total amount, which must be more than the amount already authorized. The payment\nmust allow incremental authorization: request it with `request_incremental_authorization`\nwhen you create the payment.",
         "operationId": "Increment authorized amount for a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1721,6 +1746,14 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PaymentsIncrementalAuthorizationRequest"
+              },
+              "examples": {
+                "Increase the authorized amount": {
+                  "value": {
+                    "amount": 8000,
+                    "reason": "Customer added items to the order"
+                  }
+                }
               }
             }
           },
@@ -1728,7 +1761,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment authorized amount incremented",
+            "description": "The payment with its new authorized amount.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1975,13 +2008,13 @@
           "Payments"
         ],
         "summary": "Payments - External 3DS Authentication",
-        "description": "External 3DS Authentication is performed and returns the AuthenticationResponse",
+        "description": "Runs 3DS authentication for a payment through an external 3DS server. The response says\nwhether the customer must complete a challenge and, if so, where to send it (`acs_url` and\n`challenge_request`).\n\nCall it from the client with a publishable key.",
         "operationId": "Initiate external authentication for a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2000,7 +2033,7 @@
         },
         "responses": {
           "200": {
-            "description": "Authentication created",
+            "description": "The authentication result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2033,12 +2066,13 @@
           "Payments"
         ],
         "summary": "Payments - Complete Authorize",
+        "description": "Completes the authorization of a payment that was waiting on the customer, for example after\nthe 3DS method step. Send `threeds_method_comp_ind` to say whether the 3DS method step\ncompleted.\n\nCall it from the client with a publishable key and the payment's `client_secret`. You can't\ncomplete a payment whose status is `succeeded`, `failed` or `review`.",
         "operationId": "Complete Authorize a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2057,7 +2091,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payments Complete Authorize Success",
+            "description": "The payment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2095,7 +2129,7 @@
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2152,7 +2186,7 @@
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2220,7 +2254,7 @@
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The identifier for payment",
+            "description": "The ID of the payment.",
             "required": true,
             "schema": {
               "type": "string"
@@ -10974,6 +11008,7 @@
       },
       "AchBankDebitAdditionalData": {
         "type": "object",
+        "description": "Details of the ACH bank account used for the payment, with the account and routing numbers partly masked.",
         "required": [
           "account_number",
           "routing_number"
@@ -10991,7 +11026,7 @@
           },
           "bank_account_holder_name": {
             "type": "string",
-            "description": "Bank account's owner name",
+            "description": "The account holder's name.",
             "example": "John Doe",
             "nullable": true
           },
@@ -11118,10 +11153,11 @@
       },
       "AchBillingDetails": {
         "type": "object",
+        "description": "Billing details for an ACH bank transfer.",
         "properties": {
           "email": {
             "type": "string",
-            "description": "The Email ID for ACH billing",
+            "description": "The customer's email address.",
             "example": "example@me.com",
             "nullable": true
           }
@@ -11129,6 +11165,7 @@
       },
       "AchTransfer": {
         "type": "object",
+        "description": "The bank account details the customer sends the ACH transfer to.",
         "required": [
           "account_number",
           "bank_name",
@@ -11138,17 +11175,21 @@
         "properties": {
           "account_number": {
             "type": "string",
+            "description": "The account number to send the transfer to.",
             "example": "122385736258"
           },
           "bank_name": {
-            "type": "string"
+            "type": "string",
+            "description": "The name of the receiving bank."
           },
           "routing_number": {
             "type": "string",
+            "description": "The routing number of the receiving bank.",
             "example": "012"
           },
           "swift_code": {
             "type": "string",
+            "description": "The SWIFT code of the receiving bank.",
             "example": "234"
           }
         }
@@ -11626,6 +11667,7 @@
       },
       "AlfamartVoucherData": {
         "type": "object",
+        "description": "Customer details for an Alfamart voucher payment.",
         "properties": {
           "first_name": {
             "type": "string",
@@ -11641,20 +11683,23 @@
           },
           "email": {
             "type": "string",
-            "description": "The Email ID for Alfamart",
+            "description": "The customer's email address.",
             "example": "example@me.com",
             "nullable": true
           }
         }
       },
       "AliPayHkRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to AlipayHK to pay."
       },
       "AliPayQr": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer pays by scanning an Alipay QR code."
       },
       "AliPayRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to Alipay to pay."
       },
       "AmazonPayDeliveryOptions": {
         "type": "object",
@@ -11667,7 +11712,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Delivery Option identifier"
+            "description": "The delivery option's ID."
           },
           "price": {
             "$ref": "#/components/schemas/AmazonPayDeliveryPrice"
@@ -11683,6 +11728,7 @@
       },
       "AmazonPayDeliveryPrice": {
         "type": "object",
+        "description": "The delivery price shown in Amazon Pay.",
         "required": [
           "amount",
           "currency_code"
@@ -11709,12 +11755,13 @@
           },
           "store_id": {
             "type": "string",
-            "description": "Amazon Pay store ID"
+            "description": "Your Amazon Pay store ID."
           }
         }
       },
       "AmazonPayPaymentIntent": {
         "type": "string",
+        "description": "What Amazon Pay does when the customer completes checkout: `Confirm`, `Authorize` or `AuthorizeWithCapture`.",
         "enum": [
           "Confirm",
           "Authorize",
@@ -11722,7 +11769,8 @@
         ]
       },
       "AmazonPayRedirectData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to Amazon Pay to pay."
       },
       "AmazonPaySessionTokenData": {
         "type": "object",
@@ -11757,14 +11805,14 @@
           },
           "store_id": {
             "type": "string",
-            "description": "Amazon Pay store ID"
+            "description": "Your Amazon Pay store ID."
           },
           "payment_intent": {
             "$ref": "#/components/schemas/AmazonPayPaymentIntent"
           },
           "total_shipping_amount": {
             "type": "string",
-            "description": "The total shipping costs"
+            "description": "The total shipping cost."
           },
           "total_tax_amount": {
             "type": "string",
@@ -11785,6 +11833,7 @@
       },
       "AmazonPayShippingMethod": {
         "type": "object",
+        "description": "A shipping method shown in Amazon Pay.",
         "required": [
           "shipping_method_name",
           "shipping_method_code"
@@ -11792,23 +11841,24 @@
         "properties": {
           "shipping_method_name": {
             "type": "string",
-            "description": "Name of the shipping method"
+            "description": "The shipping method's name."
           },
           "shipping_method_code": {
             "type": "string",
-            "description": "Code of the shipping method"
+            "description": "The shipping method's code."
           }
         }
       },
       "AmazonPayWalletData": {
         "type": "object",
+        "description": "The Amazon Pay checkout session to pay with.",
         "required": [
           "checkout_session_id"
         ],
         "properties": {
           "checkout_session_id": {
             "type": "string",
-            "description": "Checkout Session identifier"
+            "description": "The Amazon Pay checkout session ID."
           }
         }
       },
@@ -11831,6 +11881,7 @@
       },
       "AmountInfo": {
         "type": "object",
+        "description": "The total shown on the Apple Pay payment sheet.",
         "required": [
           "label",
           "amount"
@@ -11994,7 +12045,8 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/ApplePayAddressParameters"
-        }
+        },
+        "description": "The billing contact fields the Apple Pay sheet asks the customer for."
       },
       "ApplePayCryptogramData": {
         "type": "object",
@@ -12006,7 +12058,7 @@
         "properties": {
           "online_payment_cryptogram": {
             "type": "string",
-            "description": "The online payment cryptogram",
+            "description": "The cryptogram from the Apple Pay token.",
             "example": "A1B2C3D4E5F6G7H8"
           },
           "eci_indicator": {
@@ -12032,15 +12084,15 @@
           },
           "expiry_month": {
             "type": "string",
-            "description": "The card's expiry month"
+            "description": "The card's expiry month."
           },
           "expiry_year": {
             "type": "string",
-            "description": "The card's expiry year"
+            "description": "The card's expiry year."
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Doe"
           },
           "card_network": {
@@ -12095,6 +12147,7 @@
       },
       "ApplePayPaymentRequest": {
         "type": "object",
+        "description": "The payment request passed to Apple Pay to show the payment sheet.",
         "required": [
           "country_code",
           "currency_code",
@@ -12128,6 +12181,7 @@
           },
           "merchant_identifier": {
             "type": "string",
+            "description": "Your Apple Pay merchant identifier.",
             "nullable": true
           },
           "required_billing_contact_fields": {
@@ -12158,6 +12212,7 @@
       },
       "ApplePayPaymentTiming": {
         "type": "string",
+        "description": "When the recurring charge happens: `immediate` or `recurring`.",
         "enum": [
           "immediate",
           "recurring"
@@ -12176,7 +12231,7 @@
         "properties": {
           "application_primary_account_number": {
             "type": "string",
-            "description": "The primary account number",
+            "description": "The card number from the decrypted Apple Pay token.",
             "example": "4242424242424242"
           },
           "application_expiration_month": {
@@ -12229,6 +12284,7 @@
       },
       "ApplePayRecurringPaymentRequest": {
         "type": "object",
+        "description": "Details of a recurring payment, shown to the customer on the Apple Pay sheet.",
         "required": [
           "payment_description",
           "regular_billing",
@@ -12255,7 +12311,8 @@
         }
       },
       "ApplePayRedirectData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to complete the Apple Pay payment."
       },
       "ApplePayRegularBillingDetails": {
         "type": "object",
@@ -12300,6 +12357,7 @@
       },
       "ApplePayRegularBillingRequest": {
         "type": "object",
+        "description": "The amount and schedule of the recurring Apple Pay charge.",
         "required": [
           "amount",
           "label",
@@ -12357,25 +12415,30 @@
           {
             "$ref": "#/components/schemas/NullObject"
           }
-        ]
+        ],
+        "description": "The Apple Pay merchant session used to start the Apple Pay sheet."
       },
       "ApplePayShippingContactFields": {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/ApplePayAddressParameters"
-        }
+        },
+        "description": "The shipping contact fields the Apple Pay sheet asks the customer for."
       },
       "ApplePayThirdPartySdkData": {
         "type": "object",
+        "description": "The token from a third-party Apple Pay SDK.",
         "properties": {
           "token": {
             "type": "string",
+            "description": "The token from the third-party SDK.",
             "nullable": true
           }
         }
       },
       "ApplePayWalletData": {
         "type": "object",
+        "description": "The payment data Apple Pay returns after the customer approves the payment.",
         "required": [
           "payment_data",
           "payment_method",
@@ -12410,6 +12473,7 @@
       },
       "ApplepayInitiative": {
         "type": "string",
+        "description": "Where Apple Pay runs: `web` or `ios`.",
         "enum": [
           "web",
           "ios"
@@ -12417,6 +12481,7 @@
       },
       "ApplepayPaymentMethod": {
         "type": "object",
+        "description": "Details of the card the customer chose in Apple Pay.",
         "required": [
           "display_name",
           "network",
@@ -12437,13 +12502,13 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "003925",
             "nullable": true
           },
@@ -12547,7 +12612,7 @@
           },
           "connector_reference_id": {
             "type": "string",
-            "description": "The connector transaction id",
+            "description": "The processor's transaction ID.",
             "nullable": true
           },
           "connector_sdk_public_key": {
@@ -12557,7 +12622,7 @@
           },
           "connector_merchant_id": {
             "type": "string",
-            "description": "The connector merchant id",
+            "description": "Your merchant ID with the processor.",
             "nullable": true
           }
         }
@@ -12711,7 +12776,7 @@
           },
           "three_ds_requestor_url": {
             "type": "string",
-            "description": "Three DS Requestor URL"
+            "description": "Your 3DS requestor URL."
           },
           "three_ds_requestor_app_url": {
             "type": "string",
@@ -13813,6 +13878,7 @@
       },
       "BHNGiftCardDetails": {
         "type": "object",
+        "description": "The BHN gift card details.",
         "required": [
           "account_number",
           "pin",
@@ -13840,6 +13906,7 @@
       },
       "BacsBankDebitAdditionalData": {
         "type": "object",
+        "description": "Details of the Bacs bank account used for the payment.",
         "required": [
           "account_number",
           "sort_code"
@@ -13857,7 +13924,7 @@
           },
           "bank_account_holder_name": {
             "type": "string",
-            "description": "Bank account's owner name",
+            "description": "The account holder's name.",
             "example": "John Doe",
             "nullable": true
           }
@@ -13925,7 +13992,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account's owner name",
+            "description": "The account holder's name.",
             "example": "0001****3456"
           },
           "bank_name": {
@@ -13958,6 +14025,7 @@
       },
       "BacsBankTransferInstructions": {
         "type": "object",
+        "description": "The UK bank account details the customer sends the Bacs transfer to.",
         "required": [
           "account_holder_name",
           "account_number",
@@ -13966,20 +14034,24 @@
         "properties": {
           "account_holder_name": {
             "type": "string",
+            "description": "The name on the account to send the transfer to.",
             "example": "Jane Doe"
           },
           "account_number": {
             "type": "string",
+            "description": "The account number to send the transfer to.",
             "example": "10244123908"
           },
           "sort_code": {
             "type": "string",
+            "description": "The sort code of the receiving bank.",
             "example": "012"
           }
         }
       },
       "BancontactBankRedirectAdditionalData": {
         "type": "object",
+        "description": "Details of the Bancontact card used for the payment.",
         "properties": {
           "last4": {
             "type": "string",
@@ -13989,19 +14061,19 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "30",
             "nullable": true
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test",
             "nullable": true
           }
@@ -14170,6 +14242,7 @@
       },
       "BankDebitBilling": {
         "type": "object",
+        "description": "Billing details for a bank debit.",
         "properties": {
           "name": {
             "type": "string",
@@ -14234,18 +14307,22 @@
                   },
                   "bank_account_holder_name": {
                     "type": "string",
+                    "description": "The account holder's name.",
                     "example": "John Doe"
                   },
                   "bank_name": {
                     "type": "string",
+                    "description": "The account holder's bank.",
                     "example": "ACH"
                   },
                   "bank_type": {
                     "type": "string",
+                    "description": "The type of bank account, for example `checking` or `savings`.",
                     "example": "Checking"
                   },
                   "bank_holder_type": {
                     "type": "string",
+                    "description": "Who holds the account: `personal` or `business`.",
                     "example": "Personal"
                   }
                 }
@@ -14261,6 +14338,7 @@
             "properties": {
               "sepa_bank_debit": {
                 "type": "object",
+                "description": "The SEPA bank account to debit.",
                 "required": [
                   "iban",
                   "bank_account_holder_name"
@@ -14297,6 +14375,7 @@
             "properties": {
               "sepa_guarenteed_bank_debit": {
                 "type": "object",
+                "description": "The SEPA bank account to debit with a guaranteed debit.",
                 "required": [
                   "iban",
                   "bank_account_holder_name"
@@ -14333,6 +14412,7 @@
             "properties": {
               "becs_bank_debit": {
                 "type": "object",
+                "description": "The Australian BECS bank account to debit.",
                 "required": [
                   "account_number",
                   "bsb_number"
@@ -14375,6 +14455,7 @@
             "properties": {
               "bacs_bank_debit": {
                 "type": "object",
+                "description": "The UK Bacs bank account to debit.",
                 "required": [
                   "account_number",
                   "sort_code",
@@ -14417,6 +14498,7 @@
             "properties": {
               "eft_debit_order": {
                 "type": "object",
+                "description": "The bank account to debit with an EFT debit order.",
                 "required": [
                   "account_number"
                 ],
@@ -14442,6 +14524,7 @@
                   },
                   "bank_account_holder_name": {
                     "type": "string",
+                    "description": "The account holder's name.",
                     "example": "John Doe",
                     "nullable": true
                   },
@@ -14465,7 +14548,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "The bank account to debit. Use the key for the bank debit method, for example `sepa_bank_debit`."
       },
       "BankDebitDataForClient": {
         "oneOf": [
@@ -14581,7 +14665,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the bank account that was debited."
       },
       "BankDebitTypes": {
         "type": "object",
@@ -14599,6 +14684,7 @@
       },
       "BankHolderType": {
         "type": "string",
+        "description": "Who holds the bank account: `personal` or `business`.",
         "enum": [
           "personal",
           "business"
@@ -15336,6 +15422,7 @@
       },
       "BankRedirectBilling": {
         "type": "object",
+        "description": "Billing details for a bank redirect payment.",
         "required": [
           "billing_name",
           "email"
@@ -15364,6 +15451,7 @@
             "properties": {
               "bancontact_card": {
                 "type": "object",
+                "description": "Pay with a Bancontact card.",
                 "required": [
                   "card_number",
                   "card_exp_month",
@@ -15373,22 +15461,22 @@
                 "properties": {
                   "card_number": {
                     "type": "string",
-                    "description": "The card number",
+                    "description": "The card number.",
                     "example": "4242424242424242"
                   },
                   "card_exp_month": {
                     "type": "string",
-                    "description": "The card's expiry month",
+                    "description": "The card's expiry month.",
                     "example": "12"
                   },
                   "card_exp_year": {
                     "type": "string",
-                    "description": "The card's expiry year",
+                    "description": "The card's expiry year.",
                     "example": "30"
                   },
                   "card_holder_name": {
                     "type": "string",
-                    "description": "The card holder's name",
+                    "description": "The cardholder's name.",
                     "example": "John Test"
                   },
                   "billing_details": {
@@ -15411,7 +15499,8 @@
             ],
             "properties": {
               "bizum": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to Bizum to pay."
               }
             }
           },
@@ -15424,9 +15513,11 @@
             "properties": {
               "blik": {
                 "type": "object",
+                "description": "Pay with a BLIK code.",
                 "properties": {
                   "blik_code": {
                     "type": "string",
+                    "description": "The BLIK code the customer got from their banking app.",
                     "nullable": true
                   }
                 }
@@ -15442,6 +15533,7 @@
             "properties": {
               "eps": {
                 "type": "object",
+                "description": "Pay through the customer's bank with EPS.",
                 "required": [
                   "bank_name",
                   "country"
@@ -15474,6 +15566,7 @@
             "properties": {
               "giropay": {
                 "type": "object",
+                "description": "Pay through the customer's bank with Giropay.",
                 "required": [
                   "country"
                 ],
@@ -15488,12 +15581,12 @@
                   },
                   "bank_account_bic": {
                     "type": "string",
-                    "description": "Bank account bic code",
+                    "description": "The BIC of the customer's bank account.",
                     "nullable": true
                   },
                   "bank_account_iban": {
                     "type": "string",
-                    "description": "Bank account iban",
+                    "description": "The IBAN of the customer's bank account.",
                     "nullable": true
                   },
                   "country": {
@@ -15512,6 +15605,7 @@
             "properties": {
               "ideal": {
                 "type": "object",
+                "description": "Pay through the customer's bank with iDEAL.",
                 "required": [
                   "bank_name",
                   "country"
@@ -15544,6 +15638,7 @@
             "properties": {
               "interac": {
                 "type": "object",
+                "description": "Pay with Interac.",
                 "properties": {
                   "country": {
                     "allOf": [
@@ -15555,6 +15650,7 @@
                   },
                   "email": {
                     "type": "string",
+                    "description": "The customer's email address.",
                     "example": "john.doe@example.com",
                     "nullable": true
                   }
@@ -15571,6 +15667,7 @@
             "properties": {
               "online_banking_czech_republic": {
                 "type": "object",
+                "description": "Pay through the customer's bank in the Czech Republic.",
                 "required": [
                   "issuer"
                 ],
@@ -15591,9 +15688,11 @@
             "properties": {
               "online_banking_finland": {
                 "type": "object",
+                "description": "Pay through the customer's bank in Finland.",
                 "properties": {
                   "email": {
                     "type": "string",
+                    "description": "The customer's email address.",
                     "nullable": true
                   }
                 }
@@ -15609,6 +15708,7 @@
             "properties": {
               "online_banking_poland": {
                 "type": "object",
+                "description": "Pay through the customer's bank in Poland.",
                 "required": [
                   "issuer"
                 ],
@@ -15629,6 +15729,7 @@
             "properties": {
               "online_banking_slovakia": {
                 "type": "object",
+                "description": "Pay through the customer's bank in Slovakia.",
                 "required": [
                   "issuer"
                 ],
@@ -15649,6 +15750,7 @@
             "properties": {
               "open_banking_uk": {
                 "type": "object",
+                "description": "Pay through the customer's bank with UK open banking.",
                 "required": [
                   "issuer",
                   "country"
@@ -15673,6 +15775,7 @@
             "properties": {
               "przelewy24": {
                 "type": "object",
+                "description": "Pay with Przelewy24.",
                 "properties": {
                   "bank_name": {
                     "allOf": [
@@ -15703,6 +15806,7 @@
             "properties": {
               "sofort": {
                 "type": "object",
+                "description": "Pay through the customer's bank with Sofort.",
                 "required": [
                   "country"
                 ],
@@ -15720,7 +15824,7 @@
                   },
                   "preferred_language": {
                     "type": "string",
-                    "description": "The preferred language",
+                    "description": "The customer's preferred language, for example `en`.",
                     "example": "en",
                     "nullable": true
                   }
@@ -15737,6 +15841,7 @@
             "properties": {
               "trustly": {
                 "type": "object",
+                "description": "Pay through the customer's bank with Trustly.",
                 "properties": {
                   "country": {
                     "allOf": [
@@ -15759,6 +15864,7 @@
             "properties": {
               "online_banking_fpx": {
                 "type": "object",
+                "description": "Pay through the customer's bank with FPX.",
                 "required": [
                   "issuer"
                 ],
@@ -15779,6 +15885,7 @@
             "properties": {
               "online_banking_thailand": {
                 "type": "object",
+                "description": "Pay through the customer's bank in Thailand.",
                 "required": [
                   "issuer"
                 ],
@@ -15798,7 +15905,8 @@
             ],
             "properties": {
               "local_bank_redirect": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to their bank to pay."
               }
             }
           },
@@ -15811,13 +15919,14 @@
             "properties": {
               "eft": {
                 "type": "object",
+                "description": "Pay through the customer's bank with EFT.",
                 "required": [
                   "provider"
                 ],
                 "properties": {
                   "provider": {
                     "type": "string",
-                    "description": "The preferred eft provider",
+                    "description": "The EFT provider to use, for example `ozow`.",
                     "example": "ozow"
                   }
                 }
@@ -15832,11 +15941,13 @@
             ],
             "properties": {
               "open_banking": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to their bank to pay."
               }
             }
           }
-        ]
+        ],
+        "description": "Details for paying through the customer's bank. Use the key for the bank redirect method, for example `ideal`."
       },
       "BankRedirectDetails": {
         "oneOf": [
@@ -15909,7 +16020,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Details of the bank redirect payment."
       },
       "BankTransfer": {
         "oneOf": [
@@ -16170,7 +16282,8 @@
             ],
             "properties": {
               "ach": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by ACH bank transfer. No further details are returned."
               }
             }
           },
@@ -16194,7 +16307,8 @@
             ],
             "properties": {
               "bacs": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Bacs bank transfer. No further details are returned."
               }
             }
           },
@@ -16206,7 +16320,8 @@
             ],
             "properties": {
               "multibanco": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Multibanco. No further details are returned."
               }
             }
           },
@@ -16218,7 +16333,8 @@
             ],
             "properties": {
               "permata": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Permata bank transfer. No further details are returned."
               }
             }
           },
@@ -16230,7 +16346,8 @@
             ],
             "properties": {
               "bca": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by BCA bank transfer. No further details are returned."
               }
             }
           },
@@ -16242,7 +16359,8 @@
             ],
             "properties": {
               "bni_va": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by BNI virtual account. No further details are returned."
               }
             }
           },
@@ -16254,7 +16372,8 @@
             ],
             "properties": {
               "bri_va": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by BRI virtual account. No further details are returned."
               }
             }
           },
@@ -16266,7 +16385,8 @@
             ],
             "properties": {
               "cimb_va": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by CIMB virtual account. No further details are returned."
               }
             }
           },
@@ -16278,7 +16398,8 @@
             ],
             "properties": {
               "danamon_va": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Danamon virtual account. No further details are returned."
               }
             }
           },
@@ -16290,7 +16411,8 @@
             ],
             "properties": {
               "mandiri_va": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Mandiri virtual account. No further details are returned."
               }
             }
           },
@@ -16314,7 +16436,8 @@
             ],
             "properties": {
               "pix_emv": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Pix with an EMV code. No further details are returned."
               }
             }
           },
@@ -16326,7 +16449,8 @@
             ],
             "properties": {
               "pix_qr": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Pix with a QR code. No further details are returned."
               }
             }
           },
@@ -16350,7 +16474,8 @@
             ],
             "properties": {
               "pix_automatico_qr": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by Pix Automático with a QR code. No further details are returned."
               }
             }
           },
@@ -16362,7 +16487,8 @@
             ],
             "properties": {
               "pse": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by PSE. No further details are returned."
               }
             }
           },
@@ -16386,7 +16512,8 @@
             ],
             "properties": {
               "instant_bank_transfer": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by instant bank transfer. No further details are returned."
               }
             }
           },
@@ -16398,7 +16525,8 @@
             ],
             "properties": {
               "instant_bank_transfer_finland": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by instant bank transfer in Finland. No further details are returned."
               }
             }
           },
@@ -16410,7 +16538,8 @@
             ],
             "properties": {
               "instant_bank_transfer_poland": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid by instant bank transfer in Poland. No further details are returned."
               }
             }
           },
@@ -16423,6 +16552,7 @@
             "properties": {
               "indonesian_bank_transfer": {
                 "type": "object",
+                "description": "Paid by Indonesian bank transfer.",
                 "properties": {
                   "bank_name": {
                     "allOf": [
@@ -16449,6 +16579,7 @@
             "properties": {
               "ach_bank_transfer": {
                 "type": "object",
+                "description": "Pay by ACH bank transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16471,6 +16602,7 @@
             "properties": {
               "sepa_bank_transfer": {
                 "type": "object",
+                "description": "Pay by SEPA bank transfer.",
                 "required": [
                   "country"
                 ],
@@ -16499,6 +16631,7 @@
             "properties": {
               "bacs_bank_transfer": {
                 "type": "object",
+                "description": "Pay by Bacs bank transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16521,6 +16654,7 @@
             "properties": {
               "multibanco_bank_transfer": {
                 "type": "object",
+                "description": "Pay by Multibanco transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16543,6 +16677,7 @@
             "properties": {
               "permata_bank_transfer": {
                 "type": "object",
+                "description": "Pay by Permata bank transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16565,6 +16700,7 @@
             "properties": {
               "bca_bank_transfer": {
                 "type": "object",
+                "description": "Pay by BCA bank transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16587,6 +16723,7 @@
             "properties": {
               "bni_va_bank_transfer": {
                 "type": "object",
+                "description": "Pay by BNI virtual account transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16609,6 +16746,7 @@
             "properties": {
               "bri_va_bank_transfer": {
                 "type": "object",
+                "description": "Pay by BRI virtual account transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16631,6 +16769,7 @@
             "properties": {
               "cimb_va_bank_transfer": {
                 "type": "object",
+                "description": "Pay by CIMB virtual account transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16653,6 +16792,7 @@
             "properties": {
               "danamon_va_bank_transfer": {
                 "type": "object",
+                "description": "Pay by Danamon virtual account transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16675,6 +16815,7 @@
             "properties": {
               "mandiri_va_bank_transfer": {
                 "type": "object",
+                "description": "Pay by Mandiri virtual account transfer.",
                 "properties": {
                   "billing_details": {
                     "allOf": [
@@ -16697,10 +16838,11 @@
             "properties": {
               "pix": {
                 "type": "object",
+                "description": "Pay by Pix.",
                 "properties": {
                   "pix_key": {
                     "type": "string",
-                    "description": "Unique key for pix transfer",
+                    "description": "The Pix key for the transfer.",
                     "example": "a1f4102e-a446-4a57-bcce-6fa48899c1d1",
                     "nullable": true
                   },
@@ -16718,7 +16860,7 @@
                   },
                   "source_bank_account_id": {
                     "type": "string",
-                    "description": "Source bank account number",
+                    "description": "The masked number of the bank account that sends the transfer.",
                     "example": "8b******-****-****-****-*******08bc5",
                     "nullable": true
                   },
@@ -16747,7 +16889,8 @@
             ],
             "properties": {
               "pix_emv": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Pay by Pix with an EMV code."
               }
             }
           },
@@ -16759,7 +16902,8 @@
             ],
             "properties": {
               "pix_qr": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Pay by Pix with a QR code."
               }
             }
           },
@@ -16771,7 +16915,8 @@
             ],
             "properties": {
               "pix_automatico_qr": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Set up Pix Automático with a QR code."
               }
             }
           },
@@ -16784,6 +16929,7 @@
             "properties": {
               "pix_automatico_push": {
                 "type": "object",
+                "description": "Set up Pix Automático from the customer's bank account.",
                 "properties": {
                   "account_number": {
                     "type": "string",
@@ -16815,7 +16961,8 @@
             ],
             "properties": {
               "pse": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Pay by PSE."
               }
             }
           },
@@ -16828,9 +16975,11 @@
             "properties": {
               "local_bank_transfer": {
                 "type": "object",
+                "description": "Pay by local bank transfer.",
                 "properties": {
                   "bank_code": {
                     "type": "string",
+                    "description": "The code of the customer's bank.",
                     "nullable": true
                   }
                 }
@@ -16845,7 +16994,8 @@
             ],
             "properties": {
               "instant_bank_transfer": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Pay by instant bank transfer."
               }
             }
           },
@@ -16857,7 +17007,8 @@
             ],
             "properties": {
               "instant_bank_transfer_finland": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Pay by instant bank transfer in Finland."
               }
             }
           },
@@ -16869,7 +17020,8 @@
             ],
             "properties": {
               "instant_bank_transfer_poland": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. Pay by instant bank transfer in Poland."
               }
             }
           },
@@ -16882,6 +17034,7 @@
             "properties": {
               "indonesian_bank_transfer": {
                 "type": "object",
+                "description": "Pay by Indonesian bank transfer.",
                 "properties": {
                   "bank_name": {
                     "allOf": [
@@ -16895,7 +17048,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Details for paying by bank transfer. Use the key for the bank transfer method, for example `ach_bank_transfer`."
       },
       "BankTransferInstructions": {
         "oneOf": [
@@ -16995,7 +17149,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the bank transfer payment."
       },
       "BankTransferTypes": {
         "type": "object",
@@ -17018,6 +17173,7 @@
       },
       "BankType": {
         "type": "string",
+        "description": "The type of bank account, for example `checking` or `savings`.",
         "enum": [
           "checking",
           "savings",
@@ -17180,6 +17336,7 @@
       },
       "BecsBankDebitAdditionalData": {
         "type": "object",
+        "description": "Details of the BECS bank account used for the payment.",
         "required": [
           "account_number",
           "bsb_number"
@@ -17197,7 +17354,7 @@
           },
           "bank_account_holder_name": {
             "type": "string",
-            "description": "Bank account's owner name",
+            "description": "The account holder's name.",
             "example": "John Doe",
             "nullable": true
           }
@@ -17277,9 +17434,11 @@
       },
       "BlikBankRedirectAdditionalData": {
         "type": "object",
+        "description": "Details of the BLIK payment.",
         "properties": {
           "blik_code": {
             "type": "string",
+            "description": "The BLIK code used for the payment.",
             "example": "3GD9MO",
             "nullable": true
           }
@@ -17778,6 +17937,7 @@
       },
       "BoletoVoucherData": {
         "type": "object",
+        "description": "Details for a Boleto voucher payment.",
         "properties": {
           "social_security_number": {
             "type": "string",
@@ -17828,6 +17988,7 @@
           "due_date": {
             "type": "string",
             "format": "date",
+            "description": "The Boleto's due date, as `YYYY-MM-DD`.",
             "example": "2025-08-22",
             "nullable": true
           }
@@ -17956,14 +18117,14 @@
           "screen_height": {
             "type": "integer",
             "format": "int32",
-            "description": "The screen height in pixels",
+            "description": "The customer's screen height in pixels (`screen.height`).",
             "nullable": true,
             "minimum": 0
           },
           "screen_width": {
             "type": "integer",
             "format": "int32",
-            "description": "The screen width in pixels",
+            "description": "The customer's screen width in pixels (`screen.width`).",
             "nullable": true,
             "minimum": 0
           },
@@ -18352,6 +18513,7 @@
       },
       "Card": {
         "type": "object",
+        "description": "The card details for a card payment.",
         "required": [
           "card_number",
           "card_exp_month",
@@ -18362,12 +18524,12 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12"
           },
           "card_exp_year": {
@@ -18377,12 +18539,12 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_cvc": {
             "type": "string",
-            "description": "The CVC number for the card",
+            "description": "The card's CVC.",
             "example": "242"
           },
           "card_issuer": {
@@ -19106,20 +19268,20 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "expiry_month": {
             "type": "string",
-            "description": "The card's expiry month"
+            "description": "The card's expiry month."
           },
           "expiry_year": {
             "type": "string",
-            "description": "The card's expiry year"
+            "description": "The card's expiry year."
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Doe"
           },
           "card_network": {
@@ -19142,7 +19304,8 @@
             ],
             "properties": {
               "knet": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to KNET to pay."
               }
             }
           },
@@ -19154,7 +19317,8 @@
             ],
             "properties": {
               "benefit": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to Benefit to pay."
               }
             }
           },
@@ -19166,7 +19330,8 @@
             ],
             "properties": {
               "momo_atm": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to MoMo ATM to pay."
               }
             }
           },
@@ -19178,11 +19343,13 @@
             ],
             "properties": {
               "card_redirect": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to pay by card."
               }
             }
           }
-        ]
+        ],
+        "description": "Details for card payments that redirect the customer. Use the key for the method, for example `knet`."
       },
       "CardRedirectResponse": {
         "allOf": [
@@ -19197,17 +19364,21 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the card redirect payment."
       },
       "CardResponse": {
         "type": "object",
+        "description": "Details of the card used for the payment.",
         "properties": {
           "last4": {
             "type": "string",
+            "description": "The last four digits of the card number.",
             "nullable": true
           },
           "card_type": {
             "type": "string",
+            "description": "The card type, for example `credit` or `debit`.",
             "nullable": true
           },
           "card_subtype": {
@@ -19241,40 +19412,50 @@
           },
           "card_issuer": {
             "type": "string",
+            "description": "The bank that issued the card.",
             "nullable": true
           },
           "card_issuing_country": {
             "type": "string",
+            "description": "The country where the card was issued.",
             "nullable": true
           },
           "card_isin": {
             "type": "string",
+            "description": "The first six digits of the card number.",
             "nullable": true
           },
           "card_extended_bin": {
             "type": "string",
+            "description": "The first eight digits of the card number.",
             "nullable": true
           },
           "card_exp_month": {
             "type": "string",
+            "description": "The card's expiry month.",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
+            "description": "The card's expiry year.",
             "nullable": true
           },
           "card_holder_name": {
             "type": "string",
+            "description": "The cardholder's name.",
             "nullable": true
           },
           "payment_checks": {
+            "description": "The processor's checks on the CVC and billing address. The format depends on the processor.",
             "nullable": true
           },
           "authentication_data": {
+            "description": "Details of the 3DS authentication. The format depends on the processor.",
             "nullable": true
           },
           "auth_code": {
             "type": "string",
+            "description": "The authorization code for the payment.",
             "nullable": true
           }
         }
@@ -19379,18 +19560,19 @@
       },
       "CardToken": {
         "type": "object",
+        "description": "The cardholder name and CVC to use with a saved card.",
         "required": [
           "card_holder_name"
         ],
         "properties": {
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_cvc": {
             "type": "string",
-            "description": "The CVC number for the card",
+            "description": "The card's CVC.",
             "nullable": true
           },
           "card_cvc_token": {
@@ -19408,7 +19590,7 @@
         "properties": {
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           }
         }
@@ -19426,10 +19608,12 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the card token used for the payment."
       },
       "CardType": {
         "type": "string",
+        "description": "Whether the card is `credit` or `debit`.",
         "enum": [
           "credit",
           "debit"
@@ -19444,24 +19628,24 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "2030",
             "nullable": true
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test",
             "nullable": true
           },
@@ -19484,6 +19668,7 @@
       },
       "CardWithNoCVC": {
         "type": "object",
+        "description": "Card details without a CVC.",
         "required": [
           "card_number",
           "card_exp_month",
@@ -19493,12 +19678,12 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12"
           },
           "card_exp_year": {
@@ -19508,7 +19693,7 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_issuer": {
@@ -19527,6 +19712,7 @@
           },
           "card_type": {
             "type": "string",
+            "description": "The card type, for example `credit` or `debit`.",
             "example": "CREDIT",
             "nullable": true
           },
@@ -19554,16 +19740,19 @@
           },
           "card_issuing_country": {
             "type": "string",
+            "description": "The country where the card was issued, for example `INDIA`.",
             "example": "INDIA",
             "nullable": true
           },
           "card_issuing_country_code": {
             "type": "string",
+            "description": "The two-letter code of the country where the card was issued, for example `IN`.",
             "example": "IN",
             "nullable": true
           },
           "bank_code": {
             "type": "string",
+            "description": "A code identifying the bank that issued the card, for example `JP_AMEX`.",
             "example": "JP_AMEX",
             "nullable": true
           },
@@ -19603,7 +19792,8 @@
         }
       },
       "CashappQr": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer pays by scanning a Cash App QR code."
       },
       "CavvAlgorithm": {
         "type": "string",
@@ -19742,36 +19932,45 @@
         ],
         "properties": {
           "dpa_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Your DPA ID with the Click to Pay service."
           },
           "dpa_name": {
-            "type": "string"
+            "type": "string",
+            "description": "Your DPA name, shown to the customer in Click to Pay."
           },
           "locale": {
-            "type": "string"
+            "type": "string",
+            "description": "The locale for the Click to Pay screens."
           },
           "card_brands": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardNetwork"
             },
+            "description": "The card networks accepted through Click to Pay.",
             "example": "[Visa, Mastercard]"
           },
           "acquirer_bin": {
-            "type": "string"
+            "type": "string",
+            "description": "Your acquirer's BIN."
           },
           "acquirer_merchant_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Your merchant ID with your acquirer."
           },
           "merchant_category_code": {
             "type": "string",
+            "description": "Your merchant category code.",
             "nullable": true
           },
           "merchant_country_code": {
-            "type": "string"
+            "type": "string",
+            "description": "Your country, as a two-letter ISO country code."
           },
           "transaction_amount": {
             "type": "string",
+            "description": "The payment amount, in major units, for example `38.02`.",
             "example": "38.02"
           },
           "transaction_currency_code": {
@@ -19779,18 +19978,21 @@
           },
           "phone_number": {
             "type": "string",
+            "description": "The customer's phone number.",
             "example": "9123456789",
             "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
+            "description": "The customer's email address.",
             "example": "johntest@test.com",
             "nullable": true,
             "maxLength": 255
           },
           "phone_country_code": {
             "type": "string",
+            "description": "The country code of the customer's phone number.",
             "nullable": true
           },
           "provider": {
@@ -19803,6 +20005,7 @@
           },
           "dpa_client_id": {
             "type": "string",
+            "description": "Your DPA client ID with the Click to Pay service.",
             "nullable": true
           }
         }
@@ -21971,13 +22174,16 @@
       },
       "CryptoData": {
         "type": "object",
+        "description": "Details for a cryptocurrency payment.",
         "properties": {
           "pay_currency": {
             "type": "string",
+            "description": "The cryptocurrency the customer pays with.",
             "nullable": true
           },
           "network": {
             "type": "string",
+            "description": "The blockchain network to pay on.",
             "nullable": true
           }
         }
@@ -21995,7 +22201,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the cryptocurrency payment."
       },
       "Cryptogram": {
         "oneOf": [
@@ -22395,21 +22602,21 @@
           },
           "name": {
             "type": "string",
-            "description": "The customer's name",
+            "description": "The customer's name.",
             "example": "John Doe",
             "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
-            "description": "The customer's email address",
+            "description": "The customer's email address.",
             "example": "johntest@test.com",
             "nullable": true,
             "maxLength": 255
           },
           "phone": {
             "type": "string",
-            "description": "The customer's phone number",
+            "description": "The customer's phone number.",
             "example": "9123456789",
             "nullable": true,
             "maxLength": 10
@@ -22438,7 +22645,7 @@
           "date_of_birth": {
             "type": "string",
             "format": "date",
-            "description": "The customer's date of birth",
+            "description": "The customer's date of birth.",
             "example": "1990-01-31",
             "nullable": true
           }
@@ -22458,21 +22665,21 @@
           },
           "name": {
             "type": "string",
-            "description": "The customer's name",
+            "description": "The customer's name.",
             "example": "John Doe",
             "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
-            "description": "The customer's email address",
+            "description": "The customer's email address.",
             "example": "johntest@test.com",
             "nullable": true,
             "maxLength": 255
           },
           "phone": {
             "type": "string",
-            "description": "The customer's phone number",
+            "description": "The customer's phone number.",
             "example": "9123456789",
             "nullable": true,
             "maxLength": 10
@@ -23006,21 +23213,21 @@
           },
           "name": {
             "type": "string",
-            "description": "The customer's name",
+            "description": "The customer's name.",
             "example": "Jon Test",
             "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
-            "description": "The customer's email address",
+            "description": "The customer's email address.",
             "example": "JonTest@test.com",
             "nullable": true,
             "maxLength": 255
           },
           "phone": {
             "type": "string",
-            "description": "The customer's phone number",
+            "description": "The customer's phone number.",
             "example": "9123456789",
             "nullable": true,
             "maxLength": 255
@@ -23085,21 +23292,21 @@
           },
           "name": {
             "type": "string",
-            "description": "The customer's name",
+            "description": "The customer's name.",
             "example": "Jon Test",
             "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
-            "description": "The customer's email address",
+            "description": "The customer's email address.",
             "example": "JonTest@test.com",
             "nullable": true,
             "maxLength": 255
           },
           "phone": {
             "type": "string",
-            "description": "The customer's phone number",
+            "description": "The customer's phone number.",
             "example": "9123456789",
             "nullable": true,
             "maxLength": 255
@@ -23167,21 +23374,21 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "The customer's name",
+            "description": "The customer's name.",
             "example": "Jon Test",
             "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
-            "description": "The customer's email address",
+            "description": "The customer's email address.",
             "example": "JonTest@test.com",
             "nullable": true,
             "maxLength": 255
           },
           "phone": {
             "type": "string",
-            "description": "The customer's phone number",
+            "description": "The customer's phone number.",
             "example": "9123456789",
             "nullable": true,
             "maxLength": 255
@@ -23471,22 +23678,22 @@
         "properties": {
           "device_type": {
             "type": "string",
-            "description": "Device type",
+            "description": "The device's type.",
             "nullable": true
           },
           "device_brand": {
             "type": "string",
-            "description": "Device brand",
+            "description": "The device's brand.",
             "nullable": true
           },
           "device_os": {
             "type": "string",
-            "description": "Device OS",
+            "description": "The device's operating system.",
             "nullable": true
           },
           "device_display": {
             "type": "string",
-            "description": "Device display",
+            "description": "The device's display.",
             "nullable": true
           }
         }
@@ -23892,6 +24099,7 @@
       },
       "DokuBankTransferInstructions": {
         "type": "object",
+        "description": "Instructions for completing a DOKU bank transfer.",
         "required": [
           "expires_at",
           "reference",
@@ -23900,14 +24108,17 @@
         "properties": {
           "expires_at": {
             "type": "string",
+            "description": "When the transfer instructions expire, as a Unix timestamp in milliseconds.",
             "example": "1707091200000"
           },
           "reference": {
             "type": "string",
+            "description": "The reference the customer includes with the transfer.",
             "example": "122385736258"
           },
           "instructions_url": {
-            "type": "string"
+            "type": "string",
+            "description": "A page with the transfer instructions."
           }
         }
       },
@@ -23928,7 +24139,7 @@
           },
           "email": {
             "type": "string",
-            "description": "The Email ID for Doku billing",
+            "description": "The customer's email address.",
             "example": "example@me.com",
             "nullable": true
           }
@@ -23969,6 +24180,7 @@
       },
       "EftDebitOrderAdditionalData": {
         "type": "object",
+        "description": "Details of the bank account used for the EFT debit order.",
         "required": [
           "account_number"
         ],
@@ -23986,7 +24198,7 @@
           },
           "bank_account_holder_name": {
             "type": "string",
-            "description": "Bank account's owner name",
+            "description": "The account holder's name.",
             "example": "John Doe",
             "nullable": true
           },
@@ -24010,6 +24222,7 @@
       },
       "ElementPosition": {
         "type": "string",
+        "description": "Where the background image is placed on the payment link page.",
         "enum": [
           "left",
           "top left",
@@ -24046,6 +24259,7 @@
               "Percentage": {
                 "type": "integer",
                 "format": "int32",
+                "description": "A size as a percentage.",
                 "minimum": 0
               }
             }
@@ -24060,11 +24274,13 @@
               "Pixels": {
                 "type": "integer",
                 "format": "int32",
+                "description": "A size in pixels.",
                 "minimum": 0
               }
             }
           }
-        ]
+        ],
+        "description": "The size of the background image: `cover` or `contain`, a size in pixels, or a percentage."
       },
       "EligibilityAmountDetails": {
         "type": "object",
@@ -24099,18 +24315,18 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "30",
             "nullable": true
           },
@@ -24122,7 +24338,7 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test",
             "nullable": true
           },
@@ -24934,27 +25150,27 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12"
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "30"
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_cvc": {
             "type": "string",
-            "description": "The CVC number for the card",
+            "description": "The card's CVC.",
             "example": "242"
           },
           "card_issuer": {
@@ -26095,11 +26311,11 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month"
+            "description": "The card's expiry month."
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year"
+            "description": "The card's expiry year."
           },
           "application_primary_account_number": {
             "type": "string",
@@ -26113,13 +26329,14 @@
           },
           "eci_indicator": {
             "type": "string",
-            "description": "Electronic Commerce Indicator",
+            "description": "The Electronic Commerce Indicator (ECI) for the payment.",
             "example": "07"
           }
         }
       },
       "GcashRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to GCash to pay."
       },
       "GenericErrorResponseOpenApi": {
         "type": "object",
@@ -26249,7 +26466,8 @@
             ],
             "properties": {
               "pay_safe_card": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid with Paysafecard. No further details are returned."
               }
             }
           },
@@ -26261,7 +26479,8 @@
             ],
             "properties": {
               "bhn_card_network": {
-                "type": "object"
+                "type": "object",
+                "description": "Paid with a BHN gift card. No further details are returned."
               }
             }
           }
@@ -26289,7 +26508,8 @@
             ],
             "properties": {
               "pay_safe_card": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to Paysafecard to pay."
               }
             }
           },
@@ -26305,10 +26525,12 @@
               }
             }
           }
-        ]
+        ],
+        "description": "The gift card to pay with. Use the key for the gift card type, for example `givex`."
       },
       "GiftCardDetails": {
         "type": "object",
+        "description": "The gift card number and CVC.",
         "required": [
           "number",
           "cvc"
@@ -26316,7 +26538,7 @@
         "properties": {
           "number": {
             "type": "string",
-            "description": "The gift card number"
+            "description": "The gift card number."
           },
           "cvc": {
             "type": "string",
@@ -26337,14 +26559,16 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the gift card used for the payment."
       },
       "GiropayBankRedirectAdditionalData": {
         "type": "object",
+        "description": "Details of the bank account used for the Giropay payment.",
         "properties": {
           "bic": {
             "type": "string",
-            "description": "Masked bank account bic code",
+            "description": "The BIC of the customer's bank account, partly masked.",
             "nullable": true
           },
           "iban": {
@@ -26364,6 +26588,7 @@
       },
       "GivexGiftCardAdditionalData": {
         "type": "object",
+        "description": "Details of the Givex gift card used for the payment.",
         "required": [
           "last4"
         ],
@@ -26376,10 +26601,12 @@
         }
       },
       "GoPayRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to GoPay to pay."
       },
       "GooglePayAssuranceDetails": {
         "type": "object",
+        "description": "Google Pay's checks on the card and the cardholder.",
         "required": [
           "card_holder_authenticated",
           "account_verified"
@@ -26387,16 +26614,17 @@
         "properties": {
           "card_holder_authenticated": {
             "type": "boolean",
-            "description": "indicates that Cardholder possession validation has been performed"
+            "description": "Whether Google Pay validated that the cardholder has the card."
           },
           "account_verified": {
             "type": "boolean",
-            "description": "indicates that identification and verifications (ID&V) was performed"
+            "description": "Whether the account was checked through identification and verification (ID&V)."
           }
         }
       },
       "GooglePayAuthMethod": {
         "type": "string",
+        "description": "How the Google Pay card is authenticated: `PAN_ONLY` or `CRYPTOGRAM_3DS`.",
         "enum": [
           "PAN_ONLY",
           "CRYPTOGRAM_3DS"
@@ -26404,6 +26632,7 @@
       },
       "GooglePayCardFundingSource": {
         "type": "string",
+        "description": "The card's funding source, as Google Pay reports it.",
         "enum": [
           "CREDIT",
           "DEBIT",
@@ -26427,15 +26656,15 @@
           },
           "expiry_month": {
             "type": "string",
-            "description": "The card's expiry month"
+            "description": "The card's expiry month."
           },
           "expiry_year": {
             "type": "string",
-            "description": "The card's expiry year"
+            "description": "The card's expiry year."
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Doe"
           },
           "card_network": {
@@ -26477,6 +26706,7 @@
       },
       "GooglePayPaymentMethodInfo": {
         "type": "object",
+        "description": "Details of the card the customer chose in Google Pay.",
         "required": [
           "card_network",
           "card_details"
@@ -26484,11 +26714,11 @@
         "properties": {
           "card_network": {
             "type": "string",
-            "description": "The name of the card network"
+            "description": "The card network, as Google Pay reports it."
           },
           "card_details": {
             "type": "string",
-            "description": "The details of the card"
+            "description": "The last four digits of the card."
           },
           "assurance_details": {
             "allOf": [
@@ -26509,7 +26739,8 @@
         }
       },
       "GooglePayRedirectData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to complete the Google Pay payment."
       },
       "GooglePaySessionResponse": {
         "type": "object",
@@ -26531,11 +26762,11 @@
           },
           "shipping_address_required": {
             "type": "boolean",
-            "description": "Is shipping address required"
+            "description": "Whether to ask the customer for a shipping address."
           },
           "email_required": {
             "type": "boolean",
-            "description": "Is email required"
+            "description": "Whether to ask the customer for their email address."
           },
           "shipping_address_parameters": {
             "$ref": "#/components/schemas/GpayShippingAddressParameters"
@@ -26556,7 +26787,7 @@
           },
           "connector": {
             "type": "string",
-            "description": "The name of the connector"
+            "description": "The processor for this session."
           },
           "sdk_next_action": {
             "$ref": "#/components/schemas/SdkNextAction"
@@ -26586,7 +26817,7 @@
           },
           "connector": {
             "type": "string",
-            "description": "The name of the connector"
+            "description": "The processor for this session."
           },
           "sdk_next_action": {
             "$ref": "#/components/schemas/SdkNextAction"
@@ -26595,9 +26826,11 @@
       },
       "GooglePayThirdPartySdkData": {
         "type": "object",
+        "description": "The token from a third-party Google Pay SDK.",
         "properties": {
           "token": {
             "type": "string",
+            "description": "The token from the third-party SDK.",
             "nullable": true
           }
         }
@@ -26612,6 +26845,7 @@
       },
       "GooglePayWalletData": {
         "type": "object",
+        "description": "The payment data Google Pay returns after the customer approves the payment.",
         "required": [
           "type",
           "description",
@@ -26621,7 +26855,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "The type of payment method"
+            "description": "The payment method type, as Google Pay reports it."
           },
           "description": {
             "type": "string",
@@ -26637,6 +26871,7 @@
       },
       "GpayAllowedMethodsParameters": {
         "type": "object",
+        "description": "The card settings passed to Google Pay, such as the allowed networks and authentication methods.",
         "required": [
           "allowed_auth_methods",
           "allowed_card_networks"
@@ -26658,7 +26893,7 @@
           },
           "billing_address_required": {
             "type": "boolean",
-            "description": "Is billing address required",
+            "description": "Whether to ask the customer for a billing address.",
             "nullable": true
           },
           "billing_address_parameters": {
@@ -26691,7 +26926,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "The type of payment method"
+            "description": "The payment method type, as Google Pay reports it."
           },
           "parameters": {
             "$ref": "#/components/schemas/GpayAllowedMethodsParameters"
@@ -26703,6 +26938,7 @@
       },
       "GpayBillingAddressFormat": {
         "type": "string",
+        "description": "How much of the billing address Google Pay returns: `FULL` or `MIN`.",
         "enum": [
           "FULL",
           "MIN"
@@ -26710,6 +26946,7 @@
       },
       "GpayBillingAddressParameters": {
         "type": "object",
+        "description": "The billing address settings passed to Google Pay.",
         "required": [
           "phone_number_required",
           "format"
@@ -26735,7 +26972,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "The type of the token"
+            "description": "The tokenization type, as Google Pay reports it."
           },
           "token": {
             "type": "string",
@@ -26753,6 +26990,7 @@
       },
       "GpayMerchantInfo": {
         "type": "object",
+        "description": "The merchant details shown in Google Pay.",
         "required": [
           "merchant_name"
         ],
@@ -26780,6 +27018,7 @@
       },
       "GpayShippingAddressParameters": {
         "type": "object",
+        "description": "The shipping address settings passed to Google Pay.",
         "required": [
           "phone_number_required"
         ],
@@ -26792,10 +27031,11 @@
       },
       "GpayTokenParameters": {
         "type": "object",
+        "description": "The gateway settings Google Pay uses to create the payment token.",
         "properties": {
           "gateway": {
             "type": "string",
-            "description": "The name of the connector",
+            "description": "The payment gateway that receives the token.",
             "nullable": true
           },
           "gateway_merchant_id": {
@@ -26805,10 +27045,12 @@
           },
           "stripe:version": {
             "type": "string",
+            "description": "The Stripe API version, when Stripe is the gateway.",
             "nullable": true
           },
           "stripe:publishableKey": {
             "type": "string",
+            "description": "Your Stripe publishable key, when Stripe is the gateway.",
             "nullable": true
           },
           "protocol_version": {
@@ -26836,6 +27078,7 @@
       },
       "GpayTokenizationSpecification": {
         "type": "object",
+        "description": "How Google Pay tokenizes the card.",
         "required": [
           "type",
           "parameters"
@@ -26851,6 +27094,7 @@
       },
       "GpayTransactionInfo": {
         "type": "object",
+        "description": "The amount and currency shown in Google Pay.",
         "required": [
           "country_code",
           "currency_code",
@@ -26870,7 +27114,7 @@
           },
           "total_price": {
             "type": "string",
-            "description": "The total price",
+            "description": "The total price, in major units, for example `38.02`.",
             "example": "38.02"
           }
         }
@@ -27442,7 +27686,7 @@
           "time": {
             "type": "integer",
             "format": "int32",
-            "description": "Expiration time in seconds",
+            "description": "How many seconds after creation the QR code expires.",
             "minimum": 0
           },
           "pix_key": {
@@ -27596,6 +27840,7 @@
       },
       "IndomaretVoucherData": {
         "type": "object",
+        "description": "Customer details for an Indomaret voucher payment.",
         "properties": {
           "first_name": {
             "type": "string",
@@ -27611,7 +27856,7 @@
           },
           "email": {
             "type": "string",
-            "description": "The Email ID for Alfamart",
+            "description": "The customer's email address.",
             "example": "example@me.com",
             "nullable": true
           }
@@ -27788,9 +28033,11 @@
       },
       "InteracPaymentMethod": {
         "type": "object",
+        "description": "Details of the Interac payment.",
         "properties": {
           "customer_info": {
             "type": "object",
+            "description": "The customer's details returned by Interac.",
             "nullable": true
           }
         }
@@ -27961,6 +28208,7 @@
       },
       "JCSVoucherData": {
         "type": "object",
+        "description": "Customer details for a Japanese convenience store voucher payment.",
         "properties": {
           "first_name": {
             "type": "string",
@@ -28000,13 +28248,16 @@
         }
       },
       "KakaoPayRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to KakaoPay to pay."
       },
       "KlarnaSdkPaymentMethodResponse": {
         "type": "object",
+        "description": "Details of the Klarna SDK payment.",
         "properties": {
           "payment_type": {
             "type": "string",
+            "description": "The Klarna payment type used.",
             "nullable": true
           }
         }
@@ -28020,7 +28271,7 @@
         "properties": {
           "session_token": {
             "type": "string",
-            "description": "The session token for Klarna"
+            "description": "The Klarna session token."
           },
           "session_id": {
             "type": "string",
@@ -28119,10 +28370,11 @@
       },
       "LocalBankTransferAdditionalData": {
         "type": "object",
+        "description": "Details of the local bank transfer.",
         "properties": {
           "bank_code": {
             "type": "string",
-            "description": "Partially masked bank code",
+            "description": "The bank code, partly masked.",
             "example": "**** OA2312",
             "nullable": true
           }
@@ -28788,6 +29040,7 @@
       },
       "MbWayRedirection": {
         "type": "object",
+        "description": "The customer's phone number for MB WAY.",
         "required": [
           "telephone_number"
         ],
@@ -30605,16 +30858,19 @@
       },
       "MifinityData": {
         "type": "object",
+        "description": "Customer details for a MiFinity payment.",
         "required": [
           "date_of_birth"
         ],
         "properties": {
           "date_of_birth": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "The customer's date of birth."
           },
           "language_preference": {
             "type": "string",
+            "description": "The customer's preferred language.",
             "nullable": true
           }
         }
@@ -30636,7 +30892,8 @@
         ]
       },
       "MobilePayRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to MobilePay to pay."
       },
       "MobilePaymentConsent": {
         "type": "string",
@@ -30657,18 +30914,19 @@
             "properties": {
               "direct_carrier_billing": {
                 "type": "object",
+                "description": "Charge the payment to the customer's phone bill.",
                 "required": [
                   "msisdn"
                 ],
                 "properties": {
                   "msisdn": {
                     "type": "string",
-                    "description": "The phone number of the user",
+                    "description": "The customer's phone number.",
                     "example": "1234567890"
                   },
                   "client_uid": {
                     "type": "string",
-                    "description": "Unique user id",
+                    "description": "A unique ID for the customer.",
                     "example": "02iacdYXGI9CnyJdoN8c7",
                     "nullable": true
                   }
@@ -30676,7 +30934,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Details for a mobile payment, such as carrier billing."
       },
       "MobilePaymentNextStepData": {
         "type": "object",
@@ -30702,10 +30961,12 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the mobile payment."
       },
       "MomoRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to MoMo to pay."
       },
       "MultiCurrencyProcessingAmountData": {
         "type": "object",
@@ -30780,6 +31041,7 @@
         "properties": {
           "email": {
             "type": "string",
+            "description": "The customer's email address.",
             "example": "example@me.com",
             "nullable": true
           }
@@ -30787,6 +31049,7 @@
       },
       "MultibancoTransferInstructions": {
         "type": "object",
+        "description": "The reference and entity the customer uses to pay by Multibanco.",
         "required": [
           "reference",
           "entity"
@@ -30794,16 +31057,19 @@
         "properties": {
           "reference": {
             "type": "string",
+            "description": "The payment reference the customer enters.",
             "example": "122385736258"
           },
           "entity": {
             "type": "string",
+            "description": "The entity number the customer enters.",
             "example": "12345"
           }
         }
       },
       "NetellerData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed for a Neteller payment."
       },
       "NetworkDetails": {
         "type": "object",
@@ -30848,6 +31114,7 @@
       },
       "NetworkTokenData": {
         "type": "object",
+        "description": "The network token details for a network token payment.",
         "required": [
           "network_token",
           "token_exp_month",
@@ -30858,22 +31125,22 @@
         "properties": {
           "network_token": {
             "type": "string",
-            "description": "The network token",
+            "description": "The network token number.",
             "example": "4604000460040787"
           },
           "token_exp_month": {
             "type": "string",
-            "description": "The token's expiry month",
+            "description": "The token's expiry month.",
             "example": "05"
           },
           "token_exp_year": {
             "type": "string",
-            "description": "The token's expiry year",
+            "description": "The token's expiry year.",
             "example": "30"
           },
           "token_cryptogram": {
             "type": "string",
-            "description": "The token cryptogram"
+            "description": "The cryptogram for the network token."
           },
           "card_network": {
             "allOf": [
@@ -30903,7 +31170,7 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_issuer": {
@@ -30947,12 +31214,12 @@
           },
           "token_exp_month": {
             "type": "string",
-            "description": "The token's expiry month",
+            "description": "The token's expiry month.",
             "example": "05"
           },
           "token_exp_year": {
             "type": "string",
-            "description": "The token's expiry year",
+            "description": "The token's expiry year.",
             "example": "2030"
           },
           "card_network": {
@@ -30983,7 +31250,7 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_issuer": {
@@ -31007,6 +31274,7 @@
       },
       "NetworkTokenResponse": {
         "type": "object",
+        "description": "Details of the network token used for the payment.",
         "properties": {
           "last4": {
             "type": "string",
@@ -31028,7 +31296,7 @@
           },
           "token_isin": {
             "type": "string",
-            "description": "The ISIN of the token",
+            "description": "The first six digits of the token.",
             "nullable": true
           },
           "card_issuer": {
@@ -31053,7 +31321,7 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "nullable": true
           },
           "par": {
@@ -31102,22 +31370,22 @@
         "properties": {
           "card_number": {
             "type": "string",
-            "description": "The card number",
+            "description": "The card number.",
             "example": "4242424242424242"
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12"
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_issuer": {
@@ -31215,17 +31483,17 @@
           },
           "token_exp_month": {
             "type": "string",
-            "description": "The token's expiry month",
+            "description": "The token's expiry month.",
             "example": "05"
           },
           "token_exp_year": {
             "type": "string",
-            "description": "The token's expiry year",
+            "description": "The token's expiry year.",
             "example": "30"
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "network_transaction_id": {
@@ -31283,12 +31551,12 @@
           },
           "token_exp_month": {
             "type": "string",
-            "description": "The token's expiry month",
+            "description": "The token's expiry month.",
             "example": "05"
           },
           "token_exp_year": {
             "type": "string",
-            "description": "The token's expiry year",
+            "description": "The token's expiry year.",
             "example": "2030"
           },
           "card_network": {
@@ -31319,7 +31587,7 @@
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_issuer": {
@@ -32029,11 +32297,13 @@
             ],
             "properties": {
               "open_banking_pis": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer pays through open banking."
               }
             }
           }
-        ]
+        ],
+        "description": "Details for an open banking payment."
       },
       "OpenBankingResponse": {
         "allOf": [
@@ -32048,7 +32318,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the open banking payment."
       },
       "OpenBankingSessionToken": {
         "type": "object",
@@ -32147,7 +32418,7 @@
           },
           "product_img_link": {
             "type": "string",
-            "description": "The image URL of the product",
+            "description": "The URL of the product's image.",
             "nullable": true
           },
           "product_id": {
@@ -32180,7 +32451,7 @@
           },
           "product_tax_code": {
             "type": "string",
-            "description": "The tax code for the product",
+            "description": "The product's tax code.",
             "nullable": true
           },
           "description": {
@@ -32761,7 +33032,7 @@
                 "properties": {
                   "billing_email": {
                     "type": "string",
-                    "description": "The billing email",
+                    "description": "The customer's billing email address.",
                     "nullable": true
                   },
                   "billing_country": {
@@ -32824,12 +33095,12 @@
                 "properties": {
                   "billing_email": {
                     "type": "string",
-                    "description": "The billing email",
+                    "description": "The customer's billing email address.",
                     "nullable": true
                   },
                   "billing_name": {
                     "type": "string",
-                    "description": "The billing name",
+                    "description": "The customer's billing name.",
                     "nullable": true
                   }
                 }
@@ -32896,7 +33167,8 @@
             ],
             "properties": {
               "atome_redirect": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to Atome to pay."
               }
             }
           },
@@ -32908,7 +33180,8 @@
             ],
             "properties": {
               "breadpay_redirect": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to Bread Pay to pay."
               }
             }
           },
@@ -32920,14 +33193,17 @@
             ],
             "properties": {
               "payjustnow_redirect": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to PayJustNow to pay."
               }
             }
           }
-        ]
+        ],
+        "description": "Details for a buy now, pay later payment. Use the key for the provider, for example `klarna_redirect`."
       },
       "PayPalWalletData": {
         "type": "object",
+        "description": "The token from the PayPal SDK.",
         "required": [
           "token"
         ],
@@ -32949,6 +33225,7 @@
       },
       "PaylaterResponse": {
         "type": "object",
+        "description": "Details of the pay later payment.",
         "properties": {
           "klarna_sdk": {
             "allOf": [
@@ -33454,13 +33731,14 @@
       },
       "PaymentLinkBackgroundImageConfig": {
         "type": "object",
+        "description": "A background image for the payment link page.",
         "required": [
           "url"
         ],
         "properties": {
           "url": {
             "type": "string",
-            "description": "URL of the image",
+            "description": "The image URL.",
             "example": "https://hyperswitch.io/favicon.ico"
           },
           "position": {
@@ -33497,11 +33775,11 @@
         "properties": {
           "theme": {
             "type": "string",
-            "description": "custom theme for the payment link"
+            "description": "The theme color for the payment link, for example `#4E6ADD`."
           },
           "logo": {
             "type": "string",
-            "description": "merchant display logo"
+            "description": "The URL of the logo shown on the payment link."
           },
           "seller_name": {
             "type": "string",
@@ -33509,7 +33787,7 @@
           },
           "sdk_layout": {
             "type": "string",
-            "description": "Custom layout for sdk"
+            "description": "The layout of the payment form, for example `accordion`."
           },
           "display_sdk_only": {
             "type": "boolean",
@@ -33605,7 +33883,7 @@
           },
           "sdk_ui_rules": {
             "type": "object",
-            "description": "SDK configuration rules",
+            "description": "Custom style rules for the payment form.",
             "additionalProperties": {
               "type": "object",
               "additionalProperties": {
@@ -33684,14 +33962,14 @@
         "properties": {
           "theme": {
             "type": "string",
-            "description": "custom theme for the payment link",
+            "description": "The theme color for the payment link, for example `#4E6ADD`.",
             "example": "#4E6ADD",
             "nullable": true,
             "maxLength": 255
           },
           "logo": {
             "type": "string",
-            "description": "merchant display logo",
+            "description": "The URL of the logo shown on the payment link.",
             "example": "https://i.pinimg.com/736x/4d/83/5c/4d835ca8aafbbb15f84d07d926fda473.jpg",
             "nullable": true,
             "maxLength": 255
@@ -33705,7 +33983,7 @@
           },
           "sdk_layout": {
             "type": "string",
-            "description": "Custom layout for sdk",
+            "description": "The layout of the payment form, for example `accordion`.",
             "example": "accordion",
             "nullable": true,
             "maxLength": 255
@@ -33802,7 +34080,7 @@
           },
           "sdk_ui_rules": {
             "type": "object",
-            "description": "SDK configuration rules",
+            "description": "Custom style rules for the payment form.",
             "additionalProperties": {
               "type": "object",
               "additionalProperties": {
@@ -33885,6 +34163,7 @@
       },
       "PaymentLinkDetailsLayout": {
         "type": "string",
+        "description": "The layout of the payment details on the payment link page.",
         "enum": [
           "layout1",
           "layout2"
@@ -33980,6 +34259,7 @@
       },
       "PaymentLinkSdkLabelType": {
         "type": "string",
+        "description": "Where the form labels appear: `above` the field, `floating` inside it, or `never`.",
         "enum": [
           "above",
           "floating",
@@ -33988,6 +34268,7 @@
       },
       "PaymentLinkShowSdkTerms": {
         "type": "string",
+        "description": "When to show the card terms: `always`, `auto` or `never`.",
         "enum": [
           "always",
           "auto",
@@ -34283,7 +34564,7 @@
             "items": {
               "$ref": "#/components/schemas/CustomTerms"
             },
-            "description": "Payment Method Types",
+            "description": "Custom messages for each payment method type.",
             "example": [
               {
                 "message": {
@@ -34734,7 +35015,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "The payment method details, under the key for the payment method, for example `card`."
       },
       "PaymentMethodDataRequest": {
         "allOf": [
@@ -34856,7 +35138,8 @@
             ],
             "properties": {
               "mandate_payment": {
-                "type": "object"
+                "type": "object",
+                "description": "The payment used a mandate. No further details are returned."
               }
             }
           },
@@ -34868,7 +35151,8 @@
             ],
             "properties": {
               "reward": {
-                "type": "object"
+                "type": "object",
+                "description": "The payment used rewards. No further details are returned."
               }
             }
           },
@@ -35029,13 +35313,13 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "10",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "30",
             "nullable": true
           },
@@ -35157,7 +35441,7 @@
           "interest_rate": {
             "type": "number",
             "format": "double",
-            "description": "Interest rate as a percentage"
+            "description": "The interest rate, as a percentage."
           },
           "amount_details": {
             "$ref": "#/components/schemas/PaymentMethodListInstallmentAmountDetails"
@@ -35299,7 +35583,7 @@
           },
           "merchant_name": {
             "type": "string",
-            "description": "The merchant's display name",
+            "description": "The merchant's display name.",
             "nullable": true
           },
           "mandate_payment": {
@@ -35590,7 +35874,8 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/CardNetwork"
-                }
+                },
+                "description": "The card networks accepted for this payment method."
               }
             }
           },
@@ -35606,7 +35891,8 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/BankNames"
-                }
+                },
+                "description": "The banks the customer can choose from."
               }
             }
           }
@@ -35873,10 +36159,12 @@
         ],
         "properties": {
           "payment_processing_certificate": {
-            "type": "string"
+            "type": "string",
+            "description": "Your Apple Pay payment processing certificate."
           },
           "payment_processing_certificate_key": {
-            "type": "string"
+            "type": "string",
+            "description": "The private key for your Apple Pay payment processing certificate."
           }
         }
       },
@@ -36244,7 +36532,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "Client Secret",
+            "description": "The payment's client secret.",
             "nullable": true
           },
           "threeds_method_comp_ind": {
@@ -38348,7 +38636,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "Client Secret",
+            "description": "The payment's client secret.",
             "nullable": true
           },
           "payment_method_type": {
@@ -38558,7 +38846,7 @@
         "properties": {
           "client_secret": {
             "type": "string",
-            "description": "Client Secret",
+            "description": "The payment's client secret.",
             "nullable": true
           },
           "sdk_information": {
@@ -38624,7 +38912,7 @@
           },
           "three_ds_requestor_url": {
             "type": "string",
-            "description": "Three DS Requestor URL"
+            "description": "Your 3DS requestor URL."
           },
           "three_ds_requestor_app_url": {
             "type": "string",
@@ -38633,7 +38921,7 @@
           },
           "error_message": {
             "type": "string",
-            "description": "Error message if any",
+            "description": "The error message, if authentication failed.",
             "nullable": true
           }
         }
@@ -39819,12 +40107,12 @@
           },
           "unified_code": {
             "type": "string",
-            "description": "error code unified across the connectors is received here if there was an error while calling connector",
+            "description": "An error code that is the same across processors, if the processor returned an error.",
             "nullable": true
           },
           "unified_message": {
             "type": "string",
-            "description": "error message unified across the connectors is received here if there was an error while calling connector",
+            "description": "An error message that is the same across processors, if the processor returned an error.",
             "nullable": true
           },
           "error_details": {
@@ -43136,6 +43424,7 @@
       },
       "PaypalCaptureMethod": {
         "type": "string",
+        "description": "Whether PayPal captures the payment (`capture`) or only authorizes it (`authorize`).",
         "enum": [
           "capture",
           "authorize"
@@ -43154,6 +43443,7 @@
       },
       "PaypalFlow": {
         "type": "string",
+        "description": "The PayPal flow to run.",
         "enum": [
           "checkout"
         ]
@@ -43171,7 +43461,7 @@
           },
           "payer_id": {
             "type": "string",
-            "description": "PayPal payer identifier.",
+            "description": "The PayPal payer ID.",
             "example": "7DY7FRMPQ8CT6",
             "nullable": true
           }
@@ -43187,11 +43477,11 @@
         "properties": {
           "connector": {
             "type": "string",
-            "description": "Name of the connector"
+            "description": "The processor for this session."
           },
           "session_token": {
             "type": "string",
-            "description": "The session token for PayPal"
+            "description": "The PayPal session token."
           },
           "sdk_next_action": {
             "$ref": "#/components/schemas/SdkNextAction"
@@ -43234,6 +43524,7 @@
       },
       "PaypalTransactionInfo": {
         "type": "object",
+        "description": "The amount and currency shown in PayPal.",
         "required": [
           "flow",
           "currency_code",
@@ -43248,13 +43539,14 @@
           },
           "total_price": {
             "type": "string",
-            "description": "Total price",
+            "description": "The total price, in major units, for example `38.02`.",
             "example": "38.02"
           }
         }
       },
       "PaypalWalletAdditionalData": {
         "type": "object",
+        "description": "Details of the PayPal account used for the payment.",
         "properties": {
           "email": {
             "type": "string",
@@ -43283,7 +43575,8 @@
         }
       },
       "PayseraData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed for a Paysera payment."
       },
       "PayshapBankTransfer": {
         "type": "object",
@@ -43393,7 +43686,7 @@
         "properties": {
           "client_id": {
             "type": "string",
-            "description": "Paze Client ID"
+            "description": "Your Paze client ID."
           },
           "client_name": {
             "type": "string",
@@ -43401,19 +43694,19 @@
           },
           "client_profile_id": {
             "type": "string",
-            "description": "Paze Client Profile ID"
+            "description": "Your Paze client profile ID."
           },
           "transaction_currency_code": {
             "$ref": "#/components/schemas/Currency"
           },
           "transaction_amount": {
             "type": "string",
-            "description": "The transaction amount",
+            "description": "The payment amount shown in Paze.",
             "example": "38.02"
           },
           "email_address": {
             "type": "string",
-            "description": "Email Address",
+            "description": "The customer's email address.",
             "example": "johntest@test.com",
             "nullable": true,
             "maxLength": 255
@@ -43422,12 +43715,14 @@
       },
       "PazeWalletData": {
         "type": "object",
+        "description": "The response from the Paze wallet.",
         "required": [
           "complete_response"
         ],
         "properties": {
           "complete_response": {
-            "type": "string"
+            "type": "string",
+            "description": "The complete response from Paze."
           }
         }
       },
@@ -43731,6 +44026,7 @@
       },
       "PixAutomaticoPushAdditionalData": {
         "type": "object",
+        "description": "Details of the bank account used for the Pix Automático payment.",
         "properties": {
           "account_number": {
             "type": "string",
@@ -43875,6 +44171,7 @@
       "PixBankTransferAdditionalData": {
         "type": "object",
         "title": "Pix",
+        "description": "Details of the Pix transfer.",
         "properties": {
           "pix_key": {
             "type": "string",
@@ -44113,6 +44410,7 @@
       },
       "PollConfigResponse": {
         "type": "object",
+        "description": "How to poll for the payment status.",
         "required": [
           "poll_id",
           "delay_in_secs",
@@ -45357,6 +45655,7 @@
       },
       "ProxyCardData": {
         "type": "object",
+        "description": "Card details where the card number is a token from your vault.",
         "required": [
           "card_number",
           "card_exp_month",
@@ -45374,22 +45673,22 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12"
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "30"
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_cvc": {
             "type": "string",
-            "description": "The CVC number for the card",
+            "description": "The card's CVC.",
             "example": "242"
           },
           "card_issuer": {
@@ -45408,16 +45707,19 @@
           },
           "card_type": {
             "type": "string",
+            "description": "The card type, for example `credit` or `debit`.",
             "example": "CREDIT",
             "nullable": true
           },
           "card_issuing_country": {
             "type": "string",
+            "description": "The country where the card was issued, for example `INDIA`.",
             "example": "INDIA",
             "nullable": true
           },
           "bank_code": {
             "type": "string",
+            "description": "A code identifying the bank that issued the card, for example `JP_AMEX`.",
             "example": "JP_AMEX",
             "nullable": true
           },
@@ -45473,7 +45775,8 @@
             ],
             "properties": {
               "fps": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer pays with FPS."
               }
             }
           },
@@ -45485,7 +45788,8 @@
             ],
             "properties": {
               "duit_now": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer pays with DuitNow."
               }
             }
           },
@@ -45497,7 +45801,8 @@
             ],
             "properties": {
               "prompt_pay": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer pays with PromptPay."
               }
             }
           },
@@ -45509,7 +45814,8 @@
             ],
             "properties": {
               "viet_qr": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer pays with VietQR."
               }
             }
           },
@@ -45521,11 +45827,13 @@
             ],
             "properties": {
               "qris": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer pays with QRIS."
               }
             }
           }
-        ]
+        ],
+        "description": "Details for a real-time payment. Use the key for the method, for example `fps`."
       },
       "RealTimePaymentDataResponse": {
         "allOf": [
@@ -45540,10 +45848,12 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the real-time payment."
       },
       "ReceiverDetails": {
         "type": "object",
+        "description": "The amounts received, charged and still due for the bank transfer.",
         "required": [
           "amount_received"
         ],
@@ -45556,7 +45866,7 @@
           "amount_charged": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount charged by ACH",
+            "description": "The amount charged through ACH.",
             "nullable": true
           },
           "amount_remaining": {
@@ -47477,7 +47787,7 @@
       },
       "RetryAction": {
         "type": "string",
-        "description": "Denotes the retry action",
+        "description": "How to retry the payment: `requeue`, or `manual_retry`. For `manual_retry`, configure retries on the profile instead.",
         "enum": [
           "manual_retry",
           "requeue"
@@ -47539,7 +47849,8 @@
         }
       },
       "RevolutPayData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed for a Revolut Pay payment."
       },
       "Revolv3Data": {
         "type": "object",
@@ -48181,6 +48492,7 @@
       },
       "SamsungPayAmountDetails": {
         "type": "object",
+        "description": "The amount shown in Samsung Pay.",
         "required": [
           "option",
           "currency_code",
@@ -48202,6 +48514,7 @@
       },
       "SamsungPayAmountFormat": {
         "type": "string",
+        "description": "How Samsung Pay shows the amount.",
         "enum": [
           "FORMAT_TOTAL_PRICE_ONLY",
           "FORMAT_TOTAL_ESTIMATED_AMOUNT"
@@ -48225,7 +48538,7 @@
           },
           "payment_currency_type": {
             "type": "string",
-            "description": "Currency type of the payment"
+            "description": "The payment currency."
           },
           "payment_last4_dpan": {
             "type": "string",
@@ -48255,6 +48568,7 @@
       },
       "SamsungPayCardBrand": {
         "type": "string",
+        "description": "The card network, as Samsung Pay reports it.",
         "enum": [
           "visa",
           "mastercard",
@@ -48265,6 +48579,7 @@
       },
       "SamsungPayMerchantPaymentInformation": {
         "type": "object",
+        "description": "The merchant details shown in Samsung Pay.",
         "required": [
           "name",
           "country_code"
@@ -48286,6 +48601,7 @@
       },
       "SamsungPayProtocolType": {
         "type": "string",
+        "description": "The protocol Samsung Pay uses for the payment.",
         "enum": [
           "PROTOCOL3DS"
         ]
@@ -48306,7 +48622,7 @@
         "properties": {
           "version": {
             "type": "string",
-            "description": "Samsung Pay API version"
+            "description": "The Samsung Pay API version."
           },
           "service_id": {
             "type": "string",
@@ -48330,7 +48646,7 @@
             "items": {
               "type": "string"
             },
-            "description": "List of supported card brands"
+            "description": "The card networks accepted."
           },
           "billing_address_required": {
             "type": "boolean",
@@ -48344,6 +48660,7 @@
       },
       "SamsungPayTokenData": {
         "type": "object",
+        "description": "The encrypted payment token from Samsung Pay.",
         "required": [
           "version",
           "data"
@@ -48351,7 +48668,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "3DS type used by Samsung Pay",
+            "description": "The 3DS type Samsung Pay used.",
             "nullable": true
           },
           "version": {
@@ -48372,10 +48689,12 @@
           {
             "$ref": "#/components/schemas/SamsungPayAppWalletData"
           }
-        ]
+        ],
+        "description": "The payment credential Samsung Pay returns, from its web or app SDK."
       },
       "SamsungPayWalletData": {
         "type": "object",
+        "description": "The payment data Samsung Pay returns after the customer approves the payment.",
         "required": [
           "payment_credential"
         ],
@@ -48525,6 +48844,7 @@
       },
       "SantanderMandateDetails": {
         "type": "object",
+        "description": "The terms of a Pix Automático mandate with Santander.",
         "properties": {
           "fixed_recurring_amount": {
             "type": "integer",
@@ -48566,6 +48886,7 @@
       },
       "SantanderMandatePeriodicity": {
         "type": "string",
+        "description": "How often the mandate is charged.",
         "enum": [
           "weekly",
           "monthly",
@@ -48890,16 +49211,19 @@
       },
       "SecretInfoToInitiateSdk": {
         "type": "object",
+        "description": "Secrets the SDK needs to start the wallet.",
         "required": [
           "display",
           "payment"
         ],
         "properties": {
           "display": {
-            "type": "string"
+            "type": "string",
+            "description": "The secret the client uses to start the wallet SDK."
           },
           "payment": {
-            "type": "string"
+            "type": "string",
+            "description": "The secret the client uses to make the payment."
           }
         }
       },
@@ -49026,6 +49350,7 @@
       },
       "SepaBankDebitAdditionalData": {
         "type": "object",
+        "description": "Details of the SEPA bank account used for the payment.",
         "required": [
           "iban"
         ],
@@ -49037,7 +49362,7 @@
           },
           "bank_account_holder_name": {
             "type": "string",
-            "description": "Bank account's owner name",
+            "description": "The account holder's name.",
             "example": "John Doe",
             "nullable": true
           }
@@ -49138,6 +49463,7 @@
       },
       "SepaBankTransferInstructions": {
         "type": "object",
+        "description": "The bank account details the customer sends the SEPA transfer to.",
         "required": [
           "account_holder_name",
           "bic",
@@ -49148,49 +49474,55 @@
         "properties": {
           "account_holder_name": {
             "type": "string",
+            "description": "The name on the account to send the transfer to.",
             "example": "Jane Doe"
           },
           "bic": {
             "type": "string",
+            "description": "The BIC of the receiving bank.",
             "example": "9123456789"
           },
           "country": {
-            "type": "string"
+            "type": "string",
+            "description": "The country of the receiving bank."
           },
           "iban": {
             "type": "string",
+            "description": "The IBAN to send the transfer to.",
             "example": "123456789"
           },
           "reference": {
             "type": "string",
+            "description": "The reference the customer includes with the transfer.",
             "example": "U2PVVSEV4V9Y"
           }
         }
       },
       "SepaBankTransferPaymentAdditionalData": {
         "type": "object",
+        "description": "Details of the account that sent the SEPA transfer.",
         "properties": {
           "debitor_iban": {
             "type": "string",
-            "description": "debitor IBAN",
+            "description": "The IBAN of the account that sent the transfer.",
             "example": "DE89370400440532013000",
             "nullable": true
           },
           "debitor_bic": {
             "type": "string",
-            "description": "debitor BIC",
+            "description": "The BIC of the account that sent the transfer.",
             "example": "MARKDEF1100",
             "nullable": true
           },
           "debitor_name": {
             "type": "string",
-            "description": "debitor name",
+            "description": "The name of the account holder who sent the transfer.",
             "example": "John Doe",
             "nullable": true
           },
           "debitor_email": {
             "type": "string",
-            "description": "debitor email",
+            "description": "The email address of the account holder who sent the transfer.",
             "example": "johndoe@example.com",
             "nullable": true
           }
@@ -49438,22 +49770,27 @@
             ],
             "properties": {
               "certificate": {
-                "type": "string"
+                "type": "string",
+                "description": "Your Apple Pay merchant identity certificate."
               },
               "certificate_keys": {
-                "type": "string"
+                "type": "string",
+                "description": "The private key for your Apple Pay merchant identity certificate."
               },
               "merchant_identifier": {
-                "type": "string"
+                "type": "string",
+                "description": "Your Apple Pay merchant identifier."
               },
               "display_name": {
-                "type": "string"
+                "type": "string",
+                "description": "The merchant name shown on the Apple Pay sheet."
               },
               "initiative": {
                 "$ref": "#/components/schemas/ApplepayInitiative"
               },
               "initiative_context": {
                 "type": "string",
+                "description": "The domain where Apple Pay runs, for `web`.",
                 "nullable": true
               },
               "merchant_business_country": {
@@ -49500,13 +49837,15 @@
       },
       "SizeVariants": {
         "type": "string",
+        "description": "A keyword size: `cover` or `contain`.",
         "enum": [
           "cover",
           "contain"
         ]
       },
       "SkrillData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed for a Skrill payment."
       },
       "SourceOfFunds": {
         "type": "string",
@@ -50562,7 +50901,8 @@
         ]
       },
       "SwishQrData": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer pays by scanning a Swish QR code."
       },
       "TaxStatus": {
         "type": "string",
@@ -50961,10 +51301,12 @@
               }
             }
           }
-        ]
+        ],
+        "description": "How to run the 3DS method step."
       },
       "ThreeDsMethodKey": {
         "type": "string",
+        "description": "The form field name to send the 3DS method data under: `threeDSMethodData` or `JWT`.",
         "enum": [
           "threeDSMethodData",
           "JWT"
@@ -51107,7 +51449,7 @@
           },
           "card_cvc": {
             "type": "string",
-            "description": "The CVC number for the card",
+            "description": "The card's CVC.",
             "example": "242",
             "nullable": true
           },
@@ -51211,7 +51553,7 @@
         "properties": {
           "card_cvc": {
             "type": "string",
-            "description": "The CVC number for the card",
+            "description": "The card's CVC.",
             "example": "242",
             "nullable": true
           }
@@ -51240,10 +51582,12 @@
         }
       },
       "TouchNGoRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to Touch 'n Go to pay."
       },
       "TransactionDetailsUiConfiguration": {
         "type": "object",
+        "description": "How a transaction detail is shown on the payment link page.",
         "properties": {
           "position": {
             "type": "integer",
@@ -51638,10 +51982,11 @@
       },
       "UpiCollectAdditionalData": {
         "type": "object",
+        "description": "Details of the UPI collect payment.",
         "properties": {
           "vpa_id": {
             "type": "string",
-            "description": "Masked VPA ID",
+            "description": "The customer's UPI ID, partly masked.",
             "example": "ab********@okhdfcbank",
             "nullable": true
           },
@@ -51657,6 +52002,7 @@
       },
       "UpiCollectData": {
         "type": "object",
+        "description": "The UPI ID to send a collect request to.",
         "properties": {
           "vpa_id": {
             "type": "string",
@@ -51712,10 +52058,12 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Details for a UPI payment. Use the key for the UPI flow, for example `upi_collect`."
       },
       "UpiIntentData": {
         "type": "object",
+        "description": "Details for a UPI intent payment, where the customer pays in a UPI app.",
         "properties": {
           "upi_source": {
             "allOf": [
@@ -51734,6 +52082,7 @@
       },
       "UpiQrData": {
         "type": "object",
+        "description": "Details for a UPI QR payment.",
         "properties": {
           "upi_source": {
             "allOf": [
@@ -51758,7 +52107,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the UPI payment."
       },
       "UpiSource": {
         "type": "string",
@@ -51943,17 +52293,17 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "12"
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "2030"
           },
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test",
             "nullable": true
           },
@@ -52018,7 +52368,7 @@
         "properties": {
           "card_holder_name": {
             "type": "string",
-            "description": "The card holder's name",
+            "description": "The cardholder's name.",
             "example": "John Test"
           },
           "card_cvc": {
@@ -52387,7 +52737,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Details for a voucher payment. Use the key for the voucher, for example `boleto`."
       },
       "VoucherResponse": {
         "allOf": [
@@ -52402,7 +52753,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the voucher payment."
       },
       "Wallet": {
         "oneOf": [
@@ -52490,10 +52842,11 @@
       },
       "WalletAdditionalDataForCard": {
         "type": "object",
+        "description": "Details of the card stored in the wallet.",
         "properties": {
           "type": {
             "type": "string",
-            "description": "The type of payment method",
+            "description": "The payment method type, as the wallet reports it.",
             "nullable": true
           },
           "card_network": {
@@ -52537,7 +52890,7 @@
           },
           "card_bin": {
             "type": "string",
-            "description": "Bin of the underlying card",
+            "description": "The BIN of the card in the wallet.",
             "example": "411111",
             "nullable": true
           },
@@ -52549,13 +52902,13 @@
           },
           "card_exp_month": {
             "type": "string",
-            "description": "The card's expiry month",
+            "description": "The card's expiry month.",
             "example": "03",
             "nullable": true
           },
           "card_exp_year": {
             "type": "string",
-            "description": "The card's expiry year",
+            "description": "The card's expiry year.",
             "example": "30",
             "nullable": true
           },
@@ -53031,7 +53384,8 @@
             ],
             "properties": {
               "wero_redirect": {
-                "type": "object"
+                "type": "object",
+                "description": "No details needed. The customer is redirected to Wero to pay."
               }
             }
           },
@@ -53059,7 +53413,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "The wallet payment data. Use the key for the wallet, for example `apple_pay`."
       },
       "WalletDetail": {
         "oneOf": [
@@ -53085,11 +53440,11 @@
                   },
                   "expiry_month": {
                     "type": "string",
-                    "description": "The card's expiry month"
+                    "description": "The card's expiry month."
                   },
                   "expiry_year": {
                     "type": "string",
-                    "description": "The card's expiry year"
+                    "description": "The card's expiry year."
                   }
                 }
               }
@@ -53117,11 +53472,11 @@
                   },
                   "expiry_month": {
                     "type": "string",
-                    "description": "The card's expiry month"
+                    "description": "The card's expiry month."
                   },
                   "expiry_year": {
                     "type": "string",
-                    "description": "The card's expiry year"
+                    "description": "The card's expiry year."
                   }
                 }
               }
@@ -53199,7 +53554,8 @@
           {
             "type": "object"
           }
-        ]
+        ],
+        "description": "Details of the wallet payment."
       },
       "WalletResponseData": {
         "oneOf": [
@@ -53258,10 +53614,12 @@
         "type": "object"
       },
       "WeChatPayQr": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer pays by scanning a WeChat Pay QR code."
       },
       "WeChatPayRedirection": {
-        "type": "object"
+        "type": "object",
+        "description": "No details needed. The customer is redirected to WeChat Pay to pay."
       },
       "WebhookConfigType": {
         "oneOf": [

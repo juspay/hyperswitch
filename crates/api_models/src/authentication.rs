@@ -568,7 +568,7 @@ pub struct AuthenticationAuthenticateResponse {
     pub three_ds_server_transaction_id: Option<String>,
     /// Contains the JWS object created by the ACS for the ARes(Authentication Response) message
     pub acs_signed_content: Option<String>,
-    /// Three DS Requestor URL
+    /// Your 3DS requestor URL.
     pub three_ds_requestor_url: String,
     /// Merchant app declaring their URL within the CReq message so that the Authentication app can call the Merchant app after OOB authentication has occurred
     pub three_ds_requestor_app_url: Option<String>,

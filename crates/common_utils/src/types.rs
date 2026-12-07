@@ -1276,10 +1276,10 @@ pub struct BrowserInformation {
     /// Language supported
     pub language: Option<String>,
 
-    /// The screen height in pixels
+    /// The customer's screen height in pixels (`screen.height`).
     pub screen_height: Option<u32>,
 
-    /// The screen width in pixels
+    /// The customer's screen width in pixels (`screen.width`).
     pub screen_width: Option<u32>,
 
     /// Time zone of the client

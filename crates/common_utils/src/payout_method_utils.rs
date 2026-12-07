@@ -150,7 +150,7 @@ pub struct BacsBankTransferAdditionalData {
     #[schema(value_type = String, example = "108800")]
     pub bank_sort_code: MaskedSortCode,
 
-    /// Bank account's owner name
+    /// The account holder's name.
     #[schema(value_type = String, example = "0001****3456")]
     pub bank_account_number: MaskedBankAccount,
 

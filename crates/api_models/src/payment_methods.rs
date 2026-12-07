@@ -725,6 +725,7 @@ pub enum PaymentMethodCreateData {
     BankRedirect(BankRedirectData),
 }
 
+/// Details for paying through the customer's bank. Use the key for the bank redirect method, for example `ideal`.
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -778,11 +779,11 @@ pub enum WalletDetail {
         #[schema(value_type = String, example = "4242424242424242")]
         application_primary_account_number: CardNumber,
 
-        /// The card's expiry month
+        /// The card's expiry month.
         #[schema(value_type = String)]
         expiry_month: hyperswitch_masking::Secret<String>,
 
-        /// The card's expiry year
+        /// The card's expiry year.
         #[schema(value_type = String)]
         expiry_year: hyperswitch_masking::Secret<String>,
     },
@@ -792,11 +793,11 @@ pub enum WalletDetail {
         #[schema(value_type = String, example = "4242424242424242")]
         application_primary_account_number: CardNumber,
 
-        /// The card's expiry month
+        /// The card's expiry month.
         #[schema(value_type = String)]
         expiry_month: hyperswitch_masking::Secret<String>,
 
-        /// The card's expiry year
+        /// The card's expiry year.
         #[schema(value_type = String)]
         expiry_year: hyperswitch_masking::Secret<String>,
     },
@@ -980,6 +981,7 @@ pub struct CardDetail {
     pub funding_source: Option<api_enums::FundingSource>,
 }
 
+/// Whether the card is `credit` or `debit`.
 #[derive(
     Debug,
     serde::Deserialize,
@@ -1052,7 +1054,7 @@ pub struct CardDetail {
     #[schema(value_type = Option<FundingSource>)]
     pub funding_source: Option<api_enums::FundingSource>,
 
-    /// The CVC number for the card
+    /// The card's CVC.
     /// This is optional in case the card needs to be vaulted
     #[schema(value_type = String, example = "242")]
     pub card_cvc: Option<hyperswitch_masking::Secret<String>>,
@@ -1103,7 +1105,7 @@ pub struct ProxyCardDetails {
     #[schema(value_type = String,example = "John Doe")]
     pub card_holder_name: Option<hyperswitch_masking::Secret<String>>,
 
-    /// The CVC number for the card
+    /// The card's CVC.
     /// This is optional in case the card needs to be vaulted
     #[schema(value_type = String, example = "242")]
     pub card_cvc: Option<hyperswitch_masking::Secret<String>>,
@@ -1307,7 +1309,7 @@ pub struct CardDetailUpdate {
     #[schema(value_type = Option<String>,example = "John Doe")]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
-    /// The CVC number for the card
+    /// The card's CVC.
     #[schema(value_type = Option<String>,  example = "242")]
     pub card_cvc: Option<hyperswitch_masking::Secret<String>>,
 }
@@ -1967,10 +1969,10 @@ pub struct PaymentMethodDataWalletInfo {
     /// The card type the wallet reported, for example `credit` or `debit`.
     #[serde(rename = "type")]
     pub card_type: Option<String>,
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = Option<String>,example = "10")]
     pub card_exp_month: Option<hyperswitch_masking::Secret<String>>,
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = Option<String>,example = "30")]
     pub card_exp_year: Option<hyperswitch_masking::Secret<String>>,
     /// Unique authorisation code for the payment
@@ -2316,6 +2318,7 @@ pub struct CardDetailFromLocker {
     pub saved_to_locker: bool,
 }
 
+/// Details of the network token used for the payment.
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 pub struct NetworkTokenResponse {
     pub payment_method_data: NetworkTokenDetailsPaymentMethod,
@@ -2658,10 +2661,12 @@ pub struct ResponsePaymentMethodTypes {
 pub enum PaymentMethodSubtypeSpecificData {
     #[schema(title = "card")]
     Card {
+        /// The card networks accepted for this payment method.
         card_networks: Vec<CardNetworkTypes>,
     },
     #[schema(title = "bank")]
     Bank {
+        /// The banks the customer can choose from.
         #[schema(value_type = BankNames)]
         bank_names: Vec<common_enums::BankNames>,
     },
@@ -3204,7 +3209,7 @@ pub struct PaymentMethodListResponse {
 #[cfg(feature = "v1")]
 #[derive(Debug)]
 pub struct PaymentMethodListIntentDataInput {
-    /// The merchant's display name
+    /// The merchant's display name.
     pub merchant_name: Option<String>,
 
     /// Mandate payment data derived from the payment attempt's mandate_details
@@ -3296,7 +3301,7 @@ pub struct PaymentMethodListIntentData {
     #[schema(value_type = Option<CaptureMethod>)]
     pub capture_method: Option<api_enums::CaptureMethod>,
 
-    /// The merchant's display name
+    /// The merchant's display name.
     pub merchant_name: Option<String>,
 
     /// Mandate payment data associated with this payment
@@ -3326,12 +3331,14 @@ pub enum PaymentMethodSubtypeSpecificDataForClient {
     /// Card payment method — contains card network info
     #[schema(title = "Card networks")]
     Card {
+        /// The card networks accepted for this payment method.
         #[schema(value_type = Vec<CardNetwork>)]
         card_networks: Vec<api_enums::CardNetwork>,
     },
     /// Bank payment method (bank_redirect) — contains supported bank names
     #[schema(title = "Bank names")]
     Bank {
+        /// The banks the customer can choose from.
         #[schema(value_type = Vec<BankNames>)]
         bank_names: Vec<common_enums::BankNames>,
     },
@@ -3548,7 +3555,7 @@ pub struct PaymentMethodListInstallmentPlan {
     /// Billing frequency
     #[schema(value_type = BillingFrequency)]
     pub billing_frequency: BillingFrequency,
-    /// Interest rate as a percentage
+    /// The interest rate, as a percentage.
     #[schema(value_type = f64)]
     pub interest_rate: InstallmentInterestRate,
     /// Pre-computed amount breakdown
@@ -4827,7 +4834,7 @@ pub struct TokenizeCardRequest {
     #[schema(value_type = String, example = "30")]
     pub card_expiry_year: hyperswitch_masking::Secret<String>,
 
-    /// The CVC number for the card
+    /// The card's CVC.
     #[schema(value_type = Option<String>,  example = "242")]
     pub card_cvc: Option<hyperswitch_masking::Secret<String>>,
 
@@ -4873,7 +4880,7 @@ pub struct TokenizePaymentMethodRequest {
     #[serde(skip_deserializing)]
     pub payment_method_id: String,
 
-    /// The CVC number for the card
+    /// The card's CVC.
     #[schema(value_type = Option<String>,  example = "242")]
     pub card_cvc: Option<hyperswitch_masking::Secret<String>>,
 }
@@ -5081,7 +5088,7 @@ pub struct PaymentMethodSessionResponse {
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub expires_at: time::PrimitiveDateTime,
 
-    /// Client Secret
+    /// The session's client secret.
     #[schema(value_type = String, example = "cs_9wcXDRVkfEtLEsSnYKgQ")]
     pub client_secret: hyperswitch_masking::Secret<String>,
 

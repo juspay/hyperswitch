@@ -3879,16 +3879,16 @@ impl BusinessPaymentLinkConfig {
     router_derive::ValidateXSSOrSQLi,
 )]
 pub struct PaymentLinkConfigRequest {
-    /// custom theme for the payment link
+    /// The theme color for the payment link, for example `#4E6ADD`.
     #[schema(value_type = Option<String>, max_length = 255, example = "#4E6ADD")]
     pub theme: Option<String>,
-    /// merchant display logo
+    /// The URL of the logo shown on the payment link.
     #[schema(value_type = Option<String>, max_length = 255, example = "https://i.pinimg.com/736x/4d/83/5c/4d835ca8aafbbb15f84d07d926fda473.jpg")]
     pub logo: Option<String>,
     /// Custom merchant name for payment link
     #[schema(value_type = Option<String>, max_length = 255, example = "hyperswitch")]
     pub seller_name: Option<String>,
-    /// Custom layout for sdk
+    /// The layout of the payment form, for example `accordion`.
     #[schema(value_type = Option<String>, max_length = 255, example = "accordion")]
     pub sdk_layout: Option<String>,
     /// Display only the sdk for payment link
@@ -3927,7 +3927,7 @@ pub struct PaymentLinkConfigRequest {
     pub payment_button_text_colour: Option<String>,
     /// Custom background colour for the payment link
     pub background_colour: Option<String>,
-    /// SDK configuration rules
+    /// Custom style rules for the payment form.
     pub sdk_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
     /// Payment link configuration rules
     pub payment_link_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
@@ -3997,6 +3997,7 @@ pub struct PaymentLinkTransactionDetails {
     pub ui_configuration: Option<TransactionDetailsUiConfiguration>,
 }
 
+/// How a transaction detail is shown on the payment link page.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, ToSchema)]
 pub struct TransactionDetailsUiConfiguration {
     /// Position of the key-value pair in the UI
@@ -4010,9 +4011,10 @@ pub struct TransactionDetailsUiConfiguration {
     pub is_value_bold: Option<bool>,
 }
 
+/// A background image for the payment link page.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, ToSchema)]
 pub struct PaymentLinkBackgroundImageConfig {
-    /// URL of the image
+    /// The image URL.
     #[schema(value_type = String, example = "https://hyperswitch.io/favicon.ico")]
     pub url: common_utils::types::Url,
     /// Position of the image in the UI
@@ -4033,13 +4035,13 @@ pub struct PaymentLinkBackgroundImageConfig {
     router_derive::ValidateXSSOrSQLi,
 )]
 pub struct PaymentLinkConfig {
-    /// custom theme for the payment link
+    /// The theme color for the payment link, for example `#4E6ADD`.
     pub theme: String,
-    /// merchant display logo
+    /// The URL of the logo shown on the payment link.
     pub logo: String,
     /// Custom merchant name for payment link
     pub seller_name: String,
-    /// Custom layout for sdk
+    /// The layout of the payment form, for example `accordion`.
     pub sdk_layout: String,
     /// Display only the sdk for payment link
     pub display_sdk_only: bool,
@@ -4077,7 +4079,7 @@ pub struct PaymentLinkConfig {
     pub payment_button_text_colour: Option<String>,
     /// Custom background colour for the payment link
     pub background_colour: Option<String>,
-    /// SDK configuration rules
+    /// Custom style rules for the payment form.
     pub sdk_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
     /// Payment link configuration rules
     pub payment_link_ui_rules: Option<HashMap<String, HashMap<String, String>>>,

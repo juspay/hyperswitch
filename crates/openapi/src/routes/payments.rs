@@ -106,7 +106,7 @@
                 )
             ),
             (
-                "06. Create a recurring payment with mandate_id" = (
+                "06. Create a recurring payment with a mandate" = (
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
@@ -115,7 +115,10 @@
                       "id": "StripeCustomer"
                     },
                     "authentication_type": "no_three_ds",
-                    "mandate_id": "{{mandate_id}}",
+                    "recurring_details": {
+                      "type": "mandate_id",
+                      "data": "{{mandate_id}}"
+                    },
                     "off_session": true
                   })
                 )
@@ -396,7 +399,7 @@
                         "connector_transaction_id": "txn_connectortransidxxxx"
                     })
                 )),
-                ("06. Response for successful recurring payment with mandate_id" = (
+                ("06. Response for a successful recurring payment with a mandate" = (
                     value = json!({
                         "payment_id": "pay_recurring_xxxxxxxxxxxx",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
@@ -668,16 +671,21 @@ pub fn payments_create() {}
 
 /// Payments - Retrieve
 ///
-/// Retrieves a Payment. This API can also be used to get the status of a previously initiated payment or next action for an ongoing payment
+/// Retrieves a payment by its ID. Use it to check the payment's status and any `next_action`
+/// the customer still has to complete.
+///
+/// After a payment that saves the customer's payment method, the response has the IDs you need
+/// to charge it later without the customer: `mandate_id`, `payment_method_id` and
+/// `network_transaction_id`.
 #[utoipa::path(
     get,
     path = "/payments/{payment_id}",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
-        ("force_sync" = Option<bool>, Query, description = "Decider to enable or disable the connector call for retrieve request"),
-        ("client_secret" = Option<String>, Query, description = "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
-        ("expand_attempts" = Option<bool>, Query, description = "If enabled provides list of attempts linked to payment intent"),
-        ("expand_captures" = Option<bool>, Query, description = "If enabled provides list of captures linked to latest attempt"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
+        ("force_sync" = Option<bool>, Query, description = "If `true`, Hyperswitch gets the latest status from the processor before it responds."),
+        ("client_secret" = Option<String>, Query, description = "The payment's client secret. Send it when you call this endpoint from the client with a publishable key."),
+        ("expand_attempts" = Option<bool>, Query, description = "If `true`, the response lists every attempt for this payment in `attempts`."),
+        ("expand_captures" = Option<bool>, Query, description = "If `true`, the response lists the captures for the latest attempt in `captures`."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -687,8 +695,8 @@ pub fn payments_create() {}
         )
     ),
     responses(
-        (status = 200, description = "Gets the payment with final status", body = PaymentsResponse),
-        (status = 404, description = "No payment found")
+        (status = 200, description = "The payment.", body = PaymentsResponse),
+        (status = 404, description = "No payment with this ID was found.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Retrieve a Payment",
@@ -698,12 +706,16 @@ pub fn payments_retrieve() {}
 
 /// Payments - Update
 ///
-/// To update the properties of a *PaymentIntent* object. This may include attaching a payment method, or attaching customer object or metadata fields after the Payment is created
+/// Updates a payment before it's confirmed. Use it to change the amount, attach a customer or
+/// payment method, or set metadata.
+///
+/// You can update a payment only while its status is `requires_payment_method`,
+/// `requires_confirmation` or `requires_customer_action`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         ("X-Integration-Type" = Option<String>, Header, description = "Selects the response shape. `server` returns the payment together with \
             `payment_method_list` and `session_tokens`, so a server-to-server integration can render \
             its checkout from one call; it is honoured only with merchant API key authentication. \
@@ -736,7 +748,7 @@ pub fn payments_retrieve() {}
                     "line1": "1467",
                     "line2": "Harrison Street",
                     "line3": "Harrison Street",
-                    "city": "San Fransico",
+                    "city": "San Francisco",
                     "state": "California",
                     "zip": "94122",
                     "country": "US",
@@ -755,7 +767,7 @@ pub fn payments_retrieve() {}
      )
     ),
     responses(
-        (status = 200, description = "Payment updated", body = PaymentsCreateResponseOpenApi,
+        (status = 200, description = "The updated payment.", body = PaymentsCreateResponseOpenApi,
             examples(
                 ("Server integration response" = (
                     value = json!({
@@ -846,19 +858,24 @@ pub fn payments_update() {}
 
 /// Payments - Confirm
 ///
-/// Confirms a payment intent that was previously created with `confirm: false`. This action attempts to authorize the payment with the payment processor.
+/// Confirms a payment that was created with `confirm: false`, and sends it to the processor
+/// for authorization.
 ///
-/// Expected status transitions after confirmation:
-/// - `succeeded`: If authorization is successful and `capture_method` is `automatic`.
-/// - `requires_capture`: If authorization is successful and `capture_method` is `manual`.
-/// - `failed`: If authorization fails.
-/// Profile-restricted requests are authorized against the stored payment before payment-method
-/// prefetch, retry records, address updates, or other confirmation side effects.
+/// To save the customer's payment method for later payments, send `customer_acceptance` and
+/// `setup_future_usage: off_session` here if you didn't send them when you created the payment.
+///
+/// The payment's status after confirmation:
+/// - `succeeded`: authorization succeeded and `capture_method` is `automatic`.
+/// - `requires_capture`: authorization succeeded and `capture_method` is `manual`.
+/// - `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.
+/// - `failed`: authorization failed.
+///
+/// With a profile-level API key, you can confirm only payments in that profile.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/confirm",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -871,8 +888,9 @@ pub fn payments_update() {}
      content = PaymentsConfirmRequest,
      examples(
       (
-        "Confirm a payment with payment method data" = (
+        "Confirm a payment and save the card for later payments" = (
           value = json!({
+              "setup_future_usage": "off_session",
               "payment_method": "card",
               "payment_method_type": "credit",
               "payment_method_data": {
@@ -889,7 +907,7 @@ pub fn payments_update() {}
                 "accepted_at": "2026-12-01T10:00:00.000Z",
                 "online": {
                   "ip_address": "192.0.2.1",
-                  "user_agent": "amet irure esse"
+                  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                 }
               }
             }
@@ -899,7 +917,7 @@ pub fn payments_update() {}
      )
     ),
     responses(
-        (status = 200, description = "Payment confirmed", body = PaymentsCreateResponseOpenApi),
+        (status = 200, description = "The confirmed payment.", body = PaymentsCreateResponseOpenApi),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
@@ -910,21 +928,22 @@ pub fn payments_confirm() {}
 
 /// Payments - Capture
 ///
-/// Captures the funds for a previously authorized payment intent where `capture_method` was set to `manual` and the payment is in a `requires_capture` state.
+/// Captures the funds for a payment that was authorized with `capture_method: manual` and is
+/// in `requires_capture` status.
 ///
-/// Upon successful capture, the payment status usually transitions to `succeeded`.
-/// The `amount_to_capture` can be specified in the request body; it must be less than or equal to the payment's `amount_capturable`. If omitted, the full capturable amount is captured.
+/// Send `amount_to_capture` to capture part of the amount. It can't be more than the payment's
+/// `amount_capturable`. Leave it out to capture the full capturable amount.
 ///
-/// A payment must be in a capturable state (e.g., `requires_capture`). Attempting to capture an already `succeeded` (and fully captured) payment or one in an invalid state will lead to an error.
-/// When authentication restricts access to a profile, the payment must belong to that profile.
-/// This authorization is checked before creating a capture record, including for multiple captures.
-/// Payments outside the authenticated merchant/profile scope are treated as not found.
+/// After a successful capture, the payment's status is usually `succeeded`. Capturing a payment
+/// that can't be captured, such as one that is already fully captured, returns an error.
 ///
+/// With a profile-level API key, you can capture only payments in that profile. Other payments
+/// return `404`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/capture",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -942,16 +961,16 @@ pub fn payments_confirm() {}
                 )
             ),
             (
-                "Capture partial amount" = (
+                "Capture part of the amount" = (
                     value = json!({"amount_to_capture": 654})
                 )
             ),
         )
     ),
     responses(
-        (status = 200, description = "Payment captured", body = PaymentsResponse),
+        (status = 200, description = "The captured payment.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi),
-        (status = 404, description = "Payment not found in the authenticated merchant/profile scope", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "No payment with this ID was found for your account or profile.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Capture a Payment",
@@ -985,7 +1004,7 @@ pub fn payments_connector_session() {}
     post,
     path = "/v2/payments/{payment_id}/create-external-sdk-tokens",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment")
+        ("payment_id" = String, Path, description = "The ID of the payment.")
     ),
     request_body=PaymentsSessionRequest,
     responses(
@@ -1000,9 +1019,13 @@ pub fn payments_connector_session() {}
 
 /// Payments - Cancel
 ///
-/// A Payment could can be cancelled when it is in one of these statuses: `requires_payment_method`, `requires_capture`, `requires_confirmation`, `requires_customer_action`.
-/// Profile-restricted authentication can cancel only payments in that profile.
-/// Payments outside the authenticated merchant/profile scope are treated as not found before cancellation side effects.
+/// Cancels a payment before it's captured, and voids the authorization with the processor.
+///
+/// You can cancel a payment when its status is `requires_payment_method`, `requires_capture`,
+/// `requires_confirmation` or `requires_customer_action`.
+///
+/// With a profile-level API key, you can cancel only payments in that profile. Other payments
+/// return `404`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/cancel",
@@ -1010,19 +1033,19 @@ pub fn payments_connector_session() {}
         content = PaymentsCancelRequest,
         examples(
             (
-                "Cancel the payment with minimal fields" = (
+                "Cancel a payment" = (
                     value = json!({})
                 )
             ),
             (
-                "Cancel the payment with cancellation reason" = (
+                "Cancel a payment with a reason" = (
                     value = json!({"cancellation_reason": "requested_by_customer"})
                 )
             ),
         )
     ),
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -1032,9 +1055,9 @@ pub fn payments_connector_session() {}
         )
     ),
     responses(
-        (status = 200, description = "Payment canceled"),
+        (status = 200, description = "The cancelled payment.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi),
-        (status = 404, description = "Payment not found in the authenticated merchant/profile scope", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "No payment with this ID was found for your account or profile.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Cancel a Payment",
@@ -1064,7 +1087,7 @@ pub fn payments_cancel() {}
         )
     ),
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -1090,7 +1113,7 @@ pub fn payments_cancel_post_capture() {}
     get,
     path = "/payments/{payment_id}/cancel_post_capture",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -1173,13 +1196,27 @@ pub async fn profile_payments_list() {}
 
 /// Payments - Incremental Authorization
 ///
-/// Authorized amount for a payment can be incremented if it is in status: requires_capture
+/// Increases the authorized amount of a payment in `requires_capture` status, for example when
+/// the final amount turns out higher than the amount first authorized.
+///
+/// Send the new total amount, which must be more than the amount already authorized. The payment
+/// must allow incremental authorization: request it with `request_incremental_authorization`
+/// when you create the payment.
 #[utoipa::path(
   post,
   path = "/payments/{payment_id}/incremental_authorization",
-  request_body=PaymentsIncrementalAuthorizationRequest,
+  request_body(
+    content = PaymentsIncrementalAuthorizationRequest,
+    examples(
+      (
+        "Increase the authorized amount" = (
+          value = json!({"amount": 8000, "reason": "Customer added items to the order"})
+        )
+      )
+    )
+  ),
   params(
-      ("payment_id" = String, Path, description = "The identifier for payment"),
+      ("payment_id" = String, Path, description = "The ID of the payment."),
       (
           "X-Connected-Merchant-Id" = Option<String>, Header,
           description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -1189,7 +1226,7 @@ pub async fn profile_payments_list() {}
       )
   ),
   responses(
-      (status = 200, description = "Payment authorized amount incremented", body = PaymentsResponse),
+      (status = 200, description = "The payment with its new authorized amount.", body = PaymentsResponse),
       (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
   ),
   tag = "Payments",
@@ -1200,13 +1237,15 @@ pub fn payments_incremental_authorization() {}
 
 /// Payments - Extended Authorization
 ///
-/// Extended authorization is available for payments currently in the `requires_capture` status
-/// Call this endpoint to increase the authorization validity period
+/// Extends how long the authorization on a payment stays valid, so you can capture it later.
+///
+/// The payment must be in `requires_capture` or `partially_authorized_and_requires_capture`
+/// status.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/extend_authorization",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -1216,7 +1255,7 @@ pub fn payments_incremental_authorization() {}
         )
     ),
     responses(
-        (status = 200, description = "Extended authorization for the payment"),
+        (status = 200, description = "The payment with its extended authorization.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
@@ -1227,16 +1266,20 @@ pub fn payments_extend_authorization() {}
 
 /// Payments - External 3DS Authentication
 ///
-/// External 3DS Authentication is performed and returns the AuthenticationResponse
+/// Runs 3DS authentication for a payment through an external 3DS server. The response says
+/// whether the customer must complete a challenge and, if so, where to send it (`acs_url` and
+/// `challenge_request`).
+///
+/// Call it from the client with a publishable key.
 #[utoipa::path(
   post,
   path = "/payments/{payment_id}/3ds/authentication",
   request_body=PaymentsExternalAuthenticationRequest,
   params(
-      ("payment_id" = String, Path, description = "The identifier for payment")
+      ("payment_id" = String, Path, description = "The ID of the payment.")
   ),
   responses(
-      (status = 200, description = "Authentication created", body = PaymentsExternalAuthenticationResponse),
+      (status = 200, description = "The authentication result.", body = PaymentsExternalAuthenticationResponse),
       (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
   ),
   tag = "Payments",
@@ -1246,15 +1289,22 @@ pub fn payments_extend_authorization() {}
 pub fn payments_external_authentication() {}
 
 /// Payments - Complete Authorize
+///
+/// Completes the authorization of a payment that was waiting on the customer, for example after
+/// the 3DS method step. Send `threeds_method_comp_ind` to say whether the 3DS method step
+/// completed.
+///
+/// Call it from the client with a publishable key and the payment's `client_secret`. You can't
+/// complete a payment whose status is `succeeded`, `failed` or `review`.
 #[utoipa::path(
   post,
   path = "/payments/{payment_id}/complete_authorize",
   request_body=PaymentsCompleteAuthorizeRequest,
   params(
-    ("payment_id" =String, Path, description =  "The identifier for payment")
+    ("payment_id" = String, Path, description = "The ID of the payment.")
   ),
  responses(
-      (status = 200, description = "Payments Complete Authorize Success", body = PaymentsResponse),
+      (status = 200, description = "The payment.", body = PaymentsResponse),
       (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
   ),
   tag = "Payments",
@@ -1284,7 +1334,7 @@ pub fn payments_dynamic_tax_calculation() {}
     post,
     path = "/payments/{payment_id}/post_session_tokens",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment")
+        ("payment_id" = String, Path, description = "The ID of the payment.")
     ),
     request_body=PaymentsPostSessionTokensRequest,
     responses(
@@ -1303,7 +1353,7 @@ pub fn payments_post_session_tokens() {}
     post,
     path = "/payments/{payment_id}/update_metadata",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment"),
+        ("payment_id" = String, Path, description = "The ID of the payment."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -1328,7 +1378,7 @@ pub fn payments_update_metadata() {}
     post,
     path = "/payments/{payment_id}/eligibility_check",
     params(
-        ("payment_id" = String, Path, description = "The identifier for payment")
+        ("payment_id" = String, Path, description = "The ID of the payment.")
     ),
     request_body=PaymentsEligibilityCheckRequest,
     responses(

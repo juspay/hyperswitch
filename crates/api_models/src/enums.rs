@@ -607,7 +607,7 @@ mod test {
     }
 }
 
-/// Denotes the retry action
+/// How to retry the payment: `requeue`, or `manual_retry`. For `manual_retry`, configure retries on the profile instead.
 #[derive(
     Debug,
     serde::Deserialize,

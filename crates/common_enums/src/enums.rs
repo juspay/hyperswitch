@@ -3838,6 +3838,7 @@ pub enum CardSegmentType {
     Government,
 }
 
+/// Whether the card is `credit` or `debit`.
 #[derive(
     Clone,
     Debug,
@@ -11066,6 +11067,7 @@ impl BankNames {
     }
 }
 
+/// The type of bank account, for example `checking` or `savings`.
 #[derive(
     Clone,
     Copy,
@@ -11093,6 +11095,7 @@ pub enum BankType {
     Bond,
     SubscriptionShare,
 }
+/// Who holds the bank account: `personal` or `business`.
 #[derive(
     Clone,
     Copy,
@@ -11892,6 +11895,7 @@ pub enum NetworkTokenizationToggle {
     Skip,
 }
 
+/// How the Google Pay card is authenticated: `PAN_ONLY` or `CRYPTOGRAM_3DS`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GooglePayAuthMethod {
@@ -12291,6 +12295,7 @@ pub enum ExternalVaultEnabled {
     Skip,
 }
 
+/// The card's funding source, as Google Pay reports it.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]

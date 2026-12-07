@@ -400,19 +400,19 @@ impl From<BankTransfer> for Bank {
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct CardPayout {
-    /// The card number
+    /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
     pub card_number: CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     pub expiry_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     pub expiry_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Doe")]
     pub card_holder_name: Option<Secret<String>>,
 
@@ -842,15 +842,15 @@ pub struct ApplePayDecrypt {
     #[schema(value_type = String, example = "4242424242424242")]
     pub dpan: CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     pub expiry_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     pub expiry_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Doe")]
     pub card_holder_name: Option<Secret<String>>,
 
@@ -865,15 +865,15 @@ pub struct GooglePayDecrypt {
     #[schema(value_type = String, example = "4242424242424242")]
     pub application_primary_account_number: CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     pub expiry_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     pub expiry_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Doe")]
     pub card_holder_name: Option<Secret<String>>,
 

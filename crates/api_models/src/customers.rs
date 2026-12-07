@@ -29,15 +29,15 @@ pub struct CustomerRequest {
     #[schema(max_length = 255, example = "y3oqhf46pyzuxjbcn2giaqnb44")]
     #[serde(skip)]
     pub merchant_id: id_type::MerchantId,
-    /// The customer's name
+    /// The customer's name.
     #[schema(max_length = 255, value_type = Option<String>, example = "Jon Test")]
     #[smithy(value_type = "Option<String>")]
     pub name: Option<Secret<String>>,
-    /// The customer's email address
+    /// The customer's email address.
     #[schema(value_type = Option<String>, max_length = 255, example = "JonTest@test.com")]
     #[smithy(value_type = "Option<String>")]
     pub email: Option<pii::Email>,
-    /// The customer's phone number
+    /// The customer's phone number.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789")]
     #[smithy(value_type = "Option<String>")]
     pub phone: Option<Secret<String>>,
@@ -130,13 +130,13 @@ pub struct CustomerRequest {
     /// The merchant identifier for the customer object.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub merchant_reference_id: Option<id_type::CustomerId>,
-    /// The customer's name
+    /// The customer's name.
     #[schema(max_length = 255, value_type = String, example = "Jon Test")]
     pub name: Secret<String>,
-    /// The customer's email address
+    /// The customer's email address.
     #[schema(value_type = String, max_length = 255, example = "JonTest@test.com")]
     pub email: pii::Email,
-    /// The customer's phone number
+    /// The customer's phone number.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789")]
     pub phone: Option<Secret<String>>,
     /// An arbitrary string that you can attach to a customer object.
@@ -191,15 +191,15 @@ pub struct CustomerResponse {
     #[schema(value_type = String, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     #[smithy(value_type = "String")]
     pub customer_id: id_type::CustomerId,
-    /// The customer's name
+    /// The customer's name.
     #[schema(max_length = 255, value_type = Option<String>, example = "Jon Test")]
     #[smithy(value_type = "Option<String>")]
     pub name: crypto::OptionalEncryptableName,
-    /// The customer's email address
+    /// The customer's email address.
     #[schema(value_type = Option<String>,max_length = 255, example = "JonTest@test.com")]
     #[smithy(value_type = "Option<String>")]
     pub email: crypto::OptionalEncryptableEmail,
-    /// The customer's phone number
+    /// The customer's phone number.
     #[schema(value_type = Option<String>,max_length = 255, example = "9123456789")]
     #[smithy(value_type = "Option<String>")]
     pub phone: crypto::OptionalEncryptablePhone,
@@ -264,13 +264,13 @@ pub struct CustomerResponse {
     /// Connector specific customer reference ids
     #[schema(value_type = Option<Object>, example = json!({"mca_hwySG2NtpzX0qr7toOy8": "cus_Rnm2pDKGyQi506"}))]
     pub connector_customer_ids: Option<common_types::customers::ConnectorCustomerMap>,
-    /// The customer's name
+    /// The customer's name.
     #[schema(max_length = 255, value_type = Option<String>, example = "Jon Test")]
     pub name: crypto::OptionalEncryptableName,
-    /// The customer's email address
+    /// The customer's email address.
     #[schema(value_type = Option<String> ,max_length = 255, example = "JonTest@test.com")]
     pub email: crypto::OptionalEncryptableEmail,
-    /// The customer's phone number
+    /// The customer's phone number.
     #[schema(value_type = Option<String>,max_length = 255, example = "9123456789")]
     pub phone: crypto::OptionalEncryptablePhone,
     /// The country code for the customer phone number
@@ -368,15 +368,15 @@ pub struct CustomerUpdateRequest {
     #[schema(max_length = 255, example = "y3oqhf46pyzuxjbcn2giaqnb44")]
     #[serde(skip)]
     pub merchant_id: id_type::MerchantId,
-    /// The customer's name
+    /// The customer's name.
     #[schema(max_length = 255, value_type = Option<String>, example = "Jon Test")]
     #[smithy(value_type = "Option<String>")]
     pub name: Option<Secret<String>>,
-    /// The customer's email address
+    /// The customer's email address.
     #[schema(value_type = Option<String>, max_length = 255, example = "JonTest@test.com")]
     #[smithy(value_type = "Option<String>")]
     pub email: Option<pii::Email>,
-    /// The customer's phone number
+    /// The customer's phone number.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789")]
     #[smithy(value_type = "Option<String>")]
     pub phone: Option<Secret<String>>,
@@ -418,13 +418,13 @@ impl CustomerUpdateRequest {
 #[cfg(feature = "v2")]
 #[derive(Debug, Default, Clone, Deserialize, Serialize, ToSchema)]
 pub struct CustomerUpdateRequest {
-    /// The customer's name
+    /// The customer's name.
     #[schema(max_length = 255, value_type = String, example = "Jon Test")]
     pub name: Option<Secret<String>>,
-    /// The customer's email address
+    /// The customer's email address.
     #[schema(value_type = String, max_length = 255, example = "JonTest@test.com")]
     pub email: Option<pii::Email>,
-    /// The customer's phone number
+    /// The customer's phone number.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789")]
     pub phone: Option<Secret<String>>,
     /// An arbitrary string that you can attach to a customer object.

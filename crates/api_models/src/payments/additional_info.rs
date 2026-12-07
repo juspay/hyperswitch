@@ -33,6 +33,7 @@ pub enum BankDebitAdditionalData {
     EftDebitOrder(Box<EftDebitOrderAdditionalData>),
 }
 
+/// Details of the ACH bank account used for the payment, with the account and routing numbers partly masked.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -48,7 +49,7 @@ pub struct AchBankDebitAdditionalData {
     #[smithy(value_type = "String")]
     pub routing_number: MaskedRoutingNumber,
 
-    /// Bank account's owner name
+    /// The account holder's name.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub bank_account_holder_name: Option<Secret<String>>,
@@ -69,6 +70,7 @@ pub struct AchBankDebitAdditionalData {
     pub bank_holder_type: Option<common_enums::BankHolderType>,
 }
 
+/// Details of the Bacs bank account used for the payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -84,12 +86,13 @@ pub struct BacsBankDebitAdditionalData {
     #[smithy(value_type = "String")]
     pub sort_code: MaskedSortCode,
 
-    /// Bank account's owner name
+    /// The account holder's name.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub bank_account_holder_name: Option<Secret<String>>,
 }
 
+/// Details of the BECS bank account used for the payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -105,12 +108,13 @@ pub struct BecsBankDebitAdditionalData {
     #[smithy(value_type = "String")]
     pub bsb_number: Secret<String>,
 
-    /// Bank account's owner name
+    /// The account holder's name.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub bank_account_holder_name: Option<Secret<String>>,
 }
 
+/// Details of the SEPA bank account used for the payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -121,12 +125,13 @@ pub struct SepaBankDebitAdditionalData {
     #[smithy(value_type = "String")]
     pub iban: MaskedIban,
 
-    /// Bank account's owner name
+    /// The account holder's name.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub bank_account_holder_name: Option<Secret<String>>,
 }
 
+/// Details of the bank account used for the EFT debit order.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -142,7 +147,7 @@ pub struct EftDebitOrderAdditionalData {
     #[smithy(value_type = "Option<String>")]
     pub branch_code: Option<MaskedBranchCode>,
 
-    /// Bank account's owner name
+    /// The account holder's name.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub bank_account_holder_name: Option<Secret<String>>,
@@ -174,6 +179,7 @@ pub enum BankRedirectDetails {
     Giropay(Box<GiropayBankRedirectAdditionalData>),
 }
 
+/// Details of the Bancontact card used for the payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -184,32 +190,35 @@ pub struct BancontactBankRedirectAdditionalData {
     #[smithy(value_type = "Option<String>")]
     pub last4: Option<String>,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = Option<String>, example = "12")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_month: Option<Secret<String>>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = Option<String>, example = "30")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_year: Option<Secret<String>>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 }
 
+/// Details of the BLIK payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct BlikBankRedirectAdditionalData {
+    /// The BLIK code used for the payment.
     #[schema(value_type = Option<String>, example = "3GD9MO")]
     #[smithy(value_type = "Option<String>")]
     pub blik_code: Option<String>,
 }
 
+/// Details of the bank account used for the Giropay payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -217,7 +226,7 @@ pub struct BlikBankRedirectAdditionalData {
 pub struct GiropayBankRedirectAdditionalData {
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
-    /// Masked bank account bic code
+    /// The BIC of the customer's bank account, partly masked.
     pub bic: Option<MaskedSortCode>,
 
     /// Partially masked international bank account number (iban) for SEPA
@@ -231,27 +240,28 @@ pub struct GiropayBankRedirectAdditionalData {
     pub country: Option<api_enums::CountryAlpha2>,
 }
 
+/// Details of the account that sent the SEPA transfer.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct SepaBankTransferPaymentAdditionalData {
-    ///   debitor IBAN
+    /// The IBAN of the account that sent the transfer.
     #[schema(value_type = Option<String>, example =  "DE89370400440532013000")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_iban: Option<Secret<String>>,
 
-    /// debitor BIC
+    /// The BIC of the account that sent the transfer.
     #[schema(value_type = Option<String>, example = "MARKDEF1100")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_bic: Option<Secret<String>>,
 
-    ///  debitor name
+    /// The name of the account holder who sent the transfer.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_name: Option<Secret<String>>,
 
-    ///  debitor email
+    /// The email address of the account holder who sent the transfer.
     #[schema(value_type = Option<String>, example = "johndoe@example.com")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_email: Option<Secret<String>>,
@@ -262,78 +272,98 @@ pub struct SepaBankTransferPaymentAdditionalData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankTransferAdditionalData {
+    /// Paid by ACH bank transfer. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "ACH")]
     Ach {},
     #[smithy(value_type = "SepaBankTransferPaymentAdditionalData")]
     #[schema(title = "SEPA")]
     Sepa(Box<SepaBankTransferPaymentAdditionalData>),
+    /// Paid by Bacs bank transfer. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "BACS")]
     Bacs {},
+    /// Paid by Multibanco. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Multibanco")]
     Multibanco {},
+    /// Paid by Permata bank transfer. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Permata")]
     Permata {},
+    /// Paid by BCA bank transfer. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "BCA")]
     Bca {},
+    /// Paid by BNI virtual account. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "BNI VA")]
     BniVa {},
+    /// Paid by BRI virtual account. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "BRI VA")]
     BriVa {},
+    /// Paid by CIMB virtual account. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "CIMB VA")]
     CimbVa {},
+    /// Paid by Danamon virtual account. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Danamon VA")]
     DanamonVa {},
+    /// Paid by Mandiri virtual account. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Mandiri VA")]
     MandiriVa {},
     #[smithy(value_type = "PixBankTransferAdditionalData")]
     #[schema(title = "Pix")]
     Pix(Box<PixBankTransferAdditionalData>),
+    /// Paid by Pix with an EMV code. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Pix EMV")]
     PixEmv {},
+    /// Paid by Pix with a QR code. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Pix QR")]
     PixQr {},
     #[smithy(value_type = "PixAutomaticoPushAdditionalData")]
     #[schema(title = "Pix Automático push")]
     PixAutomaticoPush(Box<PixAutomaticoPushAdditionalData>),
+    /// Paid by Pix Automático with a QR code. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Pix Automático QR")]
     PixAutomaticoQr {},
+    /// Paid by PSE. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "PSE")]
     Pse {},
     #[smithy(value_type = "LocalBankTransferAdditionalData")]
     #[schema(title = "Local bank transfer")]
     LocalBankTransfer(Box<LocalBankTransferAdditionalData>),
+    /// Paid by instant bank transfer. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Instant bank transfer")]
     InstantBankTransfer {},
+    /// Paid by instant bank transfer in Finland. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Instant bank transfer Finland")]
     InstantBankTransferFinland {},
+    /// Paid by instant bank transfer in Poland. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Instant bank transfer Poland")]
     InstantBankTransferPoland {},
+    /// Paid by Indonesian bank transfer.
     #[smithy(nested_value_type)]
     #[schema(title = "Indonesian bank transfer")]
     IndonesianBankTransfer {
+        /// The customer's bank.
         #[schema(value_type = Option<BankNames>, example = "bri")]
         #[smithy(value_type = "Option<BankNames>")]
         bank_name: Option<common_enums::BankNames>,
     },
 }
 
+/// Details of the bank account used for the Pix Automático payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -355,6 +385,7 @@ pub struct PixAutomaticoPushAdditionalData {
     pub bank_identifier: Option<Secret<String>>,
 }
 
+/// Details of the Pix transfer.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -393,12 +424,13 @@ pub struct PixBankTransferAdditionalData {
     pub expiry_date: Option<time::PrimitiveDateTime>,
 }
 
+/// Details of the local bank transfer.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct LocalBankTransferAdditionalData {
-    /// Partially masked bank code
+    /// The bank code, partly masked.
     #[schema(value_type = Option<String>, example = "**** OA2312")]
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<MaskedBankAccount>,
@@ -413,14 +445,17 @@ pub enum GiftCardAdditionalData {
     #[smithy(value_type = "String")]
     #[schema(title = "Givex")]
     Givex(Box<GivexGiftCardAdditionalData>),
+    /// Paid with Paysafecard. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "Paysafecard")]
     PaySafeCard {},
+    /// Paid with a BHN gift card. No further details are returned.
     #[smithy(nested_value_type)]
     #[schema(title = "BHN card network")]
     BhnCardNetwork {},
 }
 
+/// Details of the Givex gift card used for the payment.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -437,7 +472,7 @@ pub struct GivexGiftCardAdditionalData {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CardTokenAdditionalData {
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "String")]
     pub card_holder_name: Option<Secret<String>>,
@@ -461,6 +496,7 @@ pub enum UpiAdditionalData {
     UpiQr(Box<super::UpiQrData>),
 }
 
+/// Details of the PayPal account used for the payment.
 #[derive(
     Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -475,12 +511,13 @@ pub struct PaypalWalletAdditionalData {
     pub payer_id: Option<String>,
 }
 
+/// Details of the UPI collect payment.
 #[derive(
     Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct UpiCollectAdditionalData {
-    /// Masked VPA ID
+    /// The customer's UPI ID, partly masked.
     #[schema(value_type = Option<String>, example = "ab********@okhdfcbank")]
     #[smithy(value_type = "Option<String>")]
     pub vpa_id: Option<MaskedUpiVpaId>,
@@ -489,12 +526,13 @@ pub struct UpiCollectAdditionalData {
     pub upi_source: Option<payments::UpiSource>,
 }
 
+/// Details of the card stored in the wallet.
 #[derive(
     Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct WalletAdditionalDataForCard {
-    /// The type of payment method
+    /// The payment method type, as the wallet reports it.
     #[serde(rename = "type")]
     #[smithy(value_type = "Option<String>")]
     pub payment_method_data_type: Option<String>,
@@ -515,16 +553,16 @@ pub struct WalletAdditionalDataForCard {
     /// Last 4 digits of the card number
     #[smithy(value_type = "Option<String>")]
     pub last4: Option<String>,
-    /// Bin of the underlying card
+    /// The BIN of the card in the wallet.
     #[schema(value_type = Option<String>, example = "411111")]
     pub card_bin: Option<String>,
     /// Bin of the DPAN (device PAN) obtained from decrypting the wallet payment data.
     #[schema(value_type = Option<String>, example = "411111")]
     pub device_pan_bin: Option<String>,
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = Option<String>, example = "03")]
     pub card_exp_month: Option<Secret<String>>,
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = Option<String>, example = "30")]
     pub card_exp_year: Option<Secret<String>>,
     /// The name of the card issuer, as returned by the connector

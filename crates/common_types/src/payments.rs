@@ -643,7 +643,7 @@ pub enum GpayTokenizationData {
 /// This struct represents the encrypted Gpay payment data
 #[schema(title = "Encrypted")]
 pub struct GpayEcryptedTokenizationData {
-    /// The type of the token
+    /// The tokenization type, as Google Pay reports it.
     #[serde(rename = "type")]
     #[smithy(value_type = "String")]
     pub token_type: String,
@@ -670,12 +670,12 @@ pub struct GPayPredecryptData {
     #[smithy(value_type = "Option<GooglePayAuthMethod>")]
     pub auth_method: Option<common_enums::GooglePayAuthMethod>,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
@@ -690,7 +690,7 @@ pub struct GPayPredecryptData {
     #[smithy(value_type = "Option<String>")]
     pub cryptogram: Option<Secret<String>>,
 
-    /// Electronic Commerce Indicator
+    /// The Electronic Commerce Indicator (ECI) for the payment.
     #[schema(value_type = String, example = "07")]
     #[smithy(value_type = "Option<String>")]
     pub eci_indicator: Option<String>,
@@ -859,7 +859,7 @@ pub enum ApplePayPaymentData {
 /// This struct represents the decrypted Apple Pay payment data
 #[schema(title = "Decrypted")]
 pub struct ApplePayPredecryptData {
-    /// The primary account number
+    /// The card number from the decrypted Apple Pay token.
     #[schema(value_type = String, example = "4242424242424242")]
     #[smithy(value_type = "String")]
     pub application_primary_account_number: cards::CardNumber,
@@ -905,7 +905,7 @@ impl ApplePayPredecryptData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the cryptogram data for Apple Pay transactions
 pub struct ApplePayCryptogramData {
-    /// The online payment cryptogram
+    /// The cryptogram from the Apple Pay token.
     #[schema(value_type = String, example = "A1B2C3D4E5F6G7H8")]
     #[smithy(value_type = "String")]
     pub online_payment_cryptogram: Secret<String>,
@@ -1453,11 +1453,11 @@ pub struct PaymentMethodsConfig(
 /// Custom T&C messages for a specific payment method
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PaymentMethodConfig {
-    /// Payment Method
+    /// The payment method, for example `card`.
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method: common_enums::PaymentMethod,
 
-    /// Payment Method Types
+    /// Custom messages for each payment method type.
     #[schema(example = json!([
         {
             "payment_method_type": "credit",
@@ -1562,17 +1562,17 @@ pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
     #[smithy(value_type = "String")]
     pub decrypted_token: cards::NetworkToken,
 
-    /// The token's expiry month
+    /// The token's expiry month.
     #[schema(value_type = String, example = "05")]
     #[smithy(value_type = "String")]
     pub token_exp_month: Secret<String>,
 
-    /// The token's expiry year
+    /// The token's expiry year.
     #[schema(value_type = String, example = "30")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
