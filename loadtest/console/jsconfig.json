@@ -1,8 +1,10 @@
 {
-  "extends": "./.svelte-kit/tsconfig.json",
+  "extends": "$app/tsconfig",
+  "include": ["vite.config.js", "src/**/*.js", "src/**/*.svelte", "test/**/*.js"],
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
+    "strict": false,
     "moduleResolution": "bundler",
     "target": "ES2022"
   }

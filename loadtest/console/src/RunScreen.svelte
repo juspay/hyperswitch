@@ -11,7 +11,7 @@ import Icon from './Icon.svelte';
   import LiveChart from './LiveChart.svelte';
   import {compactSamples,metricSeries,chartHorizon,pausedChartSamples} from './chart-timeline.mjs';
   import FollowingLog from './FollowingLog.svelte';
-  import {page} from '$app/stores';
+  import {pageStore} from './page-stores.mjs';const page=pageStore();
   import {setQuery} from './navigation.mjs';
   import {watchJobStream} from './job-stream.mjs';
   import ConnectionStatus from './ConnectionStatus.svelte';
@@ -105,7 +105,7 @@ import Icon from './Icon.svelte';
   $: if(!selectedRun&&!compatibleFixtureSets.some(f=>f.id===selectedFixtureId))selectedFixtureId=compatibleFixtureSets[0]?.id||'';
   function faultAction(stage){return faults.targets.find(target=>target.id===stage.fault?.targetId)?.actions?.[0] || stage.fault?.action;}
   function canonicalLoad(profile){const load=profile?.load || {};return {...load,stages:(load.stages || []).map(stage=>stage.fault?{...stage,fault:{...stage.fault,action:faultAction(stage)}}:stage)};}
-  function chooseProfile(){const first=readyFixturesFor(profiles.find(p=>p.id===selectedProfileId))[0];selectedFixtureId=first?.id||'';selectedRun=null;goto(`/performance?metrics=${metricsSource}&profile=${encodeURIComponent(selectedProfileId)}${selectedFixtureId?`&fixtures=${encodeURIComponent(selectedFixtureId)}`:''}`,{replaceState:true,noScroll:true});}
+  function chooseProfile(){const first=readyFixturesFor(profiles.find(p=>p.id===selectedProfileId))[0];selectedFixtureId=first?.id||'';selectedRun=null;goto(`/performance?metrics=${metricsSource}&profile=${encodeURIComponent(selectedProfileId)}${selectedFixtureId?`&fixtures=${encodeURIComponent(selectedFixtureId)}`:''}`,{replace:true,reset:false});}
   function newRun(){selectedRun=null;setQuery({run:null,profile:selectedProfileId});}
   function runAgain(){if(selectedRun?.profile?.id)selectedProfileId=selectedRun.profile.id;if(selectedRun?.fixtureSetId)selectedFixtureId=selectedRun.fixtureSetId;newRun();}
   $: startBlocker=generatorBusy||activeJob?'A job is already running.':!environments.find(e=>e.id===(settings.environment||'local'))?.supported?'Choose a supported environment in Settings.':!executionProfile?'Choose a saved scenario.':executionProfile.unavailableReason?executionProfile.unavailableReason:!selectedFixtureId?'Choose ready fixtures for this scenario.':execution==='distributed'&&planError?planError:'';
@@ -118,7 +118,7 @@ import Icon from './Icon.svelte';
       const selection={mode:executionProfile.mode,profileId:executionProfile.id,version:executionProfile.version,fixtureSetId:selectedFixtureId,execution};
       job=await api.start(command,command==='smoke'?{...selection,rps:Number(smokeRps),durationSeconds:Number(smokeDuration)}:selection);
       notice='';selectedRun=null;flowFilter='all';generatorBusy=true;watchJob();
-      if(command==='load')goto(`/performance?metrics=${metricsSource}&run=${encodeURIComponent(job.runId)}&profile=${encodeURIComponent(selectedProfileId)}`,{replaceState:true,noScroll:true});
+      if(command==='load')goto(`/performance?metrics=${metricsSource}&run=${encodeURIComponent(job.runId)}&profile=${encodeURIComponent(selectedProfileId)}`,{replace:true,reset:false});
     }
     catch(e){error=e.message;}finally{pending='';}
   }

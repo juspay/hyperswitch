@@ -4,7 +4,7 @@ import {formatDuration} from './duration.mjs';
 import {onMount} from 'svelte';
 import {loadTimeline} from './load-shape.mjs';
 import {api} from './api.js';import {invalidateAll} from '$app/navigation';import {setQuery} from './navigation.mjs';
-import {page} from '$app/stores';import ProfileEditor from './ProfileEditor.svelte';import {flowLabel} from './flow-catalog.mjs';
+import {pageStore} from './page-stores.mjs';const page=pageStore();import ProfileEditor from './ProfileEditor.svelte';import {flowLabel} from './flow-catalog.mjs';
 export let data;
 let selectedId=data.profileId,search='',error='',deleteDialog,pendingDelete,deleting=false;
 $: search=$page.url.searchParams.get('q')||'';

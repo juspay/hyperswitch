@@ -49,6 +49,8 @@ export function latencyPhase(row,windows,recoverySeconds=10){
 }
 const cache=new Map();
 export function successfulServerLatency(directory,recording,events=[],config={}){
+ // The recorder may create the database after the caller looked for its run.
+ if(!recording?.run_id)return null;
  const windows=faultWindows(events,config),recoverySeconds=10;
  const key=recording?.ended_at?`${directory}:${recording.run_id}:${recording.persisted}:${recording.ended_at}:${JSON.stringify(windows)}`:null;
  if(key&&cache.has(key))return cache.get(key);

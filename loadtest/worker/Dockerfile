@@ -12,6 +12,7 @@ COPY loadtest/worker ./worker
 COPY loadtest/k6/scenario-mix ./k6/scenario-mix
 COPY loadtest/console/src/connector-config.mjs loadtest/console/src/connector-catalog.json loadtest/console/src/payment-flows.mjs loadtest/console/src/environments.mjs ./console/src/
 COPY --from=recorder /k6-sqlite /usr/local/bin/k6-sqlite
+COPY --from=grafana/k6:1.8.2 /usr/bin/k6 /usr/local/bin/k6
 RUN useradd --create-home worker && mkdir /data && chown worker:worker /data
 USER worker
 ENV LOADTEST_ROOT=/opt/hyperswitch/loadtest LOADTEST_WORKER_DATA_DIR=/data K6_BINARY=/usr/local/bin/k6-sqlite

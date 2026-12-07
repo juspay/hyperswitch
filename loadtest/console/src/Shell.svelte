@@ -5,7 +5,7 @@ import {onMount} from 'svelte';
 import Icon from './Icon.svelte';
 import Brand from './Brand.svelte';
 import ServiceIndicators from './ServiceIndicators.svelte';
-import {page,navigating} from '$app/stores';
+import {pageStore,navigatingStore} from './page-stores.mjs';const page=pageStore(),navigating=navigatingStore();
 import {api} from './api.js';
 export let data;
 import {beforeNavigate,afterNavigate,goto} from '$app/navigation';
@@ -45,7 +45,7 @@ async function deleteWorker(id){pending='worker';error='';try{await api.removeWo
 function workerCommand(){return `LOADTEST_CONTROL_PLANE_URL=${window.location.origin} LOADTEST_WORKER_NAME=worker-1 LOADTEST_WORKER_ENROLLMENT_TOKEN='<server enrollment token>' LOADTEST_WORKER_TPS=250 LOADTEST_WORKER_VUS=2500 npm run worker:agent`;}
 async function copyWorker(){try{await navigator.clipboard.writeText(workerCommand());copied=true;setTimeout(()=>copied=false,2000);}catch{error='Clipboard unavailable. Select and copy the command below.';}}
 afterNavigate(({to})=>{if(to)rememberPage(new URL(window.location.href));});
-beforeNavigate(({cancel,to,type})=>{if(allowLeave){allowLeave=false;return;}if(!settingsDialog?.open)return;if(pending){cancel();return;}if(dirty){cancel();leaveDialog.ask().then(ok=>{if(ok&&to){if(dirty)settings=JSON.parse(savedSettings);settingsDialog.close();allowLeave=true;goto(to.url,{replaceState:type==='popstate'});}});}else settingsDialog.close();});
+beforeNavigate(({cancel,to,type})=>{if(allowLeave){allowLeave=false;return;}if(!settingsDialog?.open)return;if(pending){cancel();return;}if(dirty){cancel();leaveDialog.ask().then(ok=>{if(ok&&to){if(dirty)settings=JSON.parse(savedSettings);settingsDialog.close();allowLeave=true;goto(to.url,{replace:type==='popstate'});}});}else settingsDialog.close();});
 onMount(()=>{const open=e=>openSettings(e),unload=e=>{if(settingsDialog.open&&dirty){e.preventDefault();e.returnValue='';}},closed=()=>restorePageScroll?.();window.addEventListener('console-settings',open);window.addEventListener('beforeunload',unload);settingsDialog.addEventListener('close',closed);const poll=setInterval(()=>{if(settingsDialog.open&&section==='workers')api.workers().then(x=>workers=x).catch(e=>error=e.message);},5000);return()=>{clearInterval(poll);restorePageScroll?.();settingsDialog.removeEventListener('close',closed);window.removeEventListener('console-settings',open);window.removeEventListener('beforeunload',unload);};});
 </script>
 <header class="app-header">

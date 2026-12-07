@@ -40,6 +40,7 @@ test('summary and existing chart values exclude HTTP and payment-status failures
   assert.equal(result.p99,109.9);assert.equal(result.phases[0].p50,105);assert.equal(result.phases[0].p95,109.5);assert.equal(result.phases[1].count,0);
   const phased=successfulServerLatency(directory,recording,[{at:1100,kind:'database_unavailable'},{at:1500,kind:'database_available'}]);assert.equal(phased.phases[1].count,2);assert.equal(phased.phases[0].count,0);assert.equal(result.flows.guest,109.9);
   assert.equal(successfulServerLatency(directory,{...recording,run_id:'failed-run'}).p99,null);
+  assert.equal(successfulServerLatency(directory,{recording_state:'missing'}),null);
   await writeFile(path.join(directory,'telemetry.jsonl'),JSON.stringify({t:1,started:5,serverP99:40000,flows:{guest:{started:5,serverP99:40000}}})+'\n');
   const chart=await readTelemetry(directory,recording);
   assert.equal(chart[0].serverP99,109.9);assert.equal(chart[0].flows.guest.serverP99,109.9);

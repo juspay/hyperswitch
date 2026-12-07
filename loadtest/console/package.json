@@ -32,8 +32,5 @@
     "@types/node": "24.0.0",
     "svelte-check": "^4.3.2",
     "typescript": "^6.0.0"
-  },
-  "overrides": {
-    "cookie": "0.7.2"
   }
 }
