@@ -248,8 +248,10 @@ pub enum RecurringDetails {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct ProcessorPaymentToken {
+    /// The payment method token issued by the processor in an earlier payment.
     #[smithy(value_type = "String")]
     pub processor_payment_token: String,
+    /// The ID of the processor account (merchant connector account) that issued the token.
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
     pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
@@ -284,6 +286,7 @@ pub struct ProcessorPaymentTokenDetails {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch.
 pub struct NetworkTransactionIdAndCardDetails {
     /// The card number
     #[schema(value_type = String, example = "4242424242424242")]
@@ -315,6 +318,7 @@ pub struct NetworkTransactionIdAndCardDetails {
     #[smithy(value_type = "Option<CardNetwork>")]
     pub card_network: Option<api_enums::CardNetwork>,
 
+    /// The card type, for example `CREDIT` or `DEBIT`.
     #[schema(example = "CREDIT")]
     #[smithy(value_type = "Option<String>")]
     pub card_type: Option<String>,
@@ -335,14 +339,17 @@ pub struct NetworkTransactionIdAndCardDetails {
     #[smithy(value_type = "Option<FundingSource>")]
     pub funding_source: Option<api_enums::FundingSource>,
 
+    /// The name of the country where the card was issued.
     #[schema(example = "INDIA")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country: Option<String>,
 
+    /// The two-letter code of the country where the card was issued.
     #[schema(example = "IN")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country_code: Option<String>,
 
+    /// The issuing bank's code.
     #[schema(example = "JP_AMEX")]
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
@@ -369,6 +376,7 @@ pub struct NetworkTransactionIdAndCardDetails {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// Card details without the CVC, used to charge a card that isn't saved in Hyperswitch.
 pub struct CardWithLimitedData {
     /// The card number
     #[schema(value_type = String, example = "4242424242424242")]
@@ -412,6 +420,7 @@ pub struct CardWithLimitedData {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The network token details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a network token that isn't saved in Hyperswitch.
 pub struct NetworkTransactionIdAndNetworkTokenDetails {
     /// The Network Token
     #[schema(value_type = String, example = "4604000460040787")]

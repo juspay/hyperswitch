@@ -63,7 +63,9 @@
                     "amount": 6540,
                     "currency": "USD",
                     "confirm": true,
-                    "customer_id": "StripeCustomer123",
+                    "customer": {
+                      "id": "StripeCustomer123"
+                    },
                     "authentication_type": "no_three_ds",
                     "payment_method": "card",
                     "payment_method_data": {
@@ -109,7 +111,9 @@
                     "amount": 6540,
                     "currency": "USD",
                     "confirm": true,
-                    "customer_id": "StripeCustomer",
+                    "customer": {
+                      "id": "StripeCustomer"
+                    },
                     "authentication_type": "no_three_ds",
                     "mandate_id": "{{mandate_id}}",
                     "off_session": true
@@ -122,7 +126,9 @@
                     "amount": 6540,
                     "currency": "USD",
                     "confirm": true,
-                    "customer_id": "StripeCustomer123",
+                    "customer": {
+                      "id": "StripeCustomer123"
+                    },
                     "authentication_type": "no_three_ds",
                     "payment_method": "card",
                     "payment_method_data": {
@@ -199,7 +205,9 @@
                   "confirm": true,
                   "capture_method": "automatic",
                   "amount_to_capture": 200,
-                  "customer_id": "StripeCustomer123",
+                  "customer": {
+                    "id": "StripeCustomer123"
+                  },
                   "setup_future_usage": "off_session",
                   "customer_acceptance": {
                       "acceptance_type": "online",
@@ -256,7 +264,9 @@
                   "amount": 200,
                   "currency": "USD",
                   "profile_id": "pro_abcdefghijklmnop",
-                  "customer_id": "StripeCustomer123",
+                  "customer": {
+                    "id": "StripeCustomer123"
+                  },
                   "description": "Subsequent Mandate Test Payment (MIT from New CIT Demo)",
                   "confirm": true,
                   "off_session": true,

@@ -466,6 +466,7 @@ impl EuclidAnalysable for ConnectorSelection {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq)]
 pub struct ConnectorVolumeSplit {
     pub connector: RoutableConnectorChoice,
+    /// This processor's relative weight in the split. For example, weights of `70` and `30` send about 70% and 30% of payments to each processor.
     pub split: u8,
 }
 
@@ -476,6 +477,7 @@ pub struct RoutableConnectorChoice {
     #[serde(skip)]
     pub choice_kind: RoutableChoiceKind,
     pub connector: RoutableConnectors,
+    /// The ID of the processor account (merchant connector account) to use, when you have more than one account for this processor.
     #[schema(value_type = Option<String>)]
     pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
 }

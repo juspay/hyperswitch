@@ -3446,6 +3446,7 @@ pub enum PaymentChannel {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The card network's Click to Pay service: `visa` or `mastercard`.
 pub enum CtpServiceProvider {
     #[strum(serialize = "ctp_visa")]
     Visa,
@@ -11746,6 +11747,7 @@ pub enum PaymentChargeType {
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The Stripe Connect charge type: `direct` creates the charge on the connected account; `destination` creates it on the platform account and transfers funds to the connected account.
 pub enum StripeChargeType {
     #[default]
     Direct,
@@ -11932,6 +11934,7 @@ pub enum FingerprintType {
 #[strum(serialize_all = "PascalCase")]
 #[serde(rename_all = "PascalCase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// What this split item books: an amount to a balance account, or a type of fee, commission or tax.
 pub enum AdyenSplitType {
     /// Books split amount to the specified account.
     BalanceAccount,
@@ -12552,6 +12555,7 @@ pub enum RoutingRegion {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
+/// The kind of document the Boleto is issued for.
 pub enum BoletoDocumentKind {
     /// Commercial invoice for goods/products
     CommercialInvoice,

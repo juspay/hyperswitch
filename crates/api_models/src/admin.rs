@@ -2500,6 +2500,7 @@ pub struct MerchantConnectorDetailsWrap {
     pub encoded_data: Option<Secret<String>>,
 }
 
+/// The processor account credentials and metadata to use for this payment.
 #[derive(Debug, Clone, Deserialize, Serialize, SmithyModel, ToSchema)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct MerchantConnectorDetails {

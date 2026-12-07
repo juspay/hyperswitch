@@ -6104,6 +6104,7 @@
       },
       "AdyenConnectorMetadata": {
         "type": "object",
+        "description": "Adyen-specific details for this payment.",
         "required": [
           "testing"
         ],
@@ -6172,6 +6173,7 @@
       },
       "AdyenSplitType": {
         "type": "string",
+        "description": "What this split item books: an amount to a balance account, or a type of fee, commission or tax.",
         "enum": [
           "BalanceAccount",
           "AcquiringFees",
@@ -6188,6 +6190,7 @@
       },
       "AdyenTestingData": {
         "type": "object",
+        "description": "Values that override what Hyperswitch sends to Adyen, for testing.",
         "required": [
           "holder_name"
         ],
@@ -6200,6 +6203,7 @@
       },
       "AirwallexData": {
         "type": "object",
+        "description": "Airwallex-specific details for this payment.",
         "properties": {
           "payload": {
             "type": "string",
@@ -7071,6 +7075,7 @@
       },
       "ApplepayConnectorMetadataRequest": {
         "type": "object",
+        "description": "Apple Pay details for this payment.",
         "properties": {
           "session_token_data": {
             "allOf": [
@@ -11072,6 +11077,7 @@
       },
       "BoletoDocumentKind": {
         "type": "string",
+        "description": "The kind of document the Boleto is issued for.",
         "enum": [
           "commercial_invoice",
           "service_invoice",
@@ -11215,6 +11221,7 @@
       },
       "BraintreeData": {
         "type": "object",
+        "description": "Braintree-specific details for this payment.",
         "required": [
           "merchant_account_id",
           "merchant_config_currency"
@@ -12441,6 +12448,7 @@
       },
       "CardWithLimitedData": {
         "type": "object",
+        "description": "Card details without the CVC, used to charge a card that isn't saved in Hyperswitch.",
         "required": [
           "card_number"
         ],
@@ -12679,6 +12687,7 @@
       },
       "CheckoutData": {
         "type": "object",
+        "description": "Checkout.com-specific details for this payment.",
         "properties": {
           "purpose_of_payment": {
             "type": "string",
@@ -13411,6 +13420,7 @@
           "split": {
             "type": "integer",
             "format": "int32",
+            "description": "This processor's relative weight in the split. For example, weights of `70` and `30` send about 70% and 30% of payments to each processor.",
             "minimum": 0
           }
         }
@@ -14324,6 +14334,7 @@
       },
       "CtpServiceProvider": {
         "type": "string",
+        "description": "The card network's Click to Pay service: `visa` or `mastercard`.",
         "enum": [
           "visa",
           "mastercard"
@@ -19273,6 +19284,7 @@
       },
       "MandateAmountData": {
         "type": "object",
+        "description": "The maximum amount, currency and validity period allowed for payments under the mandate.",
         "required": [
           "amount",
           "currency"
@@ -20504,6 +20516,7 @@
       },
       "MerchantConnectorDetails": {
         "type": "object",
+        "description": "The processor account credentials and metadata to use for this payment.",
         "properties": {
           "connector_account_details": {
             "type": "object",
@@ -21817,6 +21830,7 @@
       },
       "NetworkTransactionIdAndCardDetails": {
         "type": "object",
+        "description": "The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch.",
         "required": [
           "card_number",
           "card_exp_month",
@@ -21861,6 +21875,7 @@
           },
           "card_type": {
             "type": "string",
+            "description": "The card type, for example `CREDIT` or `DEBIT`.",
             "example": "CREDIT",
             "nullable": true
           },
@@ -21888,16 +21903,19 @@
           },
           "card_issuing_country": {
             "type": "string",
+            "description": "The name of the country where the card was issued.",
             "example": "INDIA",
             "nullable": true
           },
           "card_issuing_country_code": {
             "type": "string",
+            "description": "The two-letter code of the country where the card was issued.",
             "example": "IN",
             "nullable": true
           },
           "bank_code": {
             "type": "string",
+            "description": "The issuing bank's code.",
             "example": "JP_AMEX",
             "nullable": true
           },
@@ -21988,6 +22006,7 @@
       },
       "NetworkTransactionIdAndNetworkTokenDetails": {
         "type": "object",
+        "description": "The network token details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a network token that isn't saved in Hyperswitch.",
         "required": [
           "network_token",
           "token_exp_month",
@@ -22547,6 +22566,7 @@
       },
       "NoonData": {
         "type": "object",
+        "description": "Noon-specific details for this payment.",
         "properties": {
           "order_category": {
             "type": "string",
@@ -22773,6 +22793,7 @@
           },
           "requires_shipping": {
             "type": "boolean",
+            "description": "Whether the item needs to be shipped.",
             "nullable": true
           },
           "product_img_link": {
@@ -30442,6 +30463,7 @@
       },
       "PeachpaymentsCardOnFileTransactionType": {
         "type": "string",
+        "description": "The card-on-file transaction type to send to Peach Payments when `recurring_details` is `card_with_limited_data`.",
         "enum": [
           "one_off",
           "customer_initiated_transaction",
@@ -30451,6 +30473,7 @@
       },
       "PeachpaymentsData": {
         "type": "object",
+        "description": "Peach Payments-specific details for this payment.",
         "properties": {
           "rrn": {
             "type": "string",
@@ -31190,10 +31213,12 @@
         ],
         "properties": {
           "processor_payment_token": {
-            "type": "string"
+            "type": "string",
+            "description": "The payment method token issued by the processor in an earlier payment."
           },
           "merchant_connector_id": {
             "type": "string",
+            "description": "The ID of the processor account (merchant connector account) that issued the token.",
             "nullable": true
           },
           "processor_payment_token_details": {
@@ -31236,6 +31261,7 @@
       },
       "ProductType": {
         "type": "string",
+        "description": "The kind of product the item is.",
         "enum": [
           "physical",
           "digital",
@@ -31912,6 +31938,7 @@
       },
       "ProtestRules": {
         "type": "object",
+        "description": "When to file a legal protest (official debt registration) if the Boleto isn't paid.",
         "required": [
           "protest_type",
           "days_after_due_date"
@@ -33752,6 +33779,7 @@
           "surcharge_amount": {
             "type": "integer",
             "format": "int64",
+            "description": "The surcharge to add on top of the payment amount, in the smallest currency unit.",
             "example": 6540
           },
           "tax_amount": {
@@ -34341,6 +34369,7 @@
           },
           "merchant_connector_id": {
             "type": "string",
+            "description": "The ID of the processor account (merchant connector account) to use, when you have more than one account for this processor.",
             "nullable": true
           }
         }
@@ -36024,7 +36053,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Your Apple Pay merchant certificate and merchant details, used to start an Apple Pay session."
       },
       "SizeVariants": {
         "type": "string",
@@ -36461,6 +36491,7 @@
       },
       "StripeChargeType": {
         "type": "string",
+        "description": "The Stripe Connect charge type: `direct` creates the charge on the connected account; `destination` creates it on the platform account and transfers funds to the connected account.",
         "enum": [
           "direct",
           "destination"
@@ -36468,6 +36499,7 @@
       },
       "StripeConnectorMetadata": {
         "type": "object",
+        "description": "Stripe-specific details for this payment.",
         "properties": {
           "error_on_requires_action": {
             "type": "boolean",
@@ -39533,6 +39565,7 @@
       },
       "WorldpayxmlData": {
         "type": "object",
+        "description": "Worldpay (XML)-specific details for this payment. Required for account funding transactions (AFT).",
         "properties": {
           "funding_transaction_type": {
             "allOf": [
@@ -39555,6 +39588,7 @@
       },
       "WorldpayxmlFundingTransactionType": {
         "type": "string",
+        "description": "The type of account funding transaction (AFT). Required for AFT payments through Worldpay (XML).",
         "enum": [
           "credit_card_bill_repayment",
           "gift_card_purchase",
@@ -39588,6 +39622,7 @@
       },
       "WorldpayxmlPaymentPurpose": {
         "type": "string",
+        "description": "The purpose of the payment. Required for account funding transactions (AFT) through Worldpay (XML).",
         "enum": [
           "family_support",
           "regular_labour_transfers",

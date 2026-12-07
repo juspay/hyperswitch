@@ -2032,6 +2032,7 @@ impl PaymentsRequest {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct RequestSurchargeDetails {
+    /// The surcharge to add on top of the payment amount, in the smallest currency unit.
     #[schema(value_type = i64, example = 6540)]
     #[smithy(value_type = "i64")]
     pub surcharge_amount: MinorUnit,
@@ -2696,6 +2697,7 @@ pub struct SingleUseMandate {
     SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The maximum amount, currency and validity period allowed for payments under the mandate.
 pub struct MandateAmountData {
     /// The maximum amount to be debited for the mandate transaction
     #[schema(value_type = i64, example = 6540)]
@@ -10629,7 +10631,7 @@ pub struct OrderDetailsWithAmount {
     #[schema(value_type = Option<i64>)]
     #[smithy(value_type = "Option<i64>")]
     pub total_tax_amount: Option<MinorUnit>,
-    // Does the order includes shipping
+    /// Whether the item needs to be shipped.
     #[smithy(value_type = "Option<bool>")]
     pub requires_shipping: Option<bool>,
     /// The image URL of the product
@@ -11197,6 +11199,7 @@ pub struct PaypalConnectorMetadata {
     pub paypal_client_metadata_id: Option<Secret<String>>,
 }
 
+/// Stripe-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct StripeConnectorMetadata {
@@ -11229,6 +11232,7 @@ pub struct WorldpayraftConnectorMetadata {
     pub user_data3: Option<String>,
 }
 
+/// Checkout.com-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 #[serde(deny_unknown_fields)]
@@ -11239,6 +11243,7 @@ pub struct CheckoutData {
     pub purpose_of_payment: Option<String>,
 }
 
+/// Worldpay (XML)-specific details for this payment. Required for account funding transactions (AFT).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 #[serde(deny_unknown_fields)]
@@ -11258,6 +11263,7 @@ pub struct WorldpayxmlData {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 #[serde(rename_all = "snake_case")]
+/// The type of account funding transaction (AFT). Required for AFT payments through Worldpay (XML).
 pub enum WorldpayxmlFundingTransactionType {
     CreditCardBillRepayment,
     GiftCardPurchase,
@@ -11294,6 +11300,7 @@ pub enum WorldpayxmlFundingTransactionType {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 #[serde(rename_all = "snake_case")]
+/// The purpose of the payment. Required for account funding transactions (AFT) through Worldpay (XML).
 pub enum WorldpayxmlPaymentPurpose {
     FamilySupport,
     RegularLabourTransfers,
@@ -11396,6 +11403,7 @@ impl ConnectorMetadata {
     }
 }
 
+/// Airwallex-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct AirwallexData {
@@ -11403,6 +11411,7 @@ pub struct AirwallexData {
     #[smithy(value_type = "Option<String>")]
     payload: Option<String>,
 }
+/// Noon-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct NoonData {
@@ -11411,6 +11420,7 @@ pub struct NoonData {
     pub order_category: Option<String>,
 }
 
+/// Braintree-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct BraintreeData {
@@ -11463,6 +11473,7 @@ pub struct MultiCurrencyProcessingData {
     pub conversion_reason_code: Option<String>,
 }
 
+/// Adyen-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct AdyenConnectorMetadata {
@@ -11470,6 +11481,7 @@ pub struct AdyenConnectorMetadata {
     pub testing: AdyenTestingData,
 }
 
+/// Values that override what Hyperswitch sends to Adyen, for testing.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct AdyenTestingData {
@@ -11479,6 +11491,7 @@ pub struct AdyenTestingData {
     pub holder_name: Option<Secret<String>>,
 }
 
+/// Apple Pay details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct ApplepayConnectorMetadataRequest {
@@ -11558,6 +11571,7 @@ pub enum ApplePayCombinedMetadata {
     },
 }
 
+/// Peach Payments-specific details for this payment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct PeachpaymentsData {
@@ -11571,6 +11585,7 @@ pub struct PeachpaymentsData {
     pub card_on_file_transaction_type: Option<PeachpaymentsCardOnFileTransactionType>,
 }
 
+/// The card-on-file transaction type to send to Peach Payments when `recurring_details` is `card_with_limited_data`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
@@ -11592,6 +11607,7 @@ pub struct PaymentRequestMetadata {
     pub label: String,
 }
 
+/// Your Apple Pay merchant certificate and merchant details, used to start an Apple Pay session.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct SessionTokenInfo {
@@ -15511,6 +15527,7 @@ pub struct DiscountTier {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// When to file a legal protest (official debt registration) if the Boleto isn't paid.
 pub struct ProtestRules {
     /// The timing logic for when the protest should occur
     #[schema(value_type = ProtestType, example = "calendar_days")]
