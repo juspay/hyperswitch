@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 
 /// Steps run in order: encrypt steps, then exactly one serialize step, then sign steps.
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProxyTransformation {
     /// The steps to run on the body
     pub steps: Vec<ProxyTransformInstruction>,
@@ -40,16 +41,18 @@ pub enum ProxyTransformInstruction {
     /// Sign a message built from request headers and the body bytes, and write the encoded
     /// signature to a header
     Sign {
-        /// The parts of the signed message, concatenated in order
+        /// The parts of the signed message, concatenated in order. Each part may appear once:
+        /// the body once, and each header once.
         message: Vec<ProxyMessagePart>,
         /// The signing algorithm
         scheme: ProxySignScheme,
-        /// The signing secret
+        /// The signing secret. `hmac_sha256` takes at least 14 bytes.
         #[schema(value_type = String)]
         key: Secret<String>,
         /// The encoding of the signature
         encoding: ProxyEncoding,
-        /// The header the signature is written to; it must not already be in the request
+        /// The header the signature is written to; it must not already be in the request or be
+        /// one the proxy sets (`Content-Type`, `Content-Length`, `Transfer-Encoding`, `Via`)
         header: String,
     },
 }
@@ -92,7 +95,8 @@ pub enum ProxyEncoding {
 pub enum ProxyMessagePart {
     /// Name of a request header whose value is signed. `Content-Length` signs the length of the
     /// body that is sent, which the proxy computes, as the caller's value no longer matches the
-    /// changed body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked.
+    /// changed body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked, nor
+    /// `Via`, as the proxy adds its own. Any other header must be in the request once.
     Header(String),
     /// The serialized body bytes
     Body,

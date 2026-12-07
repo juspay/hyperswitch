@@ -263,6 +263,17 @@ impl SignMessage for HmacSha256 {
     }
 }
 
+impl HmacSha256 {
+    /// Sign the concatenation of the parts, fed to HMAC one by one instead of being copied into
+    /// one message buffer.
+    pub fn sign_parts(&self, secret: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+        let mut context = hmac::Context::with_key(&key);
+        parts.iter().for_each(|part| context.update(part));
+        context.sign().as_ref().to_vec()
+    }
+}
+
 impl VerifySignature for HmacSha256 {
     fn verify_signature(
         &self,
@@ -1013,6 +1024,14 @@ impl RsaOaepSha256PublicKey {
     /// The size of the key's modulus in bits.
     pub fn bits(&self) -> usize {
         self.0.n().bits()
+    }
+
+    /// The longest plaintext the key can encrypt, in bytes: OAEP padding takes two SHA-256
+    /// hashes and two more bytes of the modulus.
+    pub fn max_plaintext_len(&self) -> usize {
+        self.0
+            .size()
+            .saturating_sub(2 * ring::digest::SHA256_OUTPUT_LEN + 2)
     }
 
     /// Encrypt plaintext, returning the raw ciphertext bytes.

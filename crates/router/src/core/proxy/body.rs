@@ -3,14 +3,14 @@
 use common_utils::request::{
     ConnectorContentType, ContentType, Method, Request, RequestBuilder, RequestContent,
 };
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{ExposeInterface, Maskable};
 use serde_json::Value;
 
 use super::transform::{TransformError, TransformOutput, ValidatedPlan};
 use crate::consts::proxy::BODY_HEADERS;
 
 mod json;
-mod placeholder;
+pub(super) mod placeholder;
 mod xml;
 
 /// The connector body of a proxy request.
@@ -209,7 +209,7 @@ impl<'a> ProxyBodyBuilder<'a, Transformed<'a>> {
         ProxyBodyBuilder {
             body: self.body,
             state: Prepared::new(
-                output.body,
+                output.body.expose(),
                 content_type,
                 url,
                 method,

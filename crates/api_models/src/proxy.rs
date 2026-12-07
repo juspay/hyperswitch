@@ -5,20 +5,23 @@ pub use common_utils::types::proxy::{
     ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
     ProxyTransformInstruction, ProxyTransformation,
 };
+use hyperswitch_masking::{PeekInterface, Secret};
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
+/// Header values are secrets, as they carry connector credentials such as API keys: they are
+/// masked in logs and API events, and sent as they are.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Headers(pub HashMap<String, String>);
+pub struct Headers(pub HashMap<String, Secret<String>>);
 
 /// A header name set more than once, with different values.
 #[derive(Debug)]
 pub struct ConflictingHeaders;
 
 impl Headers {
-    pub fn as_map(&self) -> &HashMap<String, String> {
+    pub fn as_map(&self) -> &HashMap<String, Secret<String>> {
         &self.0
     }
 
@@ -29,7 +32,7 @@ impl Headers {
             .0
             .iter()
             .filter(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str());
+            .map(|(_, value)| value.peek().as_str());
         let first = values.next();
         match first {
             Some(first) if values.any(|value| value != first) => Err(ConflictingHeaders),
@@ -42,7 +45,7 @@ impl Headers {
             .map(|h| {
                 let map = h
                     .iter()
-                    .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+                    .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string().into()))
                     .collect();
                 Self(map)
             })
@@ -51,6 +54,9 @@ impl Headers {
 }
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
+// A misspelt `transformation` must be rejected, not dropped: the request would otherwise be sent
+// without its encryption and signature.
+#[serde(deny_unknown_fields)]
 pub struct ProxyRequest {
     /// The request body that needs to be forwarded: JSON, or an XML document as a string with
     /// an XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.
@@ -115,7 +121,18 @@ impl common_utils::events::ApiEventMetric for ProxyResponse {}
 
 #[cfg(test)]
 mod tests {
-    use super::ProxyRequest;
+    use super::{Headers, ProxyRequest};
+
+    #[test]
+    fn header_values_are_masked_in_events_and_sent_as_they_are() {
+        let sent = serde_json::json!({ "Api-Key": "api_key_example" });
+        let headers = serde_json::from_value::<Headers>(sent.clone()).expect("headers");
+        let masked = hyperswitch_masking::masked_serialize(&headers).expect("masked headers");
+        assert!(masked
+            .get("Api-Key")
+            .is_some_and(|value| value != "api_key_example"));
+        assert_eq!(serde_json::to_value(&headers).expect("headers"), sent);
+    }
 
     #[test]
     fn proxy_destination_cannot_be_empty() {
