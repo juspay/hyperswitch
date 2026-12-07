@@ -3,6 +3,7 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
+    "strict": false,
     "moduleResolution": "bundler",
     "target": "ES2022",
     "strict": false

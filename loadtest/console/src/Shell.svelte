@@ -5,7 +5,7 @@ import Icon from './Icon.svelte';
 import Brand from './Brand.svelte';
 import ServiceIndicators from './ServiceIndicators.svelte';
 import {environmentLabel} from './environments.mjs';
-import {page,navigating} from './app-state.mjs';
+import {pageStore,navigatingStore} from './page-stores.mjs';const page=pageStore(),navigating=navigatingStore();
 import {navigationContext,rememberPage,sectionHref} from './navigation.mjs';
 import {settingsHref,settingsSection} from './settings-sections.mjs';
 export let data;

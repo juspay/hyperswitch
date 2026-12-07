@@ -80,9 +80,9 @@ export async function load(configPath,fixturePath,output,binary = path.join(root
   config.merchant_pool = { file: merchantsFile }; delete config.merchant;
   const generatedConfig = path.join(output,"load-config.json");
   await atomicJson(generatedConfig,fixtureInputs?{...config,fixture_inputs:fixtureInputs}:config);
-  // Preserve the original plain-k6 entrypoint. The recorded variant imports the native extension.
+  // The generated script runs from the output directory, so its imports become absolute.
   const source = (await readFile(path.join(root,"scenario-mix.js"),"utf8"))
-    .replace('"./recording-client.js"','"k6/x/sqlite-recorder"')
+    .replace('"./recording-client.js"',JSON.stringify(path.join(root,'recording-client.js')))
     .replace("'./connectors.mjs'",JSON.stringify(path.join(root,'connectors.mjs')))
     .replace("'../../console/src/flow-requests.mjs'",JSON.stringify(path.join(root,'../../console/src/flow-requests.mjs')))
     .replace('"./server-latency.mjs"',JSON.stringify(path.join(root,'server-latency.mjs')));
@@ -118,7 +118,11 @@ export async function load(configPath,fixturePath,output,binary = path.join(root
   if (process.env.K6_PID_FILE) await atomicJson(process.env.K6_PID_FILE,{ pid:child.pid });
   let code;
   try {
-    code = await new Promise((resolve,reject) => { child.once("error",reject); child.once("close",(exitCode) => resolve(exitCode ?? 1)); });
+    code = await new Promise((resolve,reject) => { child.once("error",reject); child.once("close",(exitCode) => {
+      // A recorder that crashed cannot stop k6, which shares its process group.
+      try { forward("SIGKILL"); } catch { /* the group has already exited */ }
+      resolve(exitCode ?? 1);
+    }); });
   } finally { signals.forEach((signal,i) => process.removeListener(signal,handlers[i])); }
   const cpu = timing ? Object.fromEntries([...stderr.matchAll(/^(real|user|sys)\s+(\d+(?:\.\d+)?)$/gm)].map((m) => [m[1],Number(m[2])])) : null;
   if (cpu) {

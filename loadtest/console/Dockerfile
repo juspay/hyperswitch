@@ -31,6 +31,7 @@ COPY loadtest/k6/scenario-mix/test/mock-server.mjs /app/loadtest/k6/scenario-mix
 COPY loadtest/k6/scenario-mix/recorder/*.sql /app/loadtest/k6/scenario-mix/recorder/
 COPY loadtest/loadtest.config.example.json /app/loadtest/
 COPY --from=recorder /k6-sqlite /usr/local/bin/k6-sqlite
+COPY --from=grafana/k6:1.8.2 /usr/bin/k6 /usr/local/bin/k6
 RUN mkdir /data && chown node:node /data
 USER node
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4174 LOADTEST_DATA_DIR=/data LOADTEST_ROOT=/app/loadtest K6_BINARY=/usr/local/bin/k6-sqlite SHUTDOWN_TIMEOUT=70

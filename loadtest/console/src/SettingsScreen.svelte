@@ -5,7 +5,7 @@ import Icon from './Icon.svelte';
 import {environmentAccessNote,environments} from './environments.mjs';
 import {onMount,tick} from 'svelte';
 import {beforeNavigate,goto,invalidate} from '$app/navigation';
-import {page} from './app-state.mjs';
+import {pageStore} from './page-stores.mjs';const page=pageStore();
 import {api} from './api.js';
 import {settingsSections as sections,settingsSection,settingsHref} from './settings-sections.mjs';
 import {defaultResultsLimits,resultsLimitFields} from './results-limits.mjs';

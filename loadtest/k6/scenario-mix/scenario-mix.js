@@ -553,8 +553,8 @@ if (rampPlan) {
   }
 }
 for (const plan of enabledPlans) planByName[plan.name] = plan;
-// Console runs use native Go admission pacing and a persistent VU pool. The
-// CLI keeps k6's arrival-rate executors. No HTTP round trip occurs per flow.
+// Console runs are paced by the recorder's admission controller with a persistent
+// VU pool. The CLI keeps k6's arrival-rate executors.
 if (__ENV.SQLITE_RECORDER_CONTROL_FILE) {
   const peak = rampPlan ? rampPlan.peakRps : flatTotalRps;
   for (const plan of enabledPlans) {
@@ -1331,10 +1331,13 @@ function summaryRow(data, plan) {
 }
 
 export function handleSummary(data) {
+  if (__ENV.SQLITE_RECORDER_CONTROL_FILE) {
+    // These include admission calls, not only traffic under test. run.mjs reads threshold results from here.
+    for (const name of ["grpc_req_duration", "data_sent", "data_received"]) if (!data.metrics[name]?.thresholds) delete data.metrics[name];
+  }
   injectAchievedTpsMetrics(data);
   const header = `scenario-mix | config=${configPath} | ${loadDescription}`;
   const rows = [header, globalSummaryRow(data)];
-  if (!__ENV.RECORDING_DISABLED && __ENV.SQLITE_RECORDER_REQUIRED) rows.push(`recorder: ${JSON.stringify(recorder.stats())}`);
   const columns = [
     "scenario", "weight%", "target rps", "achieved tps",
     "confirm p50", "confirm p90", "confirm p99",

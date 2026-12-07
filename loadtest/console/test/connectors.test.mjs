@@ -34,6 +34,7 @@ test('Results separate assignments and reported routing, with HS overhead and fu
  const directory=await mkdtemp(path.join(os.tmpdir(),'connector-results-'));const db=new DatabaseSync(path.join(directory,'results.sqlite'));db.exec(await readFile(new URL('../../k6/scenario-mix/recorder/schema.sql',import.meta.url),'utf8'));
  const insert=db.prepare("INSERT INTO request_events(run_id,attempt_id,flow_id,operation,role,observed_at,method,url,api_status_code,status,latency_ms,server_latency_ms,requested_connector,connector) VALUES('r',1,?,'payment_confirm','measured',1,'POST','/confirm',?,?,?,?,?,?)");
  insert.run('a',200,'succeeded',100,30,'stripe','stripe');insert.run('b',500,'failed',90,null,'adyen',null);insert.run('c',200,'succeeded',120,40,'stripe','adyen');db.close();
+ assert.equal(connectorResults(path.join(directory,'not-started'),plan),null);
  const result=connectorResults(directory,plan,{latencyWindows:[{from:-1000,to:1000}]});assert.equal(result.unattributedConfirmations,1);const stripe=result.rows.find(r=>r.connector==='stripe');assert.equal(stripe.assigned,2);assert.equal(stripe.confirmations,1);assert.equal(stripe.observedPercent,50);assert.equal(stripe.hsP99,30);assert.equal(stripe.fullP99,100);assert.equal(result.rows.find(r=>r.connector==='adyen').successes,1);
 });
 

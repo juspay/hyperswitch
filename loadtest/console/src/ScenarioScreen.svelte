@@ -1,7 +1,7 @@
 <script>
 import {onMount} from 'svelte';
 import {refreshAll} from '$app/navigation';
-import {page} from './app-state.mjs';
+import {pageStore} from './page-stores.mjs';const page=pageStore();
 import {api} from './api.js';
 import {connectorSet} from './connector-config.mjs';
 import Icon from './Icon.svelte';

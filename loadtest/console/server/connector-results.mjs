@@ -11,6 +11,7 @@ export function connectorResults(directory,plan,{latencyWindows=null,scenarios=n
  try{db=new DatabaseSync(path.join(directory,'results.sqlite'),{readOnly:true});}
  catch(e){if(e.code==='ERR_SQLITE_ERROR'&&e.errcode===14)return null;throw e;}
  try{
+  db=new DatabaseSync(path.join(directory,'results.sqlite'),{readOnly:true});
   const columns=db.prepare('PRAGMA table_info(request_events)').all().map(c=>c.name);
   if(!columns.includes('requested_connector'))return null;
   const assigned=db.prepare("SELECT requested_connector connector,COUNT(DISTINCT flow_id) assigned FROM request_events WHERE role='measured' AND requested_connector IS NOT NULL GROUP BY requested_connector").all();
@@ -58,5 +59,8 @@ export function connectorResults(directory,plan,{latencyWindows=null,scenarios=n
   };
   const unattributed=confirmed.find(r=>r.connector==null);
   return {scope:'all_periods',latencyScope:Array.isArray(latencyWindows)?'settled_steady_load':null,rows:names.map(row),inconclusive:unattributed?row(null):null,unattributedConfirmations:unattributed?.confirmations||0};
+ }catch(error){
+  // The recorder may still be creating the database's tables.
+  if(error.code==='ERR_SQLITE_ERROR')return null;throw error;
  }finally{db.close();}
 }
