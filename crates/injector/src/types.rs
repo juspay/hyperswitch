@@ -191,7 +191,9 @@ pub mod models {
         ///
         /// Rejects a body the Hyperswitch vault proxy would reject, before the network call:
         /// it must be JSON (also when no Content-Type is declared) or XML, per the same
-        /// [`ConnectorContentType::kind`] rule. GET and DELETE send no body.
+        /// [`ConnectorContentType::kind`] rule. A form-urlencoded body is rejected too: the
+        /// proxy takes form fields as a JSON object, while the injector payload is encoded.
+        /// GET and DELETE send no body.
         pub fn try_from_injector_request(
             processed_payload: &str,
             connection_config: &ConnectionConfig,
@@ -205,10 +207,15 @@ pub mod models {
                 .iter()
                 .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"))
                 .all(|(_, value)| {
-                    ConnectorContentType::parse(value.peek())
-                        .as_ref()
-                        .and_then(ConnectorContentType::kind)
-                        .is_some()
+                    matches!(
+                        ConnectorContentType::parse(value.peek())
+                            .as_ref()
+                            .and_then(ConnectorContentType::kind),
+                        Some(
+                            common_utils::request::ContentType::Json
+                                | common_utils::request::ContentType::Xml
+                        )
+                    )
                 });
             when(!supported_body, || {
                 Err(InjectorError::InvalidTemplate(
