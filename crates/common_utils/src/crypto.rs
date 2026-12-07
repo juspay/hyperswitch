@@ -989,28 +989,49 @@ impl rand::CryptoRng for SeamedOsRng {}
 /// Encrypt plaintext using RSA-OAEP with SHA-256.
 /// `public_key_der` must be a DER-encoded SubjectPublicKeyInfo (PKCS#8) public key.
 /// Returns the raw ciphertext bytes.
-//
-// deja: OAEP padding is randomised, so the ciphertext differs on every run and
-// fiservcommercehub's outbound request (`connector_relay/fiservcommercehub.rs:343`)
-// never matched its recording. The RNG is an argument here, so the fix is to
-// substitute the padding bytes rather than the ciphertext -- no key material and
-// no plaintext enters the tape, and a candidate that changed the encryption still
-// diverges.
 pub fn encrypt_rsa_oaep_sha256(
     public_key_der: &[u8],
     plaintext: &[u8],
 ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-    let public_key = rsa::RsaPublicKey::from_public_key_der(public_key_der)
-        .change_context(errors::CryptoError::EncodingFailed)
-        .attach_printable("Failed to parse DER public key for RSA-OAEP")?;
+    RsaOaepSha256PublicKey::from_der(public_key_der)?.encrypt(plaintext)
+}
 
-    let padding = Oaep::new::<rsa::sha2::Sha256>();
-    let mut rng = SeamedOsRng;
+/// An RSA public key for RSA-OAEP with SHA-256, parsed once so it can be checked and then used
+/// for encryption without parsing it again.
+#[derive(Clone, Debug)]
+pub struct RsaOaepSha256PublicKey(rsa::RsaPublicKey);
 
-    public_key
-        .encrypt(&mut rng, padding, plaintext)
-        .change_context(errors::CryptoError::EncodingFailed)
-        .attach_printable("RSA OAEP encryption failed")
+impl RsaOaepSha256PublicKey {
+    /// Parse a DER-encoded SubjectPublicKeyInfo (PKCS#8) public key.
+    pub fn from_der(public_key_der: &[u8]) -> CustomResult<Self, errors::CryptoError> {
+        rsa::RsaPublicKey::from_public_key_der(public_key_der)
+            .map(Self)
+            .change_context(errors::CryptoError::EncodingFailed)
+            .attach_printable("Failed to parse DER public key for RSA-OAEP")
+    }
+
+    /// The size of the key's modulus in bits.
+    pub fn bits(&self) -> usize {
+        self.0.n().bits()
+    }
+
+    /// Encrypt plaintext, returning the raw ciphertext bytes.
+    //
+    // deja: OAEP padding is randomised, so the ciphertext differs on every run and
+    // fiservcommercehub's outbound request (`connector_relay/fiservcommercehub.rs:343`)
+    // never matched its recording. The RNG is an argument here, so the fix is to
+    // substitute the padding bytes rather than the ciphertext -- no key material and
+    // no plaintext enters the tape, and a candidate that changed the encryption still
+    // diverges.
+    pub fn encrypt(&self, plaintext: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
+        let padding = Oaep::new::<rsa::sha2::Sha256>();
+        let mut rng = SeamedOsRng;
+
+        self.0
+            .encrypt(&mut rng, padding, plaintext)
+            .change_context(errors::CryptoError::EncodingFailed)
+            .attach_printable("RSA OAEP encryption failed")
+    }
 }
 
 /// Represents the RSA-PSS-SHA256 signing algorithm
