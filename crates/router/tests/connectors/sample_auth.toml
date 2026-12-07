@@ -374,6 +374,9 @@ api_key="EOrder Token"
 api_key="API Key"
 key1="Tenant ID"
 
+[tensorustpay]
+api_key="API Key"
+
 [tesouro]
 api_key="Client ID"
 key1="Client Secret"

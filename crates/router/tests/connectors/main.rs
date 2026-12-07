@@ -126,6 +126,7 @@ mod stax;
 mod stripe;
 mod stripebilling;
 mod taxjar;
+mod tensorustpay;
 mod tesouro;
 mod tokenex;
 mod tokenio;

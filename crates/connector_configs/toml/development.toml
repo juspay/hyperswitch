@@ -8977,6 +8977,14 @@ payment_method_type = "trustly"
 [trustly_payout.connector_webhook_details]
 merchant_secret="Trustly's public key(Base64 encoded)"
 
+[tensorustpay]
+[[tensorustpay.crypto]]
+  payment_method_type = "crypto_currency"
+[tensorustpay.connector_auth.HeaderKey]
+api_key="API Key"
+[tensorustpay.connector_webhook_details]
+merchant_secret="Webhook Secret"
+
 [tesouro]
 [[tesouro.credit]]
 payment_method_type = "Mastercard"

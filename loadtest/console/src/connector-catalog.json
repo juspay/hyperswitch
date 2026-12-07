@@ -3006,6 +3006,20 @@
     "fields": []
   },
   {
+    "id": "tensorustpay",
+    "label": "Tensorustpay",
+    "dummy": false,
+    "card": false,
+    "networks": [],
+    "authType": "HeaderKey",
+    "fields": [
+      {
+        "name": "api_key",
+        "label": "API Key"
+      }
+    ]
+  },
+  {
     "id": "tesouro",
     "label": "Tesouro",
     "dummy": false,

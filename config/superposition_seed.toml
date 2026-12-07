@@ -2862,6 +2862,7 @@ connector = { position = 1, schema = { enum = [
     "stripebilling",
     "taxjar",
     "threedsecureio",
+    "tensorustpay",
     "tesouro",
     "tokenex",
     "tokenio",
