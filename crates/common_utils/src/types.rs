@@ -406,30 +406,30 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
-/// Connector required amount in minor units, written with the connector's own decimal digits for
-/// the currency (`Currency::number_of_digits_after_decimal_point_for_connector`) and rejecting
-/// fractional amounts where the connector accepts only whole units
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MinorUnitInConnectorDecimals {
-    connector: common_enums::connector_enums::Connector,
-    is_payout: bool,
-}
-
-impl MinorUnitInConnectorDecimals {
-    /// Convertor for payment amounts of `connector`
-    pub const fn new(connector: common_enums::connector_enums::Connector) -> Self {
-        Self {
-            connector,
-            is_payout: false,
-        }
+/// How a connector writes amounts of each currency in minor units. The defaults follow core
+/// (`Currency::number_of_digits_after_decimal_point`), so a connector overrides only the currencies
+/// it writes differently
+pub trait ConnectorCurrencyDecimals {
+    /// Digits after the decimal point in the connector's minor-unit amounts of `currency`
+    fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
+        currency.number_of_digits_after_decimal_point()
     }
 
-    /// Convertor for payout amounts of `connector`
-    pub const fn for_payouts(connector: common_enums::connector_enums::Connector) -> Self {
-        Self {
-            connector,
-            is_payout: true,
-        }
+    /// Whether the connector accepts only whole units of `currency` (no fractional amount)
+    fn is_whole_units_only(&self, _currency: enums::Currency) -> bool {
+        false
+    }
+}
+
+/// Connector required amount in minor units, written with the decimal digits of the connector's
+/// `ConnectorCurrencyDecimals` and rejecting fractional amounts where it accepts only whole units
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MinorUnitInConnectorDecimals<T>(T);
+
+impl<T> MinorUnitInConnectorDecimals<T> {
+    /// Convertor applying the currency decimals of `decimals`
+    pub const fn new(decimals: T) -> Self {
+        Self(decimals)
     }
 
     /// Rewrites `amount` from `from_digits` to `to_digits` digits after the decimal point
@@ -459,7 +459,7 @@ impl MinorUnitInConnectorDecimals {
     }
 }
 
-impl AmountConvertor for MinorUnitInConnectorDecimals {
+impl<T: ConnectorCurrencyDecimals + Send> AmountConvertor for MinorUnitInConnectorDecimals<T> {
     type Output = MinorUnit;
     fn convert(
         &self,
@@ -467,14 +467,14 @@ impl AmountConvertor for MinorUnitInConnectorDecimals {
         currency: enums::Currency,
     ) -> Result<Self::Output, error_stack::Report<ParsingError>> {
         let digits = currency.number_of_digits_after_decimal_point();
-        if currency.is_whole_units_only_for_connector(self.connector, self.is_payout) {
+        if self.0.is_whole_units_only(currency) {
             // Dropping the decimals fails if there are any
             Self::rescale(amount, digits, 0)?;
         }
         Self::rescale(
             amount,
             digits,
-            currency.number_of_digits_after_decimal_point_for_connector(self.connector),
+            self.0.number_of_digits_after_decimal_point(currency),
         )
     }
     fn convert_back(
@@ -484,7 +484,7 @@ impl AmountConvertor for MinorUnitInConnectorDecimals {
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
         Self::rescale(
             amount,
-            currency.number_of_digits_after_decimal_point_for_connector(self.connector),
+            self.0.number_of_digits_after_decimal_point(currency),
             currency.number_of_digits_after_decimal_point(),
         )
     }
@@ -1011,64 +1011,73 @@ mod amount_conversion_tests {
 
     #[test]
     fn amount_conversion_in_connector_decimals() {
-        use common_enums::connector_enums::Connector;
-        let stripe = MinorUnitInConnectorDecimals::new(Connector::Stripe);
-        let stripe_payouts = MinorUnitInConnectorDecimals::for_payouts(Connector::Stripe);
+        /// Keeps every default
+        struct DefaultDecimals;
+        impl ConnectorCurrencyDecimals for DefaultDecimals {}
 
-        // UGX is written with two decimals at Stripe
-        let ugx = stripe
+        /// Writes UGX with two decimals and accepts only whole units of UGX and ISK
+        struct OverriddenDecimals;
+        impl ConnectorCurrencyDecimals for OverriddenDecimals {
+            fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
+                match currency {
+                    enums::Currency::UGX => 2,
+                    _ => currency.number_of_digits_after_decimal_point(),
+                }
+            }
+            fn is_whole_units_only(&self, currency: enums::Currency) -> bool {
+                matches!(currency, enums::Currency::UGX | enums::Currency::ISK)
+            }
+        }
+
+        let overridden = MinorUnitInConnectorDecimals::new(OverriddenDecimals);
+
+        // UGX is rescaled from zero to two decimals and back
+        let ugx = overridden
             .convert(MinorUnit::new(5), enums::Currency::UGX)
             .unwrap();
         assert_eq!(ugx, MinorUnit::new(500));
         assert_eq!(
-            stripe.convert_back(ugx, enums::Currency::UGX).unwrap(),
+            overridden.convert_back(ugx, enums::Currency::UGX).unwrap(),
             MinorUnit::new(5)
         );
-        assert!(stripe
+        assert!(overridden
             .convert_back(MinorUnit::new(550), enums::Currency::UGX)
             .is_err());
 
-        // ISK is whole units only at Stripe
+        // ISK keeps its digits but rejects fractional amounts
         assert_eq!(
-            stripe
+            overridden
                 .convert(MinorUnit::new(1000), enums::Currency::ISK)
                 .unwrap(),
             MinorUnit::new(1000)
         );
-        assert!(stripe
+        assert!(overridden
             .convert(MinorUnit::new(1045), enums::Currency::ISK)
             .is_err());
 
-        // HUF payouts are whole units only, payments are not
-        assert!(stripe_payouts
-            .convert(MinorUnit::new(1045), enums::Currency::HUF)
-            .is_err());
+        // Currencies that are not overridden are unchanged
         assert_eq!(
-            stripe
-                .convert(MinorUnit::new(1045), enums::Currency::HUF)
-                .unwrap(),
-            MinorUnit::new(1045)
-        );
-
-        // Other currencies and connectors are unchanged
-        assert_eq!(
-            stripe
+            overridden
                 .convert(MinorUnit::new(1045), TWO_DECIMAL_CURRENCY)
                 .unwrap(),
             MinorUnit::new(1045)
         );
-        assert_eq!(
-            stripe
-                .convert(MinorUnit::new(5), ZERO_DECIMAL_CURRENCY)
-                .unwrap(),
-            MinorUnit::new(5)
-        );
-        assert_eq!(
-            MinorUnitInConnectorDecimals::new(Connector::Adyen)
-                .convert(MinorUnit::new(5), enums::Currency::UGX)
-                .unwrap(),
-            MinorUnit::new(5)
-        );
+
+        // The defaults leave every amount unchanged
+        let default = MinorUnitInConnectorDecimals::new(DefaultDecimals);
+        for (amount, currency) in [
+            (1045, TWO_DECIMAL_CURRENCY),
+            (5, ZERO_DECIMAL_CURRENCY),
+            (5, enums::Currency::UGX),
+            (1045, enums::Currency::ISK),
+        ] {
+            let converted = default.convert(MinorUnit::new(amount), currency).unwrap();
+            assert_eq!(converted, MinorUnit::new(amount));
+            assert_eq!(
+                default.convert_back(converted, currency).unwrap(),
+                MinorUnit::new(amount)
+            );
+        }
     }
 }
 

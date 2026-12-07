@@ -1,20 +1,33 @@
 use common_enums::{enums, Currency};
-use common_utils::{ext_traits::OptionExt as _, pii::Email, types::MinorUnit};
+use common_utils::{
+    ext_traits::OptionExt as _,
+    pii::Email,
+    types::{MinorUnit, MinorUnitInConnectorDecimals},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::types::{PayoutsResponseData, PayoutsRouterData};
 use hyperswitch_interfaces::errors;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
-use super::{payout_amount_to_stripe as amount_to_stripe, ErrorDetails};
+use super::{ErrorDetails, StripeCurrencyDecimals};
 use crate::{
     types::{PayoutIndividualDetailsExt as _, PayoutsResponseRouterData},
-    utils::{CustomerDetails as _, PayoutsData as _, RouterData},
+    utils::{convert_amount, CustomerDetails as _, PayoutsData as _, RouterData},
 };
 type Error = error_stack::Report<errors::ConnectorError>;
 
+/// Converts payout amounts between core and Stripe, which takes whole units only for HUF and TWD
+const STRIPE_PAYOUT_AMOUNT_CONVERTOR: MinorUnitInConnectorDecimals<StripeCurrencyDecimals> =
+    MinorUnitInConnectorDecimals::new(StripeCurrencyDecimals::Payouts);
+
 fn payout_amount_to_stripe(amount: i64, currency: Currency) -> Result<i64, Error> {
-    amount_to_stripe(MinorUnit::new(amount), currency).map(MinorUnit::get_amount_as_i64)
+    convert_amount(
+        &STRIPE_PAYOUT_AMOUNT_CONVERTOR,
+        MinorUnit::new(amount),
+        currency,
+    )
+    .map(MinorUnit::get_amount_as_i64)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
