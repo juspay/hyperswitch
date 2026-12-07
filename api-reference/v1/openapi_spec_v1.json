@@ -29857,9 +29857,9 @@
             ],
             "nullable": true
           },
-          "webhook_url": {
+          "secure_webhook_url": {
             "type": "string",
-            "description": "Tokenized webhook URL, returned only when the connector account is created.",
+            "description": "Tokenized webhook URL, returned only when the connector account has a webhook token. The\ntoken is shown in full only when the account is created, and is partially masked otherwise.",
             "nullable": true
           }
         },

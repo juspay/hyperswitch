@@ -4074,8 +4074,13 @@ pub async fn clone_connector(
         },
     )?;
 
+    let webhook_base_url = admin::connector_webhook_base_url(&state, source_connector)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
     let merchant_connector_create = utils::user::build_cloned_connector_create_request(
         source_mca,
+        webhook_base_url,
         request.destination_profile_id.clone(),
         request.connector_label,
         &allowlist.payment_method_types,

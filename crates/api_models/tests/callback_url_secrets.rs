@@ -46,13 +46,13 @@ fn merchant_connector_webhook_url_is_optional_and_masked() {
         }))
         .expect("merchant connector response");
     let wire = serde_json::to_value(&response).expect("retrieve response");
-    assert!(wire.get("webhook_url").is_none());
+    assert!(wire.get("secure_webhook_url").is_none());
 
     let response = api_models::admin::MerchantConnectorResponse {
-        webhook_url: Some(Secret::new(CALLBACK_URL.to_string())),
+        secure_webhook_url: Some(Secret::new(CALLBACK_URL.to_string())),
         ..response
     };
-    assert_secret_serialization(&response, &["/webhook_url"]);
+    assert_secret_serialization(&response, &["/secure_webhook_url"]);
 }
 
 #[test]

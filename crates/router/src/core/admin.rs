@@ -2787,7 +2787,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
 }
 
 #[cfg(feature = "v1")]
-async fn connector_webhook_base_url(
+pub async fn connector_webhook_base_url(
     state: &SessionState,
     connector_name: api_enums::Connector,
 ) -> RouterResult<&str> {
@@ -2998,14 +2998,17 @@ pub async fn create_connector(
     let webhook_url = {
         use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 
-        mca.get_webhook_url(webhook_base_url, webhook_token_mode)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to build webhook URL")?
+        mca.get_webhook_token()
+            .and_then(|_| mca.get_webhook_url(webhook_base_url, webhook_token_mode))
     };
+    #[cfg(feature = "v1")]
+    let mca_response = connector_account_to_response(&state, mca).await?;
+    #[cfg(feature = "v2")]
     let mca_response: api_models::admin::MerchantConnectorResponse = mca.foreign_try_into()?;
+    // The full token is shown only once, in the create response
     #[cfg(feature = "v1")]
     let mca_response = api_models::admin::MerchantConnectorResponse {
-        webhook_url: Some(webhook_url),
+        secure_webhook_url: webhook_url,
         ..mca_response
     };
     Ok(service_api::ApplicationResponse::Json(mca_response))
@@ -3071,9 +3074,9 @@ pub async fn retrieve_connector(
         })?;
     core_utils::validate_profile_id_from_auth_layer(profile_id, &mca)?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        mca.foreign_try_into()?,
-    ))
+    let response = connector_account_to_response(&state, mca).await?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "v2")]
@@ -3107,6 +3110,21 @@ pub async fn retrieve_connector(
     Ok(service_api::ApplicationResponse::Json(
         mca.foreign_try_into()?,
     ))
+}
+
+/// Converts a connector account into its response, with the webhook token in the URL masked.
+#[cfg(feature = "v1")]
+pub async fn connector_account_to_response(
+    state: &SessionState,
+    mca: domain::MerchantConnectorAccount,
+) -> RouterResult<api_models::admin::MerchantConnectorResponse> {
+    let mode = state.connector_webhook_token_config().await?.mode;
+    let connector_name = api_enums::Connector::from_str(&mca.connector_name)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Invalid connector name on merchant connector account")?;
+    let webhook_base_url = connector_webhook_base_url(state, connector_name).await?;
+
+    api_models::admin::MerchantConnectorResponse::foreign_try_from((mca, webhook_base_url, mode))
 }
 
 #[cfg(feature = "v1")]
@@ -3348,6 +3366,9 @@ pub async fn update_connector(
             .await?;
     }
 
+    #[cfg(feature = "v1")]
+    let response = connector_account_to_response(&state, updated_mca).await?;
+    #[cfg(feature = "v2")]
     let response = updated_mca.foreign_try_into()?;
 
     Ok(service_api::ApplicationResponse::Json(response))

@@ -4,7 +4,7 @@ use actix_web::{web, Resource};
 use common_utils::id_type;
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount;
 use hyperswitch_interfaces::configs::MerchantConnectorAccountType;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 
 use crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode;
 
@@ -76,6 +76,26 @@ impl ConnectorWebhookRoute {
         };
         Some(Secret::new(format!("{base_url}{}{path}", Self::SCOPE)))
     }
+}
+
+const MASKED_TOKEN_VISIBLE_CHARS: usize = 4;
+
+/// Webhook URL of the account with all but the first few characters of the token hidden.
+pub fn get_masked_webhook_url(
+    account: &MerchantConnectorAccount,
+    base_url: &str,
+    mode: ConnectorWebhookTokenMode,
+) -> Option<Secret<String>> {
+    let token = account.get_webhook_token()?.to_string();
+    let url = account.get_webhook_url(base_url, mode)?;
+    let masked_token = format!(
+        "{}****",
+        token
+            .chars()
+            .take(MASKED_TOKEN_VISIBLE_CHARS)
+            .collect::<String>()
+    );
+    Some(Secret::new(url.peek().replace(&token, &masked_token)))
 }
 
 pub trait MerchantConnectorWebhookUrl {

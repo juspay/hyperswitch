@@ -1910,10 +1910,11 @@ pub struct MerchantConnectorResponse {
     pub webhook_setup_capabilities:
         Option<common_types::connector_webhook_configuration::WebhookSetupCapabilities>,
 
-    /// Tokenized webhook URL, returned only when the connector account is created.
+    /// Tokenized webhook URL, returned only when the connector account has a webhook token. The
+    /// token is shown in full only when the account is created, and is partially masked otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
-    pub webhook_url: Option<Secret<String>>,
+    pub secure_webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v1")]

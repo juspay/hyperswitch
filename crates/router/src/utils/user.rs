@@ -421,6 +421,7 @@ pub fn get_base_url(state: &SessionState) -> &str {
 #[instrument(skip_all)]
 pub async fn build_cloned_connector_create_request(
     source_mca: DomainMerchantConnectorAccount,
+    webhook_base_url: &str,
     destination_profile_id: id_type::ProfileId,
     destination_connector_label: Option<String>,
     payment_method_types: &std::collections::HashMap<
@@ -436,9 +437,14 @@ pub async fn build_cloned_connector_create_request(
 
     let connector_account_details = source_mca.connector_account_details.clone().into_inner();
 
-    let source_mca = admin_api::MerchantConnectorResponse::foreign_try_from(source_mca)
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Unable to convert merchant connector account to response")?;
+    // The webhook URL is not copied to the cloned connector
+    let source_mca = admin_api::MerchantConnectorResponse::foreign_try_from((
+        source_mca,
+        webhook_base_url,
+        crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode::Legacy,
+    ))
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Unable to convert merchant connector account to response")?;
 
     let payment_methods_enabled = source_mca.payment_methods_enabled.map(|payment_methods| {
         payment_methods

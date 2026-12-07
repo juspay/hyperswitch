@@ -68,19 +68,21 @@ describe("Connector Webhook Token Tests", () => {
       globalState
     ).then((response) => {
       mcaId = response.body.merchant_connector_id;
-      initialUrl = response.body.webhook_url;
+      initialUrl = response.body.secure_webhook_url;
       expect(initialUrl).to.match(TOKENIZED_URL);
     });
   });
 
-  it("MCA retrieve does not expose the webhook URL", () => {
+  it("MCA retrieve returns the webhook URL with a masked token", () => {
     cy.request({
       method: "GET",
       url: connectorUrl(),
       headers: { "api-key": globalState.get("apiKey") },
     }).then((response) => {
       expect(response.status).to.eq(200);
-      expect(response.body).to.not.have.property("webhook_url");
+      expect(response.body.secure_webhook_url).to.match(TOKENIZED_URL);
+      expect(response.body.secure_webhook_url).to.contain("****");
+      expect(response.body.secure_webhook_url).to.not.eq(initialUrl);
     });
   });
 
