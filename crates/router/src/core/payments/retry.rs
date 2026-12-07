@@ -4,10 +4,7 @@ use common_utils::{ext_traits::Encode, types::MinorUnit};
 use diesel_models::enums as storage_enums;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{ext_traits::OptionExt, mandates};
-use router_env::{
-    logger,
-    tracing::{self, instrument},
-};
+use router_env::{logger, tracing::instrument};
 
 use crate::{
     consts,
@@ -44,7 +41,7 @@ fn accumulate_external_latency(total: Option<u128>, attempt: Option<u128>) -> Op
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
-pub async fn do_gsm_actions<'a, F, ApiRequest, FData, D>(
+pub async fn do_gsm_actions<F, ApiRequest, FData, D>(
     state: &app::SessionState,
     req_state: ReqState,
     payment_data: &mut D,
@@ -208,6 +205,8 @@ where
                             connector_routing_data.clone(),
                             payment_data,
                             &payment_method_info,
+                            &state.conf.mandates.cross_currency_mit_supported_connectors,
+                            &state.conf.pm_filters,
                         )?;
                         payment_data.set_mandate_id(mandates::MandateIds {
                             mandate_id: None,
@@ -442,7 +441,7 @@ where
         connector.connector_name.to_string(),
         payment_data,
         platform.get_processor().get_key_store(),
-        platform.get_processor().get_account().storage_scheme,
+        platform.get_processor().get_storage_scheme(),
         router_data,
         is_step_up,
         initial_gsm,
@@ -470,7 +469,7 @@ where
         .and_then(|customer| customer.connector_customer.as_ref());
 
     let (customer_update, call_connector_service_response, updated_state) =
-        payments::decide_unified_connector_service_call(
+        Box::pin(payments::decide_unified_connector_service_call(
             state,
             platform.get_processor(),
             platform.get_initiator(),
@@ -488,7 +487,7 @@ where
             merchant_connector_account.clone(),
             router_data,
             tokenization_action,
-        )
+        ))
         .await?;
     let customer = operation
         .to_domain()?
@@ -548,8 +547,8 @@ pub async fn modify_trackers<F, FData, D>(
     state: &routes::SessionState,
     connector: String,
     payment_data: &mut D,
-    key_store: &domain::MerchantKeyStore,
-    storage_scheme: storage_enums::MerchantStorageScheme,
+    key_store: &domain::ProcessorKeyStore,
+    storage_scheme: domain::ProcessorStorageScheme,
     router_data: types::RouterData<F, FData, types::PaymentsResponseData>,
     is_step_up: bool,
     initial_gsm: Option<hyperswitch_domain_models::gsm::GatewayStatusMap>,
@@ -619,6 +618,7 @@ where
             let payment_attempt_update = storage::PaymentAttemptUpdate::ResponseUpdate {
                 status: router_data.status,
                 connector: None,
+                account_information: None,
                 connector_transaction_id: match resource_id {
                     types::ResponseId::NoResponseId => None,
                     types::ResponseId::ConnectorTransactionId(id)
@@ -643,7 +643,7 @@ where
                 } else {
                     None
                 },
-                updated_by: storage_scheme.to_string(),
+                updated_by: storage_scheme.inner().to_string(),
                 authentication_data,
                 encoded_data,
                 unified_code: None,
@@ -733,12 +733,13 @@ where
 
             let payment_attempt_update = storage::PaymentAttemptUpdate::ErrorUpdate {
                 connector: None,
+                account_information: None,
                 error_code: Some(Some(error_response.code.clone())),
                 error_message: Some(Some(error_response.message.clone())),
                 status: storage_enums::AttemptStatus::Failure,
                 error_reason: Some(error_response.reason.clone()),
                 amount_capturable: Some(MinorUnit::new(0)),
-                updated_by: storage_scheme.to_string(),
+                updated_by: storage_scheme.inner().to_string(),
                 unified_code: initial_gsm.clone().map(|gsm| gsm.unified_code),
                 unified_message: initial_gsm.clone().map(|gsm| gsm.unified_message),
                 standardised_code: Some(initial_gsm.as_ref().and_then(|gsm| gsm.standardised_code)),
@@ -806,7 +807,7 @@ where
             storage::PaymentIntentUpdate::PaymentAttemptAndAttemptCountUpdate {
                 active_attempt_id: payment_data.get_payment_attempt().get_id().to_owned(),
                 attempt_count: new_attempt_count,
-                updated_by: storage_scheme.to_string(),
+                updated_by: storage_scheme.inner().to_string(),
             },
             key_store,
             storage_scheme,
@@ -831,6 +832,7 @@ pub fn make_new_auto_retry_payment_attempt(
     let created_at @ modified_at @ last_synced = common_utils::date_time::now();
     storage::PaymentAttempt {
         connector: Some(connector),
+        account_information: None,
         attempt_id: old_payment_attempt
             .payment_id
             .get_attempt_id(new_attempt_count),
@@ -893,7 +895,7 @@ pub fn make_new_auto_retry_payment_attempt(
         payment_method_billing_address_id: Default::default(),
         fingerprint_id: Default::default(),
         fingerprint_type: Default::default(),
-        customer_acceptance: Default::default(),
+        customer_acceptance: old_payment_attempt.customer_acceptance,
         connector_mandate_detail: Default::default(),
         request_extended_authorization: Default::default(),
         extended_authorization_applied: Default::default(),

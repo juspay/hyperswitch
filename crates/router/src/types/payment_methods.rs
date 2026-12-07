@@ -25,7 +25,7 @@ pub trait VaultingInterface {
 
     fn get_vaulting_flow_name() -> &'static str;
 
-    fn supports_plain_response() -> bool {
+    fn supports_jws_response() -> bool {
         false
     }
 }
@@ -53,6 +53,28 @@ pub struct VaultFingerprintRequestNew {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct VaultFingerprintResponse {
     pub fingerprint_id: String,
+}
+
+/// A batched request to the fingerprint API: `batch_data` in place of `data` and `key`.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct VaultBatchFingerprintRequest {
+    pub batch_data: Vec<VaultBatchFingerprintEntry>,
+}
+
+/// `label` is opaque to the vault and keys the entry's fingerprint in the response.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct VaultBatchFingerprintEntry {
+    pub label: String,
+    pub data: Secret<String>,
+    pub key: Secret<String>,
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct VaultBatchFingerprintResponse {
+    pub fingerprints: std::collections::HashMap<String, String>,
 }
 
 #[cfg(feature = "v1")]
@@ -150,8 +172,8 @@ impl VaultingInterface for GetVaultFingerprint {
         consts::V2_VAULT_GET_FINGERPRINT_FLOW_TYPE
     }
 
-    // The response is only a fingerprint id.
-    fn supports_plain_response() -> bool {
+    // Fingerprint responses can omit encryption, but must still be signed.
+    fn supports_jws_response() -> bool {
         true
     }
 }

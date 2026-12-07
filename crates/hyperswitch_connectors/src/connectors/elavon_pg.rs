@@ -14,7 +14,8 @@
 //! Scope: card one-time payments (non-3DS and external-3DS passthrough). Elavon
 //! Payment Gateway's direct API performs no gateway-driven redirect authentication,
 //! so there is no redirect and no complete-authorize leg.
-//! No mandates/MIT, no wallets, no bank transfers, no BNPL.
+//! Mandates and MIT, and the flows that create a shopper and a stored card, run in UCS. No bank
+//! transfers, no BNPL.
 
 pub mod transformers;
 
@@ -24,6 +25,7 @@ use base64::Engine;
 use common_enums::enums;
 use common_utils::{
     consts::BASE64_ENGINE,
+    crypto,
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
@@ -620,11 +622,37 @@ impl webhooks::IncomingWebhook for ElavonPg {
     {
         Err(report!(errors::ConnectorError::WebhooksNotImplemented))
     }
+
+    /// EPG counts only `201` as a delivered notification; anything else is retried and, after
+    /// four retries, the webhook is disabled until Elavon support re-enables it.
+    /// https://developer.elavon.com/products/elavon-payment-gateway/v1/webhook-notifications
+    fn get_webhook_api_response(
+        &self,
+        _request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _error_kind: Option<webhooks::IncomingWebhookFlowError>,
+        _connector_authentication_type: Option<
+            crypto::Encryptable<hyperswitch_masking::Secret<serde_json::Value>>,
+        >,
+    ) -> CustomResult<
+        hyperswitch_domain_models::api::WebhookResponse<serde_json::Value>,
+        errors::ConnectorError,
+    > {
+        Ok(hyperswitch_domain_models::api::WebhookResponse::StatusCode(
+            201,
+        ))
+    }
 }
 
 static ELAVON_PG_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
     LazyLock::new(|| {
-        let supported_capture_methods = vec![enums::CaptureMethod::Automatic];
+        // Both are implemented in UCS. Manual capture settles through EPG's capture
+        // resources and releases through `type: "void"`; declaring only `Automatic` let
+        // `auto_fallback_capture_method` silently downgrade a manual-capture payment to
+        // auto-capture, and left the manual path reachable but undeclared.
+        let supported_capture_methods = vec![
+            enums::CaptureMethod::Automatic,
+            enums::CaptureMethod::Manual,
+        ];
 
         let supported_card_networks = vec![
             common_enums::CardNetwork::Visa,
@@ -642,18 +670,22 @@ static ELAVON_PG_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
             enums::PaymentMethod::Card,
             enums::PaymentMethodType::Credit,
             PaymentMethodDetails {
-                // One-time card payments only: no mandates/MIT, and refunds are not in
-                // scope for the initial integration.
-                mandates: enums::FeatureStatus::NotSupported,
-                refunds: enums::FeatureStatus::NotSupported,
+                // Recurring cards: the card is saved as an EPG stored card and each repeat is
+                // a merchant-initiated sale on it. Refunds and refund sync are implemented in UCS
+                // (`POST /transactions` with `type: "refund"`, read back from
+                // `/transactions/{id}`).
+                mandates: enums::FeatureStatus::Supported,
+                refunds: enums::FeatureStatus::Supported,
                 supported_capture_methods: supported_capture_methods.clone(),
                 specific_features: Some(
                     api_models::feature_matrix::PaymentMethodSpecificFeatures::Card({
                         api_models::feature_matrix::CardSpecificFeatures {
-                            // External-3DS passthrough: the challenge happens in the
-                            // merchant's own MPI and the cryptogram is forwarded on
-                            // Authorize. Elavon Payment Gateway performs no
-                            // authentication itself and drives no redirect.
+                            // Two 3DS paths, both supported: external passthrough,
+                            // where the challenge happens in the merchant's own MPI and
+                            // the cryptogram rides along on Authorize; and EPG's own
+                            // gateway 3DS, which runs inside its hosted payment page and
+                            // does drive a redirect — see
+                            // `is_pre_authentication_flow_required` below.
                             three_ds: common_enums::FeatureStatus::Supported,
                             no_three_ds: common_enums::FeatureStatus::Supported,
                             supported_card_networks: supported_card_networks.clone(),
@@ -667,18 +699,22 @@ static ELAVON_PG_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
             enums::PaymentMethod::Card,
             enums::PaymentMethodType::Debit,
             PaymentMethodDetails {
-                // One-time card payments only: no mandates/MIT, and refunds are not in
-                // scope for the initial integration.
-                mandates: enums::FeatureStatus::NotSupported,
-                refunds: enums::FeatureStatus::NotSupported,
+                // Recurring cards: the card is saved as an EPG stored card and each repeat is
+                // a merchant-initiated sale on it. Refunds and refund sync are implemented in UCS
+                // (`POST /transactions` with `type: "refund"`, read back from
+                // `/transactions/{id}`).
+                mandates: enums::FeatureStatus::Supported,
+                refunds: enums::FeatureStatus::Supported,
                 supported_capture_methods: supported_capture_methods.clone(),
                 specific_features: Some(
                     api_models::feature_matrix::PaymentMethodSpecificFeatures::Card({
                         api_models::feature_matrix::CardSpecificFeatures {
-                            // External-3DS passthrough: the challenge happens in the
-                            // merchant's own MPI and the cryptogram is forwarded on
-                            // Authorize. Elavon Payment Gateway performs no
-                            // authentication itself and drives no redirect.
+                            // Two 3DS paths, both supported: external passthrough,
+                            // where the challenge happens in the merchant's own MPI and
+                            // the cryptogram rides along on Authorize; and EPG's own
+                            // gateway 3DS, which runs inside its hosted payment page and
+                            // does drive a redirect — see
+                            // `is_pre_authentication_flow_required` below.
                             three_ds: common_enums::FeatureStatus::Supported,
                             no_three_ds: common_enums::FeatureStatus::Supported,
                             supported_card_networks,
@@ -687,6 +723,24 @@ static ELAVON_PG_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
                 ),
             },
         );
+
+        // Wallets are sent to EPG pre-decrypted, as the device PAN plus cryptogram. EPG does not
+        // allow wallets for credential on file, so they are one-time payments only.
+        for wallet in [
+            enums::PaymentMethodType::ApplePay,
+            enums::PaymentMethodType::GooglePay,
+        ] {
+            elavon_pg_supported_payment_methods.add(
+                enums::PaymentMethod::Wallet,
+                wallet,
+                PaymentMethodDetails {
+                    mandates: enums::FeatureStatus::NotSupported,
+                    refunds: enums::FeatureStatus::Supported,
+                    supported_capture_methods: supported_capture_methods.clone(),
+                    specific_features: None,
+                },
+            );
+        }
 
         elavon_pg_supported_payment_methods
     });
@@ -698,7 +752,8 @@ static ELAVON_PG_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
     integration_status: enums::ConnectorIntegrationStatus::Alpha,
 };
 
-static ELAVON_PG_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 0] = [];
+static ELAVON_PG_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 2] =
+    [enums::EventClass::Payments, enums::EventClass::Refunds];
 
 impl ConnectorSpecifications for ElavonPg {
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
@@ -723,12 +778,23 @@ impl ConnectorSpecifications for ElavonPg {
             api::CurrentFlowInfo::Authorize {
                 auth_type,
                 request_data,
-            } => auth_type.is_three_ds() && request_data.is_card(),
+                connector_meta_data: _,
+            } => {
+                // A merchant that already authenticated the shopper (external 3DS data on the
+                // request) settles through the direct sale with `threeDSecure`; the hosted page
+                // is only for payments that still need EPG to run 3DS.
+                auth_type.is_three_ds()
+                    && request_data.is_card()
+                    && request_data.authentication_data.is_none()
+            }
             api::CurrentFlowInfo::CompleteAuthorize { .. }
             | api::CurrentFlowInfo::SetupMandate { .. }
             | api::CurrentFlowInfo::Psync { .. }
             | api::CurrentFlowInfo::UpdatePostConfirm { .. }
-            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. } => false,
+            | api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
     }
 
@@ -752,12 +818,52 @@ impl ConnectorSpecifications for ElavonPg {
             api::CurrentFlowInfo::Authorize {
                 auth_type,
                 request_data,
-            } => auth_type.is_three_ds() && request_data.is_card(),
+                connector_meta_data: _,
+            } => {
+                // A merchant that already authenticated the shopper (external 3DS data on the
+                // request) settles through the direct sale with `threeDSecure`; the hosted page
+                // is only for payments that still need EPG to run 3DS.
+                auth_type.is_three_ds()
+                    && request_data.is_card()
+                    && request_data.authentication_data.is_none()
+            }
             api::CurrentFlowInfo::CompleteAuthorize { .. }
             | api::CurrentFlowInfo::SetupMandate { .. }
             | api::CurrentFlowInfo::Psync { .. }
             | api::CurrentFlowInfo::UpdatePostConfirm { .. }
-            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. } => false,
+            | api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
+    }
+
+    /// Elavon PG keeps a saved card as a stored card, which has to belong to a shopper. A
+    /// merchant-initiated charge uses the stored card it already has, so only the payment that
+    /// saves the card creates one.
+    #[cfg(feature = "v1")]
+    fn should_call_connector_customer(
+        &self,
+        payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+    ) -> api::ConnectorCustomerAction {
+        if matches!(
+            payment_attempt.setup_future_usage_applied,
+            Some(enums::FutureUsage::OffSession)
+        ) && payment_attempt.customer_acceptance.is_some()
+            && matches!(
+                payment_attempt.payment_method,
+                Some(enums::PaymentMethod::Card)
+            )
+        {
+            api::ConnectorCustomerAction::CallConnectorCustomer
+        } else {
+            api::ConnectorCustomerAction::NoAction
+        }
+    }
+
+    /// A zero-amount setup is itself the call that creates the stored card, so it needs the
+    /// card rather than a token.
+    fn should_call_tokenization_before_setup_mandate(&self) -> bool {
+        false
     }
 }
