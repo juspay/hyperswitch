@@ -110,6 +110,9 @@ counter_metric!(UCS_KILL_SWITCH_TRIPPED, GLOBAL_METER);
 counter_metric!(PARTIAL_AUTH_FAILURE, GLOBAL_METER);
 
 counter_metric!(API_KEY_REQUEST_INITIATED, GLOBAL_METER);
+// API key requests checked against an IP restriction policy, by policy source and outcome.
+// Violations (`blocked`, `would_block`) also carry the reason and merchant_id.
+counter_metric!(API_KEY_IP_RESTRICTION_EVALUATION, GLOBAL_METER);
 counter_metric!(API_KEY_REQUEST_COMPLETED, GLOBAL_METER);
 
 counter_metric!(

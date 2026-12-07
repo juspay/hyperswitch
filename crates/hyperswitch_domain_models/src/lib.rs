@@ -18,6 +18,7 @@ pub mod ext_traits;
 pub mod gsm;
 pub mod hierarchical_resource;
 pub mod invoice;
+pub mod ip_restriction;
 pub mod mandates;
 pub mod master_key;
 pub mod merchant_account;

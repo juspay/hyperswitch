@@ -130,7 +130,7 @@ impl<'a> IncomingWebhookVerifier<'a> {
                     policy,
                     connector_name,
                     request_headers,
-                    self.settings.source_ip_header.as_deref(),
+                    state.conf.server.source_ip_header.as_deref(),
                 )
                 .map_err(|error| {
                     let api_error: errors::ApiErrorResponse = error.current_context().switch();
@@ -270,7 +270,6 @@ mod tests {
     fn settings() -> IncomingWebhooksSettings {
         IncomingWebhooksSettings {
             mtls_verified_header: Some(TEST_MTLS_HEADER.to_string()),
-            ..Default::default()
         }
     }
 
@@ -382,7 +381,6 @@ mod tests {
     fn uses_only_the_configured_header() {
         let settings = IncomingWebhooksSettings {
             mtls_verified_header: Some("x-custom-mtls-verified".to_string()),
-            ..Default::default()
         };
         let verifier = IncomingWebhookVerifier::new(&settings);
         let connector = connector("santander");

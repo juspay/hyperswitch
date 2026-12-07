@@ -20,6 +20,9 @@ request_body_limit = 32_768
 keep_alive = 5                                # Keep-alive timeout in seconds
 client_request_timeout = 5000                 # Client request timeout in milliseconds
 client_disconnect_timeout = 1000              # Client disconnect timeout in milliseconds
+# Header carrying the client IP of incoming requests, used for incoming webhook IP verification and API key IP restriction.
+# The edge proxy must set it, overwriting any value sent by the client.
+# source_ip_header = "<value>"
 
 # HTTPS Server Configuration
 # Self-signed Private Key and Certificate can be generated with mkcert for local development
@@ -316,7 +319,6 @@ redis_lock_expiry_seconds = 180
 # Incoming webhook verification headers are configured in deployment configurations.
 # [incoming_webhooks]
 # mtls_verified_header = "<value>"
-# source_ip_header = "<value>"
 
 # Controls whether merchant ID authentication is enabled.
 # When enabled, payment endpoints will accept and require a x-merchant-id header in the request.

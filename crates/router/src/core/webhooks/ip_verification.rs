@@ -70,7 +70,7 @@ pub(super) fn validate_source_ip_against_allowed_ip_ranges(
                 connector = %connector_name,
                 ?reason,
                 header = ?header_name,
-                header_config = "incoming_webhooks.source_ip_header",
+                header_config = "server.source_ip_header",
                 "Incoming webhook source IP verification rejected the request"
             );
         },
