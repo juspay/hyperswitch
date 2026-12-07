@@ -270,8 +270,9 @@ where
     {
         let mut unsatisfied = Vec::<Weak<AnalysisTrace<V>>>::new();
         let mut matched_one = false;
+        let predecessor_edges = self.get_predecessor_edges_by_domain(vald.node_id, vald.domains)?;
 
-        for edge in self.get_predecessor_edges_by_domain(vald.node_id, vald.domains)? {
+        for edge in &predecessor_edges {
             vald.cycle_map
                 .insert(vald.node_id, (vald.strength, vald.relation.into()));
             if let Err(e) = self.check_node_inner(
@@ -304,7 +305,7 @@ where
             }
         }
 
-        if matched_one || vald.node.preds.is_empty() {
+        if matched_one || predecessor_edges.is_empty() {
             vald.memo
                 .insert((vald.node_id, vald.relation, vald.strength), Ok(()));
             Ok(())
@@ -723,5 +724,148 @@ mod viz {
             let digraph = self.get_viz_digraph();
             digraph.print(&mut ctx)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ConstraintGraphBuilder, KeyNode};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+    struct TestKey(&'static str);
+
+    impl KeyNode for TestKey {}
+
+    #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+    struct TestVal {
+        key: TestKey,
+        val: &'static str,
+    }
+
+    impl ValueNode for TestVal {
+        type Key = TestKey;
+
+        fn get_key(&self) -> Self::Key {
+            self.key.clone()
+        }
+    }
+
+    struct MapCtx(Vec<TestVal>);
+
+    impl CheckingContext for MapCtx {
+        type Value = TestVal;
+
+        fn from_node_values<L>(vals: impl IntoIterator<Item = L>) -> Self
+        where
+            L: Into<Self::Value>,
+        {
+            Self(vals.into_iter().map(Into::into).collect())
+        }
+
+        fn check_presence(&self, value: &NodeValue<Self::Value>, _strength: Strength) -> bool {
+            match value {
+                NodeValue::Value(v) => self.0.contains(v),
+                NodeValue::Key(k) => self.0.iter().any(|v| &v.get_key() == k),
+            }
+        }
+
+        fn get_values_by_key(
+            &self,
+            expected: &<Self::Value as ValueNode>::Key,
+        ) -> Option<Vec<Self::Value>> {
+            let matches: Vec<_> = self
+                .0
+                .iter()
+                .filter(|v| &v.get_key() == expected)
+                .cloned()
+                .collect();
+            (!matches.is_empty()).then_some(matches)
+        }
+    }
+
+    #[test]
+    fn test_any_aggregator_with_no_predecessors_in_active_domain() -> Result<(), GraphError<TestVal>>
+    {
+        let mut builder = ConstraintGraphBuilder::<TestVal>::new();
+        let dom_a = builder.make_domain("dom_a".to_string(), "domain a")?;
+        let _dom_b = builder.make_domain("dom_b".to_string(), "domain b")?;
+
+        let pred_val = TestVal {
+            key: TestKey("k"),
+            val: "only_in_a",
+        };
+        let pred_node = builder.make_value_node(pred_val.clone().into(), None, None::<()>);
+
+        let all_agg = builder.make_all_aggregator(
+            &[(pred_node, Relation::Positive, Strength::Strong)],
+            None,
+            None::<()>,
+            Some(dom_a),
+        )?;
+
+        let any_agg = builder.make_any_aggregator(
+            &[(pred_node, Relation::Positive, Strength::Strong)],
+            None,
+            None::<()>,
+            Some(dom_a),
+        )?;
+
+        let graph = builder.build();
+        let empty_ctx = MapCtx(vec![]);
+        let dom_b_slice = ["dom_b".to_string()];
+        let dom_a_slice = ["dom_a".to_string()];
+
+        // In dom_b, neither aggregator has any predecessor edges; both should succeed vacuously.
+        assert!(graph
+            .check_node(
+                &empty_ctx,
+                all_agg,
+                Relation::Positive,
+                Strength::Strong,
+                &mut Memoization::new(),
+                &mut CycleCheck::new(),
+                Some(&dom_b_slice),
+            )
+            .is_ok());
+        assert!(graph
+            .check_node(
+                &empty_ctx,
+                any_agg,
+                Relation::Positive,
+                Strength::Strong,
+                &mut Memoization::new(),
+                &mut CycleCheck::new(),
+                Some(&dom_b_slice),
+            )
+            .is_ok());
+
+        // In dom_a, the predecessor edge applies: empty context fails, matching context succeeds.
+        assert!(graph
+            .check_node(
+                &empty_ctx,
+                any_agg,
+                Relation::Positive,
+                Strength::Strong,
+                &mut Memoization::new(),
+                &mut CycleCheck::new(),
+                Some(&dom_a_slice),
+            )
+            .is_err());
+
+        let matching_ctx = MapCtx(vec![pred_val]);
+        assert!(graph
+            .check_node(
+                &matching_ctx,
+                any_agg,
+                Relation::Positive,
+                Strength::Strong,
+                &mut Memoization::new(),
+                &mut CycleCheck::new(),
+                Some(&dom_a_slice),
+            )
+            .is_ok());
+
+        Ok(())
     }
 }
