@@ -4,6 +4,43 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.04.0
+
+### Features
+
+- **refactor:** Remove v2 api from api-reference ([#15495](https://github.com/juspay/hyperswitch/pull/15495)) ([`33f91ab`](https://github.com/juspay/hyperswitch/commit/33f91abeb3b62b2ed1eb78da2937b452252e6782))
+
+### Bug Fixes
+
+- **ucs:** Send a Google Pay payment method on the redirect-completion authorize ([#15451](https://github.com/juspay/hyperswitch/pull/15451)) ([`74ed6bf`](https://github.com/juspay/hyperswitch/commit/74ed6bf6463c87cbd840e0cdb64c57f8abe50d26))
+
+### Documentation
+
+- **api-reference:** Add Revenue Recovery APIs back to navigation ([#15504](https://github.com/juspay/hyperswitch/pull/15504)) ([`3b701e0`](https://github.com/juspay/hyperswitch/commit/3b701e093eadce7241cee438b8a8ec16abe6b285))
+
+### Miscellaneous Tasks
+
+- **ci:** Update connector creds S3 source file name ([#15491](https://github.com/juspay/hyperswitch/pull/15491)) ([`e63e852`](https://github.com/juspay/hyperswitch/commit/e63e852b3788754175d6d7c7a6621534a7b3c743))
+
+**Full Changelog:** [`2026.12.03.0...2026.12.04.0`](https://github.com/juspay/hyperswitch/compare/2026.12.03.0...2026.12.04.0)
+
+- - -
+
+## 2026.12.03.0
+
+### Features
+
+- **superposition:** Blocked sensitive keys expose via superposition proxy ([#15454](https://github.com/juspay/hyperswitch/pull/15454)) ([`41e7add`](https://github.com/juspay/hyperswitch/commit/41e7addb85060b1fdde0bf0d2f4271dead9398d2))
+- **webhooks:** Use latest business profile headers on webhook retries ([#15416](https://github.com/juspay/hyperswitch/pull/15416)) ([`1e782ff`](https://github.com/juspay/hyperswitch/commit/1e782ff630dbb501a09233fc0d1b6c6a42a04ed0))
+
+### Performance
+
+- **revenue_recovery:** One gsm lookup per recovery transaction ([#15396](https://github.com/juspay/hyperswitch/pull/15396)) ([`5de1664`](https://github.com/juspay/hyperswitch/commit/5de166454710e98010eb994eefba69f4985d21d5))
+
+**Full Changelog:** [`2026.12.02.0...2026.12.03.0`](https://github.com/juspay/hyperswitch/compare/2026.12.02.0...2026.12.03.0)
+
+- - -
+
 ## 2026.12.02.0
 
 ### Features
