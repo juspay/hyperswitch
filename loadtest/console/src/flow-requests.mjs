@@ -66,9 +66,13 @@ const sdkCalls=[
 const saveCard=(futureUsage,storage)=>[customerCreate,sessionCreate(true,storage),paymentCreate(true,futureUsage),sessionConfirm(true),tokenConfirm(futureUsage)];
 
 // Empty fields typed in during fixture creation: {path in the body: fixture input name}.
-const entered=(prefix,names)=>({body:Object.fromEntries(names.map(name=>[name,''])),inputs:Object.fromEntries(names.map(name=>[`${prefix}.${name}`,name]))});
-const mitData=entered('recurring_details.data',['network_token','token_exp_month','token_exp_year','card_network','network_transaction_id']);
-const citToken=entered('payment_method_data.network_token',['network_token','token_exp_month','token_exp_year','token_cryptogram','card_network','eci']);
+const entered=(prefix,names,defaults={})=>({body:Object.fromEntries(names.map(name=>[name,defaults[name]??''])),inputs:Object.fromEntries(names.map(name=>[`${prefix}.${name}`,name]))});
+// Test values from the Worldpay RAFT guide, pre-filled so a network-token flow runs
+// without typing. They stay editable; a cryptogram and ECI are entered per test.
+const raftTestToken={network_token:'4242424242424242',token_exp_month:'11',token_exp_year:'2050',card_network:'Visa',network_transaction_id:'016153570198200'};
+const mitData=entered('recurring_details.data',['network_token','token_exp_month','token_exp_year','card_network','network_transaction_id'],raftTestToken);
+const {network_transaction_id:_ntid,...raftCitToken}=raftTestToken;
+const citToken=entered('payment_method_data.network_token',['network_token','token_exp_month','token_exp_year','token_cryptogram','card_network','eci'],raftCitToken);
 const flows={
   guest:[sessionCreate(false,'volatile'),paymentCreate(false,null),sessionConfirm(false),tokenConfirm(null)],
   cit_on_session:saveCard('on_session','persistent'),

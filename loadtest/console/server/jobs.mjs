@@ -4,6 +4,7 @@ import {provisionConnectorAccounts} from './connector-fixtures.mjs';
 import {requireSupportedEnvironment,environmentLabel} from '../src/environments.mjs';
 import {normalizePaymentFlows,assertSupportedPaymentFlows} from '../src/payment-flows.mjs';
 import {prepareFixtureRequests,saveFixtureRequests,assertFixtureInputs,readFixtureInputs,withFixtureRequests} from './fixture-inputs.mjs';
+import {prepareFixturePanels,saveFixturePanels} from './fixture-panels.mjs';
 import {activeEnvironment} from './state.mjs';
 import {getProfile,fixtureSignature,validateFixtureSet,listFixtureSets,getFixtureSet} from './profiles.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -186,6 +187,7 @@ export async function startGenerator(kind,mode,selection={}) {
   config.connectors=normalizeConnectorPlan(profile?.connectors);
   // Request edits, with the network-token values typed into them, are entered with the fixtures and kept with the set.
   const fixtureRequests=kind==='fixtures'?prepareFixtureRequests(config.scenarios,selection.requests):null;
+  const fixturePanels=kind==='fixtures'?prepareFixturePanels(selection.panels,localSettings().grafana?.panels):null;
   if(kind==='fixtures'&&(config.connectors.mode==='real'||config.connectors.mix.length!==1||config.connectors.mix[0].connector!==config.fixtures.connector.connector_name||Object.keys(selection.connectorCredentials||{}).length))config.fixtures.connectorAccounts=provisionConnectorAccounts(config.connectors,selection.connectorCredentials,dataRoot);
   const count=profile?.merchantCount ?? (mode==='single'?1:1500);
   let fixtureSet,fixtureSetId;
@@ -221,7 +223,7 @@ export async function startGenerator(kind,mode,selection={}) {
       const directory=fixtureSet?.path || path.join(config.output,mode,'fixture-sets',fixtureSetId);
       if(fixtureSet)controlDb().prepare("UPDATE fixture_sets SET status='creating',job_id=? WHERE id=?").run(id,fixtureSetId);
       else controlDb().prepare('INSERT INTO fixture_sets VALUES(?,?,?,?,?,?,?,?)').run(fixtureSetId,mode,count,signature,directory,'creating',id,Date.now());
-      saveFixtureRequests(directory,fixtureRequests,dataRoot);
+      saveFixtureRequests(directory,fixtureRequests,dataRoot);saveFixturePanels(directory,fixturePanels);
       fixtureSet={id:fixtureSetId,path:directory};
     }
     config.fixtureSet={id:fixtureSetId,merchantCount:count};

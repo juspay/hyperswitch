@@ -1,5 +1,5 @@
 <script>
-const checks=[{label:'Server-side p99',value:.5},{label:'HTTP errors',value:.16},{label:'Latency drift',value:.34},{label:'Recovery time',value:.62}];
+const checks=[{label:'Server-side p99',value:.5},{label:'HTTP errors',value:.16},{label:'Latency change',value:.34},{label:'Recovery time',value:.62}];
 // A failed payment still reconciles when both sides agree on it.
 const outcomes=['succeeded','succeeded','failed','succeeded'];
 const counts=[[308,'1,200','Matched'],[385,'0','Missing'],[456,'0','Mismatched']];

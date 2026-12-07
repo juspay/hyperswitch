@@ -71,8 +71,24 @@ export function resultTestCases(summary){
       expected=recovery?.limit!=null?`Recovery ${threshold(recovery)}`:'Record recovery time';
       observed=recovery?`${value(recovery)} recovery`:'Pending verification';
       if(failureCounts.length){
-        for(let i=checks.length-1;i>=0;i--)if(checks[i].id==='failed')checks.splice(i,1);
-        checks.push({id:'total-failed',label:'Total failed requests',actual:failureCounts.every(c=>c.actual!=null)?failureCounts.reduce((sum,c)=>sum+c.actual,0):null,limit:null,unit:'requests',comparison:'≤',outcome:'recorded',byFlow:sumFlows(failureCounts)});
+        // One total for the outage, followed by the steps it is made of, so the rows add up.
+        const creations=faultChecks.filter(c=>c.id==='failed-creation');
+        const first=checks.findIndex(c=>c.id==='failed'||c.id==='failed-creation');
+        for(let i=checks.length-1;i>=0;i--)if(checks[i].id==='failed'||checks[i].id==='failed-creation')checks.splice(i,1);
+        const total=list=>list.every(c=>c.actual!=null)?list.reduce((sum,c)=>sum+c.actual,0):null;
+        const counted=(id,label,actual,byFlow)=>({id,label,actual,limit:null,unit:'requests',comparison:'≤',outcome:'recorded',byFlow});
+        const all=total(failureCounts),allFlows=sumFlows(failureCounts),rows=[counted('total-failed','Failed requests during outage',all,allFlows)];
+        const steps=faultChecks.filter(c=>c.id.startsWith('failed-step:'));
+        for(let i=checks.length-1;i>=0;i--)if(checks[i].id.startsWith('failed-step:'))checks.splice(i,1);
+        if(steps.length){
+          // Each step the failures happened at, summed over every outage of this test case.
+          for(const id of [...new Set(steps.map(c=>c.id))]){const same=steps.filter(c=>c.id===id);rows.push(counted(id,`↳ ${same[0].label}`,total(same),sumFlows(same)?.map(flow=>({...flow,actual:flow.actual??0}))));}
+        }else if(creations.length===failureCounts.length){
+          const created=total(creations),createdFlows=sumFlows(creations);
+          const rest=allFlows&&createdFlows?allFlows.map(flow=>{const part=createdFlows.find(f=>f.name===flow.name);return {...flow,actual:flow.actual!=null&&part?.actual!=null?flow.actual-part.actual:null};}):undefined;
+          rows.push(counted('failed-creation','↳ at payment creation',created,createdFlows),counted('failed-other','↳ at other steps',all!=null&&created!=null?all-created:null,rest));
+        }
+        checks.splice(first<0?checks.length:first,0,...rows);
       }
       if(entry.id==='TC-05'){
         // A successful payment confirmation after DB recovery proves that
@@ -80,7 +96,9 @@ export function resultTestCases(summary){
         const recoveries=parts.filter(g=>g.kind==='recovery');
         const reconnect=recoveries.map(g=>{
           const completed=g.checks.find(c=>c.id==='completed'),actual=completed?.actual??null;
-          return {byFlow:completed?.byFlow,id:'application-reconnection',label:'Successful payment confirmations after recovery',actual,limit:1,unit:'confirmations',comparison:'≥',source:g.id,sourceLabel:g.title,
+          // What the card shows: payments started during this outage, and how many of them succeeded.
+          const outage=parts.find(f=>f.kind==='fault'&&f.stageIndex===g.stageIndex)?.checks.find(c=>c.id==='outage-recovered');
+          return {byFlow:completed?.byFlow,outage:outage?.parts?.[1]>0?{parts:outage.parts,byFlow:outage.byFlow}:null,id:'application-reconnection',label:'Successful payment confirmations after recovery',actual,limit:1,unit:'confirmations',comparison:'≥',source:g.id,sourceLabel:g.title,
             outcome:g.state==='not_run'?'not_run':actual==null?'not_measured':actual>0?'pass':g.state==='complete'?'fail':'in_progress'};
         });
         checks.splice(0,checks.length,...(reconnect.length?reconnect:[missing('application-reconnection','Successful payment confirmations after recovery',1,'confirmations')]));

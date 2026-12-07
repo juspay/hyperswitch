@@ -19,7 +19,8 @@ export function targetEnvironment(target){
 export const faultCapabilities={
  local:{'card-vault':{adapter:'local-vault',actions:['outage']},postgres:{adapter:'process-compose',actions:['outage']},redis:{adapter:'process-compose',actions:['outage']}},
  gcp:{'card-vault':{adapter:'kubernetes',actions:['outage']},postgres:{adapter:'gcp-alloydb',actions:['failover']},redis:{adapter:'gcp-redis',actions:['failover']}},
- aws:{postgres:{adapter:'aws-rds',actions:['failover']},redis:{adapter:'aws-elasticache',actions:['failover']}},azure:{}
+ // On AWS the card vault runs in the cluster, as on GCP; only the database and cache are managed services.
+ aws:{'card-vault':{adapter:'kubernetes',actions:['outage']},postgres:{adapter:'aws-rds',actions:['failover']},redis:{adapter:'aws-elasticache',actions:['failover']}},azure:{}
 };
 export function validateTargetProvider(target,type){
  const environment=targetEnvironment(target);

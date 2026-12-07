@@ -51,17 +51,17 @@ test('SSR, authentication, Grafana proxy, jobs, SSE, cancellation and restart',a
     const response=await fetch(origin+'/login',{method:'POST',redirect:'manual',headers:{origin,accept:'text/html'},body:new URLSearchParams({username:'admin',password:'console test password'})});
     assert.equal(response.status,303);cookie=response.headers.get('set-cookie').split(';')[0];assert.match(response.headers.get('set-cookie'),/HttpOnly/);
     const home=await request('/');assert.equal(home.status,200);const homeHtml=await home.text();
-    assert.match(homeHtml,/<title>Testbench<\/title>/);for(const step of ['Plan the test','Set the stage','Run it and watch','Prove it held up'])assert.match(homeHtml,new RegExp(step));
-    for(const label of ['Flow mix','Superposition','Readiness','Successful TPS','Server-side latency','HTTP errors','Load timeline','Server-side p99','Reconciliation'])assert.ok(homeHtml.includes(`>${label}<`),label);
+    assert.match(homeHtml,/<title>Testbench<\/title>/);for(const step of ['Connect your stack','Plan the test','Set the stage','Run it and watch','Prove it held up'])assert.match(homeHtml,new RegExp(step));
+    for(const label of ['Connections','Flow mix','Configurations','Readiness','Successful TPS','Server-side latency','HTTP errors','Load timeline','Server-side p99','Reconciliation'])assert.ok(homeHtml.includes(`>${label}<`),label);
     assert.match(homeHtml,/href="\/scenarios"[^>]*>Get Started</);assert.match(homeHtml,/<header class="app-header[\s\S]*class="section-nav[\s\S]*<\/header>/);assert.doesNotMatch(homeHtml,/<span[^>]*>Home<\/span>/);
-    const page=await request('/scenarios');assert.equal(page.status,200);const libraryHtml=await page.text();assert.match(libraryHtml,/Saved scenarios/);assert.match(libraryHtml,/Default scenarios \(5\)/);assert.match(libraryHtml,/aria-label="Ramped load timeline"/);assert.doesNotMatch(libraryHtml,/>Unavailable<|<p[^>]*>Requires GCP database failover/);assert.match(libraryHtml,/environment-label[^>]*>Local</);
+    const page=await request('/scenarios');assert.equal(page.status,200);const libraryHtml=await page.text();assert.match(libraryHtml,/Saved scenarios/);assert.match(libraryHtml,/Default scenarios \(3\)/);assert.match(libraryHtml,/aria-label="Ramped load timeline"/);assert.doesNotMatch(libraryHtml,/>Unavailable<|<p[^>]*>Requires GCP database failover/);assert.match(libraryHtml,/environment-label[^>]*>Local</);
     for(const section of ['environment','connections','database','load','results','workers','grafana']){
       const settingsPage=await request('/settings?section='+section);assert.equal(settingsPage.status,200);const html=await settingsPage.text();
       assert.match(html,new RegExp('data-section="'+section+'"'));assert.match(html,/<title>Settings · Testbench<\/title>/);assert.doesNotMatch(html,/settings-dialog|unsaved-dialog|mock-private-admin|mock-sp-token|secret-grafana-test/);
       assert.match(html,/>Discard changes<|>Discard changes /);assert.match(html,/aria-label="Console sections"/);
     }
     const builtIns=(await (await request('/api/profiles')).json()).filter(p=>p.isDefault);
-    assert.deepEqual(builtIns.map(p=>p.id).sort(),['default:card-vault-outage','default:db-failover','default:ramped-load','default:steady-load','default:tenancy-steady-load']);
+    assert.deepEqual(builtIns.map(p=>p.id).sort(),['default:db-failover','default:ramped-load','default:steady-load']);
     for(const builtIn of builtIns){
       const endpoint=`/api/profiles/${encodeURIComponent(builtIn.id)}`;
       assert.equal((await request(endpoint,'PUT',{...builtIn,name:'Changed'})).status,403);

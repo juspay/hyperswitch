@@ -245,7 +245,12 @@ test('unavailable informational outage latency cannot block measured recovery an
 test('outage payment-creation failures exclude successes, other operations and failures outside outage',()=>{
  const request=(operation,observed_at,api_status_code,latency_ms=10)=>({operation,observed_at,api_status_code,latency_ms});
  const result=evaluate({config:faultConfig,events,requests:[...rows,request('payment_create',20000,500),request('payment_create',26000,0,6000),request('payment_create',20000,200),request('customer_create',20000,500),request('pm_session_create',20000,500),request('payment_confirm',20000,500),request('payment_create',5000,500)]});
- assert.equal(row(result.groups.find(g=>g.kind==='fault'),'failed-creation').actual,2);
+ const fault=result.groups.find(g=>g.kind==='fault');
+ assert.equal(row(fault,'failed-creation').actual,2);
+ // The same failures are also listed by the step that failed, in flow order, and add up to the total.
+ const steps=fault.checks.filter(c=>c.id.startsWith('failed-step:'));
+ assert.deepEqual(steps.map(c=>[c.step,c.label,c.actual]),[['customer_create','at customer creation',1],['pm_session_create','at payment method session creation',1],['payment_create','at payment creation',2],['payment_confirm','at payment confirmation',1]]);
+ assert.equal(steps.reduce((sum,c)=>sum+c.actual,0),row(fault,'failed').actual);
 });
 
 test('HTTP errors include payment create and confirm failures without dilution by setup requests',()=>{
@@ -274,4 +279,18 @@ test('connector latency windows include settled steady load before and after rec
  assert.deepEqual(result.connectorLatencyWindows,[{from:3000,to:11000},{from:23000,to:41000}]);
  const missing=evaluateScenarioChecks({config:cfg,recording:{...recording,ended_at:51000},events,samples:[],requests:[],flows:[],jobStatus:'complete'});
  assert.equal(missing.connectorLatencyWindows,null);
+});
+
+test('payments are counted against an outage by when they started, and succeeded plus failed equals started',()=>{
+ const flow=(startedAt,at,success)=>({flow_id:`run:guest:1:${startedAt}`,startedAt,at,success});
+ const result=evaluate({config:faultConfig,events,flows:[
+  flow(13000,14000,0),flow(15000,16000,0),            // started and failed during the outage
+  flow(19000,24500,1),flow(20000,25000,1),flow(20500,26000,1), // started during the outage, succeeded after recovery
+  flow(9000,13000,0),                                  // started before the outage: not counted
+  flow(26000,27000,1)                                  // started after recovery: not counted
+ ]});
+ const outage=row(result.groups.find(g=>g.kind==='fault'),'outage-recovered');
+ assert.deepEqual(outage.parts,[3,5]);assert.equal(outage.actual,60);assert.equal(outage.outcome,'recorded');
+ const none=row(evaluate({config:faultConfig,events,flows:[flow(26000,27000,1)]}).groups.find(g=>g.kind==='fault'),'outage-recovered');
+ assert.deepEqual(none.parts,[0,0]);assert.equal(none.actual,null,'no payments started during the outage is not 0%');
 });

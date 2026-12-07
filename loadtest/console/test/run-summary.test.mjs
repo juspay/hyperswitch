@@ -81,16 +81,23 @@ test('missing payment integrity explicitly requires reconciliation and updates w
 
 test('a recovery card pairs every counted case with its own measured headline',()=>{
  const fault={id:'fault-1',kind:'fault',stageIndex:1,title:'Database failover',state:'complete',checks:[
-   {id:'recovery',label:'Recovery time',actual:14.869,limit:60,unit:'s',comparison:'≤',outcome:'pass'}
+   {id:'recovery',label:'Recovery time',actual:14.869,limit:60,unit:'s',comparison:'≤',outcome:'pass'},
+   {id:'outage-recovered',label:'Payments started during outage that succeeded',actual:100*40/45,unit:'%',outcome:'recorded',parts:[40,45],
+    byFlow:[{name:'cit',label:'CIT off-session',actual:100,parts:[25,25]},{name:'guest',label:'Guest payment',actual:75,parts:[15,20]}]}
  ]};
- const recovery={id:'recovery-1',kind:'recovery',state:'complete',checks:[
-   {id:'completed',label:'Completed flows',actual:88,unit:'flows',outcome:'recorded'}
+ const recovery={id:'recovery-1',kind:'recovery',stageIndex:1,state:'complete',checks:[
+   {id:'completed',label:'Completed flows',actual:88,unit:'flows',outcome:'recorded',parts:[88,90]}
  ]};
  const scenarioChecks={verdict:'pass',testCasePlan:['TC-04','TC-05'].map(id=>({id,groupIds:['fault-1','recovery-1']})),groups:[fault,recovery]};
  const html=render(Summary,{props:{run:{...run,scenarioChecks}}}).body;
  assert.match(html,/2 of 2 passed/);
  assert.match(html,/14.87 s/);
- assert.match(html,/>Resumed</);
+ // Payments started during the outage: succeeded plus failed equals the number started.
+ assert.match(html,/>88\.89%</);assert.match(html,/Outage payments recovered/);assert.match(html,/40 of 45 payments started during the outage succeeded · 5 failed/);assert.doesNotMatch(html,/Resumed/);
+ // Runs recorded before the totals were kept show the count, never a percentage of nothing.
+ const older={...fault,checks:fault.checks.filter(check=>check.id!=='outage-recovered')};
+ const olderHtml=render(Summary,{props:{run:{...run,scenarioChecks:{...scenarioChecks,groups:[older,recovery]}}}}).body;
+ assert.match(olderHtml,/Payment traffic after recovery/);assert.match(olderHtml,/88 successful confirmations after recovery/);assert.doesNotMatch(olderHtml,/Resumed|%<\/dd/);
  assert.equal((html.match(/<dd class="case-value/g)||[]).length,2);
  assert.doesNotMatch(html,/Cache failover|Card vault interruption/);
 });

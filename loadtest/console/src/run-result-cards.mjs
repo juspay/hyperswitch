@@ -28,8 +28,28 @@ function headline(testCase, completion, settlingSeconds) {
       help, flows:flowBreakdown(check, 'Confirmation success')};
   }
   if (id === 'TC-05') {
-    return {id:check.id, label:'Payment traffic after recovery', value:outcome === 'pass' ? 'Resumed' : resultStatus(outcome),
-      note:testCase.observed, outcome, help, flows:flowBreakdown(check, 'Confirmations after recovery')};
+    // Payments started while the database was out: how many still succeeded, across every failover.
+    // Succeeded plus failed equals the number started.
+    const outages = checks.filter(row => row.id === check.id && row.outage).map(row => row.outage);
+    const [succeeded, finished] = outages.reduce(([s, f], row) => [s + row.parts[0], f + row.parts[1]], [0, 0]);
+    if (!finished) {
+      // Runs recorded before the totals were kept only have the count.
+      return {id:check.id, label:'Payment traffic after recovery', value:outcome === 'pass' ? formatTestCaseValue(check) : resultStatus(outcome),
+        note:testCase.observed, outcome, help, flows:flowBreakdown(check, 'Confirmations after recovery')};
+    }
+    const share = parts => parts?.[1] > 0 ? 100 * parts[0] / parts[1] : null;
+    const flowParts = new Map();
+    for (const row of outages) for (const flow of row.byFlow ?? []) {
+      const sum = flowParts.get(flow.name) ?? {name:flow.name, label:flow.label, parts:[0, 0]};
+      sum.parts = [sum.parts[0] + (flow.parts?.[0] ?? 0), sum.parts[1] + (flow.parts?.[1] ?? 0)];
+      flowParts.set(flow.name, sum);
+    }
+    const percent = {...check, actual:share([succeeded, finished]), unit:'%', limit:null,
+      byFlow:flowParts.size ? [...flowParts.values()].map(flow => ({...flow, actual:share(flow.parts), samples:null})) : undefined};
+    const failed = finished - succeeded;
+    return {id:check.id, label:'Outage payments recovered', value:formatTestCaseValue(percent),
+      note:`${succeeded.toLocaleString()} of ${finished.toLocaleString()} payments started during the outage succeeded · ${failed.toLocaleString()} failed`, outcome, help,
+      flows:flowBreakdown(percent, 'Outage payments recovered')};
   }
   const label = check.id === 'p99' ? 'Server-side p99' : check.id === 'recovery' ? 'Recovery time' : check.label;
   const note = check.limit == null ? check.sourceLabel : `Limit ${formatTestCaseLimit(check)}`;

@@ -11,7 +11,7 @@ export const resultsLimitFields=[
   ['maximumHoldP99Ms','Hold server-side p99','ms'],
   ['maximumRampP99Ms','Ramp server-side p99','ms'],
   ['maximumRecoveryP99Ms','After recovery payment-confirm p99','ms'],
-  ['maximumLatencyDriftPercent','Hold latency drift','%'],
+  ['maximumLatencyDriftPercent','Latency change over a hold stage','%'],
   ['maximumRecoverySeconds','Recovery after restoration starts','s'],
   ['recoveryWindowSeconds','Transition settling time','s'],
   ['maximumLostPayments','Acknowledged payments lost','payments']

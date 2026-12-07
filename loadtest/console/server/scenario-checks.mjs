@@ -10,7 +10,7 @@ import {matchedLatencyDrift} from './latency-drift.mjs';
 import {testCasePlan} from '../src/result-test-cases.mjs';
 import {flowLabel} from '../src/flow-catalog.mjs';
 
-export const scenarioChecksVersion=19;
+export const scenarioChecksVersion=24;
 const terminal=new Set(['complete','failed','cancelled','interrupted']);
 const successful=row=>row.api_status_code>=200&&row.api_status_code<300&&['succeeded','requires_capture','processing'].includes(row.status);
 const inWindow=(at,windows)=>windows.some(w=>at>=w.from&&at<w.to);
@@ -63,7 +63,10 @@ export function faultOccurrences(events,stages,end){
   return result;
 }
 
-function bucket(){return {requests:0,errors:0,paymentRequests:0,paymentErrors:0,failedCreates:0,completed:0,successes:0,latencies:[],driftSamples:[],flows:{}};}
+function bucket(){return {requests:0,errors:0,paymentRequests:0,paymentErrors:0,failedCreates:0,failedSteps:{},completed:0,successes:0,outageStarted:0,outageRecovered:0,latencies:[],driftSamples:[],flows:{}};}
+// Request steps as the Results page names them; an unknown step shows its recorded name.
+const stepLabels={customer_create:'customer creation',pm_session_create:'payment method session creation',payment_create:'payment creation',payment_method_list:'payment method list',session:'session tokens',eligibility:'eligibility check',pm_session_confirm:'payment method session confirmation',payment_confirm:'payment confirmation'};
+export const stepLabel=operation=>stepLabels[operation]||String(operation||'unknown step').replaceAll('_',' ');
 // flow_id is `${runId}:${scenario}:${vu}:${iteration}`; run ids may contain ':'.
 export const flowNameOf=flowId=>flowId==null?null:String(flowId).split(':').at(-3)||null;
 // Flow breakdowns are evidence only: they reuse each check's formula on a
@@ -81,7 +84,9 @@ function attachFlows(rows,flowMeta,flowRows){
   if(!flowMeta)return rows;
   for(const row of rows){
     if(noFlowSplit.has(row.id))continue;
-    row.byFlow=flowMeta.map(f=>{const r=flowRows[f.name]?.find(x=>x.id===row.id);return {name:f.name,label:f.label,actual:r?.actual??null,samples:r?.samples??null,parts:r?.parts??null};});
+    // A flow with no failures at a step has no row for it: that is zero, not unknown.
+    const absent=row.id.startsWith('failed-step:')&&row.actual!=null?0:null;
+    row.byFlow=flowMeta.map(f=>{const r=flowRows[f.name]?.find(x=>x.id===row.id);return {name:f.name,label:f.label,actual:r?.actual??absent,samples:r?.samples??null,parts:r?.parts??null};});
   }
   return rows;
 }
@@ -171,7 +176,7 @@ export function evaluateScenarioChecks({config,recording,events=[],samples=[],re
       if(['hold','ramp'].includes(group.kind)&&recoveryOverlap)continue;
       const drift=hasLatency&&group.kind==='hold'&&clock&&containedLatencySample(row,group.latencyWindows);
       feed(group.bucket,flow,b=>{
-        if(paymentRequest){b.paymentRequests++;if(httpFailed)b.paymentErrors++;}b.requests++;if(httpFailed){b.errors++;if(row.operation==='payment_create')b.failedCreates++;}
+        if(paymentRequest){b.paymentRequests++;if(httpFailed)b.paymentErrors++;}b.requests++;if(httpFailed){b.errors++;b.failedSteps[row.operation]=(b.failedSteps[row.operation]||0)+1;if(row.operation==='payment_create')b.failedCreates++;}
         if(drift)b.driftSamples.push(row);
       });
     }
@@ -184,6 +189,8 @@ export function evaluateScenarioChecks({config,recording,events=[],samples=[],re
     const affected=overlaps(interval,outages)||overlaps(interval,recoveryWindows);
     const state=stateFor(row.at,overlaps(interval,outages),overlaps(interval,recoveryWindows));if(state)feed(stateBuckets[state],flow,b=>{b.completed++;if(row.success)b.successes++;});
     for(const group of groups){
+      // A payment belongs to an outage by when it started, however long it then took to finish.
+      if(group.kind==='fault'&&inWindow(row.startedAt??row.at,group.windows))feed(group.bucket,flow,b=>{b.outageStarted++;if(row.success)b.outageRecovered++;});
       if(!inWindow(row.at,group.windows))continue;
       if(['hold','ramp'].includes(group.kind)&&affected)continue;
       feed(group.bucket,flow,b=>{b.completed++;if(row.success)b.successes++;});
@@ -217,13 +224,18 @@ export function evaluateScenarioChecks({config,recording,events=[],samples=[],re
       rows.push({...check('errors','HTTP errors',b.paymentRequests?100*b.paymentErrors/b.paymentRequests:null,normal?errorLimit:null,'%',opts),parts:[b.paymentErrors,b.paymentRequests]});
       if(kind==='fault'){
         rows.push(check('failed','Failed requests',measurementsAvailable?b.errors:null,null,'requests',{...opts,record:true}));
+        // Of the payments started while the service was out, the share that still succeeded. parts: succeeded, started.
+        rows.push({...check('outage-recovered','Payments started during outage that succeeded',measurementsAvailable&&b.outageStarted>0?100*b.outageRecovered/b.outageStarted:null,null,'%',{...opts,record:true}),parts:[b.outageRecovered,b.outageStarted]});
         rows.push(check('failed-creation','Failed payment creation during outage',measurementsAvailable?b.failedCreates:null,null,'requests',{...opts,record:true}));
+        // The same failures by the step they happened at, in flow order; they add up to 'failed'.
+        if(measurementsAvailable)for(const operation of [...Object.keys(stepLabels),...Object.keys(b.failedSteps).filter(o=>!(o in stepLabels))])if(b.failedSteps[operation])rows.push({...check(`failed-step:${operation}`,`at ${stepLabel(operation)}`,b.failedSteps[operation],null,'requests',{...opts,record:true}),step:operation});
       }
-      rows.push(check('completed','Flows completed in window',measurementsAvailable&&group.windows.length?b.successes:null,null,'flows',{...opts,record:true}));
+      // parts: flows that succeeded, out of all that finished in the window.
+      rows.push({...check('completed','Flows completed in window',measurementsAvailable&&group.windows.length?b.successes:null,null,'flows',{...opts,record:true}),parts:[b.successes,b.completed]});
       for(const p of [.5,.95,.99])rows.push({...check(`p${p*100}`,`Server-side latency · p${p*100}`,percentile(b.latencies,p),saved&&p===.99&&kind!=='fault'?(kind==='recovery'||(group.latencyWindows.length&&group.latencyWindows.every(w=>latencyWindows.recovery.some(r=>w.from>=r.from&&w.to<=r.to)))?limits.maximumRecoveryP99Ms:kind==='ramp'?limits.maximumRampP99Ms:limits.maximumHoldP99Ms):null,'ms',opts),samples:b.latencies.length});
       if(kind==='hold'){
         const matched=matchedLatencyDrift(b.driftSamples,group.latencyWindows);
-        rows.push({...check('drift','Latency drift',matched.percent,saved?limits.maximumLatencyDriftPercent:null,'%',opts),matched,samples:matched.samplesPerWindow??null});
+        rows.push({...check('drift','Latency change over run',matched.percent,saved?limits.maximumLatencyDriftPercent:null,'%',opts),matched,samples:matched.samplesPerWindow??null});
       }
       return rows;
     };
@@ -257,7 +269,7 @@ export function evaluateScenarioChecks({config,recording,events=[],samples=[],re
       ...[.5,.95,.99].map(p=>({...check(`p${p*100}`,`Server-side latency · p${p*100}`,percentile(latencies,p),saved&&p===.99?limits.maximumHoldP99Ms:null,'ms',steadyOpts),samples:latencies.length}))
     ];
     const matched=matchedLatencyDrift(drift,steadyLatencyWindows);
-    rows.push({...check('drift','Latency drift',matched.percent,saved?limits.maximumLatencyDriftPercent:null,'%',steadyOpts),matched,samples:matched.samplesPerWindow??null});
+    rows.push({...check('drift','Latency change over run',matched.percent,saved?limits.maximumLatencyDriftPercent:null,'%',steadyOpts),matched,samples:matched.samplesPerWindow??null});
     return rows;
   };
   const steadyChecks=attachFlows(buildSteady(steadyBucket,steadyLatencies,steadyDrift,1),flowMeta,flowMeta?Object.fromEntries(flowMeta.map(f=>{

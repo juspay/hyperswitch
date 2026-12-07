@@ -3,6 +3,15 @@ const dashboard='/grafana/d-solo/loadtest-unified-perf/load-test-e28094-unified-
 export function defaultGrafanaPanels(){
  return [[4,'Payment Confirm p99 Latency'],[2,'RPS (for router service)'],[3,'Error Rate % (5xx)']].map(([id,title])=>({title,url:`${dashboard}?${new URLSearchParams({panelId:String(id),'var-datasource':'prometheus','var-namespace':'hyperswitch','var-app':'hyperswitch-router-hyperswitch-server','var-path':'$__all','var-status_code':'$__all','var-table':'$__all','var-operation':'$__all','var-redis_instance':'.*'})}`}));
 }
+/** Identifies a panel whatever its variables are. */
+export function panelKey(panel){
+ if(panel.dashboardUid!=null&&panel.panelId!=null)return `${panel.dashboardUid}:${panel.panelId}`;
+ // Built-in panels are saved as a URL only.
+ const url=new URL(panel.url||'','http://console');
+ return `${url.pathname.match(/\/d(?:-solo)?\/([^/]+)/)?.[1]||''}:${url.searchParams.get('panelId')||''}`;
+}
+/** The panels a fixture set shows: all of them when it has no selection (null). */
+export const fixtureSetPanels=(panels=[],selection=null)=>Array.isArray(selection)?panels.filter(panel=>selection.includes(panelKey(panel))):panels;
 export function configuredGrafanaPanels(run,panels=defaultGrafanaPanels()){
  if(!run?.startedAt)return [];
  const paused=run.loadState==='paused',frozen=pausedChartSamples(run.telemetry||[],run.loadState).at(-1);

@@ -71,17 +71,20 @@
 
 <style>
   /* Test cases share one four-column grid; nested tables reuse it so values sit under their headers. */
-  .case-table{min-width:0;border-top:1px solid var(--border)}
-  .case-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.4fr) minmax(0,.65fr);gap:16px;align-items:start;min-width:0;font-size:12px;padding:12px 8px}
-  .case-row>span{min-width:0;overflow-wrap:anywhere}
+  .case-table{min-width:0}
+  /* The same four percentage columns as .case-detail below, so nested headers and values line up exactly. */
+  .case-row{display:grid;grid-template-columns:29.5% 23.5% 32.5% 14.5%;gap:0;align-items:start;min-width:0;font-size:12px;padding:12px 8px}
+  .case-row>span{min-width:0;overflow-wrap:anywhere;padding-right:16px}.case-row>span:last-child{padding-right:0}
   .column-head{padding-top:9px;padding-bottom:9px;border-bottom:1px solid var(--border);color:var(--muted);font-size:11px;font-weight:500}
   .case-table h3{margin:0;padding:16px 8px 6px;font-size:12px;font-weight:600}
   .test-case{border-bottom:1px solid var(--border)}
   section:last-child>.test-case:last-child{border-bottom:0}
   summary{cursor:pointer;list-style:none;font-weight:400;line-height:1.45}summary::-webkit-details-marker{display:none}summary::before{display:none;content:none}
-  .case-name{position:relative;padding-left:14px;color:var(--ink)}
-  summary .case-name::before{content:'';position:absolute;left:1px;top:5px;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .16s}
-  .test-case[open] summary .case-name::before{transform:rotate(45deg)}
+  /* The arrow is a flex item, so it stays centred on the title whatever the line height (the help icon makes the line taller). */
+  .case-name{display:flex;align-items:center;color:var(--ink)}
+  .case-name::before{content:'';flex:none;width:10px;height:10px;margin:0 6px 0 0}
+  summary .case-name::before{background:currentColor;-webkit-mask:var(--chevron) center/contain no-repeat;mask:var(--chevron) center/contain no-repeat;transition:transform .16s}
+  .test-case[open] summary .case-name::before{transform:rotate(90deg)}
   .test-case[open] summary .case-name{font-weight:550}
   summary.case-row{border-radius:6px}summary.case-row:hover{background:var(--hover-bg)}
   .detail-table{min-width:0}
@@ -93,15 +96,20 @@
   tbody tr:hover{background:none}
   th:first-child,td:first-child{padding-left:0;width:44%}
   th:last-child,td:last-child{padding-right:0;padding-left:16px;width:22%}
-  /* Column widths match .case-row (1.25 / 1 / 1.4 / .65 fr plus its 16px gaps). */
   .case-detail th,.case-detail td{padding-left:0;padding-right:16px;text-align:left}
+  /* The table is inset 8px to share the test case columns; its header fill and rule reach out to the row edges. */
+  .case-detail thead th:first-child{box-shadow:-8px 0 0 var(--surface-muted),-8px 1px 0 var(--border-strong)}
+  .case-detail thead th:last-child{box-shadow:8px 0 0 var(--surface-muted),8px 1px 0 var(--border-strong)}
   .case-detail th:nth-child(1),.case-detail td:nth-child(1){width:29.5%}
   .case-detail th:nth-child(2),.case-detail td:nth-child(2){width:23.5%}
   .case-detail th:nth-child(3),.case-detail td:nth-child(3){width:32.5%}
   .case-detail th:nth-child(4),.case-detail td:nth-child(4){width:14.5%;padding-right:0}
   .case-detail .numeric{text-align:left}
-  .latency-title{margin:22px 0 4px;font-size:12px;font-weight:600}
-  .latency-note{margin:0 0 6px;color:var(--muted);font-size:11px}
+  .latency-title{margin:22px 8px 4px;font-size:12px;font-weight:600}
+  .latency-note{margin:0 8px 6px;color:var(--muted);font-size:11px}
+  /* Tables outside a test case sit on the same 8px edge as the test case rows. */
+  table:not(.case-detail) th:first-child,table:not(.case-detail) td:first-child{padding-left:8px}
+  table:not(.case-detail) th:last-child,table:not(.case-detail) td:last-child{padding-right:8px}
   .numeric{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   .muted,.outcome{color:var(--muted)}.outcome{font-size:11px;white-space:normal;overflow-wrap:anywhere}
   .passed{color:var(--success)}.failed{color:var(--danger);font-weight:500}

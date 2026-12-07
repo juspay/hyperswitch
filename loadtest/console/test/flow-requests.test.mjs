@@ -45,10 +45,14 @@ const tokenValues={network_token:'4895370012003478',token_exp_month:'12',token_e
 const typedMit=()=>{const body=stepBody({scenario:'nt_mit_ntid'},'payment_confirm');Object.assign(body.recurring_details.data,{network_token:'4895370012003478',token_exp_month:'12',token_exp_year:'30',card_network:'Visa',network_transaction_id:'016150703802094'});return body;};
 const typedCit=()=>{const body=stepBody({scenario:'nt_cit_cryptogram'},'payment_confirm');Object.assign(body.payment_method_data.network_token,{network_token:'4895370012003478',token_exp_month:'12',token_exp_year:'30',token_cryptogram:'AgAAAAAAAIR8CQrXcIhbQAAAAAA=',card_network:'Visa',eci:'05'});return body;};
 
-test('network-token fields start empty and are listed until typed in',()=>{
+test('network-token fields start with the RAFT test values, and empty ones are listed until typed in',()=>{
   assert.deepEqual(flowFixtureInputs('nt_mit_ntid').map(i=>i.name),['network_token','token_exp_month','token_exp_year','card_network','network_transaction_id']);
   assert.deepEqual(flowFixtureInputs('guest'),[]);
-  assert.deepEqual(missingInputs({scenario:'nt_cit_cryptogram'}).map(m=>m.name),['network_token','token_exp_month','token_exp_year','token_cryptogram','card_network','eci']);
+  assert.deepEqual(missingInputs({scenario:'nt_cit_cryptogram'}).map(m=>m.name),['token_cryptogram','eci']);
+  assert.deepEqual(missingInputs({scenario:'nt_mit_ntid'}),[]);
+  const prefilled=takeFixtureInputs({scenario:'nt_mit_ntid'});
+  assert.deepEqual(Object.keys(prefilled.values),['network_token','token_exp_month','token_exp_year','card_network','network_transaction_id']);
+  assert.equal(prefilled.requests.payment_confirm.recurring_details.data.network_token,'{{network_token}}');
   assert.deepEqual(missingInputs({scenario:'nt_mit_ntid',requests:{payment_confirm:typedMit()}}),[]);
   assert.deepEqual(missingInputs({scenario:'guest'}),[]);
   // A placeholder of its own name is not a value.
@@ -67,7 +71,7 @@ test('typed-in values move out of the body, which then renders them back for k6'
   assert.equal(sent.confirm,true);assert.equal(sent.off_session,true);assert.equal(sent.customer_id,'cus_1');assert.equal(sent.return_url,'https://example.com');
   const cit=takeFixtureInputs({scenario:'nt_cit_cryptogram',requests:{payment_confirm:typedCit()}});
   assert.deepEqual(renderBody(cit.requests.payment_confirm,{...values,...cit.values}),typedCit());
-  assert.deepEqual(takeFixtureInputs({scenario:'nt_cit_cryptogram'}).missing.length,6);
+  assert.deepEqual(takeFixtureInputs({scenario:'nt_cit_cryptogram'}).missing.map(m=>m.name),['token_cryptogram','eci']);
 });
 
 test('linking fields in network-token bodies cannot change',()=>{
@@ -95,12 +99,12 @@ test('fixture creation needs the values, stores them encrypted with the set, and
   const {prepareFixtureRequests,saveFixtureRequests,readFixtureInputs,fixtureInputNames,assertFixtureInputs,withFixtureRequests}=await import('../server/fixture-inputs.mjs');
   const root=mkdtempSync(path.join(tmpdir(),'fixture-inputs-')),set=path.join(root,'set');
   const mix=[{name:'guest',scenario:'guest',weight:50},{name:'cit',scenario:'nt_cit_cryptogram',weight:50},{name:'idle',scenario:'nt_mit_ntid',weight:0}];
-  assert.throws(()=>prepareFixtureRequests(mix,{}),e=>e.status===400&&e.message==='Fill in network_token, token_exp_month, token_exp_year, token_cryptogram, card_network, eci in Network token · CIT (cryptogram) · POST /payments/{payment_id}/confirm under Requests');
+  assert.throws(()=>prepareFixtureRequests(mix,{}),e=>e.status===400&&e.message==='Fill in token_cryptogram, eci in Network token · CIT (cryptogram) · POST /payments/{payment_id}/confirm under Requests');
   assert.throws(()=>assertFixtureInputs(mix,set),e=>e.status===409&&/no network-token values for Network token · CIT/.test(e.message));
   const prepared=prepareFixtureRequests(mix,{cit:{payment_confirm:typedCit()}});
-  assert.deepEqual(Object.keys(prepared.inputs),['cit'],'flows without traffic need nothing');
+  assert.deepEqual(Object.keys(prepared.inputs),['cit','idle'],'a flow without traffic keeps its pre-filled test values');
   saveFixtureRequests(set,prepared,root);
-  assert.deepEqual(fixtureInputNames(set),{cit:['network_token','token_exp_month','token_exp_year','token_cryptogram','card_network','eci']});
+  assert.deepEqual(fixtureInputNames(set),{cit:['network_token','token_exp_month','token_exp_year','token_cryptogram','card_network','eci'],idle:['network_token','token_exp_month','token_exp_year','card_network','network_transaction_id']});
   assertFixtureInputs(mix,set);
   const onDisk=['fixture-requests.json','fixture-inputs.json'].map(f=>readFileSync(path.join(set,f),'utf8')).join('')+readdirSync(path.join(root,'connector-secrets')).filter(f=>f!=='key').map(f=>readFileSync(path.join(root,'connector-secrets',f),'utf8')).join('');
   assert.ok(!onDisk.includes('4895370012003478')&&!onDisk.includes('AgAAAAAAAIR8'),'only placeholders and ciphertext are on disk');

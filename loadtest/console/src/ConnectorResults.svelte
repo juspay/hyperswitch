@@ -24,7 +24,7 @@
 {#if rows.length}
   <EvidenceRow title="Connector responses" first={number(attributed)+' attributed'} second={result.inconclusive?number(result.inconclusive.confirmations)+' inconclusive':''}>
     <div class="table-wrap"><table aria-label="Connector responses across the full run">
-      <thead><tr><th>Connector</th><th>Assigned flows</th><th title="Routed share among confirmations that reported a connector">Target / routed</th><th>Confirmations</th><th>Succeeded</th><th>Failed</th></tr></thead>
+      <thead><tr><th>Connector</th><th>Flows sent</th><th title="Routed share among confirmations that reported a connector">Target / routed</th><th>Confirmations</th><th>Succeeded</th><th>Failed</th></tr></thead>
       <tbody>{#each rows as row (row.connector)}
         {@const key=`responses:${row.connector}`}
         <tr><th scope="row" class:inconclusive={row.connector===null}>{row.connector??'Inconclusive'}{#if hasFlows(row)}<button type="button" class="flow-pill" aria-expanded={openFlows.has(key)} onclick={()=>toggleFlows(key)}><Icon name="chevron" size={12}/>By flow</button>{/if}</th><td>{number(row.assigned)}</td><td>{row.connector?`${number(row.targetPercent)}% / ${number(row.observedPercent)}%`:'—'}</td><td>{number(row.confirmations)}</td><td>{number(row.successes)}</td><td>{number(row.failures)}</td></tr>
@@ -57,11 +57,15 @@
   /* Match the cells: no closing line under the last row label, including a two-row label. */
   tbody tr:last-child th,tbody tr:nth-last-child(2) th[rowspan]{border-bottom:0}
   .flow-row th,.flow-row td{background:var(--surface-muted);color:var(--muted);font-weight:400;padding-top:7px;padding-bottom:7px}
-  .flow-row th{padding-left:16px}
+  .flow-row th{padding-left:22px}
+  /* Same 8px edge as the other evidence tables. */
+  th:first-child,td:first-child{padding-left:8px}th:last-child,td:last-child{padding-right:8px}
   /* Text until opened, matching the evidence tables. */
   .flow-pill{border-color:transparent}.flow-pill:hover{border-color:transparent}.flow-pill[aria-expanded="true"]{border-color:var(--accent)}
+  /* Evidence rows are not clickable, and a connector's rows share a spanning cell, so a row hover lights up only part of it. */
+  tbody tr:hover{background:none}
   .flow-row td.failed{color:var(--danger)}th,td{text-align:right;white-space:nowrap}th:first-child,.path{text-align:left}
   .latency-statistics th[rowspan]{vertical-align:middle}.latency-statistics{min-width:600px}
-  p{margin:10px 0 0;font-size:12px;color:var(--muted)}.inconclusive{color:var(--muted)}.p99{font-weight:550}
-  .latency-heading{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}.latency-heading h3{font-size:13px;margin:0}.latency-heading h3 span{color:var(--muted);font-weight:400}.latency-heading p{margin:5px 0 10px;font-size:11px}
+  p{margin:10px 8px 0;font-size:12px;color:var(--muted)}.inconclusive{color:var(--muted)}.p99{font-weight:550}
+  .latency-heading{margin-top:18px;padding:14px 8px 0;border-top:1px solid var(--border)}.latency-heading h3{font-size:13px;margin:0}.latency-heading h3 span{color:var(--muted);font-weight:400}.latency-heading p{margin:5px 0 10px;font-size:11px}
 </style>

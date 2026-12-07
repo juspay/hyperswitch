@@ -25,6 +25,8 @@
   table{width:100%;max-width:320px;margin-top:10px;border-collapse:collapse;table-layout:auto}
   th,td{padding:6px 0;font-size:12px;vertical-align:top;border:0;border-top:1px solid var(--border);background:none}
   tr:first-child th,tr:first-child td{border-top:0}
+  /* Plain evidence rows: nothing to click, so no hover highlight. */
+  tr:hover{background:none}
   th{padding-right:12px;text-align:left;font-weight:400;color:var(--muted);white-space:normal}
   td{text-align:right}
   .value{display:block;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}

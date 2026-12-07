@@ -21,7 +21,7 @@
       "access_header": "x-superposition-access",
       "organization_id": "localorg",
       "workspace_id": "dev",
-      "refresh_interval_seconds": 300,
+      "refresh_interval_seconds": 30,
       "poll_interval_seconds": 5,
       "defaults": {
         "system.should_call_pm_modular_service": true,

@@ -29,7 +29,10 @@ test('AWS targets default to provider-specific built-in failovers and previews',
   const target=configureFaultTarget({serviceType},'aws');assert.equal(target.adapter,adapter);assert.deepEqual(target.actions,['failover']);
   assert.equal(validateTargetProvider(target,serviceType),'aws');assert.match(faultCommandPreview(target),/aws (rds reboot-db-instance|elasticache test-failover)/);assert.match(faultAccessNote(target),/AWS CLI/);
  }
- assert.equal(configureFaultTarget({serviceType:'card-vault'},'aws').adapter,'placeholder');
+ // The card vault runs in the cluster on AWS, so it is a Kubernetes target there too.
+ const vault=configureFaultTarget({serviceType:'card-vault',namespace:'hyperswitch',deployment:'vault'},'aws');
+ assert.equal(vault.adapter,'kubernetes');assert.deepEqual(vault.actions,['outage']);assert.equal(validateTargetProvider(vault,'card-vault'),'aws');
+ assert.throws(()=>validateTargetProvider({...vault,adapter:'local-vault'},'card-vault'),/AWS does not support/);
  assert.match(faultCommandPreview({...rdsTarget}),/--profile=loadtest/);
 });
 test('AWS field validation rejects option injection and missing account/resource identity',()=>{

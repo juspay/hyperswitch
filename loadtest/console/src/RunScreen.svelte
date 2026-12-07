@@ -23,6 +23,7 @@ import Icon from './Icon.svelte';
   import MetricsView from './MetricsView.svelte';
   import ConnectorResults from './ConnectorResults.svelte';
   import {connectorSet} from './connector-config.mjs';
+  import {fixtureSetPanels} from './grafana-panels.mjs';
   export let data;
 
   const flowCatalog = [
@@ -117,6 +118,8 @@ import Icon from './Icon.svelte';
   const readyFixturesFor=profile=>fixtureSets.filter(f=>f.status==='ready'&&f.compatible&&f.mode===profile?.mode&&f.merchant_count===profile?.merchantCount&&JSON.stringify(f.connectors||['stripe_test'])===JSON.stringify(connectorSet(profile?.connectors)));
   $: compatibleFixtureSets=readyFixturesFor(executionProfile);
   $: if(!selectedRun&&!compatibleFixtureSets.some(f=>f.id===selectedFixtureId))selectedFixtureId=compatibleFixtureSets[0]?.id||'';
+  // A fixture set may show only some of the Grafana panels configured in Settings.
+  $: runGrafana={...settings.grafana,panels:fixtureSetPanels(settings.grafana?.panels,fixtureSets.find(f=>f.id===(selectedRun?.fixtureSetId||selectedFixtureId))?.panels)};
   function faultAction(stage){return faults.targets.find(target=>target.id===stage.fault?.targetId)?.actions?.[0] || stage.fault?.action;}
   function canonicalLoad(profile){const load=profile?.load || {};return {...load,stages:(load.stages || []).map(stage=>stage.fault?{...stage,fault:{...stage.fault,action:faultAction(stage)}}:stage)};}
   function chooseProfile(){const first=readyFixturesFor(profiles.find(p=>p.id===selectedProfileId))[0];selectedFixtureId=first?.id||'';selectedRun=null;goto(`/performance?metrics=${metricsSource}&profile=${encodeURIComponent(selectedProfileId)}${selectedFixtureId?`&fixtures=${encodeURIComponent(selectedFixtureId)}`:''}`,{replace:true,reset:false});}
@@ -270,7 +273,7 @@ import Icon from './Icon.svelte';
     {#if selectedRun}
       {@const filteredFlow=selectedRun.flows?.find(f=>f.name===flowFilter)}
 
-      <MetricsView bind:value={metricsSource} run={selectedRun} grafana={settings.grafana}>
+      <MetricsView bind:value={metricsSource} run={selectedRun} grafana={runGrafana}>
       <div class="stats">
         <StatCard label="Successful TPS" value={filteredFlow?filteredFlow.successfulTps:selectedRun.successfulTps} caption={filteredFlow?`${filteredFlow.offeredTps} offered TPS`:`${selectedRun.flows.reduce((sum,f)=>sum+(f.successes||0),0)} successful flows`} series={metricSeries(chartPoints,'tps',flowFilter)} durationSeconds={chartDuration} color="#398453"/>
         <StatCard label="Client-side latency" value={formatLatency(filteredFlow?filteredFlow.confirmP99:selectedRun.confirmP99)} unit="ms" caption="p99 request latency" series={metricSeries(chartPoints,'p99',flowFilter)} durationSeconds={chartDuration} color="#5277b8"/>
@@ -301,7 +304,7 @@ import Icon from './Icon.svelte';
         first={reconciling?'Comparing…':reconciliationJob?.status==='failed'?'Comparison failed':reconciliation?count(reconciliation.match)+' matched':'Awaiting comparison'}
         second={reconciliation?.creationUnknown!=null?count(reconciliation.creationUnknown)+' unverified':''}>
       <section class="results-comparison">
-      <div class="section-head"><h2>Reconciliation</h2><button disabled={reconciling || (!selectedRun.complete && !allowIncomplete)} onclick={reconcile}>{reconciling?'Comparing…':'Reconcile'}</button></div>
+      <div class="section-head"><h2>Reconciliation</h2>{#if !reconciliation||reconciling||reconciliationJob?.status==='failed'}<button disabled={reconciling || (!selectedRun.complete && !allowIncomplete)} onclick={reconcile}>{reconciling?'Comparing…':reconciliationJob?.status==='failed'?'Retry':'Reconcile'}</button>{/if}</div>
       {#if selectedRun}
       {#if reconciliation && !reconciling && reconciliationJob?.status!=='failed'}
         <div class="table-wrap"><table aria-label="Payment reconciliation counts"><thead><tr><th>Compared IDs</th><th>Matched</th><th>Missing</th><th>Mismatched</th></tr></thead>

@@ -106,7 +106,11 @@ import {environmentLabel} from './environments.mjs';
 .case-card .metric-foot{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:2px}.case-card .metric-foot .flow-pill{margin-left:0}
 .case-card dt{font-size:13px;color:var(--muted);font-weight:550}.case-card dd{margin:0}.case-card .case-value{font-size:27px;line-height:1.3;font-weight:650;letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}.case-card .case-value.breached{color:var(--danger)}
 .evidence-heading{margin:22px 0 8px}.evidence{overflow:clip;min-width:0}
-/* Evidence tables use plain column headers: muted labels over a hairline, no fill. */
-.evidence :global(thead th){background:none}.latency-title{margin:18px 0 8px}
+/* Evidence column headers read as labels, not data: small capitals over a stronger rule, no fill. */
+/* Evidence rows are read, not clicked: no hover highlight anywhere under Run evidence. */
+.evidence :global(tbody tr:hover){background:none}
+/* A soft fill marks the header row. */
+/* One header style and one left edge (8px) for every evidence table, so they line up down the page. */
+.evidence :global(thead th),.evidence :global(.column-head){padding-top:9px;padding-bottom:9px;background:var(--surface-muted);font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border-strong)}.latency-title{margin:18px 0 8px}
 .numeric{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.muted{color:var(--muted)}.check{font-size:11px;color:var(--muted)}.check.failed{color:var(--danger);font-weight:500}.check.passed{color:var(--success)}.table-wrap{border-top:1px solid var(--border)}td,th{padding-top:10px;padding-bottom:10px}td:last-child,th:last-child{width:90px;padding-left:24px}@media(max-width:600px){.run-summary{padding:16px}.summary-status{justify-items:start}table{min-width:460px}}
 </style>

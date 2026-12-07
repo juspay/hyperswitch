@@ -2,11 +2,9 @@ import {defaultCriteria} from './acceptance.mjs';
 import {loadShape} from '../src/load-shape.mjs';
 
 const definitions=[
- {key:'card-vault-outage',name:'Card vault outage',service:'card-vault',action:'outage'},
- {key:'db-failover',name:'DB failover',service:'postgres',action:'failover'},
  {key:'steady-load',name:'Steady load'},
  {key:'ramped-load',name:'Ramped load',ramped:true},
- {key:'tenancy-steady-load',name:'Tenancy steady load',mode:'tenancy',merchantCount:100}
+ {key:'db-failover',name:'DB failover',service:'postgres',action:'failover'}
 ];
 export const isDefaultScenario=id=>definitions.some(d=>id===`default:${d.key}`);
 
