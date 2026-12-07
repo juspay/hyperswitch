@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS user_authentication_methods_org_id_index;
