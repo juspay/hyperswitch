@@ -5159,16 +5159,46 @@ pub struct StripeRedirectResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StripeCancellationReason {
+    Duplicate,
+    Fraudulent,
+    RequestedByCustomer,
+    Abandoned,
+}
+
+impl StripeCancellationReason {
+    fn from_reason(reason: &str) -> Option<Self> {
+        match reason {
+            "duplicate" => Some(Self::Duplicate),
+            "fraudulent" => Some(Self::Fraudulent),
+            "requested_by_customer" => Some(Self::RequestedByCustomer),
+            "abandoned" => Some(Self::Abandoned),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
 pub struct CancelRequest {
-    cancellation_reason: Option<String>,
+    cancellation_reason: Option<StripeCancellationReason>,
+}
+
+impl CancelRequest {
+    fn new(cancellation_reason: Option<&str>) -> Self {
+        // Stripe rejects the whole cancel for any other value, so a free-text
+        // reason is kept on our side and not sent.
+        Self {
+            cancellation_reason: cancellation_reason
+                .and_then(StripeCancellationReason::from_reason),
+        }
+    }
 }
 
 impl TryFrom<&PaymentsCancelRouterData> for CancelRequest {
     type Error = error_stack::Report<ConnectorError>;
     fn try_from(item: &PaymentsCancelRouterData) -> Result<Self, Self::Error> {
-        Ok(Self {
-            cancellation_reason: item.request.cancellation_reason.clone(),
-        })
+        Ok(Self::new(item.request.cancellation_reason.as_deref()))
     }
 }
 
