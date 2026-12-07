@@ -3,9 +3,23 @@ import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 
+const DEFAULT_WEBHOOK_PAYMENT_FLOW = {
+  authenticationType: "no_three_ds",
+  confirmConfigKey: "No3DSAutoCapture",
+};
+
+const CONNECTOR_WEBHOOK_PAYMENT_FLOWS = {
+  // Noon's no-3DS configuration is disabled, so use its enabled 3DS flow.
+  noon: {
+    authenticationType: "three_ds",
+    confirmConfigKey: "3DSAutoCapture",
+  },
+};
+
 let globalState;
 let connector;
 let expectedIntentStatus;
+let paymentFlow;
 
 describe("Payment Webhook Tests", () => {
   before("seed global state", function () {
@@ -15,6 +29,9 @@ describe("Payment Webhook Tests", () => {
       .then((state) => {
         globalState = new State(state);
         connector = globalState.get("connectorId");
+        paymentFlow =
+          CONNECTOR_WEBHOOK_PAYMENT_FLOWS[connector] ||
+          DEFAULT_WEBHOOK_PAYMENT_FLOW;
 
         if (
           utils.shouldIncludeConnector(
@@ -55,16 +72,20 @@ describe("Payment Webhook Tests", () => {
     );
   });
 
-  context("NoThreeDS Manual payment flow test", () => {
+  context("Payment flow test", () => {
     it("create-payment-call-test", () => {
       const data = getConnectorDetails(globalState.get("connectorId"))[
         "card_pm"
       ]["PaymentIntent"];
 
+      // This spec requires the transaction ID produced by this payment's
+      // confirm call; never allow a value left by an earlier spec to be used.
+      globalState.set("connectorTransactionID", null);
+
       cy.createPaymentIntentTest(
         fixtures.createPaymentBody,
         data,
-        "no_three_ds",
+        paymentFlow.authenticationType,
         "automatic",
         globalState
       );
@@ -74,10 +95,12 @@ describe("Payment Webhook Tests", () => {
       cy.paymentMethodsCallTest(globalState);
     });
 
-    it("Confirm No 3DS", () => {
+    it("Confirm payment", () => {
+      // getConnectorDetails returns this connector's expected request/response
+      // and fills any missing configuration from Commons.
       const data = getConnectorDetails(globalState.get("connectorId"))[
         "card_pm"
-      ]["No3DSAutoCapture"];
+      ][paymentFlow.confirmConfigKey];
 
       cy.confirmCallTest(fixtures.confirmBody, data, true, globalState).then(
         () => {
@@ -119,6 +142,13 @@ describe("Payment Webhook Tests", () => {
 
       // Extract webhook configuration for the specified connector
       const webhookConfig = getConnectorDetails(connector)["webhook"];
+
+      if (webhookConfig.TransactionIdConfig.source !== "paymentAttemptID") {
+        expect(
+          globalState.get("connectorTransactionID"),
+          "connector transaction ID required to send payment webhook"
+        ).to.be.a("string").and.not.be.empty;
+      }
 
       cy.IncomingWebhookTest(globalState, webhookBody, webhookConfig);
     });

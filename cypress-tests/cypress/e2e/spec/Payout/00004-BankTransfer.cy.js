@@ -256,7 +256,9 @@ describe("[Payout] [Bank Transfer - Open Banking]", () => {
       ]["open_banking"]["RetrieveAfterFulfill"];
 
       if (data) {
-        cy.pollPayoutStatusCallTest(globalState);
+        const maxAttempts =
+          globalState.get("connectorId") === "trustly" ? 3 : undefined;
+        cy.pollPayoutStatusCallTest(globalState, undefined, maxAttempts);
       }
       cy.retrievePayoutCallTest(globalState, data);
     });
