@@ -6,6 +6,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import path from 'node:path';
 import {controlDb,publicSettings,validateSettings,readJsonSync,configPath,activeEnvironment} from './state.mjs';
 import {HttpError} from './errors.mjs';
+import {readFixturePanels} from './fixture-panels.mjs';
 import {loadShape} from '../src/load-shape.mjs';
 import {snapshotFaultPlan} from './fault-plan.mjs';
 import {faultTargets,localFaultTargets,saveLocalFaultTargets} from './faults.mjs';
@@ -121,7 +122,7 @@ export function listFixtureSets() {
     if(manifest.source==='imported'){
       let profile;try{profile=getProfile(manifest.profileId);}catch{}
       const imported=importedCompatibility({...row,path:directory},{...config,environment:activeEnvironment(),connectors:profile?.connectors,scenarios:profile?.scenarios||[]});
-      return {...row,...imported,compatible:Boolean(profile)&&imported.compatible,destination:manifest.destination||config.services.router,label:`Imported · ${row.merchant_count} merchants`,repairable:false};
+      return {...row,...imported,panels:null,scenario:profile?{name:profile.name,version:profile.version}:null,compatible:Boolean(profile)&&imported.compatible,destination:manifest.destination||config.services.router,label:`Imported · ${row.merchant_count} merchants`,repairable:false};
     }
     const job=row.job_id?db.prepare('SELECT config_path FROM jobs WHERE id=?').get(row.job_id):null;
     const original=job?.config_path?readJsonSync(job.config_path):null;
@@ -132,7 +133,9 @@ export function listFixtureSets() {
     const checks=[['Router',before.router,after.router||config.services?.router],['Connector',before.connector,after.connector],['Superposition organization',before.superposition?.organization_id,after.superposition?.organization_id],['Superposition workspace',before.superposition?.workspace_id,after.superposition?.workspace_id],['Superposition defaults',before.superposition?.defaults,after.superposition?.defaults],['Superposition context',before.superposition?.context,after.superposition?.context]];
     if(!compatible)for(const [label,a,b] of checks)if(JSON.stringify(canonical(a))!==JSON.stringify(canonical(b)))changes.push(label);
     if(!compatible&&!changes.length)changes.push('Saved provisioning configuration');
-    return {...row,source:'created',compatible,connectors,changes,destination:before.router||original?.services?.router||'Earlier configuration',label:`${row.mode==='single'?'Single':'Tenancy'} · ${row.merchant_count} merchants`,repairable:compatible&&['failed','interrupted'].includes(row.status)};
+    // The scenario as it was named when the fixtures were created; null for sets from before it was recorded.
+    const scenario=original?.profile?.name?{name:original.profile.name,version:original.profile.version??null}:null;
+    return {...row,source:'created',scenario,panels:readFixturePanels(directory),compatible,connectors,changes,destination:before.router||original?.services?.router||'Earlier configuration',label:`${row.mode==='single'?'Single':'Tenancy'} · ${row.merchant_count} merchants`,repairable:compatible&&['failed','interrupted'].includes(row.status)};
   }).filter(row=>row.source!=='imported'||row.status==='ready');
 }
 export function validateFixtureSet(id,profile,config) {
