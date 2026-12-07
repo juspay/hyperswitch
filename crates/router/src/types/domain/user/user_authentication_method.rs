@@ -48,7 +48,7 @@ pub enum AuthMethodV1 {
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "sso_config_version", rename_all = "snake_case")]
 pub enum SSOConfig {
     V1(SSOConfigV1),
 }
@@ -59,36 +59,33 @@ pub struct SSOConfigV1 {
     pub client_id: Secret<String>,
     pub client_secret: Secret<String>,
     pub private_key: Secret<String>,
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Restrictions,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "magic_link_config_version", rename_all = "snake_case")]
 pub enum MagicLinkConfig {
     V1(MagicLinkConfigV1),
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MagicLinkConfigV1 {
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Restrictions,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Restriction {
-    Email(EmailRestriction),
-    RoleRestriction(RoleRestriction),
+pub struct Restrictions {
+    pub email: Option<EmailRestriction>,
+    pub role: Option<RoleRestriction>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EmailRestriction {
-    Contains(String),
-    NotContains(String),
+pub struct EmailRestriction {
+    pub allowed_domains: Option<Vec<String>>,
+    pub blocked_domains: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoleRestriction {
-    NotHasRole(String),
+pub struct RoleRestriction {
+    pub excluded_roles: Option<Vec<String>>,
 }
