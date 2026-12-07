@@ -1258,7 +1258,14 @@ impl Currency {
     /// Convert the amount to its base denomination based on Currency and return String
     pub fn to_currency_base_unit(self, amount: i64) -> Result<String, TryFromIntError> {
         let amount_f64 = self.to_currency_base_unit_asf64(amount)?;
-        Ok(format!("{amount_f64:.2}"))
+        let formatted = if self.is_four_decimal_currency() {
+            format!("{amount_f64:.4}")
+        } else if self.is_three_decimal_currency() {
+            format!("{amount_f64:.3}")
+        } else {
+            format!("{amount_f64:.2}")
+        };
+        Ok(formatted)
     }
 
     /// Convert the amount to its base denomination based on Currency and return f64
@@ -1268,6 +1275,8 @@ impl Currency {
             amount_f64
         } else if self.is_three_decimal_currency() {
             amount_f64 / 1000.00
+        } else if self.is_four_decimal_currency() {
+            amount_f64 / 10000.00
         } else {
             amount_f64 / 100.00
         };
@@ -1281,6 +1290,8 @@ impl Currency {
             amount_f64
         } else if self.is_three_decimal_currency() {
             amount_f64 * 1000.00
+        } else if self.is_four_decimal_currency() {
+            amount_f64 * 10000.00
         } else {
             amount_f64 * 100.00
         };
@@ -12840,4 +12851,24 @@ pub enum PayshapProxyType {
     Cellphone,
     #[default]
     ShapId,
+}
+
+#[cfg(test)]
+mod currency_decimal_tests {
+    use super::Currency;
+
+    #[test]
+    fn to_currency_base_unit_preserves_three_and_four_decimals() {
+        assert_eq!(Currency::BHD.to_currency_base_unit(1235).unwrap(), "1.235");
+        assert_eq!(
+            Currency::CLF.to_currency_base_unit(12345).unwrap(),
+            "1.2345"
+        );
+        assert_eq!(
+            Currency::CLF
+                .to_currency_lower_unit("1.2345".to_string())
+                .unwrap(),
+            "12345"
+        );
+    }
 }
