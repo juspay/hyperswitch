@@ -89,6 +89,13 @@ pub enum CurrentFlowInfo {
     },
     /// Connector execute flow.
     Execute,
+    /// Payment-method-scoped connector mandate revoke flow information.
+    ConnectorMandateRevoke {
+        /// Payment-method type associated with the stored connector mandate.
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+        /// Present when the flow is scoped to a stored payment method.
+        payment_method_id: Option<String>,
+    },
 }
 
 impl CurrentFlowInfo {
@@ -102,6 +109,7 @@ impl CurrentFlowInfo {
             Self::PreAuthorizeVoid { .. } => None,
             Self::ConnectorWebhookRegister { .. } => None,
             Self::Execute => None,
+            Self::ConnectorMandateRevoke { .. } => None,
         }
     }
 }
@@ -190,6 +198,7 @@ pub struct PaymentsAuthorizeData {
     /// Indicates whether this payment is an account funded transaction.
     pub is_account_funded_transaction: Option<bool>,
     pub recipient_details: Option<api_models::payments::RecipientDetails>,
+    pub sender_details: Option<api_models::sender::SenderDetails>,
     /// The merchant's business country for this payment. Connectors use it for requirements that
     /// apply only to merchants in particular countries.
     pub business_country: Option<common_enums::CountryAlpha2>,
@@ -1043,6 +1052,9 @@ impl<F> TryFrom<RouterData<F, PaymentsAuthorizeData, response_types::PaymentsRes
 #[derive(Debug, Clone, Serialize)]
 pub struct CompleteAuthorizeData {
     pub payment_method_data: Option<PaymentMethodData>,
+    /// Non-sensitive payment method details stored on the attempt (e.g. wallet card network
+    /// and last4), available when `payment_method_data` is not carried through a redirect.
+    pub additional_payment_method_data: Option<AdditionalPaymentData>,
     pub amount: i64,
     pub email: Option<pii::Email>,
     pub currency: storage_enums::Currency,
@@ -1075,6 +1087,7 @@ pub struct CompleteAuthorizeData {
     pub merchant_order_reference_id: Option<String>,
     pub is_account_funded_transaction: Option<bool>,
     pub recipient_details: Option<api_models::payments::RecipientDetails>,
+    pub sender_details: Option<api_models::sender::SenderDetails>,
     pub business_country: Option<common_enums::CountryAlpha2>,
     pub connector_intent_metadata: Option<ConnectorMetadata>,
     pub order_id: Option<String>,
@@ -1833,7 +1846,6 @@ pub struct VerifyWebhookSourceRequestData {
 
 #[derive(Debug, Clone)]
 pub struct MandateRevokeRequestData {
-    pub mandate_id: String,
     pub connector_mandate_id: Option<String>,
 }
 
@@ -1998,6 +2010,7 @@ pub struct SetupMandateRequestData {
     pub mit_category: Option<common_enums::MitCategory>,
     pub is_account_funded_transaction: Option<bool>,
     pub recipient_details: Option<api_models::payments::RecipientDetails>,
+    pub sender_details: Option<api_models::sender::SenderDetails>,
     /// The merchant's business country for this payment. Connectors use it for requirements that
     /// apply only to merchants in particular countries.
     pub business_country: Option<common_enums::CountryAlpha2>,
