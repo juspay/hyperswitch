@@ -70,7 +70,7 @@ use serde_json::json;
                             "acceptance_type": "online",
                             "accepted_at": "2026-12-01T10:00:00.000Z",
                             "online": {
-                                "ip_address": "127.0.0.1",
+                                "ip_address": "192.0.2.1",
                                 "user_agent": "amet irure esse"
                             }
                         }
@@ -195,7 +195,7 @@ pub async fn create_subscription() {}
                             "acceptance_type": "online",
                             "accepted_at": "2026-12-01T10:00:00.000Z",
                             "online": {
-                                "ip_address": "127.0.0.1",
+                                "ip_address": "192.0.2.1",
                                 "user_agent": "amet irure esse"
                             }
                         }

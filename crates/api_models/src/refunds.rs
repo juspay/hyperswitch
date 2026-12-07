@@ -262,9 +262,9 @@ pub struct RefundManualUpdateRequest {
     pub connector_refund_id: Option<String>,
     /// The status for refund
     pub status: Option<RefundStatus>,
-    /// The code for the error
+    /// The error code, if the refund failed.
     pub error_code: Option<enums::SetOrUnset<String>>,
-    /// The error message
+    /// The error message, if the refund failed.
     pub error_message: Option<enums::SetOrUnset<String>>,
 }
 
@@ -342,10 +342,10 @@ pub struct RefundResponse {
     #[schema(value_type = Option<Object>)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// The error message
+    /// The error message, if the refund failed.
     #[smithy(value_type = "Option<String>")]
     pub error_message: Option<String>,
-    /// The code for the error
+    /// The error code, if the refund failed.
     #[smithy(value_type = "Option<String>")]
     pub error_code: Option<String>,
     /// Error code unified across the connectors is received here if there was an error while calling connector
@@ -700,7 +700,7 @@ pub struct RefundAggregateResponse {
     pub status_with_count: HashMap<enums::RefundStatus, i64>,
 }
 
-/// The status for refunds
+/// The refund's status: `succeeded`, `failed`, `pending` or `review`.
 #[derive(
     Debug,
     Eq,

@@ -125,7 +125,7 @@ impl From<std::io::Error> for ApplicationError {
     }
 }
 
-/// The status of the attempt
+/// The status of the payment attempt, for example `charged`, `authorized`, `pending` or `failure`.
 #[derive(
     Clone,
     Copy,
@@ -526,6 +526,7 @@ pub enum ApiKeyType {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+/// What to do next, for example `do_not_retry` or `retry_after_24_hours`.
 pub enum RecommendedAction {
     DoNotRetry,
     #[serde(rename = "retry_after_10_days")]
@@ -581,6 +582,7 @@ pub enum GsmFeature {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+/// A standard code for why the payment failed, the same across processors.
 pub enum StandardisedCode {
     AccountClosedOrInvalid,
     AuthenticationFailed,
@@ -738,6 +740,7 @@ pub enum PreFrmFailureMode {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The status of the capture: `started`, `charged`, `pending` or `failed`.
 pub enum CaptureStatus {
     // Capture request initiated
     #[default]
@@ -774,6 +777,7 @@ impl CaptureStatus {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The status of the authorization request.
 pub enum AuthorizationStatus {
     Success,
     Failure,
@@ -2544,7 +2548,7 @@ pub enum PaymentMethodIssuerCode {
     JpBacs,
 }
 
-/// Payment Method Status
+/// The status of the saved payment method: `active`, `inactive`, `processing`, `awaiting_data`, `new` or `redacted`.
 #[derive(
     Clone,
     Copy,
@@ -3647,7 +3651,7 @@ pub enum MandateStatus {
     Revoked,
 }
 
-/// Indicates the card network.
+/// The card network, for example `Visa` or `Mastercard`.
 #[derive(
     Clone,
     Debug,
@@ -4018,7 +4022,7 @@ pub enum CoBadgedCardNetwork {
     Bancontact,
 }
 
-/// Stage of the dispute
+/// The dispute's stage: `pre_dispute`, `dispute`, `pre_arbitration`, `arbitration` or `dispute_reversal`.
 #[derive(
     Clone,
     Copy,
@@ -4051,7 +4055,7 @@ pub enum DisputeStage {
     DisputeReversal,
 }
 
-/// Status of the dispute
+/// The dispute's status: `dispute_opened`, `dispute_expired`, `dispute_accepted`, `dispute_cancelled`, `dispute_challenged`, `dispute_won` or `dispute_lost`.
 #[derive(
     Clone,
     Debug,
@@ -9857,6 +9861,7 @@ pub enum Tokenization {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The status of the authentication: `started`, `pending`, `success` or `failed`.
 pub enum AuthenticationStatus {
     #[default]
     Started,
@@ -9901,6 +9906,7 @@ impl AuthenticationStatus {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// Whether the customer was asked to authenticate (`challenge`) or was authenticated without interaction (`frictionless`).
 pub enum DecoupledAuthenticationType {
     #[default]
     Challenge,
@@ -10022,7 +10028,7 @@ impl From<RoleScope> for EntityType {
     }
 }
 
-/// Indicates the transaction status
+/// The 3DS transaction status: `Y` authenticated, `N` not authenticated, `U` authentication couldn't be performed, `A` attempted, `R` rejected, `C` challenge required, `D` decoupled challenge, `I` information only, or `S` Secure Payment Confirmation challenge.
 #[derive(
     Clone,
     Default,
@@ -11697,6 +11703,7 @@ impl ErrorCategory {
 )]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
 #[allow(non_camel_case_types)]
+/// The error category, for example `UE_1000` for an issue with the payment method details.
 pub enum UnifiedCode {
     /// Customer Error - Issue with payment method details
     UE_1000,
@@ -11912,6 +11919,7 @@ pub enum GooglePayAuthMethod {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// Whether the card fingerprint comes from a device PAN (`dpan`, used by wallets such as Apple Pay and Google Pay) or a funding PAN (`fpan`, a card entered directly).
 pub enum FingerprintType {
     /// Device PAN used by tokenized wallets such as Apple Pay and Google Pay.
     Dpan,
@@ -12236,7 +12244,7 @@ pub enum CallbackMapperIdType {
     NetworkTokenRequestorReferenceID,
 }
 
-/// Payment Method Status
+/// Where the payment method is stored: the Hyperswitch vault (`internal`) or an external vault (`external`).
 #[derive(
     Clone,
     Copy,
@@ -12597,6 +12605,7 @@ pub enum BoletoDocumentKind {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
+/// How the Boleto can be paid: the exact amount, any amount within a range, or in installments.
 pub enum BoletoPaymentType {
     /// Only the exact nominal amount can be paid.
     FixedAmount,
@@ -12617,6 +12626,7 @@ pub enum ExpiryType {
 #[cfg_attr(feature = "diesel", derive(diesel::FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = diesel::sql_types::Json))]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+/// The Pix key that identifies the receiver: a CPF, CNPJ, email, phone number or random (EVP) key.
 pub enum PixKey {
     #[schema(value_type = String)]
     #[schema(title = "CPF")]

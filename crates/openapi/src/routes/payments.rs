@@ -83,7 +83,7 @@
                         "acceptance_type": "online",
                         "accepted_at": "2026-12-01T10:00:00.000Z",
                         "online": {
-                          "ip_address": "127.0.0.1",
+                          "ip_address": "192.0.2.1",
                           "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                         }
                       },
@@ -98,7 +98,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                        "ip_address": "127.0.0.1",
+                        "ip_address": "192.0.2.1",
                         "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     }
@@ -144,7 +144,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                        "ip_address": "127.0.0.1",
+                        "ip_address": "192.0.2.1",
                         "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     },
@@ -213,7 +213,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                          "ip_address": "125.0.0.1",
+                          "ip_address": "192.0.2.1",
                           "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                   },
@@ -378,7 +378,7 @@
                             "customer_acceptance": {
                                 "acceptance_type": "online",
                                 "accepted_at": "2026-12-01T10:00:00.000Z",
-                                "online": { "ip_address": "127.0.0.1", "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }
+                                "online": { "ip_address": "192.0.2.1", "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }
                             },
                             "mandate_type": { "single_use": { "amount": 6540, "currency": "USD" } }
                         },
@@ -888,7 +888,7 @@ pub fn payments_update() {}
                 "acceptance_type": "online",
                 "accepted_at": "2026-12-01T10:00:00.000Z",
                 "online": {
-                  "ip_address": "127.0.0.1",
+                  "ip_address": "192.0.2.1",
                   "user_agent": "amet irure esse"
                 }
               }

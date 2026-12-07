@@ -470,7 +470,7 @@ pub struct ConnectorVolumeSplit {
     pub split: u8,
 }
 
-/// Routable Connector chosen for a payment
+/// The processor to route the payment to, and optionally which of your accounts with it to use (`merchant_connector_id`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(from = "RoutableChoiceSerde", into = "RoutableChoiceSerde")]
 pub struct RoutableConnectorChoice {
@@ -2292,6 +2292,7 @@ pub struct DeRoutableConnectorChoice {
 /// Represents a value in the DSL
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[schema(as = RoutingEvaluateValueType)]
 pub enum ValueType {
     /// Represents a number literal
     #[schema(title = "Number")]

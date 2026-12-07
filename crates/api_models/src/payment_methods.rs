@@ -1832,12 +1832,16 @@ pub enum BankDebitDetailsPaymentMethod {
     AchBankDebit {
         masked_account_number: String,
         masked_routing_number: String,
+        /// The account holder's name.
         #[schema(value_type=Option<String>)]
         bank_account_holder_name: Option<hyperswitch_masking::Secret<String>>,
+        /// The bank's name.
         #[schema(value_type = String, example = "ach")]
         bank_name: Option<common_enums::BankNames>,
+        /// The account type, for example `checking`.
         #[schema(value_type = String, example = "checking")]
         bank_type: Option<common_enums::BankType>,
+        /// Whether the account is `personal` or `business`.
         #[schema(value_type = String, example = "personal")]
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
@@ -1848,14 +1852,20 @@ pub enum BankDebitDetailsPaymentMethod {
 #[serde(rename_all = "snake_case")]
 pub enum BankDebitDetailsPaymentMethod {
     AchBankDebit {
+        /// The last four digits of the account number.
         account_number_last4_digits: String,
+        /// The last four digits of the routing number.
         routing_number_last4_digits: String,
+        /// The account holder's name.
         #[schema(value_type=Option<String>)]
         bank_account_holder_name: Option<hyperswitch_masking::Secret<String>>,
+        /// The bank's name.
         #[schema(value_type = String, example = "ach")]
         bank_name: Option<common_enums::BankNames>,
+        /// The account type, for example `checking`.
         #[schema(value_type = String, example = "checking")]
         bank_type: Option<common_enums::BankType>,
+        /// Whether the account is `personal` or `business`.
         #[schema(value_type = String, example = "personal")]
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
@@ -1948,12 +1958,13 @@ pub struct PaymentMethodDataBankCreds {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+/// Details of the card stored in the wallet.
 pub struct PaymentMethodDataWalletInfo {
     /// Last 4 digits of the card number
     pub last4: Option<String>,
     /// The information of the payment method
     pub card_network: Option<String>,
-    /// The type of payment method
+    /// The card type the wallet reported, for example `credit` or `debit`.
     #[serde(rename = "type")]
     pub card_type: Option<String>,
     /// The card's expiry month
@@ -1974,6 +1985,7 @@ pub struct PaymentMethodDataWalletInfo {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+/// Details from the wallet provider. For PayPal, the payer ID.
 pub enum WalletProviderDetails {
     PayPal(PaypalWalletInfo),
 }
@@ -2189,88 +2201,117 @@ impl From<(Card, Option<common_enums::CardNetwork>)> for CardDetail {
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, PartialEq, ToSchema)]
+/// The saved card's details, with the card number masked.
 pub struct CardDetailFromLocker {
+    /// The card network, for example `Visa`.
     pub scheme: Option<String>,
+    /// The country where the card was issued.
     pub issuer_country: Option<String>,
+    /// The two-letter code of the country where the card was issued.
     pub issuer_country_code: Option<String>,
+    /// The last four digits of the card number.
     pub last4_digits: Option<String>,
     #[serde(skip)]
     #[schema(value_type=Option<String>)]
     pub card_number: Option<CardNumber>,
 
+    /// The card's expiry month.
     #[schema(value_type=Option<String>)]
     pub expiry_month: Option<hyperswitch_masking::Secret<String>>,
 
+    /// The card's expiry year.
     #[schema(value_type=Option<String>)]
     pub expiry_year: Option<hyperswitch_masking::Secret<String>>,
 
+    /// A token that represents the saved card.
     #[schema(value_type=Option<String>)]
     pub card_token: Option<hyperswitch_masking::Secret<String>>,
 
+    /// The cardholder's name.
     #[schema(value_type=Option<String>)]
     pub card_holder_name: Option<hyperswitch_masking::Secret<String>>,
 
+    /// A fingerprint that identifies the card.
     #[schema(value_type=Option<String>)]
     pub card_fingerprint: Option<hyperswitch_masking::Secret<String>>,
 
+    /// A nickname for the card.
     #[schema(value_type=Option<String>)]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
     #[schema(value_type = Option<CardNetwork>)]
     pub card_network: Option<api_enums::CardNetwork>,
 
+    /// The first six digits of the card number (the issuer identification number).
     pub card_isin: Option<String>,
+    /// The bank that issued the card.
     pub card_issuer: Option<String>,
+    /// The card type, for example `credit` or `debit`.
     pub card_type: Option<String>,
+    /// The product the card is issued under.
     pub card_subtype: Option<String>,
     #[schema(value_type = Option<CardSegmentType>)]
     pub card_segment_type: Option<api_enums::CardSegmentType>,
     #[schema(value_type = Option<FundingSource>)]
     pub funding_source: Option<api_enums::FundingSource>,
+    /// Whether the card is saved in the Hyperswitch vault.
     pub saved_to_locker: bool,
 }
 
 #[cfg(feature = "v2")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
+/// The saved card's details, with the card number masked.
 pub struct CardDetailFromLocker {
+    /// The country where the card was issued.
     #[schema(value_type = Option<CountryAlpha2>)]
     pub issuer_country: Option<api_enums::CountryAlpha2>,
+    /// The last four digits of the card number.
     #[schema(value_type = Option<String>, example = "4242")]
     pub last4_digits: Option<String>,
     #[serde(skip)]
     #[schema(value_type=Option<String>)]
     pub card_number: Option<CardNumber>,
 
+    /// The card's expiry month.
     #[schema(value_type=Option<String>, example = "10")]
     pub expiry_month: Option<hyperswitch_masking::Secret<String>>,
 
+    /// The card's expiry year.
     #[schema(value_type=Option<String>, example = "30")]
     pub expiry_year: Option<hyperswitch_masking::Secret<String>>,
 
+    /// The cardholder's name.
     #[schema(value_type=Option<String>, example = "John Doe")]
     pub card_holder_name: Option<hyperswitch_masking::Secret<String>>,
 
+    /// A fingerprint that identifies the card.
     #[schema(value_type=Option<String>, example = "fingerprint_12345")]
     pub card_fingerprint: Option<hyperswitch_masking::Secret<String>>,
 
+    /// A nickname for the card.
     #[schema(value_type=Option<String>, example = "Card")]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
     #[schema(value_type = Option<CardNetwork>, example = "VISA")]
     pub card_network: Option<api_enums::CardNetwork>,
 
+    /// The first six digits of the card number (the issuer identification number).
     #[schema(value_type=Option<String>, example = "4567890")]
     pub card_isin: Option<String>,
+    /// The bank that issued the card.
     #[schema(value_type=Option<String>, example = "Issuer Bank")]
     pub card_issuer: Option<String>,
+    /// The card type, for example `credit` or `debit`.
     #[schema(value_type=Option<String>, example = "Credit")]
     pub card_type: Option<String>,
+    /// The product the card is issued under.
     #[schema(value_type=Option<String>, example = "CLASSIC")]
     pub card_subtype: Option<String>,
     #[schema(value_type = Option<CardSegmentType>)]
     pub card_segment_type: Option<api_enums::CardSegmentType>,
     #[schema(value_type = Option<FundingSource>)]
     pub funding_source: Option<api_enums::FundingSource>,
+    /// Whether the card is saved in the Hyperswitch vault.
     #[schema(value_type=bool, example = true)]
     pub saved_to_locker: bool,
 }
@@ -3198,10 +3239,10 @@ pub struct PaymentMethodListIntentData {
     #[schema(value_type = Option<String>)]
     pub client_secret: Option<hyperswitch_masking::Secret<String>>,
 
-    /// A description for the payment
+    /// The description set on the payment.
     pub description: Option<String>,
 
-    /// The customer identifier
+    /// The ID of the customer the payment belongs to.
     #[schema(value_type = Option<String>)]
     pub customer_id: Option<id_type::CustomerId>,
 
@@ -3224,11 +3265,11 @@ pub struct PaymentMethodListIntentData {
     #[schema(value_type = Option<String>)]
     pub email: Option<pii::Email>,
 
-    /// Additional metadata
+    /// The metadata set on the payment.
     #[schema(value_type = Option<Object>)]
     pub metadata: Option<pii::SecretSerdeValue>,
 
-    /// Order details for the payment
+    /// The order details set on the payment.
     #[schema(value_type = Option<Vec<Object>>)]
     pub order_details: Option<Vec<hyperswitch_masking::Secret<serde_json::Value>>>,
 
@@ -3238,7 +3279,7 @@ pub struct PaymentMethodListIntentData {
     /// Timestamp when the client secret expires
     pub expires_on: Option<time::PrimitiveDateTime>,
 
-    /// The profile identifier
+    /// The ID of the profile the payment belongs to.
     #[schema(value_type = Option<String>)]
     pub profile_id: Option<id_type::ProfileId>,
 
@@ -3359,15 +3400,22 @@ pub enum WalletPaymentMethodDataForClient {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BankDebitDataForClient {
+    /// ACH bank debit details.
     AchBankDebit {
+        /// The last four digits of the account number.
         account_number_last4_digits: String,
+        /// The last four digits of the routing number.
         routing_number_last4_digits: String,
+        /// The account holder's name.
         #[schema(value_type = Option<String>)]
         bank_account_holder_name: Option<hyperswitch_masking::Secret<String>>,
+        /// The bank's name.
         #[schema(value_type = String, example = "ach")]
         bank_name: Option<common_enums::BankNames>,
+        /// The account type, for example `checking`.
         #[schema(value_type = String, example = "checking")]
         bank_type: Option<common_enums::BankType>,
+        /// Whether the account is `personal` or `business`.
         #[schema(value_type = String, example = "personal")]
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
@@ -3376,6 +3424,7 @@ pub enum BankDebitDataForClient {
 #[cfg(feature = "v1")]
 #[derive(Debug, Clone, serde::Serialize, ToSchema, PartialEq)]
 #[serde(rename_all = "snake_case")]
+/// The saved payment method's details: a card, wallet, bank debit or bank redirect.
 pub enum CustomerPaymentMethodDataForClient {
     /// Masked card details from the card locker.
     #[schema(title = "Card")]
@@ -3710,7 +3759,7 @@ pub struct NetworkTokenDetailsResponse {
     #[schema(value_type = Option<String>)]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
-    /// ECI indicator of the card
+    /// The Electronic Commerce Indicator (ECI) value from the token's authentication.
     pub eci: Option<String>,
 }
 
@@ -4121,9 +4170,13 @@ pub struct PaymentMethodCollectLinkStatusDetails {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ToSchema)]
+/// The saved bank account's details, with the account number masked.
 pub struct MaskedBankDetails {
+    /// The masked account number.
     pub mask: String,
+    /// The account holder's name.
     pub account_holder_name: Option<String>,
+    /// The bank's name.
     pub bank_name: Option<String>,
 }
 

@@ -98,6 +98,7 @@ pub enum BankAdditionalData {
     /// Additional data for PayShap proxy bank transfer payout method
     PayshapProxy(Box<PayshapProxyBankTransferAdditionalData>),
     /// Additional data for pix bank transfer payout method
+    #[schema(value_type = PayoutPixBankTransferAdditionalData)]
     Pix(Box<PixBankTransferAdditionalData>),
     /// Additional data for open banking payout method
     OpenBanking(Box<OpenBankingAdditionalData>),
@@ -205,6 +206,7 @@ pub struct SepaBankTransferAdditionalData {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[schema(as = PayoutPixBankTransferAdditionalData)]
 pub struct PixBankTransferAdditionalData {
     /// Partially masked unique key for pix transfer
     #[schema(value_type = String, example = "a1f4102e ****** 6fa48899c1d1")]

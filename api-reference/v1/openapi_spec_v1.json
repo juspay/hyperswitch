@@ -115,7 +115,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                        "ip_address": "127.0.0.1",
+                        "ip_address": "192.0.2.1",
                         "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     },
@@ -124,7 +124,7 @@
                         "acceptance_type": "online",
                         "accepted_at": "2026-12-01T10:00:00.000Z",
                         "online": {
-                          "ip_address": "127.0.0.1",
+                          "ip_address": "192.0.2.1",
                           "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                         }
                       },
@@ -174,7 +174,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                        "ip_address": "127.0.0.1",
+                        "ip_address": "192.0.2.1",
                         "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     },
@@ -263,7 +263,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                        "ip_address": "125.0.0.1",
+                        "ip_address": "192.0.2.1",
                         "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                       }
                     },
@@ -420,7 +420,7 @@
                           "acceptance_type": "online",
                           "accepted_at": "2026-12-01T10:00:00.000Z",
                           "online": {
-                            "ip_address": "127.0.0.1",
+                            "ip_address": "192.0.2.1",
                             "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                           }
                         },
@@ -1084,7 +1084,7 @@
                       "acceptance_type": "online",
                       "accepted_at": "2026-12-01T10:00:00.000Z",
                       "online": {
-                        "ip_address": "127.0.0.1",
+                        "ip_address": "192.0.2.1",
                         "user_agent": "amet irure esse"
                       }
                     },
@@ -9635,7 +9635,7 @@
                         "acceptance_type": "online",
                         "accepted_at": "2026-12-01T10:00:00.000Z",
                         "online": {
-                          "ip_address": "127.0.0.1",
+                          "ip_address": "192.0.2.1",
                           "user_agent": "amet irure esse"
                         }
                       },
@@ -9830,7 +9830,7 @@
                         "acceptance_type": "online",
                         "accepted_at": "2026-12-01T10:00:00.000Z",
                         "online": {
-                          "ip_address": "127.0.0.1",
+                          "ip_address": "192.0.2.1",
                           "user_agent": "amet irure esse"
                         }
                       },
@@ -11440,7 +11440,7 @@
       },
       "AddressDetails": {
         "type": "object",
-        "description": "Address details",
+        "description": "The street address: address lines, city, state, postal code and country, and the name of the person at the address.",
         "properties": {
           "city": {
             "type": "string",
@@ -11535,7 +11535,7 @@
         "properties": {
           "store": {
             "type": "string",
-            "description": "The store identifier",
+            "description": "The Adyen store ID to process the payment under.",
             "nullable": true
           },
           "split_items": {
@@ -11543,14 +11543,14 @@
             "items": {
               "$ref": "#/components/schemas/AdyenSplitItem"
             },
-            "description": "Data for the split items"
+            "description": "How the payment amount is split between accounts."
           }
         },
         "additionalProperties": false
       },
       "AdyenSplitItem": {
         "type": "object",
-        "description": "Data for the split items",
+        "description": "One part of the split: an amount, its type and the account it goes to.",
         "required": [
           "split_type",
           "reference"
@@ -11559,7 +11559,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount of the split item",
+            "description": "The amount for this split item, in the smallest currency unit.",
             "example": 6540,
             "nullable": true
           },
@@ -11619,7 +11619,7 @@
         "properties": {
           "payload": {
             "type": "string",
-            "description": "payload required by airwallex",
+            "description": "Additional data for Airwallex.",
             "nullable": true
           }
         }
@@ -11858,7 +11858,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "Connector-specific error code",
+            "description": "The error code returned by the processor.",
             "nullable": true
           },
           "message": {
@@ -11879,12 +11879,12 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "Error code from the issuer",
+            "description": "The decline code from the card issuer.",
             "nullable": true
           },
           "message": {
             "type": "string",
-            "description": "Error message from the issuer",
+            "description": "The decline message from the card issuer.",
             "nullable": true
           },
           "network_details": {
@@ -11927,12 +11927,12 @@
           },
           "advice_code": {
             "type": "string",
-            "description": "Network advice code",
+            "description": "The advice code the card network returned with the decline.",
             "nullable": true
           },
           "advice_message": {
             "type": "string",
-            "description": "Network advice message",
+            "description": "The advice message the card network returned with the decline.",
             "nullable": true
           }
         }
@@ -11951,7 +11951,7 @@
           },
           "message": {
             "type": "string",
-            "description": "Human-readable error message",
+            "description": "A readable error message, the same across processors.",
             "nullable": true
           },
           "standardised_code": {
@@ -12201,6 +12201,7 @@
       },
       "ApplePayRecurringDetails": {
         "type": "object",
+        "description": "Recurring payment details shown in the Apple Pay payment sheet, used for Apple Pay merchant tokens.",
         "required": [
           "payment_description",
           "regular_billing",
@@ -12258,6 +12259,7 @@
       },
       "ApplePayRegularBillingDetails": {
         "type": "object",
+        "description": "The regular billing cycle for the recurring payment: start and end dates, and the interval.",
         "required": [
           "label"
         ],
@@ -12269,14 +12271,14 @@
           "recurring_payment_start_date": {
             "type": "string",
             "format": "date-time",
-            "description": "The date of the first payment",
+            "description": "The date of the first payment, as an ISO 8601 date-time.",
             "example": "2023-09-10T23:59:59Z",
             "nullable": true
           },
           "recurring_payment_end_date": {
             "type": "string",
             "format": "date-time",
-            "description": "The date of the final payment",
+            "description": "The date of the final payment, as an ISO 8601 date-time.",
             "example": "2023-09-10T23:59:59Z",
             "nullable": true
           },
@@ -12319,13 +12321,13 @@
           "recurring_payment_start_date": {
             "type": "string",
             "format": "date-time",
-            "description": "The date of the first payment",
+            "description": "The date of the first payment, as an ISO 8601 date-time.",
             "nullable": true
           },
           "recurring_payment_end_date": {
             "type": "string",
             "format": "date-time",
-            "description": "The date of the final payment",
+            "description": "The date of the final payment, as an ISO 8601 date-time.",
             "nullable": true
           },
           "recurring_payment_interval_unit": {
@@ -12595,7 +12597,7 @@
       },
       "AttemptStatus": {
         "type": "string",
-        "description": "The status of the attempt",
+        "description": "The status of the payment attempt, for example `charged`, `authorized`, `pending` or `failure`.",
         "enum": [
           "started",
           "authentication_failed",
@@ -13412,6 +13414,7 @@
       },
       "AuthenticationStatus": {
         "type": "string",
+        "description": "The status of the authentication: `started`, `pending`, `success` or `failed`.",
         "enum": [
           "started",
           "pending",
@@ -13800,6 +13803,7 @@
       },
       "AuthorizationStatus": {
         "type": "string",
+        "description": "The status of the authorization request.",
         "enum": [
           "success",
           "failure",
@@ -14056,7 +14060,7 @@
             "$ref": "#/components/schemas/PayshapProxyBankTransferAdditionalData"
           },
           {
-            "$ref": "#/components/schemas/PixBankTransferAdditionalData"
+            "$ref": "#/components/schemas/PayoutPixBankTransferAdditionalData"
           },
           {
             "$ref": "#/components/schemas/OpenBankingAdditionalData"
@@ -14473,6 +14477,7 @@
             "properties": {
               "ach_bank_debit": {
                 "type": "object",
+                "description": "ACH bank debit details.",
                 "required": [
                   "account_number_last4_digits",
                   "routing_number_last4_digits",
@@ -14482,25 +14487,31 @@
                 ],
                 "properties": {
                   "account_number_last4_digits": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The last four digits of the account number."
                   },
                   "routing_number_last4_digits": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The last four digits of the routing number."
                   },
                   "bank_account_holder_name": {
                     "type": "string",
+                    "description": "The account holder's name.",
                     "nullable": true
                   },
                   "bank_name": {
                     "type": "string",
+                    "description": "The bank's name.",
                     "example": "ach"
                   },
                   "bank_type": {
                     "type": "string",
+                    "description": "The account type, for example `checking`.",
                     "example": "checking"
                   },
                   "bank_holder_type": {
                     "type": "string",
+                    "description": "Whether the account is `personal` or `business`.",
                     "example": "personal"
                   }
                 }
@@ -16968,7 +16979,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Instructions for completing the bank transfer, and the receiver's account details."
       },
       "BankTransferResponse": {
         "allOf": [
@@ -17223,25 +17235,25 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "name to be put in billing description",
+            "description": "The business name to show on the customer's card statement.",
             "example": "The Online Retailer",
             "nullable": true
           },
           "city": {
             "type": "string",
-            "description": "city to be put in billing description",
+            "description": "The city to show on the customer's card statement.",
             "example": "San Francisco",
             "nullable": true
           },
           "phone": {
             "type": "string",
-            "description": "phone to be put in billing description",
+            "description": "The phone number to show on the customer's card statement.",
             "example": "9123456789",
             "nullable": true
           },
           "statement_descriptor": {
             "type": "string",
-            "description": "a short description for the payment",
+            "description": "A short description of the payment to show on the customer's card statement.",
             "nullable": true
           },
           "statement_descriptor_suffix": {
@@ -17596,10 +17608,11 @@
       },
       "BoletoAdditionalDetails": {
         "type": "object",
+        "description": "Boleto details for this payment.",
         "properties": {
           "due_date": {
             "type": "string",
-            "description": "Due Date for the Boleto",
+            "description": "The Boleto's due date, as `YYYY-MM-DD`.",
             "example": "2026-12-31",
             "nullable": true
           },
@@ -17621,6 +17634,7 @@
           },
           "covenant_code": {
             "type": "string",
+            "description": "The covenant code: the number for the agreement between the merchant and the bank.",
             "example": "3568253",
             "nullable": true
           },
@@ -17694,6 +17708,7 @@
       },
       "BoletoPaymentType": {
         "type": "string",
+        "description": "How the Boleto can be paid: the exact amount, any amount within a range, or in installments.",
         "enum": [
           "fixed_amount",
           "flexible_amount",
@@ -17919,7 +17934,7 @@
           "color_depth": {
             "type": "integer",
             "format": "int32",
-            "description": "Color depth supported by the browser",
+            "description": "The screen's color depth in bits, as returned by JavaScript's `screen.colorDepth`.",
             "nullable": true,
             "minimum": 0
           },
@@ -17935,7 +17950,7 @@
           },
           "language": {
             "type": "string",
-            "description": "Language supported",
+            "description": "The browser's language, as an IETF language tag, for example `en-US`.",
             "nullable": true
           },
           "screen_height": {
@@ -17955,23 +17970,23 @@
           "time_zone": {
             "type": "integer",
             "format": "int32",
-            "description": "Time zone of the client",
+            "description": "The difference between UTC and the browser's local time, in minutes, as returned by JavaScript's `getTimezoneOffset()`. For example, `-330` for UTC+05:30.",
             "nullable": true
           },
           "ip_address": {
             "type": "string",
-            "description": "Ip address of the client",
+            "description": "The customer's IP address.",
             "nullable": true
           },
           "accept_header": {
             "type": "string",
-            "description": "List of headers that are accepted",
+            "description": "The browser's `Accept` header.",
             "example": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
             "nullable": true
           },
           "user_agent": {
             "type": "string",
-            "description": "User-agent of the browser",
+            "description": "The browser's `User-Agent` header.",
             "nullable": true
           },
           "os_type": {
@@ -17991,7 +18006,7 @@
           },
           "accept_language": {
             "type": "string",
-            "description": "Accept-language of the browser",
+            "description": "The browser's `Accept-Language` header.",
             "nullable": true
           },
           "referer": {
@@ -18327,6 +18342,7 @@
       },
       "CaptureStatus": {
         "type": "string",
+        "description": "The status of the capture: `started`, `charged`, `pending` or `failed`.",
         "enum": [
           "started",
           "charged",
@@ -18431,7 +18447,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           }
@@ -18684,48 +18700,59 @@
       },
       "CardDetailFromLocker": {
         "type": "object",
+        "description": "The saved card's details, with the card number masked.",
         "required": [
           "saved_to_locker"
         ],
         "properties": {
           "scheme": {
             "type": "string",
+            "description": "The card network, for example `Visa`.",
             "nullable": true
           },
           "issuer_country": {
             "type": "string",
+            "description": "The country where the card was issued.",
             "nullable": true
           },
           "issuer_country_code": {
             "type": "string",
+            "description": "The two-letter code of the country where the card was issued.",
             "nullable": true
           },
           "last4_digits": {
             "type": "string",
+            "description": "The last four digits of the card number.",
             "nullable": true
           },
           "expiry_month": {
             "type": "string",
+            "description": "The card's expiry month.",
             "nullable": true
           },
           "expiry_year": {
             "type": "string",
+            "description": "The card's expiry year.",
             "nullable": true
           },
           "card_token": {
             "type": "string",
+            "description": "A token that represents the saved card.",
             "nullable": true
           },
           "card_holder_name": {
             "type": "string",
+            "description": "The cardholder's name.",
             "nullable": true
           },
           "card_fingerprint": {
             "type": "string",
+            "description": "A fingerprint that identifies the card.",
             "nullable": true
           },
           "nick_name": {
             "type": "string",
+            "description": "A nickname for the card.",
             "nullable": true
           },
           "card_network": {
@@ -18738,18 +18765,22 @@
           },
           "card_isin": {
             "type": "string",
+            "description": "The first six digits of the card number (the issuer identification number).",
             "nullable": true
           },
           "card_issuer": {
             "type": "string",
+            "description": "The bank that issued the card.",
             "nullable": true
           },
           "card_type": {
             "type": "string",
+            "description": "The card type, for example `credit` or `debit`.",
             "nullable": true
           },
           "card_subtype": {
             "type": "string",
+            "description": "The product the card is issued under.",
             "nullable": true
           },
           "card_segment_type": {
@@ -18769,7 +18800,8 @@
             "nullable": true
           },
           "saved_to_locker": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the card is saved in the Hyperswitch vault."
           }
         }
       },
@@ -18917,7 +18949,7 @@
       },
       "CardNetwork": {
         "type": "string",
-        "description": "Indicates the card network.",
+        "description": "The card network, for example `Visa` or `Mastercard`.",
         "enum": [
           "Visa",
           "Mastercard",
@@ -19537,7 +19569,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           }
@@ -19633,17 +19665,17 @@
         "properties": {
           "merchant_transaction_id": {
             "type": "string",
-            "description": "merchant transaction id",
+            "description": "The merchant transaction ID from the Click to Pay session.",
             "nullable": true
           },
           "correlation_id": {
             "type": "string",
-            "description": "network transaction correlation id",
+            "description": "The correlation ID from the Click to Pay session.",
             "nullable": true
           },
           "x_src_flow_id": {
             "type": "string",
-            "description": "session transaction flow id",
+            "description": "The flow ID from the Click to Pay session.",
             "nullable": true
           },
           "provider": {
@@ -19656,7 +19688,7 @@
           },
           "encrypted_payload": {
             "type": "string",
-            "description": "Encrypted payload",
+            "description": "The encrypted payload from the Click to Pay session. It's passed to the authentication service when Click to Pay authentication starts.",
             "nullable": true
           }
         }
@@ -20297,7 +20329,7 @@
             }
           }
         ],
-        "description": "Charge Information"
+        "description": "The split payment details returned by the processor."
       },
       "ConnectorFeatureMatrixResponse": {
         "type": "object",
@@ -20504,7 +20536,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Processor-specific details returned for this payment."
       },
       "ConnectorSelection": {
         "oneOf": [
@@ -21994,17 +22027,17 @@
         "properties": {
           "merchant_transaction_id": {
             "type": "string",
-            "description": "merchant transaction id",
+            "description": "The merchant transaction ID from the Click to Pay session.",
             "nullable": true
           },
           "correlation_id": {
             "type": "string",
-            "description": "network transaction correlation id",
+            "description": "The correlation ID from the Click to Pay session.",
             "nullable": true
           },
           "x_src_flow_id": {
             "type": "string",
-            "description": "session transaction flow id",
+            "description": "The flow ID from the Click to Pay session.",
             "nullable": true
           },
           "provider": {
@@ -22017,7 +22050,7 @@
           },
           "encrypted_payload": {
             "type": "string",
-            "description": "Encrypted payload",
+            "description": "The encrypted payload from the Click to Pay session. It's passed to the authentication service when Click to Pay authentication starts.",
             "nullable": true
           }
         }
@@ -22761,7 +22794,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "The saved payment method's details: a card, wallet, bank debit or bank redirect."
       },
       "CustomerPaymentMethodForClient": {
         "type": "object",
@@ -23198,16 +23232,19 @@
       },
       "DDCData": {
         "type": "object",
+        "description": "The URL to load in a hidden iframe for device data collection (DDC), and how long to wait.",
         "required": [
           "iframe_url"
         ],
         "properties": {
           "iframe_url": {
-            "type": "string"
+            "type": "string",
+            "description": "The URL to load in a hidden iframe."
           },
           "timeout_ms": {
             "type": "integer",
             "format": "int32",
+            "description": "How long to wait for device data collection, in milliseconds.",
             "nullable": true
           }
         }
@@ -23380,6 +23417,7 @@
       },
       "DecoupledAuthenticationType": {
         "type": "string",
+        "description": "Whether the customer was asked to authenticate (`challenge`) or was authenticated without interaction (`frictionless`).",
         "enum": [
           "challenge",
           "frictionless"
@@ -23609,7 +23647,7 @@
         "properties": {
           "dispute_id": {
             "type": "string",
-            "description": "The identifier for dispute"
+            "description": "The unique identifier for the dispute."
           },
           "payment_id": {
             "type": "string",
@@ -23646,7 +23684,7 @@
           },
           "connector_dispute_id": {
             "type": "string",
-            "description": "Dispute id sent by connector"
+            "description": "The processor's ID for the dispute."
           },
           "connector_reason": {
             "type": "string",
@@ -23719,7 +23757,7 @@
         "properties": {
           "dispute_id": {
             "type": "string",
-            "description": "The identifier for dispute"
+            "description": "The unique identifier for the dispute."
           },
           "amount": {
             "$ref": "#/components/schemas/StringMinorUnit"
@@ -23736,7 +23774,7 @@
           },
           "connector_dispute_id": {
             "type": "string",
-            "description": "Dispute id sent by connector"
+            "description": "The processor's ID for the dispute."
           },
           "connector_reason": {
             "type": "string",
@@ -23783,7 +23821,7 @@
       },
       "DisputeStage": {
         "type": "string",
-        "description": "Stage of the dispute",
+        "description": "The dispute's stage: `pre_dispute`, `dispute`, `pre_arbitration`, `arbitration` or `dispute_reversal`.",
         "enum": [
           "pre_dispute",
           "dispute",
@@ -23794,7 +23832,7 @@
       },
       "DisputeStatus": {
         "type": "string",
-        "description": "Status of the dispute",
+        "description": "The dispute's status: `dispute_opened`, `dispute_expired`, `dispute_accepted`, `dispute_cancelled`, `dispute_challenged`, `dispute_won` or `dispute_lost`.",
         "enum": [
           "dispute_opened",
           "dispute_expired",
@@ -24124,7 +24162,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           }
@@ -25006,32 +25044,32 @@
           },
           "ds_transaction_id": {
             "type": "string",
-            "description": "DS Transaction ID",
+            "description": "The transaction ID from the 3DS directory server.",
             "nullable": true
           },
           "version": {
             "type": "string",
-            "description": "Message Version",
+            "description": "The 3DS protocol version used, for example `2.2.0`.",
             "nullable": true
           },
           "error_code": {
             "type": "string",
-            "description": "Error Code",
+            "description": "The error code from 3DS authentication, if it failed.",
             "nullable": true
           },
           "error_message": {
             "type": "string",
-            "description": "Error Message",
+            "description": "The error message from 3DS authentication, if it failed.",
             "nullable": true
           },
           "challenge_cancel_code": {
             "type": "string",
-            "description": "Challenge Cancel Code",
+            "description": "Why the 3DS challenge was cancelled, as a code from the 3DS server.",
             "nullable": true
           },
           "trans_status_reason": {
             "type": "string",
-            "description": "Trans Status Reason Code",
+            "description": "The reason code for the 3DS authentication result, from the 3DS server.",
             "nullable": true
           }
         }
@@ -25186,7 +25224,7 @@
       },
       "FeatureMetadata": {
         "type": "object",
-        "description": "additional data that might be required by hyperswitch",
+        "description": "Additional data that Hyperswitch needs for specific features.",
         "properties": {
           "redirect_response": {
             "allOf": [
@@ -25838,6 +25876,7 @@
       },
       "FingerprintType": {
         "type": "string",
+        "description": "Whether the card fingerprint comes from a device PAN (`dpan`, used by wallets such as Apple Pay and Google Pay) or a funding PAN (`fpan`, a card entered directly).",
         "enum": [
           "dpan",
           "fpan"
@@ -25845,6 +25884,7 @@
       },
       "FinixAdditionalDetails": {
         "type": "object",
+        "description": "Finix-specific details for this payment.",
         "properties": {
           "fraud_session_id": {
             "type": "string",
@@ -25911,36 +25951,43 @@
       },
       "FrmMessage": {
         "type": "object",
-        "description": "frm message is an object sent inside the payments response...when frm is invoked, its value is Some(...), else its None",
+        "description": "The result of the fraud check (FRM). Present only when a fraud check ran on this payment.",
         "required": [
           "frm_name"
         ],
         "properties": {
           "frm_name": {
-            "type": "string"
+            "type": "string",
+            "description": "The name of the fraud check provider."
           },
           "frm_transaction_id": {
             "type": "string",
+            "description": "The fraud check provider's ID for the check.",
             "nullable": true
           },
           "frm_transaction_type": {
             "type": "string",
+            "description": "When the check ran: `pre_frm` (before authorization) or `post_frm` (after authorization).",
             "nullable": true
           },
           "frm_status": {
             "type": "string",
+            "description": "The result: `fraud`, `manual_review`, `pending`, `legit` or `transaction_failure`.",
             "nullable": true
           },
           "frm_score": {
             "type": "integer",
             "format": "int32",
+            "description": "The risk score from the provider.",
             "nullable": true
           },
           "frm_reason": {
+            "description": "The provider's reason for the result.",
             "nullable": true
           },
           "frm_error": {
             "type": "string",
+            "description": "The error from the provider, if the check failed.",
             "nullable": true
           }
         }
@@ -26084,14 +26131,17 @@
         "properties": {
           "error_type": {
             "type": "string",
+            "description": "The error category, for example `invalid_request`.",
             "example": "invalid_request"
           },
           "message": {
             "type": "string",
+            "description": "A message describing the error.",
             "example": "Missing required param: {param}"
           },
           "code": {
             "type": "string",
+            "description": "The error code, for example `IR_04`.",
             "example": "IR_04"
           }
         }
@@ -27290,6 +27340,7 @@
       },
       "HyperswitchVaultData": {
         "type": "object",
+        "description": "The Hyperswitch Vault session details.",
         "required": [
           "sdk_authorization"
         ],
@@ -27347,7 +27398,7 @@
             "properties": {
               "three_ds_method_url": {
                 "type": "string",
-                "description": "ThreeDS method url"
+                "description": "The issuer's 3DS method URL, to load in a hidden iframe before authentication."
               },
               "three_ds_method_data_submission": {
                 "type": "boolean",
@@ -27355,16 +27406,16 @@
               },
               "three_ds_method_data": {
                 "type": "string",
-                "description": "ThreeDS method data",
+                "description": "The data to submit to the 3DS method URL.",
                 "nullable": true
               },
               "directory_server_id": {
                 "type": "string",
-                "description": "ThreeDS Server ID"
+                "description": "The 3DS directory server ID."
               },
               "message_version": {
                 "type": "string",
-                "description": "ThreeDS Protocol version",
+                "description": "The 3DS protocol version, for example `2.2.0`.",
                 "nullable": true
               },
               "method_key": {
@@ -27376,12 +27427,14 @@
             }
           }
         ],
+        "description": "The data needed to run the 3DS method in a hidden iframe.",
         "discriminator": {
           "propertyName": "method_key"
         }
       },
       "ImmediateExpirationTime": {
         "type": "object",
+        "description": "Pix details for a QR code that expires a set number of seconds after it's created.",
         "required": [
           "time"
         ],
@@ -28095,14 +28148,14 @@
           "start_date": {
             "type": "string",
             "format": "date-time",
-            "description": "Specifying start date of the mandate",
+            "description": "When the mandate starts, as an ISO 8601 date-time.",
             "example": "2022-09-10T00:00:00Z",
             "nullable": true
           },
           "end_date": {
             "type": "string",
             "format": "date-time",
-            "description": "Specifying end date of the mandate",
+            "description": "When the mandate ends, as an ISO 8601 date-time.",
             "example": "2023-09-10T23:59:59Z",
             "nullable": true
           },
@@ -28365,19 +28418,23 @@
       },
       "MaskedBankDetails": {
         "type": "object",
+        "description": "The saved bank account's details, with the account number masked.",
         "required": [
           "mask"
         ],
         "properties": {
           "mask": {
-            "type": "string"
+            "type": "string",
+            "description": "The masked account number."
           },
           "account_holder_name": {
             "type": "string",
+            "description": "The account holder's name.",
             "nullable": true
           },
           "bank_name": {
             "type": "string",
+            "description": "The bank's name.",
             "nullable": true
           }
         }
@@ -30583,6 +30640,7 @@
       },
       "MobilePaymentConsent": {
         "type": "string",
+        "description": "Whether the customer's consent is needed before collecting the OTP.",
         "enum": [
           "consent_required",
           "consent_not_required",
@@ -30749,9 +30807,11 @@
       },
       "NetworkDetails": {
         "type": "object",
+        "description": "Details from the card network about a declined payment.",
         "properties": {
           "network_advice_code": {
             "type": "string",
+            "description": "The advice code the card network returned with the decline.",
             "nullable": true
           }
         }
@@ -30854,7 +30914,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           },
@@ -30882,7 +30942,7 @@
         "properties": {
           "network_token": {
             "type": "string",
-            "description": "The Network Token",
+            "description": "The network token number.",
             "example": "4604000460040787"
           },
           "token_exp_month": {
@@ -30928,13 +30988,13 @@
           },
           "card_issuer": {
             "type": "string",
-            "description": "The name of the issuer of card",
+            "description": "The bank that issued the card.",
             "example": "chase",
             "nullable": true
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           },
@@ -31062,7 +31122,7 @@
           },
           "card_issuer": {
             "type": "string",
-            "description": "The name of the issuer of card",
+            "description": "The bank that issued the card.",
             "example": "chase",
             "nullable": true
           },
@@ -31122,7 +31182,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           },
@@ -31150,7 +31210,7 @@
         "properties": {
           "decrypted_token": {
             "type": "string",
-            "description": "The Decrypted Token",
+            "description": "The account number from the decrypted wallet token. It's sent to the processor in place of the card number.",
             "example": "4604000460040787"
           },
           "token_exp_month": {
@@ -31179,7 +31239,7 @@
           },
           "eci": {
             "type": "string",
-            "description": "ECI indicator of the card",
+            "description": "The Electronic Commerce Indicator (ECI) value from the token's authentication.",
             "nullable": true
           },
           "token_source": {
@@ -31218,7 +31278,7 @@
         "properties": {
           "network_token": {
             "type": "string",
-            "description": "The Network Token",
+            "description": "The network token number.",
             "example": "4604000460040787"
           },
           "token_exp_month": {
@@ -31264,13 +31324,13 @@
           },
           "card_issuer": {
             "type": "string",
-            "description": "The name of the issuer of card",
+            "description": "The bank that issued the card.",
             "example": "chase",
             "nullable": true
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           },
@@ -31385,7 +31445,8 @@
                 ],
                 "properties": {
                   "message": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The error message to show the customer."
                   },
                   "code": {
                     "allOf": [
@@ -31407,7 +31468,8 @@
               "eligibility_check"
             ]
           }
-        ]
+        ],
+        "description": "The call the SDK should make next."
       },
       "NextActionData": {
         "oneOf": [
@@ -31421,7 +31483,8 @@
             ],
             "properties": {
               "redirect_to_url": {
-                "type": "string"
+                "type": "string",
+                "description": "The URL to redirect the customer to."
               },
               "type": {
                 "type": "string",
@@ -31441,10 +31504,12 @@
             ],
             "properties": {
               "popup_url": {
-                "type": "string"
+                "type": "string",
+                "description": "The URL to open in a popup or iframe. Used when iframe redirection is enabled for the payment."
               },
               "redirect_response_url": {
-                "type": "string"
+                "type": "string",
+                "description": "The Hyperswitch URL the processor sends the customer back to when they finish in the popup."
               },
               "type": {
                 "type": "string",
@@ -31515,6 +31580,7 @@
               "display_to_timestamp": {
                 "type": "integer",
                 "format": "int64",
+                "description": "When the QR code expires, as a Unix timestamp. The unit depends on the processor.",
                 "nullable": true
               },
               "qr_code_url": {
@@ -31523,10 +31589,12 @@
               },
               "display_text": {
                 "type": "string",
+                "description": "Text to show with the QR code.",
                 "nullable": true
               },
               "border_color": {
                 "type": "string",
+                "description": "The border color to use for the QR code.",
                 "nullable": true
               },
               "raw_qr_data": {
@@ -31552,7 +31620,8 @@
             ],
             "properties": {
               "qr_code_fetch_url": {
-                "type": "string"
+                "type": "string",
+                "description": "The URL to fetch the QR code data from."
               },
               "type": {
                 "type": "string",
@@ -31572,13 +31641,16 @@
             ],
             "properties": {
               "sdk_uri": {
-                "type": "string"
+                "type": "string",
+                "description": "The UPI intent URI to open in the customer's UPI app."
               },
               "display_from_timestamp": {
-                "type": "integer"
+                "type": "integer",
+                "description": "When to start showing this screen, as a Unix timestamp in nanoseconds."
               },
               "display_to_timestamp": {
                 "type": "integer",
+                "description": "When to stop showing this screen, as a Unix timestamp in nanoseconds.",
                 "nullable": true
               },
               "poll_config": {
@@ -31607,13 +31679,16 @@
             ],
             "properties": {
               "qr_code_url": {
-                "type": "string"
+                "type": "string",
+                "description": "The URL of the UPI QR code."
               },
               "display_from_timestamp": {
-                "type": "integer"
+                "type": "integer",
+                "description": "When to start showing this screen, as a Unix timestamp in nanoseconds."
               },
               "display_to_timestamp": {
                 "type": "integer",
+                "description": "When to stop showing this screen, as a Unix timestamp in nanoseconds.",
                 "nullable": true
               },
               "poll_config": {
@@ -31642,7 +31717,8 @@
             ],
             "properties": {
               "voucher_details": {
-                "type": "string"
+                "type": "string",
+                "description": "The voucher's download URL and reference number."
               },
               "type": {
                 "type": "string",
@@ -31662,10 +31738,12 @@
             ],
             "properties": {
               "display_from_timestamp": {
-                "type": "integer"
+                "type": "integer",
+                "description": "When to start showing this screen, as a Unix timestamp in nanoseconds."
               },
               "display_to_timestamp": {
                 "type": "integer",
+                "description": "When to stop showing this screen, as a Unix timestamp in nanoseconds.",
                 "nullable": true
               },
               "poll_config": {
@@ -31694,7 +31772,7 @@
             ],
             "properties": {
               "three_ds_data": {
-                "$ref": "#/components/schemas/ThreeDsData"
+                "$ref": "#/components/schemas/PaymentsThreeDsData"
               },
               "type": {
                 "type": "string",
@@ -31784,6 +31862,7 @@
             }
           }
         ],
+        "description": "The step your app needs to take next to complete the payment, such as redirecting the customer, showing a QR code or invoking an SDK. Present only when the payment needs further action.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -31882,7 +31961,7 @@
       },
       "OnlineMandate": {
         "type": "object",
-        "description": "Details of online mandate",
+        "description": "How the customer gave consent online: the IP address and browser user agent they used.",
         "required": [
           "ip_address",
           "user_agent"
@@ -32047,18 +32126,18 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "the amount per quantity of product"
+            "description": "The price of one unit of the item, in the smallest currency unit."
           },
           "tax_rate": {
             "type": "number",
             "format": "double",
-            "description": "tax rate applicable to the product",
+            "description": "The tax rate for the item. It's passed to the processor unchanged, so use the format your processor expects.",
             "nullable": true
           },
           "total_tax_amount": {
             "type": "integer",
             "format": "int64",
-            "description": "total tax amount applicable to the product",
+            "description": "The total tax for the item, in the smallest currency unit.",
             "nullable": true
           },
           "requires_shipping": {
@@ -32106,7 +32185,7 @@
           },
           "description": {
             "type": "string",
-            "description": "Description for the item",
+            "description": "A description of the item.",
             "nullable": true
           },
           "sku": {
@@ -32132,7 +32211,7 @@
           "total_amount": {
             "type": "integer",
             "format": "int64",
-            "description": "Total amount for the item.",
+            "description": "The total amount for the item, in the smallest currency unit.",
             "nullable": true
           },
           "discount_name": {
@@ -32534,7 +32613,7 @@
           },
           "integrator": {
             "type": "string",
-            "description": "Integrator",
+            "description": "The integrator of the partner platform. Sent to Adyen as `applicationInfo.externalPlatform.integrator`. Checkout.com uses it as `udf5` when `name` isn't set.",
             "nullable": true
           }
         }
@@ -33878,6 +33957,7 @@
       },
       "PaymentLinkResponse": {
         "type": "object",
+        "description": "The payment link created for this payment.",
         "required": [
           "link",
           "payment_link_id"
@@ -34925,10 +35005,12 @@
               }
             }
           }
-        ]
+        ],
+        "description": "The payment method details used for the payment, with the billing address."
       },
       "PaymentMethodDataWalletInfo": {
         "type": "object",
+        "description": "Details of the card stored in the wallet.",
         "properties": {
           "last4": {
             "type": "string",
@@ -34942,7 +35024,7 @@
           },
           "type": {
             "type": "string",
-            "description": "The type of payment method",
+            "description": "The card type the wallet reported, for example `credit` or `debit`.",
             "nullable": true
           },
           "card_exp_month": {
@@ -35117,12 +35199,12 @@
           },
           "description": {
             "type": "string",
-            "description": "A description for the payment",
+            "description": "The description set on the payment.",
             "nullable": true
           },
           "customer_id": {
             "type": "string",
-            "description": "The customer identifier",
+            "description": "The ID of the customer the payment belongs to.",
             "nullable": true
           },
           "return_url": {
@@ -35161,7 +35243,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "Additional metadata",
+            "description": "The metadata set on the payment.",
             "nullable": true
           },
           "order_details": {
@@ -35169,7 +35251,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Order details for the payment",
+            "description": "The order details set on the payment.",
             "nullable": true
           },
           "created": {
@@ -35186,7 +35268,7 @@
           },
           "profile_id": {
             "type": "string",
-            "description": "The profile identifier",
+            "description": "The ID of the profile the payment belongs to.",
             "nullable": true
           },
           "merchant_order_reference_id": {
@@ -35484,7 +35566,7 @@
       },
       "PaymentMethodStatus": {
         "type": "string",
-        "description": "Payment Method Status",
+        "description": "The status of the saved payment method: `active`, `inactive`, `processing`, `awaiting_data`, `new` or `redacted`.",
         "enum": [
           "active",
           "inactive",
@@ -35533,6 +35615,7 @@
       },
       "PaymentMethodTokenizationDetails": {
         "type": "object",
+        "description": "Details of the saved payment method used for this payment: its status, whether it has processor or network tokens, and whether it can be used for merchant-initiated payments.",
         "required": [
           "payment_method_id",
           "psp_tokenization",
@@ -35998,6 +36081,7 @@
           "surcharge_amount": {
             "type": "integer",
             "format": "int64",
+            "description": "The surcharge applied, in the smallest currency unit.",
             "example": 325
           },
           "tax_amount": {
@@ -36011,6 +36095,7 @@
           "surcharge_percentage": {
             "type": "number",
             "format": "double",
+            "description": "The surcharge as a percentage, if the surcharge processor returned one.",
             "nullable": true
           },
           "error_details": {
@@ -36604,11 +36689,9 @@
             "nullable": true
           },
           "payment_channel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentChannel"
-              }
-            ],
+            "type": "string",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "example": "ecommerce",
             "nullable": true
           },
           "tax_status": {
@@ -37211,11 +37294,9 @@
             "nullable": true
           },
           "payment_channel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentChannel"
-              }
-            ],
+            "type": "string",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "example": "ecommerce",
             "nullable": true
           },
           "tax_status": {
@@ -37882,7 +37963,7 @@
           },
           "reference_id": {
             "type": "string",
-            "description": "reference(Identifier) to the payment at connector side",
+            "description": "The processor's reference for the payment.",
             "example": "993672945374576J",
             "nullable": true
           },
@@ -37991,11 +38072,9 @@
             "nullable": true
           },
           "payment_channel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentChannel"
-              }
-            ],
+            "type": "string",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "example": "ecommerce",
             "nullable": true
           },
           "payment_method_id": {
@@ -38049,13 +38128,13 @@
           },
           "extended_authorization_applied": {
             "type": "boolean",
-            "description": "flag that indicates if extended authorization is applied on this payment or not",
+            "description": "Whether extended authorization was applied to this payment.",
             "nullable": true
           },
           "extended_authorization_last_applied_at": {
             "type": "string",
             "format": "date-time",
-            "description": "date and time at which extended authorization was last applied on this payment",
+            "description": "When extended authorization was last applied to this payment.",
             "example": "2022-09-10T10:11:12Z",
             "nullable": true
           },
@@ -38068,7 +38147,7 @@
           "capture_before": {
             "type": "string",
             "format": "date-time",
-            "description": "date and time after which this payment cannot be captured",
+            "description": "The latest date and time this payment can be captured.",
             "nullable": true
           },
           "merchant_order_reference_id": {
@@ -39161,11 +39240,9 @@
             "nullable": true
           },
           "payment_channel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentChannel"
-              }
-            ],
+            "type": "string",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "example": "ecommerce",
             "nullable": true
           },
           "tax_status": {
@@ -39858,7 +39935,7 @@
           },
           "reference_id": {
             "type": "string",
-            "description": "reference(Identifier) to the payment at connector side",
+            "description": "The processor's reference for the payment.",
             "example": "993672945374576J",
             "nullable": true
           },
@@ -39967,11 +40044,9 @@
             "nullable": true
           },
           "payment_channel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentChannel"
-              }
-            ],
+            "type": "string",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "example": "ecommerce",
             "nullable": true
           },
           "payment_method_id": {
@@ -40025,13 +40100,13 @@
           },
           "extended_authorization_applied": {
             "type": "boolean",
-            "description": "flag that indicates if extended authorization is applied on this payment or not",
+            "description": "Whether extended authorization was applied to this payment.",
             "nullable": true
           },
           "extended_authorization_last_applied_at": {
             "type": "string",
             "format": "date-time",
-            "description": "date and time at which extended authorization was last applied on this payment",
+            "description": "When extended authorization was last applied to this payment.",
             "example": "2022-09-10T10:11:12Z",
             "nullable": true
           },
@@ -40044,7 +40119,7 @@
           "capture_before": {
             "type": "string",
             "format": "date-time",
-            "description": "date and time after which this payment cannot be captured",
+            "description": "The latest date and time this payment can be captured.",
             "nullable": true
           },
           "merchant_order_reference_id": {
@@ -40356,6 +40431,55 @@
                 "$ref": "#/components/schemas/VaultDetailsResponse"
               }
             ],
+            "nullable": true
+          }
+        }
+      },
+      "PaymentsThreeDsData": {
+        "type": "object",
+        "description": "The URLs and details your app needs to run 3DS authentication and then complete authorization.",
+        "required": [
+          "three_ds_authentication_url",
+          "three_ds_authorize_url",
+          "three_ds_method_details",
+          "poll_config"
+        ],
+        "properties": {
+          "three_ds_authentication_url": {
+            "type": "string",
+            "description": "ThreeDS authentication url - to initiate authentication"
+          },
+          "three_ds_authorize_url": {
+            "type": "string",
+            "description": "ThreeDS authorize url - to complete the payment authorization after authentication"
+          },
+          "three_ds_method_details": {
+            "$ref": "#/components/schemas/ThreeDsMethodData"
+          },
+          "poll_config": {
+            "$ref": "#/components/schemas/PollConfigResponse"
+          },
+          "message_version": {
+            "type": "string",
+            "description": "The 3DS protocol version used, for example `2.2.0`.",
+            "nullable": true
+          },
+          "directory_server_id": {
+            "type": "string",
+            "description": "The 3DS directory server ID.",
+            "nullable": true
+          },
+          "card_network": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CardNetwork"
+              }
+            ],
+            "nullable": true
+          },
+          "three_ds_connector": {
+            "type": "string",
+            "description": "The 3DS authentication provider handling the authentication.",
             "nullable": true
           }
         }
@@ -40841,11 +40965,9 @@
             "nullable": true
           },
           "payment_channel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PaymentChannel"
-              }
-            ],
+            "type": "string",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "example": "ecommerce",
             "nullable": true
           },
           "tax_status": {
@@ -42186,6 +42308,76 @@
         ],
         "description": "The payout method information for response"
       },
+      "PayoutPixBankTransferAdditionalData": {
+        "type": "object",
+        "description": "Masked payout method details for pix bank transfer payout method",
+        "required": [
+          "pix_key",
+          "emv",
+          "bank_account_number"
+        ],
+        "properties": {
+          "pix_key": {
+            "type": "string",
+            "description": "Partially masked unique key for pix transfer",
+            "example": "a1f4102e ****** 6fa48899c1d1"
+          },
+          "emv": {
+            "type": "string",
+            "description": "Partially masked string formatted QR code for pix payout",
+            "example": "0002**************************************************I63041D3D"
+          },
+          "tax_id": {
+            "type": "string",
+            "description": "Partially masked CPF - CPF is a Brazilian tax identification number",
+            "example": "**** 124689",
+            "nullable": true
+          },
+          "bank_account_number": {
+            "type": "string",
+            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "example": "**** 23456"
+          },
+          "bank_name": {
+            "type": "string",
+            "description": "Bank name",
+            "example": "Deutsche Bank",
+            "nullable": true
+          },
+          "bank_branch": {
+            "type": "string",
+            "description": "Bank branch",
+            "example": "3707",
+            "nullable": true
+          },
+          "ispb": {
+            "type": "string",
+            "description": "ISPB code is a unique identifier assigned by Brazilian Central Bank to identify the financial institution of the recipient's bank account in Pix transactions.",
+            "example": "60701190",
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Account holder name",
+            "example": "John Doe",
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "3-digit COMPE/FEBRABAN bank code used to identify the financial institution for routing PIX payouts.",
+            "example": "033",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
       "PayoutPurpose": {
         "type": "string",
         "description": "The purpose for which a payout is being carried out.",
@@ -42968,10 +43160,11 @@
       },
       "PaypalRedirection": {
         "type": "object",
+        "description": "The customer's PayPal account details.",
         "properties": {
           "email": {
             "type": "string",
-            "description": "paypal's email address",
+            "description": "The customer's PayPal email address.",
             "example": "johntest@test.com",
             "nullable": true,
             "maxLength": 255
@@ -43433,7 +43626,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "When the Pix QR code expires: a number of seconds after it's created (`immediate`) or on a date (`scheduled`)."
       },
       "PixAutomaticoAdditionalDetails": {
         "oneOf": [
@@ -43832,6 +44026,7 @@
             }
           }
         ],
+        "description": "The Pix key that identifies the receiver: a CPF, CNPJ, email, phone number or random (EVP) key.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -43896,6 +44091,7 @@
       },
       "PollConfig": {
         "type": "object",
+        "description": "How to poll for the payment status: wait `delay_in_secs` seconds between checks, and check up to `frequency` times.",
         "required": [
           "delay_in_secs",
           "frequency"
@@ -43904,13 +44100,13 @@
           "delay_in_secs": {
             "type": "integer",
             "format": "int32",
-            "description": "Interval of the poll",
+            "description": "How long to wait between status checks, in seconds.",
             "minimum": 0
           },
           "frequency": {
             "type": "integer",
             "format": "int32",
-            "description": "Frequency of the poll",
+            "description": "The maximum number of status checks.",
             "minimum": 0
           }
         }
@@ -43925,17 +44121,17 @@
         "properties": {
           "poll_id": {
             "type": "string",
-            "description": "Poll Id"
+            "description": "The ID to check the authentication status with, using `GET /poll/status/{poll_id}`."
           },
           "delay_in_secs": {
             "type": "integer",
             "format": "int32",
-            "description": "Interval of the poll"
+            "description": "How long to wait between status checks, in seconds."
           },
           "frequency": {
             "type": "integer",
             "format": "int32",
-            "description": "Frequency of the poll"
+            "description": "The maximum number of status checks."
           }
         }
       },
@@ -45227,7 +45423,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           },
@@ -45728,6 +45924,7 @@
       },
       "RecommendedAction": {
         "type": "string",
+        "description": "What to do next, for example `do_not_retry` or `retry_after_24_hours`.",
         "enum": [
           "do_not_retry",
           "retry_after_10_days",
@@ -45933,6 +46130,7 @@
       },
       "RecurringPaymentIntervalUnit": {
         "type": "string",
+        "description": "The calendar unit for the billing interval.",
         "enum": [
           "year",
           "month",
@@ -45943,13 +46141,16 @@
       },
       "RedirectResponse": {
         "type": "object",
+        "description": "The data the customer was redirected back with, passed to the processor to complete the payment.",
         "properties": {
           "param": {
             "type": "string",
+            "description": "The query parameters the customer was redirected back with.",
             "nullable": true
           },
           "json_payload": {
             "type": "object",
+            "description": "The JSON body the customer was redirected back with.",
             "nullable": true
           }
         }
@@ -46238,12 +46439,12 @@
           },
           "error_message": {
             "type": "string",
-            "description": "The error message",
+            "description": "The error message, if the refund failed.",
             "nullable": true
           },
           "error_code": {
             "type": "string",
-            "description": "The code for the error",
+            "description": "The error code, if the refund failed.",
             "nullable": true
           },
           "unified_code": {
@@ -46323,7 +46524,7 @@
       },
       "RefundStatus": {
         "type": "string",
-        "description": "The status for refunds",
+        "description": "The refund's status: `succeeded`, `failed`, `pending` or `review`.",
         "enum": [
           "succeeded",
           "failed",
@@ -47342,6 +47543,7 @@
       },
       "Revolv3Data": {
         "type": "object",
+        "description": "Revolv3-specific details returned for this payment.",
         "properties": {
           "processor": {
             "type": "string",
@@ -47372,7 +47574,7 @@
       },
       "RoutableConnectorChoice": {
         "type": "object",
-        "description": "Routable Connector chosen for a payment",
+        "description": "The processor to route the payment to, and optionally which of your accounts with it to use (`merchant_connector_id`).",
         "required": [
           "connector"
         ],
@@ -47709,6 +47911,186 @@
             "example": "de_route_456",
             "nullable": true
           }
+        }
+      },
+      "RoutingEvaluateValueType": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "Number",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "number"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Represents a number literal",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Enum variant",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "enum_variant"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "Represents an enum variant"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Metadata variant",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "metadata_variant"
+                ]
+              },
+              "value": {
+                "$ref": "#/components/schemas/MetadataValue"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "String value",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "str_value"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "Represents a arbitrary String value"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Global ref",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "global_ref"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "Represents a global reference, which is a reference to a global variable"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Number array",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "number_array"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Represents an array of numbers. This is basically used for\n\"one of the given numbers\" operations\neg: payment.method.amount = (1, 2, 3)"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Enum variant array",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "enum_variant_array"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Similar to NumberArray but for enum variants\neg: payment.method.cardtype = (debit, credit)"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Number comparison array",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "number_comparison_array"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NumberComparison"
+                },
+                "description": "Like a number array but can include comparisons. Useful for\nconditions like \"500 < amount < 1000\"\neg: payment.amount = (> 500, < 1000)"
+              }
+            }
+          }
+        ],
+        "description": "Represents a value in the DSL",
+        "discriminator": {
+          "propertyName": "type"
         }
       },
       "RoutingKind": {
@@ -48104,9 +48486,11 @@
       },
       "SantanderData": {
         "type": "object",
+        "description": "Santander-specific details returned for this payment.",
         "properties": {
           "end_to_end_id": {
             "type": "string",
+            "description": "The end-to-end ID Santander returned for the payment.",
             "example": "E9040088820260710172800044983797",
             "nullable": true
           },
@@ -48130,6 +48514,7 @@
       },
       "SantanderJourneyName": {
         "type": "string",
+        "description": "The Pix Automático journey Santander used for this payment.",
         "enum": [
           "journey_1",
           "journey_2",
@@ -48209,7 +48594,7 @@
             "items": {
               "$ref": "#/components/schemas/DiscountTier"
             },
-            "description": "A generic vector of discount tiers"
+            "description": "The discount tiers, each with an amount and the date it's valid until."
           }
         }
       },
@@ -48249,6 +48634,7 @@
       },
       "ScheduledExpirationTime": {
         "type": "object",
+        "description": "Pix details for a QR code that expires on a set date.",
         "required": [
           "date"
         ],
@@ -48459,6 +48845,7 @@
       },
       "SdkNextAction": {
         "type": "object",
+        "description": "The call the SDK should make next, and whether to block the customer's confirm action.",
         "required": [
           "next_action"
         ],
@@ -48475,6 +48862,7 @@
       },
       "SdkNextActionData": {
         "type": "object",
+        "description": "The call the SDK should make next, and the related order ID.",
         "required": [
           "next_action"
         ],
@@ -48484,6 +48872,7 @@
           },
           "order_id": {
             "type": "string",
+            "description": "The order ID for the next call.",
             "nullable": true
           }
         }
@@ -49023,6 +49412,7 @@
             }
           }
         ],
+        "description": "A session token for a wallet or payment SDK, such as Google Pay, Apple Pay, PayPal or Klarna.",
         "discriminator": {
           "propertyName": "wallet_name"
         }
@@ -49226,6 +49616,7 @@
       },
       "StandardisedCode": {
         "type": "string",
+        "description": "A standard code for why the payment failed, the same across processors.",
         "enum": [
           "account_closed_or_invalid",
           "authentication_failed",
@@ -50548,12 +50939,12 @@
               },
               "three_ds_method_data": {
                 "type": "string",
-                "description": "ThreeDS method data",
+                "description": "The data to submit to the 3DS method URL.",
                 "nullable": true
               },
               "three_ds_method_url": {
                 "type": "string",
-                "description": "ThreeDS method url",
+                "description": "The issuer's 3DS method URL, to load in a hidden iframe before authentication.",
                 "nullable": true
               },
               "three_ds_method_key": {
@@ -50676,12 +51067,12 @@
       },
       "TokenSource": {
         "type": "string",
-        "description": "Source of the token",
+        "description": "The wallet that issued the token: `google_pay` or `apple_pay`.",
         "enum": [
           "google_pay",
           "apple_pay"
         ],
-        "example": "google_pay, apple_pay"
+        "example": "google_pay"
       },
       "Tokenization": {
         "type": "string",
@@ -50879,7 +51270,7 @@
       },
       "TransactionStatus": {
         "type": "string",
-        "description": "Indicates the transaction status",
+        "description": "The 3DS transaction status: `Y` authenticated, `N` not authenticated, `U` authentication couldn't be performed, `A` attempted, `R` rejected, `C` challenge required, `D` decoupled challenge, `I` information only, or `S` Secure Payment Confirmation challenge.",
         "enum": [
           "Y",
           "N",
@@ -51143,6 +51534,7 @@
       },
       "UnifiedCode": {
         "type": "string",
+        "description": "The error category, for example `UE_1000` for an issue with the payment method details.",
         "enum": [
           "UE_1000",
           "UE_2000",
@@ -51397,10 +51789,7 @@
                 ]
               },
               "value": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Represents a number literal",
-                "minimum": 0
+                "$ref": "#/components/schemas/MinorUnit"
               }
             }
           },
@@ -51465,26 +51854,6 @@
           },
           {
             "type": "object",
-            "title": "Global ref",
-            "required": [
-              "type",
-              "value"
-            ],
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": [
-                  "global_ref"
-                ]
-              },
-              "value": {
-                "type": "string",
-                "description": "Represents a global reference, which is a reference to a global variable"
-              }
-            }
-          },
-          {
-            "type": "object",
             "title": "Number array",
             "required": [
               "type",
@@ -51500,9 +51869,7 @@
               "value": {
                 "type": "array",
                 "items": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 0
+                  "$ref": "#/components/schemas/MinorUnit"
                 },
                 "description": "Represents an array of numbers. This is basically used for\n\"one of the given numbers\" operations\neg: payment.method.amount = (1, 2, 3)"
               }
@@ -51592,7 +51959,7 @@
           },
           "card_issuer": {
             "type": "string",
-            "description": "The name of the issuer of card",
+            "description": "The bank that issued the card.",
             "example": "chase",
             "nullable": true
           },
@@ -51624,7 +51991,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "The card holder's nick name",
+            "description": "A nickname for the card.",
             "example": "John Test",
             "nullable": true
           },
@@ -51836,6 +52203,7 @@
       },
       "VgsVaultData": {
         "type": "object",
+        "description": "The VGS vault session details.",
         "required": [
           "vault_id",
           "environment"
@@ -52815,7 +53183,8 @@
               }
             }
           }
-        ]
+        ],
+        "description": "Details from the wallet provider. For PayPal, the payer ID."
       },
       "WalletResponse": {
         "allOf": [
@@ -53415,7 +53784,7 @@
             }
           }
         ],
-        "description": "Charge Information"
+        "description": "The Xendit split payment details returned for this payment."
       },
       "XenditMultipleSplitRequest": {
         "type": "object",

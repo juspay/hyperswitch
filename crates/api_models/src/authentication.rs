@@ -933,16 +933,16 @@ impl AuthenticationPaymentMethodData {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ClickToPayDetails {
-    /// merchant transaction id
+    /// The merchant transaction ID from the Click to Pay session.
     pub merchant_transaction_id: Option<String>,
-    /// network transaction correlation id
+    /// The correlation ID from the Click to Pay session.
     pub correlation_id: Option<String>,
-    /// session transaction flow id
+    /// The flow ID from the Click to Pay session.
     pub x_src_flow_id: Option<String>,
     /// provider Eg: Visa, Mastercard
     #[schema(value_type = Option<CtpServiceProvider>)]
     pub provider: Option<super::enums::CtpServiceProvider>,
-    /// Encrypted payload
+    /// The encrypted payload from the Click to Pay session. It's passed to the authentication service when Click to Pay authentication starts.
     #[schema(value_type = Option<String>)]
     pub encrypted_payload: Option<Secret<String>>,
 }

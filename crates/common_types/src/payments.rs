@@ -399,7 +399,7 @@ pub enum AcceptanceType {
 )]
 #[cfg_attr(feature = "diesel", derive(AsExpression))]
 #[serde(deny_unknown_fields)]
-/// Details of online mandate
+/// How the customer gave consent online: the IP address and browser user agent they used.
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct OnlineMandate {
@@ -472,7 +472,7 @@ pub struct StripeChargeResponseData {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(StripeChargeResponseData);
 
-/// Charge Information
+/// The split payment details returned by the processor.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
@@ -573,7 +573,7 @@ pub enum XenditSplitRequest {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditSplitRequest);
 
-/// Charge Information
+/// The Xendit split payment details returned for this payment.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
@@ -1257,16 +1257,16 @@ pub struct ExternalTriggerState {
 #[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct BillingDescriptor {
-    /// name to be put in billing description
+    /// The business name to show on the customer's card statement.
     #[schema(value_type = Option<String>, example = "The Online Retailer")]
     pub name: Option<Secret<String>>,
-    /// city to be put in billing description
+    /// The city to show on the customer's card statement.
     #[schema(value_type = Option<String>, example = "San Francisco")]
     pub city: Option<Secret<String>>,
-    /// phone to be put in billing description
+    /// The phone number to show on the customer's card statement.
     #[schema(value_type = Option<String>, example = "9123456789")]
     pub phone: Option<Secret<String>>,
-    /// a short description for the payment
+    /// A short description of the payment to show on the customer's card statement.
     pub statement_descriptor: Option<String>,
     /// Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor.
     pub statement_descriptor_suffix: Option<String>,
@@ -1288,7 +1288,7 @@ pub struct PartnerApplicationDetails {
     /// Version of the partner/external platform
     #[schema(value_type = Option<String>, example = "1.0.0")]
     pub version: Option<String>,
-    /// Integrator
+    /// The integrator of the partner platform. Sent to Adyen as `applicationInfo.externalPlatform.integrator`. Checkout.com uses it as `udf5` when `name` isn't set.
     #[schema(value_type = Option<String>)]
     pub integrator: Option<String>,
 }
@@ -1557,7 +1557,7 @@ pub struct InteracCustomerInfoDetails {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
-    /// The Decrypted Token
+    /// The account number from the decrypted wallet token. It's sent to the processor in place of the card number.
     #[schema(value_type = String, example = "4604000460040787")]
     #[smithy(value_type = "String")]
     pub decrypted_token: cards::NetworkToken,
@@ -1589,7 +1589,7 @@ pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub transaction_link_id: Option<String>,
 
-    /// ECI indicator of the card
+    /// The Electronic Commerce Indicator (ECI) value from the token's authentication.
     pub eci: Option<String>,
 
     /// Source of the token
@@ -1882,9 +1882,9 @@ impl_to_sql_from_sql_json!(InstallmentData);
 #[derive(
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
-#[schema(example = "google_pay, apple_pay")]
+#[schema(example = "google_pay")]
 #[serde(rename_all = "snake_case")]
-/// Source of the token
+/// The wallet that issued the token: `google_pay` or `apple_pay`.
 pub enum TokenSource {
     /// Google Pay
     GooglePay,
