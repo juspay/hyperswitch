@@ -84,7 +84,7 @@ Each module is independent and purpose-built to optimize different aspects of pa
 
 - **Reconciliation**  
   Automate 2-way and 3-way reconciliation with backdated support, staggered scheduling, and customizable outputs. Reduces manual ops effort and increases audit confidence.  
-  _[Read more](https://docs.hyperswitch.io/about-hyperswitch/payments-modules/reconciliation)_
+  _[Read more](https://docs.hyperswitch.io/other-features/payments-modules/reconciliation-product)_
 
 - **Alternate Payment Methods**  
   Drop-in widgets for PayPal, Apple Pay, Google Pay, Samsung Pay, Pay by Bank, and BNPL providers like Klarna. Maximizes conversions with seamless one-click checkout.  
@@ -115,9 +115,9 @@ scripts/setup.sh
     - **Minimal**: Standalone App server  
   - Provides access links when done
 
-  If you need further help, check out our [video tutorial](https://docs.hyperswitch.io/hyperswitch-open-source/overview/unified-local-setup-using-docker).  
+  If you need further help, check out our [video tutorial](https://docs.hyperswitch.io/self-hosting/want-to-explore/readme-1/unified-local-setup-using-docker).  
 
-  👉 After setup, [configure a connector](https://docs.hyperswitch.io/hyperswitch-open-source/account-setup/using-hyperswitch-control-center#add-a-payment-processor) and [test a payment](https://docs.hyperswitch.io/hyperswitch-open-source/account-setup/test-a-payment).
+  👉 After setup, [configure a connector](https://docs.hyperswitch.io/self-hosting/want-to-explore/account-setup/using-hyperswitch-control-center#add-a-payment-processor) and [test a payment](https://docs.hyperswitch.io/self-hosting/want-to-explore/account-setup/test-a-payment).
 </details>
 
 
@@ -143,7 +143,7 @@ Hyperswitch offers a fully hosted sandbox environment that requires no setup. Yo
 
 You can deploy to AWS, GCP, or Azure using Helm Charts.
 
-<a href="https://docs.hyperswitch.io/hyperswitch-open-source/deploy-on-kubernetes-using-helm">Cloud Deployment Instructions</a>.
+<a href="https://docs.hyperswitch.io/self-hosting">Cloud Deployment Instructions</a>.
 
 
 <a href="#architectural-overview">
