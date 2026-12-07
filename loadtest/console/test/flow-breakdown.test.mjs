@@ -71,7 +71,7 @@ test('breakdowns flag flows past the limit and thin tail samples without changin
   const view=flowBreakdown(check);
   assert.deepEqual(view.rows.map(r=>[r.label,r.value,r.breach,r.lowSample]),[['A','120 ms',false,false],['B','340 ms',true,true]]);
   assert.ok(flowBreakdown({...check,limit:null}).rows.every(r=>!r.breach));
-  assert.equal(view.rows[0].detail,'n 500');assert.equal(view.limitLabel,'≤ 300 ms');
+  assert.equal(view.rows[0].detail,'500 payments');assert.equal(flowBreakdown({...check,id:'drift',unit:'%',limit:10}).rows[1].detail,'40 payments');assert.equal(view.limitLabel,'≤ 300 ms');
   assert.equal(flowBreakdown({...check,byFlow:[check.byFlow[0]]}),null);
   assert.ok(view.rows.every(r=>!('outcome' in r)));
 });

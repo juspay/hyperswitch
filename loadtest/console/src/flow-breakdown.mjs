@@ -11,8 +11,9 @@ function detail(check,flow){
   const notes=[],help=[];
   if(flow.parts&&flow.parts[1]!=null)notes.push(`${count(flow.parts[0])} / ${count(flow.parts[1])}`);
   if(flow.samples!=null){
-    notes.push(`n ${count(flow.samples)}`);
-    help.push(check.id==='drift'?`${count(flow.samples)} matched samples in each third of steady load`:`${count(flow.samples)} latency samples`);
+    const payments=`${count(flow.samples)} ${flow.samples===1?'payment':'payments'}`;
+    notes.push(payments);
+    help.push(check.id==='drift'?`Sample size: the first ${payments} of steady load compared with the last ${count(flow.samples)}`:`Sample size: successful payments whose latency was measured`);
   }
   if(flow.outageFailures){notes.push(`${count(flow.outageFailures)} failed in outage`);}
   return {detail:notes.join(' · '),detailHelp:help.join(' · ')||null};
