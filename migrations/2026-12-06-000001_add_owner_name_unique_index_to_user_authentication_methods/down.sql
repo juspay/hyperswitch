@@ -1,1 +1,0 @@
-DROP INDEX CONCURRENTLY IF EXISTS user_authentication_methods_owner_name_index;

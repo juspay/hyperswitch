@@ -35,22 +35,22 @@ pub enum AuthMethodV1 {
     /// Magic link authentication
     MagicLink(MagicLinkConfig),
     /// Okta SSO authentication
-    Okta(SSOConfig),
+    Okta(SsoConfig),
     /// Google SSO authentication
-    Google(SSOConfig),
+    Google(SsoConfig),
 }
 
 /// Versioned SSO config
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "sso_config_version", rename_all = "snake_case")]
-pub enum SSOConfig {
+pub enum SsoConfig {
     /// Version 1 of the SSO config
-    V1(SSOConfigV1),
+    V1(SsoConfigV1),
 }
 
 /// Version 1 of the SSO config
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct SSOConfigV1 {
+pub struct SsoConfigV1 {
     /// The base url of the identity provider
     pub base_url: String,
     /// The client id issued by the identity provider
@@ -85,7 +85,7 @@ pub enum Restriction {
     /// Restriction based on the email of the user
     Email(EmailRestriction),
     /// Restriction based on the role of the user
-    RoleRestriction(RoleRestriction),
+    Role(RoleRestriction),
 }
 
 /// Restriction based on the email of the user
@@ -102,6 +102,6 @@ pub enum EmailRestriction {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RoleRestriction {
-    /// The user must not have the given role
+    /// The user must not have the given role_id
     NotHasRole(String),
 }
