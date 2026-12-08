@@ -3280,9 +3280,9 @@ pub async fn update_auth_config(
     };
 
     let auth_method = if let Some(config) = request.config {
-        if let Some(auth_type) = utils::user::user_auth::find_repeated_auth_type(&config) {
+        if utils::user::user_auth::has_repeated_auth_types(&config) {
             return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
-                format!("Auth method {auth_type:?} is listed more than once")
+                "An auth method is listed more than once".to_string()
             )));
         }
         let auth_config = config.foreign_into();

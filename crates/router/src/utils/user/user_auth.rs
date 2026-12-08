@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use api_models::user::auth_config as auth_config_api;
 use common_types::user::{
     AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, AuthType, MagicLinkConfig,
@@ -71,16 +73,11 @@ impl UserAuthenticationMethodExt for UserAuthenticationMethod {
     }
 }
 
-pub fn find_repeated_auth_type(auth_config: &auth_config_api::AuthConfig) -> Option<AuthType> {
-    let auth_types: Vec<AuthType> = auth_config.auth_methods.iter().map(get_auth_type).collect();
+pub fn has_repeated_auth_types(auth_config: &auth_config_api::AuthConfig) -> bool {
+    let unique_auth_types: HashSet<AuthType> =
+        auth_config.auth_methods.iter().map(get_auth_type).collect();
 
-    auth_types.iter().copied().find(|auth_type| {
-        auth_types
-            .iter()
-            .filter(|other_auth_type| *other_auth_type == auth_type)
-            .count()
-            > 1
-    })
+    unique_auth_types.len() != auth_config.auth_methods.len()
 }
 
 fn get_auth_type(auth_method: &auth_config_api::AuthMethod) -> AuthType {
