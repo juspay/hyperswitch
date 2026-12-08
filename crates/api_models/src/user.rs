@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
+use common_types::user::{AuthType, OwnerName};
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
@@ -341,7 +342,6 @@ pub struct OpenIdConnectPublicConfig {
 #[strum(serialize_all = "snake_case")]
 pub enum OpenIdProvider {
     Okta,
-    Google,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -442,22 +442,28 @@ pub struct AuthSelectRequest {
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct UpdateAuthConfigRequest {
-    pub owner_name: Option<String>,
+    pub owner_name: Option<OwnerName>,
+    pub org_id: Option<id_type::OrganizationId>,
     pub config: Option<auth_config::AuthConfig>,
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 pub struct AuthConfigResponse {
     pub id: String,
-    pub owner_name: Option<String>,
+    pub owner_name: Option<OwnerName>,
     pub org_id: Option<id_type::OrganizationId>,
-    pub auth_methods: Vec<common_types::user::AuthType>,
+    pub auth_methods: Vec<AuthType>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetAuthConfigByOwnerNameRequest {
+    pub owner_name: OwnerName,
+}
+
+#[derive(Debug, serde::Serialize)]
 pub struct AuthConfigByOwnerNameResponse {
-    pub owner_name: String,
-    pub auth_methods: Vec<common_types::user::AuthType>,
+    pub owner_name: OwnerName,
+    pub auth_methods: Vec<AuthType>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

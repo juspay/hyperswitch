@@ -2,6 +2,10 @@
 
 pub mod theme;
 
+use common_utils::errors::ValidationError;
+#[cfg(feature = "diesel")]
+use diesel::{sql_types::Text, AsExpression, FromSqlRow};
+use error_stack::report;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
@@ -26,17 +30,6 @@ pub struct AuthConfigV1 {
 pub enum AuthMethod {
     /// Version 1 of the authentication method
     V1(AuthMethodV1),
-}
-
-impl AuthMethod {
-    /// The type of this authentication method
-    pub fn auth_type(&self) -> AuthType {
-        match self {
-            Self::V1(AuthMethodV1::MagicLink(_)) => AuthType::MagicLink,
-            Self::V1(AuthMethodV1::Okta(_)) => AuthType::Okta,
-            Self::V1(AuthMethodV1::Google(_)) => AuthType::Google,
-        }
-    }
 }
 
 /// Type of an authentication method
@@ -127,4 +120,74 @@ pub enum EmailRestriction {
 pub enum RoleRestriction {
     /// The user must not have the given role_id
     NotHasRole(String),
+}
+
+impl AuthMethod {
+    /// The type of this authentication method
+    pub fn auth_type(&self) -> AuthType {
+        match self {
+            Self::V1(AuthMethodV1::MagicLink(_)) => AuthType::MagicLink,
+            Self::V1(AuthMethodV1::Okta(_)) => AuthType::Okta,
+            Self::V1(AuthMethodV1::Google(_)) => AuthType::Google,
+        }
+    }
+}
+
+const OWNER_NAME_MAX_LENGTH: usize = 64;
+
+/// Unique name of the owner of an authentication config
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Text))]
+#[serde(try_from = "String")]
+pub struct OwnerName(String);
+
+impl OwnerName {
+    /// Validates and lowercases the given name
+    pub fn new(name: &str) -> error_stack::Result<Self, ValidationError> {
+        let name = name.trim().to_ascii_lowercase();
+        let has_valid_length = (1..=OWNER_NAME_MAX_LENGTH).contains(&name.len());
+        let has_only_allowed_characters = name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_'));
+
+        (has_valid_length && has_only_allowed_characters)
+            .then_some(Self(name))
+            .ok_or_else(|| {
+                report!(ValidationError::IncorrectValueProvided {
+                    field_name: "owner_name".into(),
+                })
+            })
+    }
+}
+
+impl std::fmt::Display for OwnerName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for OwnerName {
+    type Error = error_stack::Report<ValidationError>;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        Self::new(&name)
+    }
+}
+
+#[cfg(feature = "diesel")]
+impl diesel::serialize::ToSql<Text, diesel::pg::Pg> for OwnerName {
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, diesel::pg::Pg>,
+    ) -> diesel::serialize::Result {
+        <String as diesel::serialize::ToSql<Text, diesel::pg::Pg>>::to_sql(&self.0, out)
+    }
+}
+
+#[cfg(feature = "diesel")]
+impl diesel::deserialize::FromSql<Text, diesel::pg::Pg> for OwnerName {
+    fn from_sql(bytes: diesel::pg::PgValue<'_>) -> diesel::deserialize::Result<Self> {
+        <String as diesel::deserialize::FromSql<Text, diesel::pg::Pg>>::from_sql(bytes).map(Self)
+    }
 }

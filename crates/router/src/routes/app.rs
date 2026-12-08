@@ -3147,14 +3147,16 @@ impl User {
                         .route(web::delete().to(user::delete_user_authentication_method)),
                 )
                 .service(
-                    web::resource("/config/name/{owner_name}")
-                        .route(web::get().to(user::get_auth_config_by_owner_name)),
-                )
-                .service(
-                    web::resource("/config/{id}")
-                        .route(web::get().to(user::get_auth_config))
-                        .route(web::put().to(user::update_auth_config))
-                        .route(web::delete().to(user::delete_auth_config)),
+                    web::scope("/v2")
+                        .service(
+                            web::resource("/list")
+                                .route(web::get().to(user::get_auth_config_by_owner_name)),
+                        )
+                        .service(
+                            web::resource("/{id}")
+                                .route(web::get().to(user::get_auth_config))
+                                .route(web::put().to(user::update_auth_config)),
+                        ),
                 ),
         );
 

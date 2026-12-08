@@ -627,8 +627,6 @@ pub enum Flow {
     GetAuthConfig,
     /// Update an auth config by id
     UpdateAuthConfig,
-    /// Delete an auth config by id
-    DeleteAuthConfig,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO

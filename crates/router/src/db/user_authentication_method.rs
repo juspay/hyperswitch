@@ -1,3 +1,4 @@
+use common_types::user::OwnerName;
 use diesel_models::user_authentication_method as storage;
 use error_stack::report;
 use router_env::instrument;
@@ -45,7 +46,7 @@ pub trait UserAuthenticationMethodInterface {
 
     async fn get_user_authentication_method_by_owner_name(
         &self,
-        owner_name: &str,
+        owner_name: OwnerName,
     ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError>;
 
     async fn delete_user_authentication_method_by_id(
@@ -138,7 +139,7 @@ impl UserAuthenticationMethodInterface for Store {
     #[instrument(skip_all)]
     async fn get_user_authentication_method_by_owner_name(
         &self,
-        owner_name: &str,
+        owner_name: OwnerName,
     ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
         let conn = connection::pg_connection_read(self).await?;
         storage::UserAuthenticationMethod::get_user_authentication_method_by_owner_name(
@@ -258,22 +259,31 @@ impl UserAuthenticationMethodInterface for MockDb {
     ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
         let mut user_authentication_methods = self.user_authentication_methods.lock().await;
 
-        // Mirror the unique index on `owner_name`.
-        if let storage::UserAuthenticationMethodUpdate::AuthConfig {
-            owner_name: Some(owner_name),
-            ..
-        } = &user_authentication_method_update
-        {
-            if user_authentication_methods.iter().any(|auth_method_inner| {
-                auth_method_inner.id != id
-                    && auth_method_inner.owner_name.as_ref() == Some(owner_name)
-            }) {
-                return Err(errors::StorageError::DuplicateValue {
-                    entity: "owner_name",
-                    key: Some(owner_name.clone()),
-                }
-                .into());
+        let other_auth_methods = || {
+            user_authentication_methods
+                .iter()
+                .filter(|auth_method_inner| auth_method_inner.id != id)
+        };
+        let taken_unique_value = match &user_authentication_method_update {
+            storage::UserAuthenticationMethodUpdate::OwnerName { owner_name } => {
+                other_auth_methods()
+                    .any(|auth_method_inner| {
+                        auth_method_inner.owner_name.as_ref() == Some(owner_name)
+                    })
+                    .then_some(("owner_name", owner_name.to_string()))
             }
+            storage::UserAuthenticationMethodUpdate::OrgId { org_id } => other_auth_methods()
+                .any(|auth_method_inner| auth_method_inner.org_id.as_ref() == Some(org_id))
+                .then_some(("org_id", org_id.get_string_repr().to_owned())),
+            _ => None,
+        };
+
+        if let Some((entity, key)) = taken_unique_value {
+            return Err(errors::StorageError::DuplicateValue {
+                entity,
+                key: Some(key),
+            }
+            .into());
         }
 
         user_authentication_methods
@@ -297,19 +307,23 @@ impl UserAuthenticationMethodInterface for MockDb {
                             ..auth_method_inner.to_owned()
                         }
                     }
-                    // `None` leaves the field unchanged, like the diesel changeset.
-                    storage::UserAuthenticationMethodUpdate::AuthConfig { config, owner_name } => {
+                    storage::UserAuthenticationMethodUpdate::AuthConfig { config } => {
                         storage::UserAuthenticationMethod {
-                            config: config.or_else(|| auth_method_inner.config.clone()),
-                            owner_name: owner_name.or_else(|| auth_method_inner.owner_name.clone()),
+                            config: Some(config),
                             last_modified_at: common_utils::date_time::now(),
                             ..auth_method_inner.to_owned()
                         }
                     }
-                    storage::UserAuthenticationMethodUpdate::ClearAuthConfig => {
+                    storage::UserAuthenticationMethodUpdate::OwnerName { owner_name } => {
                         storage::UserAuthenticationMethod {
-                            config: None,
-                            owner_name: None,
+                            owner_name: Some(owner_name),
+                            last_modified_at: common_utils::date_time::now(),
+                            ..auth_method_inner.to_owned()
+                        }
+                    }
+                    storage::UserAuthenticationMethodUpdate::OrgId { org_id } => {
+                        storage::UserAuthenticationMethod {
+                            org_id: Some(org_id),
                             last_modified_at: common_utils::date_time::now(),
                             ..auth_method_inner.to_owned()
                         }
@@ -344,13 +358,13 @@ impl UserAuthenticationMethodInterface for MockDb {
     #[instrument(skip_all)]
     async fn get_user_authentication_method_by_owner_name(
         &self,
-        owner_name: &str,
+        owner_name: OwnerName,
     ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
         let user_authentication_methods = self.user_authentication_methods.lock().await;
 
         user_authentication_methods
             .iter()
-            .find(|auth_method_inner| auth_method_inner.owner_name.as_deref() == Some(owner_name))
+            .find(|auth_method_inner| auth_method_inner.owner_name.as_ref() == Some(owner_name))
             .cloned()
             .ok_or_else(|| {
                 report!(errors::StorageError::ValueNotFound(format!(

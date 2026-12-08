@@ -1,3 +1,4 @@
+use common_types::user::OwnerName;
 use diesel::{associations::HasTable, ExpressionMethods};
 
 use crate::{
@@ -24,11 +25,11 @@ impl UserAuthenticationMethod {
 
     pub async fn get_user_authentication_method_by_owner_name(
         conn: &DatabaseConnectionWithContext<'_>,
-        owner_name: &str,
+        owner_name: OwnerName,
     ) -> StorageResult<Self> {
         generics::generic_find_one::<<Self as HasTable>::Table, _, _>(
             conn,
-            dsl::owner_name.eq(owner_name.to_owned()),
+            dsl::owner_name.eq(owner_name.clone()),
         )
         .await
     }
