@@ -962,7 +962,7 @@ pub async fn get_sso_auth_url_v2(
     .await
 }
 
-pub async fn sso_sign_v2(
+pub async fn sso_signin_v2(
     state: web::Data<AppState>,
     req: HttpRequest,
     json_payload: web::Json<user_api::SsoSignInRequest>,
@@ -975,7 +975,7 @@ pub async fn sso_sign_v2(
         &req,
         payload,
         |state, user: Option<auth::UserFromSinglePurposeToken>, payload, _| {
-            user_core::sso_sign_v2(state, payload, user)
+            user_core::sso_signin_v2(state, payload, user)
         },
         auth::auth_type(
             &auth::NoAuth,

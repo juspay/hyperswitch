@@ -3696,7 +3696,7 @@ pub async fn sso_sign(
     auth::cookies::set_cookie_response(response, token)
 }
 
-pub async fn sso_sign_v2(
+pub async fn sso_signin_v2(
     state: SessionState,
     request: user_api::SsoSignInRequest,
     user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
@@ -3741,6 +3741,13 @@ pub async fn sso_sign_v2(
         .await
         .map(Into::into)
         .to_not_found_response(UserErrors::UserNotFound)?;
+
+    if user_from_single_purpose_token
+        .as_ref()
+        .is_some_and(|token_user| token_user.user_id != user_from_db.get_user_id())
+    {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
 
     auth_method
         .validate_existing_user(&state, &user_from_db)
