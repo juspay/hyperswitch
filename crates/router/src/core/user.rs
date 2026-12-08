@@ -3264,7 +3264,8 @@ pub async fn update_auth_config(
             &id,
             UserAuthenticationMethodUpdate::AuthConfig {
                 config: encrypted_config,
-                owner_name: owner_name.map(domain::user_authentication_method::OwnerName::into_inner),
+                owner_name: owner_name
+                    .map(domain::user_authentication_method::OwnerName::into_inner),
             },
         )
         .await
@@ -3291,12 +3292,13 @@ async fn build_auth_config_response(
     state: &SessionState,
     auth_method: UserAuthenticationMethod,
 ) -> UserResult<user_api::AuthConfigResponse> {
-    let config = utils::user::decrypt_auth_config(state, auth_method.config, auth_method.id.clone())
-        .await?
-        .map(|auth_config| serde_json::to_value(auth_config.redacted()))
-        .transpose()
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Failed to convert auth config to json")?;
+    let config =
+        utils::user::decrypt_auth_config(state, auth_method.config, auth_method.id.clone())
+            .await?
+            .map(|auth_config| serde_json::to_value(auth_config.redacted()))
+            .transpose()
+            .change_context(UserErrors::InternalServerError)
+            .attach_printable("Failed to convert auth config to json")?;
 
     Ok(user_api::AuthConfigResponse {
         id: auth_method.id,

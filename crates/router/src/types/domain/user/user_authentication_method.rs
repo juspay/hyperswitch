@@ -56,7 +56,10 @@ impl AuthConfigExt for AuthConfig {
 
             let skipped = stored_count.saturating_sub(entries.len());
             if skipped > 0 {
-                logger::warn!(skipped, "Skipped unrecognised entries in stored auth config");
+                logger::warn!(
+                    skipped,
+                    "Skipped unrecognised entries in stored auth config"
+                );
             }
         }
 

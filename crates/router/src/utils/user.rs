@@ -28,7 +28,9 @@ use crate::{
         authorization::roles::RoleInfo,
     },
     types::{
-        domain::{self, user_authentication_method::AuthConfigExt, MerchantAccount, UserFromStorage},
+        domain::{
+            self, user_authentication_method::AuthConfigExt, MerchantAccount, UserFromStorage,
+        },
         transformers::{ForeignFrom, ForeignTryFrom},
     },
 };

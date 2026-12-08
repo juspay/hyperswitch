@@ -301,8 +301,7 @@ impl UserAuthenticationMethodInterface for MockDb {
                     storage::UserAuthenticationMethodUpdate::AuthConfig { config, owner_name } => {
                         storage::UserAuthenticationMethod {
                             config: config.or_else(|| auth_method_inner.config.clone()),
-                            owner_name: owner_name
-                                .or_else(|| auth_method_inner.owner_name.clone()),
+                            owner_name: owner_name.or_else(|| auth_method_inner.owner_name.clone()),
                             last_modified_at: common_utils::date_time::now(),
                             ..auth_method_inner.to_owned()
                         }
