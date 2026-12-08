@@ -137,6 +137,10 @@ signup_contact_email = "signup@example.com"
 accept_password_on_signup_with_merchant_id = true
 internal_merchant_id = "juspay000"
 
+[user.default_magic_link_config]
+magic_link_config_version = "v1"
+restrictions = []
+
 [oidc.key.k1]
 kid = ""          # Key ID used to identify the signing key in JWKS and JWT headers (Generate using: openssl rand -hex 16)
 private_key = ""  # RSA private key used for signing ID tokens (Generate using: openssl genrsa -out private.key 4096)

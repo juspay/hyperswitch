@@ -632,6 +632,8 @@ pub mod superposition {
         "payouts.rerun_payout_frm_before_auto_retry";
     /// Maximum number of card issuers a list request reads
     pub const CARD_ISSUER_LIST_MAX_LIMIT: &str = "card_issuer.list_max_limit";
+    /// Whether the v2 user auth flow is enabled
+    pub const USER_AUTH_V2_ENABLED: &str = "users.auth_v2_enabled";
     /// Preferred-connector routing enablement configuration key per profile
     pub const PREFERRED_CONNECTORS_ROUTING_ENABLED: &str =
         "routing.preferred_connectors_routing_enabled";

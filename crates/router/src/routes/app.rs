@@ -3009,6 +3009,12 @@ impl User {
             .service(web::resource("/v2/signin").route(web::post().to(user::user_signin)))
             // signin/signup with sso using openidconnect
             .service(web::resource("/oidc").route(web::post().to(user::sso_sign)))
+            .service(web::resource("/v2/oidc").route(web::post().to(user::sso_sign_v2)))
+            .service(web::resource("/v2/auth/url").route(web::get().to(user::get_sso_auth_url_v2)))
+            .service(
+                web::resource("/v2/auth/select")
+                    .route(web::post().to(user::terminate_auth_select_v2)),
+            )
             .service(web::resource("/signout").route(web::post().to(user::signout)))
             .service(web::resource("/rotate_password").route(web::post().to(user::rotate_password)))
             .service(web::resource("/change_password").route(web::post().to(user::change_password)))
@@ -3167,6 +3173,10 @@ impl User {
                 .service(
                     web::resource("/connect_account")
                         .route(web::post().to(user::user_connect_account)),
+                )
+                .service(
+                    web::resource("/v2/connect_account")
+                        .route(web::post().to(user::user_connect_account_v2)),
                 )
                 .service(
                     web::resource("/forgot_password").route(web::post().to(user::forgot_password)),

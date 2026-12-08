@@ -698,6 +698,10 @@ forgot_password_attempts_window_in_secs = 1800 # Window for forgot password requ
 signup_disabled = false              # Whether to reject self-serve sign ups (magic link and password)
 signup_contact_email = "signup@example.com" # Address shown to unknown emails that request a magic link while sign up is disabled
 
+[user.default_magic_link_config]
+magic_link_config_version = "v1"
+restrictions = []
+
 [oidc.key.k1]
 kid = ""          # Key ID used to identify the signing key in JWKS and JWT headers (Generate using: openssl rand -hex 16)
 private_key = ""  # RSA private key used for signing ID tokens (Generate using: openssl genrsa -out private.key 4096)

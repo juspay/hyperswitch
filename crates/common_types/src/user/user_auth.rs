@@ -85,8 +85,14 @@ pub enum MagicLinkConfig {
     V1(MagicLinkConfigV1),
 }
 
+impl Default for MagicLinkConfig {
+    fn default() -> Self {
+        Self::V1(MagicLinkConfigV1::default())
+    }
+}
+
 /// Version 1 of the magic link config
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct MagicLinkConfigV1 {
     /// The restrictions applied to this authentication method
     pub restrictions: Vec<Restriction>,

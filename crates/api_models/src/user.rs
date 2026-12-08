@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
+use common_types::primitive_wrappers::SafeString;
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
@@ -35,6 +36,12 @@ pub type SignInRequest = SignUpRequest;
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct ConnectAccountRequest {
     pub email: pii::Email,
+}
+
+#[derive(serde::Deserialize, Debug, serde::Serialize)]
+pub struct ConnectAccountV2QueryParam {
+    pub auth_owner_name: Option<SafeString>,
+    pub theme_id: Option<String>,
 }
 
 pub type ConnectAccountResponse = AuthorizeResponse;
@@ -423,6 +430,12 @@ pub struct GetSsoAuthUrlRequest {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetSsoAuthUrlV2Request {
+    pub sso_type: common_types::user::user_auth::AuthType,
+    pub auth_owner_name: SafeString,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct SsoSignInRequest {
     pub state: Secret<String>,
     pub code: Secret<String>,
@@ -437,6 +450,16 @@ pub struct AuthIdAndThemeIdQueryParam {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthSelectRequest {
     pub id: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct AuthSelectV2Request {
+    pub auth_type: common_types::user::user_auth::AuthType,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct AuthSelectV2QueryParam {
+    pub auth_owner_name: Option<SafeString>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

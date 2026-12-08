@@ -1032,6 +1032,7 @@ pub struct UserSettings {
     pub forgot_password_attempts_window_in_secs: i64,
     pub signup_disabled: bool,
     pub signup_contact_email: String,
+    pub default_magic_link_config: common_types::user::user_auth::MagicLinkConfig,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

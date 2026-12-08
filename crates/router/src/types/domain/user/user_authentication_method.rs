@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use common_enums::{Owner, UserAuthType};
 use common_types::user::user_auth::{
-    AuthMethod, AuthMethodV1, EmailRestriction, MagicLinkConfig, Restriction, RoleRestriction,
+    AuthMethod, AuthMethodV1, AuthType, EmailRestriction, MagicLinkConfig, Restriction, RoleRestriction,
     SsoConfig,
 };
 use diesel_models::{user_authentication_method as storage, user_role::UserRole};
@@ -119,4 +119,10 @@ fn email_contains(user: &UserFromStorage, value: &str) -> bool {
         .peek()
         .to_lowercase()
         .contains(&value.to_lowercase())
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct SsoStateV2 {
+    pub id: String,
+    pub sso_type: AuthType,
 }
