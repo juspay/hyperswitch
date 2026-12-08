@@ -56,8 +56,8 @@ use crate::{
     utils::{
         self,
         user::{
-            auth_config::UserAuthenticationMethodExt, end_user_sessions, theme as theme_utils,
-            two_factor_auth as tfa_utils,
+            end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils,
+            user_auth::UserAuthenticationMethodExt,
         },
     },
 };
@@ -3191,7 +3191,7 @@ pub async fn get_auth_config_by_owner_name(
         .await
         .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
-    let encryption_key = utils::user::auth_config::get_encryption_key(&state)?;
+    let encryption_key = utils::user::user_auth::get_encryption_key(&state)?;
     let auth_method_id = auth_method.id.clone();
 
     let auth_method: UserAuthenticationMethod = auth_method
@@ -3222,7 +3222,7 @@ pub async fn get_auth_config(
         .await
         .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
-    let encryption_key = utils::user::auth_config::get_encryption_key(&state)?;
+    let encryption_key = utils::user::user_auth::get_encryption_key(&state)?;
 
     let auth_method: UserAuthenticationMethod = auth_method
         .convert(&(&state).into(), &encryption_key, Identifier::UserAuth(id))
@@ -3280,10 +3280,14 @@ pub async fn update_auth_config(
     };
 
     let auth_method = if let Some(config) = request.config {
+        if let Some(auth_type) = utils::user::user_auth::find_repeated_auth_type(&config) {
+            return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
+                format!("Auth method {auth_type:?} is listed more than once")
+            )));
+        }
         let auth_config = config.foreign_into();
-        domain::user_authentication_method::validate_unique_auth_methods(&auth_config)?;
         let config =
-            utils::user::auth_config::encrypt_auth_config(&state, auth_config, id.clone()).await?;
+            utils::user::user_auth::encrypt_auth_config(&state, auth_config, id.clone()).await?;
 
         state
             .store
@@ -3297,7 +3301,7 @@ pub async fn update_auth_config(
         auth_method
     };
 
-    let encryption_key = utils::user::auth_config::get_encryption_key(&state)?;
+    let encryption_key = utils::user::user_auth::get_encryption_key(&state)?;
 
     let auth_method: UserAuthenticationMethod = auth_method
         .convert(&(&state).into(), &encryption_key, Identifier::UserAuth(id))
