@@ -8,7 +8,7 @@ use api_models::{
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
 use common_enums::{connector_enums, EntityType, MerchantProductType, UserAuthType};
-use common_types::user::user_auth::{AuthMethod, AuthMethodV1, OwnerName};
+use common_types::user::user_auth::OwnerName;
 use common_utils::{
     ext_traits::{Encode, StringExt},
     fp_utils, type_name,
@@ -3555,7 +3555,7 @@ pub async fn get_sso_auth_url_v2(
     let (id, auth_config) =
         utils::user::user_auth::find_auth_config_by_owner_name(&state, request.auth_owner_name)
             .await?;
-    let (auth_method, sso_config) =
+    let (_, sso_config) =
         utils::user::user_auth::get_sso_from_auth_config(&auth_config, request.sso_type)?;
 
     let oidc_state = Secret::new(common_utils::generate_nanoid_with_default_alphabet(21));

@@ -26,7 +26,7 @@ use crate::{
             dimension_config::{PasswordFlowDisabled, RecoveryCodesDisabled},
             dimension_state,
         },
-        errors::{StorageError, StorageErrorExt, UserErrors, UserResult},
+        errors::{StorageError, UserErrors, UserResult},
     },
     routes::SessionState,
     services::{
