@@ -1510,7 +1510,7 @@ async fn create_payment_method_retrieval_token(
     payment_method: &domain::PaymentMethod,
     payment_method_type: common_enums::PaymentMethod,
     storage_type: common_enums::StorageType,
-    wallet_data: Option<&payment_methods::WalletPaymentMethodData>,
+    wallet_data: Option<payment_methods::WalletPaymentMethodData>,
 ) -> RouterResult<String> {
     let parent_payment_method_token = generate_id(consts::ID_LENGTH, "token");
     let token_data = get_pm_list_token_data(payment_method_type, payment_method, storage_type)?;
@@ -1526,13 +1526,18 @@ async fn create_payment_method_retrieval_token(
     if let Some(wallet) = wallet_data {
         match wallet {
             payment_methods::WalletPaymentMethodData::GooglePayDecrypted(google_pay) => {
-                if let Some(cryptogram) = google_pay.decrypted_data.cryptogram.clone() {
+                let common_types::payments::GPayPredecryptData {
+                    cryptogram,
+                    eci_indicator,
+                    ..
+                } = google_pay.decrypted_data;
+                if let Some(cryptogram) = cryptogram {
                     vault::store_wallet_cryptogram(
                         state,
                         Secret::new(parent_payment_method_token.as_str()),
                         &vault::GooglePayCryptogramData {
                             cryptogram,
-                            eci_indicator: google_pay.decrypted_data.eci_indicator.clone(),
+                            eci_indicator,
                         },
                         profile.get_order_fulfillment_time_or_default(),
                         platform.get_provider().get_key_store(),
@@ -2214,7 +2219,7 @@ pub async fn create_payment_method_core(
             .await
         }
     }?;
-    let response = match (&resolved_payment_method_data, is_encrypted_wallet) {
+    let response = match (resolved_payment_method_data, is_encrypted_wallet) {
         (payment_methods::PaymentMethodCreateData::Wallet(wallet), true) => {
             let token = create_payment_method_retrieval_token(
                 state,
@@ -8800,7 +8805,7 @@ pub async fn payment_methods_session_confirm(
     ))
     .await?;
 
-    let wallet_data = match &create_payment_method_request.payment_method_data {
+    let wallet_data = match create_payment_method_request.payment_method_data {
         payment_methods::PaymentMethodCreateData::Wallet(wallet) => Some(wallet),
         _ => None,
     };
