@@ -3143,7 +3143,12 @@ where
         .store
         .get_redis_conn()
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to get Redis connection to store wallet cryptogram")?;
+        .attach_printable_lazy(|| {
+            format!(
+                "Failed to get Redis connection to store {} cryptogram",
+                T::WALLET_TYPE
+            )
+        })?;
     let encrypted: Encryption = core_utils::create_encrypted_data(
         &state.into(),
         key_store,
@@ -3152,7 +3157,7 @@ where
     )
     .await
     .change_context(errors::ApiErrorResponse::InternalServerError)
-    .attach_printable("Failed to encrypt wallet cryptogram")?
+    .attach_printable_lazy(|| format!("Failed to encrypt {} cryptogram", T::WALLET_TYPE))?
     .into();
     let key = format!(
         "pm_token_{}_hyperswitch_{}_cryptogram",
@@ -3163,7 +3168,7 @@ where
         .serialize_and_set_key_with_expiry(&key.into(), encrypted, fulfillment_time)
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to store wallet cryptogram")
+        .attach_printable_lazy(|| format!("Failed to store {} cryptogram", T::WALLET_TYPE))
 }
 
 #[cfg(feature = "v2")]
@@ -3180,7 +3185,12 @@ where
         .store
         .get_redis_conn()
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to get Redis connection to consume wallet cryptogram")?;
+        .attach_printable_lazy(|| {
+            format!(
+                "Failed to get Redis connection to consume {} cryptogram",
+                T::WALLET_TYPE
+            )
+        })?;
     let key = format!(
         "pm_token_{payment_reference}_hyperswitch_{}_cryptogram",
         T::WALLET_TYPE
@@ -3189,20 +3199,26 @@ where
         .consume_key(&key.into())
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to consume wallet cryptogram")?;
+        .attach_printable_lazy(|| format!("Failed to consume {} cryptogram", T::WALLET_TYPE))?;
     match payload {
         Some(payload) => {
             let encrypted: Encryption = serde_json::from_str(&payload)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Invalid encrypted wallet cryptogram")?;
+                .attach_printable_lazy(|| {
+                    format!("Invalid encrypted {} cryptogram", T::WALLET_TYPE)
+                })?;
             pm_cards::decrypt_generic_data(state, Some(encrypted), key_store)
                 .await
                 .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Failed to decrypt wallet cryptogram")?
+                .attach_printable_lazy(|| {
+                    format!("Failed to decrypt {} cryptogram", T::WALLET_TYPE)
+                })?
                 .get_required_value("wallet cryptogram")
                 .map(Some)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Decrypted wallet cryptogram is missing")
+                .attach_printable_lazy(|| {
+                    format!("Decrypted {} cryptogram is missing", T::WALLET_TYPE)
+                })
         }
         None => Ok(None),
     }
