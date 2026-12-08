@@ -137,7 +137,7 @@ async fn execute_proxy_request(
 struct ProxyResponseWrapper(Response);
 
 impl TryFrom<ProxyResponseWrapper> for proxy_api_models::ProxyResponse {
-    type Error = error_stack::Report<errors::ApiErrorResponse>;
+    type Error = Report<errors::ApiErrorResponse>;
 
     fn try_from(wrapper: ProxyResponseWrapper) -> Result<Self, Self::Error> {
         let res = wrapper.0;
