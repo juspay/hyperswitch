@@ -163,10 +163,17 @@ impl RevenueRecoveryPaymentIntentStatus {
 
                 // Record the psync-resolved retry outcome into revenue_recovery_retry_stats.
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     &payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -311,10 +318,17 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .await?;
 
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     &payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -900,10 +914,17 @@ impl Action {
             }
             Self::TerminalFailure(payment_attempt) => {
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -920,10 +941,17 @@ impl Action {
             }
             Self::SuccessfulPayment(payment_attempt) => {
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -1201,10 +1229,17 @@ impl Action {
                 // TODO: Add support for retrying failed outgoing recordback webhooks
                 // finish the current psync task
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
+                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
@@ -1220,10 +1255,17 @@ impl Action {
             Self::SuccessfulPayment(payment_attempt) => {
                 // finish the current psync task
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
+                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
