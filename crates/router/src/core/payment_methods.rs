@@ -1526,13 +1526,13 @@ async fn create_payment_method_retrieval_token(
     if let Some(wallet) = wallet_data {
         match wallet {
             payment_methods::WalletPaymentMethodData::GooglePayDecrypted(google_pay) => {
-                if let Some(cryptogram) = google_pay.decrypted_data.cryptogram.as_ref() {
+                if let Some(cryptogram) = google_pay.decrypted_data.cryptogram.clone() {
                     vault::store_wallet_cryptogram(
                         state,
                         Secret::new(parent_payment_method_token.as_str()),
-                        &vault::GooglePayCryptogramRef {
+                        &vault::GooglePayCryptogramData {
                             cryptogram,
-                            eci_indicator: google_pay.decrypted_data.eci_indicator.as_deref(),
+                            eci_indicator: google_pay.decrypted_data.eci_indicator.clone(),
                         },
                         profile.get_order_fulfillment_time_or_default(),
                         platform.get_provider().get_key_store(),

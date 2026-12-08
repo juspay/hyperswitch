@@ -3109,25 +3109,12 @@ pub trait WalletCryptogram {
     const WALLET_TYPE: PaymentMethodType;
 }
 
-/// Google Pay cryptogram written at vaulting; borrows from the decrypted token.
-#[cfg(feature = "v2")]
-#[derive(Debug, serde::Serialize)]
-pub struct GooglePayCryptogramRef<'a> {
-    pub cryptogram: &'a hyperswitch_masking::Secret<String>,
-    pub eci_indicator: Option<&'a str>,
-}
-
 /// Redis payload for the one-time Google Pay cryptogram; not part of the API.
 #[cfg(feature = "v2")]
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct GooglePayCryptogramData {
     pub cryptogram: hyperswitch_masking::Secret<String>,
     pub eci_indicator: Option<String>,
-}
-
-#[cfg(feature = "v2")]
-impl WalletCryptogram for GooglePayCryptogramRef<'_> {
-    const WALLET_TYPE: PaymentMethodType = PaymentMethodType::GooglePay;
 }
 
 #[cfg(feature = "v2")]
