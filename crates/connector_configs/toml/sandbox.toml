@@ -10264,3 +10264,10 @@ label = "Telephone Order Datawire ID"
 placeholder = "Enter the Rapid Connect Datawire ID for Telephone Order payments"
 required = false
 type = "Text"
+
+[ipay]
+[[ipay.network_token]]
+  payment_method_type = "network_token"
+[ipay.connector_auth.BodyKey]
+api_key = "API Username"
+key1 = "API Password"
