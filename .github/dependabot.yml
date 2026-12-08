@@ -34,5 +34,4 @@ updates:
     # Disable routine version updates, but keep security updates enabled.
     open-pull-requests-limit: 0
     commit-message:
-      prefix: "build"
-      include: "scope"
+      prefix: "build(deps):"
