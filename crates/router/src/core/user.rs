@@ -107,7 +107,7 @@ pub async fn signup_with_merchant_id(
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
-    let email_contents = email_types::ResetPassword {
+    let email_contents = email_types::MagicLink {
         recipient_email: user_from_db.get_email().try_into()?,
         user_name: domain::UserName::new(user_from_db.get_name())?,
         settings: state.conf.clone(),
@@ -1804,10 +1804,10 @@ pub async fn create_internal_user(
         .await
         .change_context(UserErrors::InternalServerError)?;
 
-    // Internal users are created without a password, so send them a link to set one
+    // Internal users are created without a password, so send them a magic link to sign in
     #[cfg(feature = "email")]
     {
-        let email_contents = email_types::ResetPassword {
+        let email_contents = email_types::MagicLink {
             recipient_email: user_from_storage.get_email().try_into()?,
             user_name: domain::UserName::new(user_from_storage.get_name())?,
             settings: state.conf.clone(),
@@ -2758,7 +2758,9 @@ pub async fn terminate_two_factor_auth(
             return Err(UserErrors::TwoFactorAuthRequired.into());
         }
 
-        if user_from_db.get_recovery_codes().is_none() {
+        if user_from_db.get_recovery_codes().is_none()
+            && !utils::user::is_recovery_codes_disabled(state.superposition_service.as_ref()).await
+        {
             return Err(UserErrors::TwoFactorAuthNotSetup.into());
         }
 
