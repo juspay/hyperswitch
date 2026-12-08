@@ -711,6 +711,7 @@ async fn get_retry_time_for_error_code(
         remaining_grace_days,
         remaining_budget,
         RetryModelVariant::from(algorithm),
+        &algorithm.to_string(),
     )
     .await
     .map(common_utils::date_time::convert_to_pdt)
@@ -823,6 +824,27 @@ pub(crate) struct RetryTimingParams<'a> {
     pub merchant_context: pcr_storage_types::RecoveryMerchantContext<'a>,
 }
 
+/// Counts a retry time given, by algorithm, model and source, with how far ahead it was put.
+#[cfg(feature = "v2")]
+pub(crate) fn record_retry_time(
+    retry_algorithm: RevenueRecoveryAlgorithmType,
+    model: &str,
+    source: &'static str,
+    retry_time: time::PrimitiveDateTime,
+) {
+    let delay_in_seconds = (retry_time - common_utils::date_time::now())
+        .as_seconds_f64()
+        .max(0.0);
+    crate::routes::metrics::REVENUE_RECOVERY_RETRY_TIME_DELAY.record(
+        delay_in_seconds,
+        router_env::metric_attributes!(
+            ("retry_algorithm", retry_algorithm.to_string()),
+            ("model", model.to_owned()),
+            ("source", source),
+        ),
+    );
+}
+
 /// When the next retry of an invoice runs, under the retry algorithm.
 #[cfg(feature = "v2")]
 pub(crate) async fn get_retry_timing(
@@ -858,11 +880,14 @@ pub(crate) async fn get_retry_timing(
             .await;
 
             match schedule_time {
-                Some(time) => RetryTiming::At {
-                    retry_time: time,
-                    next_static_ladder_progress: None,
-                    assigned_ab_algorithm: None,
-                },
+                Some(time) => {
+                    record_retry_time(retry_algorithm_type, "none", "cascading_ladder", time);
+                    RetryTiming::At {
+                        retry_time: time,
+                        next_static_ladder_progress: None,
+                        assigned_ab_algorithm: None,
+                    }
+                }
                 None => {
                     logger::info!(retry_count, "Retry ladder exhausted for this invoice");
                     RetryTiming::LadderExhausted
@@ -948,6 +973,7 @@ pub(crate) async fn get_retry_timing(
                             remaining_grace_days,
                             remaining_budget,
                             RetryModelVariant::default(),
+                            "unenrolled",
                         )
                         .await
                         .map(common_utils::date_time::convert_to_pdt),
@@ -1084,6 +1110,17 @@ pub(crate) async fn get_retry_timing(
                     ab_enabled = ab_enabled,
                     schedule_time = ?decision.schedule_time,
                     "Retry decision"
+                );
+                record_retry_time(
+                    retry_algorithm_type,
+                    &assigned_algorithm
+                        .map_or_else(|| "unenrolled".to_string(), |arm| arm.to_string()),
+                    match decision.source {
+                        pcr::schedule::ScheduleSource::Model => "model",
+                        pcr::schedule::ScheduleSource::Static => "static",
+                        pcr::schedule::ScheduleSource::Fallback => "fallback",
+                    },
+                    decision.schedule_time,
                 );
 
                 RetryTiming::At {
@@ -2593,6 +2630,7 @@ pub async fn compute_model_retry_time(
     remaining_grace_days: u32,
     remaining_budget: u32,
     variant: RetryModelVariant,
+    model: &str,
 ) -> Option<time::OffsetDateTime> {
     // The store builds the cluster key and parses the stored document internally. A missing cluster
     // and a failed lookup both decline, but they are different problems, so they are logged apart —
@@ -2629,6 +2667,10 @@ pub async fn compute_model_retry_time(
                 remaining_grace_days,
                 remaining_budget,
                 "retry model: no stats recorded for this cluster yet — declining"
+            );
+            crate::routes::metrics::REVENUE_RECOVERY_RETRY_MODEL_DECLINED.add(
+                1,
+                router_env::metric_attributes!(("reason", "no_stats"), ("model", model.to_owned())),
             );
             return None;
         }
@@ -2674,6 +2716,10 @@ pub async fn compute_model_retry_time(
             combine = ?variant.combine,
             selection = ?variant.selection,
             "retry model: declined to schedule — falling back to the cascading ladder"
+        );
+        crate::routes::metrics::REVENUE_RECOVERY_RETRY_MODEL_DECLINED.add(
+            1,
+            router_env::metric_attributes!(("reason", "declined"), ("model", model.to_owned())),
         );
     }
 

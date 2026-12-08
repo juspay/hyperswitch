@@ -420,10 +420,18 @@ async fn get_retry_time(
                 u32::from(inputs.retry_count),
             )
             .await
-            .map(|retry_time| RetryTimeChoice {
-                retry_time,
-                next_ladder_progress: None,
-                assigned_ab_algorithm: None,
+            .map(|retry_time| {
+                revenue_recovery_workflow::record_retry_time(
+                    retry_algorithm_type,
+                    "none",
+                    "decider",
+                    retry_time,
+                );
+                RetryTimeChoice {
+                    retry_time,
+                    next_ladder_progress: None,
+                    assigned_ab_algorithm: None,
+                }
             })
             .ok_or(RecoveryNoRetryReason::RetriesExhausted)
         }
