@@ -2948,6 +2948,9 @@ pub async fn create_user_authentication_method(
             created_at: now,
             last_modified_at: now,
             email_domain,
+            org_id: None,
+            config: None,
+            owner_name: None,
         })
         .await
         .to_duplicate_response(UserErrors::UserAuthMethodAlreadyExists)?;
@@ -3045,6 +3048,72 @@ pub async fn update_user_authentication_method(
             .await?;
         }
     }
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
+pub async fn get_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::GetUserAuthenticationMethodResponse> {
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
+
+    let auth_method = match user_authentication_method.auth_type {
+        UserAuthType::OpenIdConnect => {
+            let private_config = utils::user::decrypt_oidc_private_config(
+                &state,
+                user_authentication_method.private_config,
+                id,
+            )
+            .await?;
+
+            let public_config = utils::user::parse_value(
+                user_authentication_method
+                    .public_config
+                    .ok_or(UserErrors::InternalServerError)
+                    .attach_printable("Public config not present")?,
+                "OpenIdConnectPublicConfig",
+            )?;
+
+            user_api::AuthConfig::OpenIdConnect {
+                private_config,
+                public_config,
+            }
+        }
+        UserAuthType::MagicLink => user_api::AuthConfig::MagicLink,
+        UserAuthType::Password => user_api::AuthConfig::Password,
+    };
+
+    Ok(ApplicationResponse::Json(
+        user_api::GetUserAuthenticationMethodResponse {
+            id: user_authentication_method.id,
+            auth_id: user_authentication_method.auth_id,
+            owner_id: user_authentication_method.owner_id,
+            owner_type: user_authentication_method.owner_type,
+            auth_method,
+            allow_signup: user_authentication_method.allow_signup,
+            email_domain: user_authentication_method.email_domain,
+        },
+    ))
+}
+
+pub async fn delete_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<()> {
+    state
+        .store
+        .delete_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
 
     Ok(ApplicationResponse::StatusOk)
 }

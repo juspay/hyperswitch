@@ -1,4 +1,4 @@
-use common_utils::encryption::Encryption;
+use common_utils::{encryption::Encryption, id_type};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
@@ -19,6 +19,9 @@ pub struct UserAuthenticationMethod {
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
     pub email_domain: String,
+    pub org_id: Option<id_type::OrganizationId>,
+    pub config: Option<Encryption>,
+    pub owner_name: Option<String>,
 }
 
 #[derive(router_derive::Setter, Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
@@ -35,6 +38,9 @@ pub struct UserAuthenticationMethodNew {
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
     pub email_domain: String,
+    pub org_id: Option<id_type::OrganizationId>,
+    pub config: Option<Encryption>,
+    pub owner_name: Option<String>,
 }
 
 #[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
