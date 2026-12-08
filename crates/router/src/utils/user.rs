@@ -4,6 +4,7 @@ use api_models::user as user_api;
 #[cfg(feature = "v1")]
 use common_enums::connector_enums;
 use common_enums::UserAuthType;
+use common_types::user::AuthConfig;
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
@@ -27,7 +28,7 @@ use crate::{
         authorization::roles::RoleInfo,
     },
     types::{
-        domain::{self, MerchantAccount, UserFromStorage},
+        domain::{self, user_authentication_method::AuthConfigExt, MerchantAccount, UserFromStorage},
         transformers::{ForeignFrom, ForeignTryFrom},
     },
 };
@@ -266,6 +267,66 @@ pub async fn decrypt_oidc_private_config(
     serde_json::from_value::<user_api::OpenIdConnectPrivateConfig>(private_config)
         .change_context(UserErrors::InternalServerError)
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
+}
+
+fn get_user_auth_encryption_key(state: &SessionState) -> UserResult<Vec<u8>> {
+    hex::decode(
+        state
+            .conf
+            .user_auth_methods
+            .get_inner()
+            .encryption_key
+            .clone()
+            .expose(),
+    )
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to decode DEK")
+}
+
+pub async fn encrypt_auth_config(
+    state: &SessionState,
+    auth_config: &AuthConfig,
+    id: String,
+) -> UserResult<Encryption> {
+    let encryption_key = get_user_auth_encryption_key(state)?;
+    let config_value = serde_json::to_value(auth_config)
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to convert auth config to json")?;
+
+    domain::types::crypto_operation::<serde_json::Value, hyperswitch_masking::WithType>(
+        &state.into(),
+        type_name!(diesel_models::user::User),
+        domain::types::CryptoOperation::Encrypt(config_value.into()),
+        Identifier::UserAuth(id),
+        &encryption_key,
+    )
+    .await
+    .and_then(|val| val.try_into_operation())
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to encrypt auth config")
+    .map(Into::into)
+}
+
+pub async fn decrypt_auth_config(
+    state: &SessionState,
+    encrypted_config: Option<Encryption>,
+    id: String,
+) -> UserResult<Option<AuthConfig>> {
+    let encryption_key = get_user_auth_encryption_key(state)?;
+
+    domain::types::crypto_operation::<serde_json::Value, hyperswitch_masking::WithType>(
+        &state.into(),
+        type_name!(diesel_models::user::User),
+        domain::types::CryptoOperation::DecryptOptional(encrypted_config),
+        Identifier::UserAuth(id),
+        &encryption_key,
+    )
+    .await
+    .and_then(|val| val.try_into_optionaloperation())
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to decrypt auth config")?
+    .map(|config| AuthConfig::from_stored_value(config.into_inner().expose()))
+    .transpose()
 }
 
 pub async fn set_sso_id_in_redis(

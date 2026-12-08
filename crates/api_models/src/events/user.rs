@@ -11,8 +11,9 @@ use crate::user::{
     dashboard_metadata::{
         GetMetaDataRequest, GetMetaDataResponse, GetMultipleMetaDataPayload, SetMetaDataRequest,
     },
-    AcceptInviteFromEmailRequest, AcceptInviteResponse, AuthSelectRequest, AuthorizeResponse,
-    AuthorizeTokenRequest, BeginTotpResponse, ChangePasswordRequest, CloneConnectorRequest,
+    AcceptInviteFromEmailRequest, AcceptInviteResponse, AuthConfigByOwnerNameResponse,
+    AuthConfigResponse, AuthSelectRequest, AuthorizeResponse, AuthorizeTokenRequest,
+    BeginTotpResponse, ChangePasswordRequest, CloneConnectorRequest,
     ConnectAccountRequest, CreateInternalUserRequest, CreateTenantUserRequest,
     CreateUserAuthenticationMethodRequest, CreateUserAuthenticationMethodResponse,
     EmbeddedTokenInfoResponse, ForgotPasswordRequest, GetSsoAuthUrlRequest,
@@ -23,10 +24,10 @@ use crate::user::{
     PlatformAccountCreateResponse, ReInviteUserRequest, RecoveryCodes, ResetPasswordRequest,
     RotatePasswordRequest, SendVerifyEmailRequest, SignUpRequest, SignUpWithMerchantIdRequest,
     SsoSignInRequest, SwitchMerchantRequest, SwitchOrganizationRequest, SwitchProfileRequest,
-    TokenResponse, TwoFactorAuthStatusResponse, TwoFactorStatus, UpdateUserAccountDetailsRequest,
-    UpdateUserAuthenticationMethodRequest, UserFromEmailRequest, UserMerchantAccountResponse,
-    UserMerchantCreate, UserMerchantDetailsResponse, UserOrgMerchantCreateRequest,
-    VerifyEmailRequest, VerifyRecoveryCodeRequest, VerifyTotpRequest,
+    TokenResponse, TwoFactorAuthStatusResponse, TwoFactorStatus, UpdateAuthConfigRequest,
+    UpdateUserAccountDetailsRequest, UpdateUserAuthenticationMethodRequest, UserFromEmailRequest,
+    UserMerchantAccountResponse, UserMerchantCreate, UserMerchantDetailsResponse,
+    UserOrgMerchantCreateRequest, VerifyEmailRequest, VerifyRecoveryCodeRequest, VerifyTotpRequest,
 };
 
 common_utils::impl_api_event_type!(
@@ -81,6 +82,9 @@ common_utils::impl_api_event_type!(
         GetSsoAuthUrlRequest,
         SsoSignInRequest,
         AuthSelectRequest,
+        UpdateAuthConfigRequest,
+        AuthConfigResponse,
+        AuthConfigByOwnerNameResponse,
         CloneConnectorRequest,
         IssueEmbeddedTokenResponse,
         EmbeddedTokenInfoResponse,

@@ -22,6 +22,17 @@ impl UserAuthenticationMethod {
         generics::generic_find_by_id::<<Self as HasTable>::Table, _, _>(conn, id.to_owned()).await
     }
 
+    pub async fn get_user_authentication_method_by_owner_name(
+        conn: &DatabaseConnectionWithContext<'_>,
+        owner_name: &str,
+    ) -> StorageResult<Self> {
+        generics::generic_find_one::<<Self as HasTable>::Table, _, _>(
+            conn,
+            dsl::owner_name.eq(owner_name.to_owned()),
+        )
+        .await
+    }
+
     pub async fn list_user_authentication_methods_for_auth_id(
         conn: &DatabaseConnectionWithContext<'_>,
         auth_id: &str,

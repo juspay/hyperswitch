@@ -4796,6 +4796,15 @@ impl UserAuthenticationMethodInterface for KafkaStore {
             .await
     }
 
+    async fn get_user_authentication_method_by_owner_name(
+        &self,
+        owner_name: &str,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
+        self.diesel_store
+            .get_user_authentication_method_by_owner_name(owner_name)
+            .await
+    }
+
     async fn delete_user_authentication_method_by_id(
         &self,
         id: &str,

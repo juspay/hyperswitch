@@ -340,6 +340,7 @@ pub struct OpenIdConnectPublicConfig {
 #[strum(serialize_all = "snake_case")]
 pub enum OpenIdProvider {
     Okta,
+    Google,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -436,6 +437,26 @@ pub struct AuthIdAndThemeIdQueryParam {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthSelectRequest {
     pub id: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct UpdateAuthConfigRequest {
+    pub owner_name: Option<String>,
+    pub config: Option<pii::SecretSerdeValue>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct AuthConfigResponse {
+    pub id: String,
+    pub owner_name: Option<String>,
+    pub org_id: Option<id_type::OrganizationId>,
+    pub config: Option<serde_json::Value>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct AuthConfigByOwnerNameResponse {
+    pub owner_name: String,
+    pub auth_methods: Vec<AuthMethodDetails>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

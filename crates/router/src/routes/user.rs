@@ -983,6 +983,87 @@ pub async fn list_user_authentication_methods(
     .await
 }
 
+pub async fn get_auth_config_by_owner_name(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::GetAuthConfigByOwnerName;
+    let owner_name = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        owner_name,
+        |state, _: (), owner_name, _| user_core::get_auth_config_by_owner_name(state, owner_name),
+        &auth::NoAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn get_auth_config(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::GetAuthConfig;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        id,
+        |state, _: (), id, _| user_core::get_auth_config(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn update_auth_config(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+    json_payload: web::Json<user_api::UpdateAuthConfigRequest>,
+) -> HttpResponse {
+    let flow = Flow::UpdateAuthConfig;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        json_payload.into_inner(),
+        |state, _: (), req_body, _| user_core::update_auth_config(state, id.clone(), req_body),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn delete_auth_config(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::DeleteAuthConfig;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        id,
+        |state, _: (), id, _| user_core::delete_auth_config(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn terminate_auth_select(
     state: web::Data<AppState>,
     req: HttpRequest,

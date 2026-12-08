@@ -18,7 +18,9 @@ use diesel_models::{
     enums::{TotpStatus, UserRoleVersion, UserStatus},
     organization::OrganizationBridge,
     user as storage_user,
-    user_authentication_method::{UserAuthenticationMethodNew, UserAuthenticationMethodUpdate},
+    user_authentication_method::{
+        UserAuthenticationMethod, UserAuthenticationMethodNew, UserAuthenticationMethodUpdate,
+    },
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
@@ -39,7 +41,7 @@ use crate::{
         offer_engine,
     },
     db::{
-        domain::user_authentication_method::DEFAULT_USER_AUTH_METHOD,
+        domain::user_authentication_method::{AuthConfigExt, DEFAULT_USER_AUTH_METHOD},
         user_role::ListUserRolesByUserIdPayload,
     },
     routes::{app::ReqState, SessionState},
@@ -3172,6 +3174,156 @@ pub async fn list_user_authentication_methods(
             })
             .collect::<UserResult<_>>()?,
     ))
+}
+
+pub async fn get_auth_config_by_owner_name(
+    state: SessionState,
+    owner_name: String,
+) -> UserResponse<user_api::AuthConfigByOwnerNameResponse> {
+    let owner_name = domain::user_authentication_method::OwnerName::new(&owner_name)
+        .change_context(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(owner_name.get_inner())
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_methods: Vec<user_api::AuthMethodDetails> =
+        utils::user::decrypt_auth_config(&state, auth_method.config, auth_method.id)
+            .await?
+            .map(|auth_config| {
+                auth_config
+                    .auth_methods()
+                    .iter()
+                    .map(get_public_auth_method_details)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+    Ok(ApplicationResponse::Json(
+        user_api::AuthConfigByOwnerNameResponse {
+            owner_name: owner_name.into_inner(),
+            auth_methods,
+        },
+    ))
+}
+
+pub async fn get_auth_config(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    build_auth_config_response(&state, auth_method)
+        .await
+        .map(ApplicationResponse::Json)
+}
+
+pub async fn update_auth_config(
+    state: SessionState,
+    id: String,
+    request: user_api::UpdateAuthConfigRequest,
+) -> UserResponse<user_api::AuthConfigResponse> {
+    if request.owner_name.is_none() && request.config.is_none() {
+        return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Send owner_name, config, or both".to_string()
+        )));
+    }
+
+    let owner_name = request
+        .owner_name
+        .as_deref()
+        .map(domain::user_authentication_method::OwnerName::new)
+        .transpose()?;
+    let auth_config = request
+        .config
+        .map(|config| common_types::user::AuthConfig::from_request_value(config.expose()))
+        .transpose()?;
+
+    state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let encrypted_config = match &auth_config {
+        Some(auth_config) => {
+            Some(utils::user::encrypt_auth_config(&state, auth_config, id.clone()).await?)
+        }
+        None => None,
+    };
+
+    let updated_auth_method = state
+        .store
+        .update_user_authentication_method(
+            &id,
+            UserAuthenticationMethodUpdate::AuthConfig {
+                config: encrypted_config,
+                owner_name: owner_name.map(domain::user_authentication_method::OwnerName::into_inner),
+            },
+        )
+        .await
+        .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Owner name already in use".to_string(),
+        ))?;
+
+    build_auth_config_response(&state, updated_auth_method)
+        .await
+        .map(ApplicationResponse::Json)
+}
+
+pub async fn delete_auth_config(state: SessionState, id: String) -> UserResponse<()> {
+    state
+        .store
+        .delete_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
+async fn build_auth_config_response(
+    state: &SessionState,
+    auth_method: UserAuthenticationMethod,
+) -> UserResult<user_api::AuthConfigResponse> {
+    let config = utils::user::decrypt_auth_config(state, auth_method.config, auth_method.id.clone())
+        .await?
+        .map(|auth_config| serde_json::to_value(auth_config.redacted()))
+        .transpose()
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to convert auth config to json")?;
+
+    Ok(user_api::AuthConfigResponse {
+        id: auth_method.id,
+        owner_name: auth_method.owner_name,
+        org_id: auth_method.org_id,
+        config,
+    })
+}
+
+fn get_public_auth_method_details(
+    auth_method: &common_types::user::AuthMethod,
+) -> user_api::AuthMethodDetails {
+    use common_types::user::{AuthMethod, AuthMethodV1};
+
+    let (auth_type, name) = match auth_method {
+        AuthMethod::V1(AuthMethodV1::MagicLink(_)) => (UserAuthType::MagicLink, None),
+        AuthMethod::V1(AuthMethodV1::Okta(_)) => (
+            UserAuthType::OpenIdConnect,
+            Some(user_api::OpenIdProvider::Okta),
+        ),
+        AuthMethod::V1(AuthMethodV1::Google(_)) => (
+            UserAuthType::OpenIdConnect,
+            Some(user_api::OpenIdProvider::Google),
+        ),
+    };
+
+    user_api::AuthMethodDetails { auth_type, name }
 }
 
 #[cfg(feature = "v1")]

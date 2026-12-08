@@ -50,6 +50,8 @@ pub struct OrgAuthenticationMethodUpdateInternal {
     pub public_config: Option<serde_json::Value>,
     pub last_modified_at: PrimitiveDateTime,
     pub email_domain: Option<String>,
+    pub config: Option<Encryption>,
+    pub owner_name: Option<String>,
 }
 
 pub enum UserAuthenticationMethodUpdate {
@@ -59,6 +61,10 @@ pub enum UserAuthenticationMethodUpdate {
     },
     EmailDomain {
         email_domain: String,
+    },
+    AuthConfig {
+        config: Option<Encryption>,
+        owner_name: Option<String>,
     },
 }
 
@@ -74,12 +80,24 @@ impl From<UserAuthenticationMethodUpdate> for OrgAuthenticationMethodUpdateInter
                 public_config,
                 last_modified_at,
                 email_domain: None,
+                config: None,
+                owner_name: None,
             },
             UserAuthenticationMethodUpdate::EmailDomain { email_domain } => Self {
                 private_config: None,
                 public_config: None,
                 last_modified_at,
                 email_domain: Some(email_domain),
+                config: None,
+                owner_name: None,
+            },
+            UserAuthenticationMethodUpdate::AuthConfig { config, owner_name } => Self {
+                private_config: None,
+                public_config: None,
+                last_modified_at,
+                email_domain: None,
+                config,
+                owner_name,
             },
         }
     }
