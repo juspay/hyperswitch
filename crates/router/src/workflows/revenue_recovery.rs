@@ -799,6 +799,7 @@ pub(crate) enum RetryTiming {
         retry_time: time::PrimitiveDateTime,
         next_static_ladder_progress: Option<pcr::schedule::StaticLadderProgress>,
         assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+        origin: RetryTimeOrigin,
     },
     /// The decider's time, asked of each card the selection admits.
     Decider,
@@ -824,12 +825,32 @@ pub(crate) struct RetryTimingParams<'a> {
     pub merchant_context: pcr_storage_types::RecoveryMerchantContext<'a>,
 }
 
-/// Counts a retry time given, by algorithm, model and source, with how far ahead it was put.
+/// Which model and source a retry time came from, carried with the time so that it is counted only
+/// once a retry is scheduled at it.
+#[cfg(feature = "v2")]
+#[derive(Clone, Debug)]
+pub(crate) struct RetryTimeOrigin {
+    /// The A/B arm, `unenrolled` for Smart outside A/B, or `none` when no model is consulted.
+    pub model: String,
+    /// `model`, `static`, `fallback`, `cascading_ladder` or `decider`.
+    pub source: &'static str,
+}
+
+#[cfg(feature = "v2")]
+impl RetryTimeOrigin {
+    pub(crate) fn decider() -> Self {
+        Self {
+            model: "none".to_string(),
+            source: "decider",
+        }
+    }
+}
+
+/// Counts a retry scheduled, by algorithm, model and source, with how far ahead it was put.
 #[cfg(feature = "v2")]
 pub(crate) fn record_retry_time(
     retry_algorithm: RevenueRecoveryAlgorithmType,
-    model: &str,
-    source: &'static str,
+    origin: &RetryTimeOrigin,
     retry_time: time::PrimitiveDateTime,
 ) {
     let delay_in_seconds = (retry_time - common_utils::date_time::now())
@@ -839,8 +860,8 @@ pub(crate) fn record_retry_time(
         delay_in_seconds,
         router_env::metric_attributes!(
             ("retry_algorithm", retry_algorithm.to_string()),
-            ("model", model.to_owned()),
-            ("source", source),
+            ("model", origin.model.clone()),
+            ("source", origin.source),
         ),
     );
 }
@@ -880,14 +901,15 @@ pub(crate) async fn get_retry_timing(
             .await;
 
             match schedule_time {
-                Some(time) => {
-                    record_retry_time(retry_algorithm_type, "none", "cascading_ladder", time);
-                    RetryTiming::At {
-                        retry_time: time,
-                        next_static_ladder_progress: None,
-                        assigned_ab_algorithm: None,
-                    }
-                }
+                Some(time) => RetryTiming::At {
+                    retry_time: time,
+                    next_static_ladder_progress: None,
+                    assigned_ab_algorithm: None,
+                    origin: RetryTimeOrigin {
+                        model: "none".to_string(),
+                        source: "cascading_ladder",
+                    },
+                },
                 None => {
                     logger::info!(retry_count, "Retry ladder exhausted for this invoice");
                     RetryTiming::LadderExhausted
@@ -1111,22 +1133,21 @@ pub(crate) async fn get_retry_timing(
                     schedule_time = ?decision.schedule_time,
                     "Retry decision"
                 );
-                record_retry_time(
-                    retry_algorithm_type,
-                    &assigned_algorithm
+                let origin = RetryTimeOrigin {
+                    model: assigned_algorithm
                         .map_or_else(|| "unenrolled".to_string(), |arm| arm.to_string()),
-                    match decision.source {
+                    source: match decision.source {
                         pcr::schedule::ScheduleSource::Model => "model",
                         pcr::schedule::ScheduleSource::Static => "static",
                         pcr::schedule::ScheduleSource::Fallback => "fallback",
                     },
-                    decision.schedule_time,
-                );
+                };
 
                 RetryTiming::At {
                     retry_time: decision.schedule_time,
                     next_static_ladder_progress: Some(decision.next_progress),
                     assigned_ab_algorithm: assigned_algorithm,
+                    origin,
                 }
             } else {
                 RetryTiming::Decider
@@ -1196,56 +1217,60 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
 
     // Ladder position to write back onto the CALCULATE row. `None` leaves the stored count alone,
     // which is the case for every outcome but one — see where it is set.
-    let (mut payment_processor_token_response, next_static_ladder_progress) = match retry_timing {
-        RetryTiming::NoRetries => return Ok((PaymentProcessorTokenResponse::None, None)),
+    let (mut payment_processor_token_response, next_static_ladder_progress, origin) =
+        match retry_timing {
+            RetryTiming::NoRetries => return Ok((PaymentProcessorTokenResponse::None, None)),
 
-        // Distinct from `None`, which means "no token right now, come back later" and keeps the
-        // calculate job alive.
-        RetryTiming::LadderExhausted => {
-            return Ok((PaymentProcessorTokenResponse::RetriesExhausted, None))
-        }
+            // Distinct from `None`, which means "no token right now, come back later" and keeps the
+            // calculate job alive.
+            RetryTiming::LadderExhausted => {
+                return Ok((PaymentProcessorTokenResponse::RetriesExhausted, None))
+            }
 
-        RetryTiming::At {
-            retry_time,
-            next_static_ladder_progress,
-            assigned_ab_algorithm: _,
-        } => {
-            let payment_processor_token_response = get_token_availability_for_schedule_time(
-                state,
-                connector_customer_id,
-                payment_intent,
-                card_selection,
+            RetryTiming::At {
                 retry_time,
-            )
-            .await?;
-
-            // The ladder position is carried back only when a retry is genuinely scheduled.
-            // The other responses finish or reschedule the CALCULATE job without an attempt.
-            let next_static_ladder_progress = next_static_ladder_progress.filter(|_| {
-                matches!(
-                    payment_processor_token_response,
-                    PaymentProcessorTokenResponse::ScheduledTime { .. }
-                )
-            });
-
-            (
-                payment_processor_token_response,
                 next_static_ladder_progress,
-            )
-        }
+                assigned_ab_algorithm: _,
+                origin,
+            } => {
+                let payment_processor_token_response = get_token_availability_for_schedule_time(
+                    state,
+                    connector_customer_id,
+                    payment_intent,
+                    card_selection,
+                    retry_time,
+                )
+                .await?;
 
-        RetryTiming::Decider => (
-            get_best_psp_token_available_for_smart_retry(
-                state,
-                connector_customer_id,
-                payment_intent,
-                card_selection,
-            )
-            .await
-            .change_context(errors::ProcessTrackerError::EApiErrorResponse)?,
-            None,
-        ),
-    };
+                // The ladder position is carried back only when a retry is genuinely scheduled.
+                // The other responses finish or reschedule the CALCULATE job without an attempt.
+                let next_static_ladder_progress = next_static_ladder_progress.filter(|_| {
+                    matches!(
+                        payment_processor_token_response,
+                        PaymentProcessorTokenResponse::ScheduledTime { .. }
+                    )
+                });
+
+                (
+                    payment_processor_token_response,
+                    next_static_ladder_progress,
+                    origin,
+                )
+            }
+
+            RetryTiming::Decider => (
+                get_best_psp_token_available_for_smart_retry(
+                    state,
+                    connector_customer_id,
+                    payment_intent,
+                    card_selection,
+                )
+                .await
+                .change_context(errors::ProcessTrackerError::EApiErrorResponse)?,
+                None,
+                RetryTimeOrigin::decider(),
+            ),
+        };
 
     match &mut payment_processor_token_response {
         PaymentProcessorTokenResponse::HardDecline => {
@@ -1253,6 +1278,8 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
         }
 
         PaymentProcessorTokenResponse::ScheduledTime { scheduled_time, .. } => {
+            record_retry_time(retry_algorithm_type, &origin, *scheduled_time);
+
             // Add random delay to schedule time
             *scheduled_time = add_random_delay_to_schedule_time(state, *scheduled_time);
 
