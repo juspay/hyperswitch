@@ -512,7 +512,8 @@ pub async fn save_payout_data_to_locker(
                 ),
                 payouts::PayoutMethodData::Card(_)
                 | payouts::PayoutMethodData::BankRedirect(_)
-                | payouts::PayoutMethodData::Passthrough(_) => {
+                | payouts::PayoutMethodData::Passthrough(_)
+                | payouts::PayoutMethodData::GiftCard(_) => {
                     Err(errors::ApiErrorResponse::InternalServerError)?
                 }
             }
@@ -971,6 +972,7 @@ pub async fn decide_payout_connector(
         .attach_printable("Invalid connector name received in 'routed_through'")?;
 
         routing_data.routed_through = Some(connector_name.clone());
+        routing_data.merchant_connector_id = payout_attempt.merchant_connector_id.clone();
         return Ok(api::ConnectorCallType::PreDetermined(connector_data.into()));
     }
 
@@ -1594,6 +1596,11 @@ pub async fn get_additional_payout_data(
         api::PayoutMethodData::Passthrough(passthrough) => {
             Some(payout_additional::AdditionalPayoutMethodData::Passthrough(
                 Box::new(passthrough.to_owned().into()),
+            ))
+        }
+        api::PayoutMethodData::GiftCard(gift_card_data) => {
+            Some(payout_additional::AdditionalPayoutMethodData::GiftCard(
+                Box::new(gift_card_data.to_owned().into()),
             ))
         }
     }

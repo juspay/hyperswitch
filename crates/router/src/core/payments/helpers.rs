@@ -5770,6 +5770,7 @@ impl AttemptType {
             save_to_locker: old_payment_attempt.save_to_locker,
 
             connector: None,
+            account_information: None,
 
             error_message: None,
             offer_amount: old_payment_attempt.offer_amount,
@@ -7384,6 +7385,22 @@ impl ApplePayData {
             "Apple Pay".to_string(),
         )?;
         Ok(json_wallet_data)
+    }
+
+    #[cfg(feature = "v2")]
+    pub(crate) fn from_encoded_token(
+        payment_data: &hyperswitch_masking::Secret<String>,
+    ) -> CustomResult<Self, errors::ConnectorError> {
+        let decoded = BASE64_ENGINE.decode(payment_data.peek()).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })?;
+        serde_json::from_slice(&decoded).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })
     }
 
     pub async fn decrypt(
@@ -10154,44 +10171,15 @@ pub async fn validate_allowed_payment_method_types_request(
     Ok(())
 }
 
-async fn get_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
-) -> bool {
-    let key = merchant_id.get_payment_update_enabled_for_client_auth_key();
-    let db = &*state.store;
-    let update_enabled =
-        db.find_config_by_key_optional(key.as_str())
-            .await
-            .and_then(|config_optional| {
-                config_optional.ok_or_else(|| {
-                    error_stack::Report::new(errors::StorageError::ValueNotFound(key.clone()))
-                })
-            });
-
-    match update_enabled {
-        Ok(conf) => conf.config.to_lowercase() == "true",
-        Err(error) => {
-            logger::error!(?error);
-            false
-        }
-    }
-}
-
-pub async fn allow_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
+pub fn validate_payment_update_client_auth(
     auth_flow: services::AuthFlow,
 ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
     match auth_flow {
-        services::AuthFlow::Client => {
-            if get_payment_update_enabled_for_client_auth(merchant_id, state).await {
-                Ok(())
-            } else {
-                Err(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Client auth for payment update is not enabled.")
+        services::AuthFlow::Client => Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: "payment update using client auth".to_string(),
             }
-        }
+        )),
         services::AuthFlow::Merchant => Ok(()),
     }
 }

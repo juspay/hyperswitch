@@ -1921,6 +1921,10 @@ impl PaymentMethods {
                         .route(web::post().to(payment_methods::payment_method_update_api)),
                 )
                 .service(
+                    web::resource("/{payment_method_id}/connector_tokens/revoke")
+                        .route(web::post().to(payment_methods::connector_mandate_revoke)),
+                )
+                .service(
                     web::resource("/{payment_method_id}/save")
                         .route(web::post().to(payment_methods::save_payment_method_api)),
                 )
@@ -3136,6 +3140,11 @@ impl User {
                 .service(web::resource("/url").route(web::get().to(user::get_sso_auth_url)))
                 .service(
                     web::resource("/select").route(web::post().to(user::terminate_auth_select)),
+                )
+                .service(
+                    web::resource("/{id}")
+                        .route(web::get().to(user::get_user_authentication_method))
+                        .route(web::delete().to(user::delete_user_authentication_method)),
                 ),
         );
 
