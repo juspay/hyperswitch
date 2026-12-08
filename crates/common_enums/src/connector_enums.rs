@@ -141,6 +141,7 @@ pub enum Connector {
     Iatapay,
     Ilixium,
     Imerchantsolutions,
+    Ipay,
     Itaubank,
     Jpmorgan,
     JpmorganOrbital,
@@ -529,6 +530,7 @@ impl Connector {
             | Self::Ecommpay
             | Self::JpmorganOrbital
             | Self::Payhound
+            | Self::Ipay
             | Self::Givepayments => false,
             Self::Stripe | Self::Checkout | Self::Zift | Self::Nmi | Self::Braintree|
             Self::Cybersource | Self::Archipel | Self::Nuvei | Self::Adyen | Self::Fiservcommercehub | Self::Worldpayxml
