@@ -78,11 +78,7 @@ const multiUseMandateData = {
 
 export const connectorDetails = {
   card_pm: {
-    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
-    // generic no-3DS success card (4111111111111111) that isn't this connector's own
-    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
-    // only fills in a key when it's entirely absent from the connector's own card_pm,
-    // so these must be complete objects, not partial overrides.
+    // Override, not Commons' generic 4111111111111111 card - full objects, since mergeConnectorDetails only fills in a key when it's entirely missing.
     ExternalSurchargeConfirm: {
       ExpectSurcharge: { surcharge_percentage: 3 },
       Request: {
@@ -109,9 +105,7 @@ export const connectorDetails = {
         },
       },
     },
-    // PartialCapture's own amount_capturable (6000) assumes no surcharge; Checkout's
-    // "processing" status means nothing has settled yet, so the full net_amount
-    // (order + surcharge) is still capturable, not just the base order amount.
+    // "processing" means nothing settled yet, so net_amount (with surcharge) is still capturable, not the base amount.
     ExternalSurchargePartialCapture: {
       Request: {
         amount_to_capture: 2000,

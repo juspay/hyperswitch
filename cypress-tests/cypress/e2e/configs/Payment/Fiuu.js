@@ -150,13 +150,7 @@ export const connectorDetails = {
     },
   },
   card_pm: {
-    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
-    // generic no-3DS success card (4111111111111111) that isn't this connector's own
-    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
-    // only fills in a key when it's entirely absent from the connector's own card_pm,
-    // so these must be complete objects, not partial overrides.
-    // Fiuu's own payment_methods_enabled only route USD elsewhere; this MCA needs
-    // MYR + Malaysian billing, same as PaymentIntent/3DSManualCapture below.
+    // Override, not Commons' generic 4111111111111111/USD - needs MYR + Malaysian billing like PaymentIntent/3DSManualCapture below.
     ExternalSurchargePaymentIntent: {
       Request: {
         currency: "MYR",
@@ -198,10 +192,7 @@ export const connectorDetails = {
         },
       },
     },
-    // Commons' ExternalSurchargeManualCapture omits amount_to_capture to mean
-    // "capture everything"; Fiuu's capture endpoint doesn't support that and
-    // responds "Transaction not found" (confirmed live). It needs the full
-    // net_amount (order + surcharge) explicitly.
+    // Fiuu rejects an implicit full capture (no amount_to_capture) with "Transaction not found"; send net_amount explicitly.
     ExternalSurchargeManualCapture: {
       Request: {
         amount_to_capture: 6180,

@@ -79,11 +79,7 @@ const billingAddress = {
 
 export const connectorDetails = {
   card_pm: {
-    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
-    // generic no-3DS success card (4111111111111111) that isn't this connector's own
-    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
-    // only fills in a key when it's entirely absent from the connector's own card_pm,
-    // so these must be complete objects, not partial overrides.
+    // Override, not Commons' generic 4111111111111111 card - full objects, since mergeConnectorDetails only fills in a key when it's entirely missing.
     ExternalSurchargeConfirm: {
       ExpectSurcharge: { surcharge_percentage: 3 },
       Request: {
@@ -110,11 +106,7 @@ export const connectorDetails = {
         },
       },
     },
-    // PartialCapture's own Response (amount: 11500, amount_to_capture: 5000) is
-    // written for a different base order amount entirely, unrelated to the
-    // surcharge spec's 6000; scoped to that amount instead. Nuvei zeroes out
-    // amount_capturable on a partial capture regardless of surcharge (same as
-    // its own PartialCapture pattern), so no surcharge-amount adjustment is needed.
+    // PartialCapture is written for an unrelated base amount (11500); scoped to this spec's 6000 instead.
     ExternalSurchargePartialCapture: {
       Request: {
         amount_to_capture: 2000,

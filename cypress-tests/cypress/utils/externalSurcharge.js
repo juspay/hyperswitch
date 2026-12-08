@@ -11,12 +11,7 @@ import getConnectorDetails, {
 export const cardData = (globalState, flowKey) =>
   getConnectorDetails(globalState.get("connectorId"))["card_pm"][flowKey];
 
-// Connectors whose PartialCapture response/amount depends on a base order
-// amount surcharge changes (or on an unrelated test's amount entirely) define
-// their own ExternalSurchargePartialCapture; everyone else falls back to the
-// shared PartialCapture. Both the capture call and the retrieve-after-capture
-// assertion must resolve through this same helper, not read "PartialCapture"
-// directly, or they can disagree on what was actually captured.
+// Connectors needing a surcharge-aware PartialCapture define ExternalSurchargePartialCapture; both the capture call and its retrieve assertion must resolve through this, not "PartialCapture" directly.
 export const partialCaptureData = (globalState) =>
   cardData(globalState, "ExternalSurchargePartialCapture") ||
   cardData(globalState, "PartialCapture");
@@ -171,9 +166,7 @@ export const capturePartialAmount = (globalState) => {
 // Retrieves the payment after a capture and checks the surcharge is still there
 // and how much was received: "net_amount" for a full capture, or the amount of a
 // partial one. Connectors that answer "processing" to a capture report the amount
-// later, so for them only the surcharge is checked. captureFlow is "Capture" for a
-// full capture (looked up as-is) or "PartialCapture" for a partial one, which goes
-// through partialCaptureData so it resolves the same override the capture call used.
+// later, so for them only the surcharge is checked. "PartialCapture" resolves via partialCaptureData too.
 export const retrieveAfterCapture = (
   globalState,
   { captureFlow, expectedReceived }
