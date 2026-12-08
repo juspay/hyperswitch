@@ -2237,7 +2237,7 @@ pub struct CardDetailFromLocker {
     #[schema(value_type=Option<String>)]
     pub card_fingerprint: Option<hyperswitch_masking::Secret<String>>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type=Option<String>)]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
@@ -2290,7 +2290,7 @@ pub struct CardDetailFromLocker {
     #[schema(value_type=Option<String>, example = "fingerprint_12345")]
     pub card_fingerprint: Option<hyperswitch_masking::Secret<String>>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type=Option<String>, example = "Card")]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
@@ -2629,7 +2629,7 @@ pub struct ResponsePaymentMethodTypes {
     pub card_networks: Option<Vec<CardNetworkTypes>>,
 
     #[schema(deprecated)]
-    /// The list of banks enabled, if applicable for a payment method type.
+    /// The list of banks enabled, if applicable for a payment method type. To be deprecated soon.
     pub bank_names: Option<Vec<BankCodeResponse>>,
 
     /// The Bank debit payment method information, if applicable for a payment method type.

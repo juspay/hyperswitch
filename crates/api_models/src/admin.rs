@@ -374,8 +374,10 @@ pub struct CardBlockingConfig {
 /// Wallet-specific blocking configuration for Apple Pay and Google Pay
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct WalletBlockingConfig {
-    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Use
-    /// `apple_pay.card_types` and `google_pay.card_types` instead, which apply per wallet.
+    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated:
+    /// this applies one rule to every wallet, so a card type can't be blocked on Apple Pay without
+    /// also blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types`
+    /// instead, which are evaluated per wallet against that wallet's decrypted card.
     #[schema(value_type = Option<Vec<CardType>>, deprecated)]
     pub card_types: Option<HashSet<common_enums::CardType>>,
     /// Apple Pay-specific blocking configuration

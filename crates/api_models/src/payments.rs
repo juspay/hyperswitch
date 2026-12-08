@@ -2651,8 +2651,8 @@ pub struct VerifyRequest {
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
 }
 
-/// Sets up a mandate together with this payment: the customer's consent, and whether the mandate
-/// can be used once or many times.
+/// Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed
+/// by the server.
 // The fields on this struct are optional, as we want to allow the merchant to provide partial
 // information about creating mandates
 #[derive(
@@ -2848,7 +2848,7 @@ pub struct Card {
     #[schema(example = "JP_AMEX")]
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -2933,7 +2933,7 @@ pub struct CardWithNoCVC {
     #[schema(example = "JP_AMEX")]
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -3815,7 +3815,7 @@ pub struct ProxyCardData {
     /// A code identifying the bank that issued the card, for example `JP_AMEX`.
     #[schema(example = "JP_AMEX")]
     pub bank_code: Option<String>,
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     pub nick_name: Option<Secret<String>>,
 
@@ -3903,7 +3903,7 @@ pub struct NetworkTokenData {
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -5470,7 +5470,8 @@ pub enum BankTransferData {
         #[schema(value_type = Option<String>, example = "8b******-****-****-****-*******08bc5")]
         #[smithy(value_type = "Option<String>")]
         source_bank_account_id: Option<MaskedBankAccount>,
-        /// Partially masked destination bank account number.
+        /// Partially masked destination bank account number. Deprecated: it will be removed in the
+        /// next stable release.
         #[schema(value_type = Option<String>, example = "********-****-460b-****-f23b4e71c97b", deprecated)]
         #[smithy(value_type = "Option<String>")]
         destination_bank_account_id: Option<MaskedBankAccount>,
@@ -7702,7 +7703,7 @@ pub struct ThreeDsData {
     #[schema(value_type = Option<CardNetwork>, example = "Visa")]
     #[smithy(value_type = "Option<CardNetwork>")]
     pub card_network: Option<api_enums::CardNetwork>,
-    /// The 3DS authentication provider handling the authentication.
+    /// The preferred 3DS connector.
     #[smithy(value_type = "Option<String>")]
     pub three_ds_connector: Option<String>,
 }
@@ -7757,7 +7758,7 @@ pub struct PollConfigResponse {
     /// How long to wait between status checks, in seconds.
     #[smithy(value_type = "i8")]
     pub delay_in_secs: i8,
-    /// The maximum number of status checks.
+    /// The frequency of the poll.
     #[smithy(value_type = "i8")]
     pub frequency: i8,
 }
@@ -7941,7 +7942,7 @@ pub struct PollConfig {
     /// How long to wait between status checks, in seconds.
     #[smithy(value_type = "u16")]
     pub delay_in_secs: u16,
-    /// The maximum number of status checks.
+    /// The frequency of the poll.
     #[smithy(value_type = "u16")]
     pub frequency: u16,
 }
@@ -8288,7 +8289,8 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<Vec<CaptureResponse>>")]
     pub captures: Option<Vec<CaptureResponse>>,
 
-    /// The ID of the mandate linked to this payment, if any.
+    /// A unique identifier to link the payment to a mandate. Can be used instead of
+    /// `payment_method_data` when setting up recurring payments.
     #[schema(max_length = 255, example = "mandate_iwer89rnjef349dni3", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub mandate_id: Option<String>,
@@ -8455,19 +8457,20 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<String>")]
     pub connector_label: Option<String>,
 
-    /// The two-letter ISO country code (for example US or GB) of the business unit under which this
-    /// payment was processed. Use `profile_id` instead.
+    /// The two-letter ISO country code (for example US or GB) of the business unit or profile under
+    /// which this payment was processed. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     #[smithy(value_type = "Option<CountryAlpha2>")]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// The label of the business unit under which this payment was processed. Use `profile_id`
-    /// instead.
+    /// The label identifying the specific business unit or profile under which this payment was
+    /// processed by the merchant. Use `profile_id` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub business_label: Option<String>,
 
-    /// An optional sub-label of the business unit used for this payment. Use `profile_id` instead.
+    /// An optional sub-label for further categorization of the business unit or profile used for
+    /// this payment. Use `profile_id` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub business_sub_label: Option<String>,
@@ -11015,8 +11018,8 @@ pub struct PaymentsUpdateMetadataResponse {
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// The status of the payment intent after the metadata update. A metadata update doesn't change
-    /// the status.
+    /// The status of the payment intent after the metadata update. Deprecated because a metadata
+    /// update doesn't change the status, and the field might confuse integrators.
     #[schema(value_type = Option<IntentStatus>, example = "failed", default = "requires_confirmation", deprecated)]
     pub status: Option<api_enums::IntentStatus>,
     /// Additional data that Hyperswitch may need to enable specific features. Use the payments
@@ -11160,7 +11163,7 @@ pub enum GpayBillingAddressFormat {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct GpayTokenParameters {
-    /// The payment gateway that receives the token.
+    /// The name of the connector.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[smithy(value_type = "Option<String>")]
     pub gateway: Option<String>,
@@ -13490,7 +13493,7 @@ pub struct PaymentsStartRequest {
     pub attempt_id: String,
 }
 
-/// Additional data that Hyperswitch needs for specific features.
+/// Additional data that might be required by Hyperswitch.
 #[cfg(feature = "v2")]
 #[derive(Debug, Default, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct FeatureMetadata {
@@ -13670,7 +13673,7 @@ impl FeatureMetadata {
     }
 }
 
-/// Additional data that Hyperswitch needs for specific features.
+/// Additional data that might be required by Hyperswitch.
 #[cfg(feature = "v1")]
 #[derive(
     Debug, Default, Clone, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel, PartialEq,
@@ -14845,7 +14848,7 @@ pub struct EligibilityCard {
     #[schema(example = "JP_AMEX")]
     pub bank_code: Option<String>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     pub nick_name: Option<Secret<String>>,
 }

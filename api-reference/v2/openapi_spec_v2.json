@@ -1594,13 +1594,13 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\nIncase the customer already exists in the system, this API will respond with the customer details.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".",
         "operationId": "Create a Customer",
         "parameters": [
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1628,7 +1628,7 @@
         },
         "responses": {
           "200": {
-            "description": "Customer Created",
+            "description": "Customer created.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1638,7 +1638,7 @@
             }
           },
           "400": {
-            "description": "Invalid data"
+            "description": "Invalid data, or customer with the given `customer_id` already exists."
           }
         },
         "security": [
@@ -1654,13 +1654,13 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\nIncase the customer already exists in the system, this API will respond with the customer details.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".",
         "operationId": "Create a Customer",
         "parameters": [
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1688,7 +1688,7 @@
         },
         "responses": {
           "200": {
-            "description": "Customer Created",
+            "description": "Customer created.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1698,7 +1698,7 @@
             }
           },
           "400": {
-            "description": "Invalid data"
+            "description": "Invalid data, or customer with the given `customer_id` already exists."
           }
         },
         "security": [
@@ -1720,7 +1720,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The unique identifier for the Customer",
+            "description": "The ID of the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1729,7 +1729,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1739,7 +1739,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customer Retrieved",
+            "description": "Customer retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1749,7 +1749,7 @@
             }
           },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -1763,13 +1763,13 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates the customer's details in a customer object.",
+        "description": "Updates a customer's details.",
         "operationId": "Update a Customer",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "The unique identifier for the Customer",
+            "description": "The ID of the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1778,7 +1778,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1806,7 +1806,7 @@
         },
         "responses": {
           "200": {
-            "description": "Customer was Updated",
+            "description": "Customer updated.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1816,7 +1816,7 @@
             }
           },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -1830,13 +1830,13 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Delete a customer record.",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone\nnumber, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`:\n\"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "The unique identifier for the Customer",
+            "description": "The ID of the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1845,7 +1845,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1855,7 +1855,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customer was Deleted",
+            "description": "Customer deleted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1864,8 +1864,11 @@
               }
             }
           },
+          "400": {
+            "description": "Customer has active mandate/subsciption"
+          },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -1881,13 +1884,13 @@
           "Customers"
         ],
         "summary": "Customers - Retrieve using Merchant Reference ID",
-        "description": "Retrieves a customer's details using the merchant supplied reference ID.",
+        "description": "Retrieves a customer's details using the merchant-supplied reference ID.",
         "operationId": "Retrieve a Customer using Merchant Reference ID",
         "parameters": [
           {
             "name": "merchant_reference_id",
             "in": "path",
-            "description": "The merchant supplied reference identifier for the Customer",
+            "description": "The merchant-supplied reference ID for the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1896,7 +1899,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1906,7 +1909,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customer Retrieved",
+            "description": "Customer retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1916,7 +1919,7 @@
             }
           },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -1938,7 +1941,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The unique identifier for the Customer",
+            "description": "The ID of the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1947,7 +1950,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1957,7 +1960,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customer Retrieved",
+            "description": "Customer retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1967,7 +1970,7 @@
             }
           },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -1981,13 +1984,13 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates the customer's details in a customer object.",
+        "description": "Updates a customer's details.",
         "operationId": "Update a Customer",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "The unique identifier for the Customer",
+            "description": "The ID of the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1996,7 +1999,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2024,7 +2027,7 @@
         },
         "responses": {
           "200": {
-            "description": "Customer was Updated",
+            "description": "Customer updated.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2034,7 +2037,7 @@
             }
           },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -2048,13 +2051,13 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Delete a customer record.",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone\nnumber, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`:\n\"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "The unique identifier for the Customer",
+            "description": "The ID of the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2063,7 +2066,7 @@
           {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2073,7 +2076,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customer was Deleted",
+            "description": "Customer deleted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2082,8 +2085,11 @@
               }
             }
           },
+          "400": {
+            "description": "Customer has active mandate/subsciption"
+          },
           "404": {
-            "description": "Customer was not found"
+            "description": "Customer does not exist in our records"
           }
         },
         "security": [
@@ -2099,13 +2105,37 @@
           "Customers"
         ],
         "summary": "Customers - List",
-        "description": "Lists all the customers for a particular merchant id.",
+        "description": "Lists all the customers for a merchant. Returns 10 customers unless you set `limit`.",
         "operationId": "List all Customers for a Merchant",
         "parameters": [
           {
+            "name": "offset",
+            "in": "query",
+            "description": "The number of customers to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most customers to return. Defaults to 10.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
+            }
+          },
+          {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2115,7 +2145,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customers retrieved",
+            "description": "Customers retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2128,7 +2158,7 @@
             }
           },
           "400": {
-            "description": "Invalid Data"
+            "description": "Invalid data."
           }
         },
         "security": [
@@ -2144,13 +2174,37 @@
           "Customers"
         ],
         "summary": "Customers - List",
-        "description": "Lists all the customers for a particular merchant id.",
+        "description": "Lists all the customers for a merchant. Returns 10 customers unless you set `limit`.",
         "operationId": "List all Customers for a Merchant",
         "parameters": [
           {
+            "name": "offset",
+            "in": "query",
+            "description": "The number of customers to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most customers to return. Defaults to 10.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
+            }
+          },
+          {
             "name": "X-Profile-Id",
             "in": "header",
-            "description": "Profile ID associated to the customer",
+            "description": "The profile ID associated with the customer.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2160,7 +2214,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Customers retrieved",
+            "description": "Customers retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2173,7 +2227,7 @@
             }
           },
           "400": {
-            "description": "Invalid Data"
+            "description": "Invalid data."
           }
         },
         "security": [
@@ -7719,7 +7773,7 @@
             "$ref": "#/components/schemas/TedBankTransfer"
           }
         ],
-        "description": "Bank details for a payout. Use `BankTransfer` instead."
+        "description": "Bank details for a payout. Deprecated: use `BankTransfer` instead."
       },
       "BankAdditionalData": {
         "oneOf": [
@@ -10518,7 +10572,7 @@
                   },
                   "destination_bank_account_id": {
                     "type": "string",
-                    "description": "Partially masked destination bank account number.",
+                    "description": "Partially masked destination bank account number. Deprecated: it will be removed in the\nnext stable release.",
                     "deprecated": true,
                     "example": "********-****-460b-****-f23b4e71c97b",
                     "nullable": true
@@ -11797,7 +11851,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           }
@@ -12028,7 +12082,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "Card",
             "nullable": true
           },
@@ -12762,7 +12816,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           }
@@ -14543,7 +14597,7 @@
       },
       "Currency": {
         "type": "string",
-        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`.",
+        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory\nfor creating a payment.",
         "enum": [
           "AED",
           "AFN",
@@ -14846,6 +14900,7 @@
       },
       "CustomerDeleteResponse": {
         "type": "object",
+        "description": "The result of deleting a customer.",
         "required": [
           "id",
           "merchant_reference_id",
@@ -14856,31 +14911,31 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Unique identifier for the customer",
+            "description": "The unique identifier for the customer.",
             "example": "0a_cus_01926c58bc6e77c09e809964e72af8c8",
             "maxLength": 64,
             "minLength": 32
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "The identifier for the customer object",
+            "description": "The identifier for the customer.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "maxLength": 255
           },
           "customer_deleted": {
             "type": "boolean",
-            "description": "Whether customer was deleted or not",
-            "example": false
+            "description": "Whether the customer was deleted.",
+            "example": true
           },
           "address_deleted": {
             "type": "boolean",
-            "description": "Whether address was deleted or not",
-            "example": false
+            "description": "Whether the customer's address was deleted.",
+            "example": true
           },
           "payment_methods_deleted": {
             "type": "boolean",
-            "description": "Whether payment methods deleted or not",
-            "example": false
+            "description": "Whether the customer's saved payment methods were deleted.",
+            "example": true
           }
         }
       },
@@ -14994,7 +15049,7 @@
           },
           "document_number": {
             "type": "string",
-            "description": "The customer's document number\nLength of the document number depends upon the document_type.\nFor CPF/CNPJ it is typically 11/14 digits long",
+            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
             "example": "12345678911",
             "maxLength": 255
           }
@@ -15106,7 +15161,7 @@
       },
       "CustomerRequest": {
         "type": "object",
-        "description": "The customer details",
+        "description": "The customer details.",
         "required": [
           "name",
           "email"
@@ -15114,7 +15169,7 @@
         "properties": {
           "merchant_reference_id": {
             "type": "string",
-            "description": "The merchant identifier for the customer object.",
+            "description": "The merchant identifier for the customer.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,
@@ -15141,14 +15196,14 @@
           },
           "description": {
             "type": "string",
-            "description": "An arbitrary string that you can attach to a customer object.",
+            "description": "An arbitrary string that you can attach to a customer.",
             "example": "First Customer",
             "nullable": true,
             "maxLength": 255
           },
           "phone_country_code": {
             "type": "string",
-            "description": "The country code for the customer phone number",
+            "description": "The country code for the customer's phone number, such as `+65`.",
             "example": "+65",
             "nullable": true,
             "maxLength": 255
@@ -15171,7 +15226,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500\ncharacters long. Metadata is useful for storing additional, structured information on an\nobject.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "tax_registration_id": {
@@ -15193,6 +15248,7 @@
       },
       "CustomerResponse": {
         "type": "object",
+        "description": "A customer.",
         "required": [
           "id",
           "merchant_reference_id",
@@ -15201,21 +15257,21 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Unique identifier for the customer",
+            "description": "The unique identifier for the customer.",
             "example": "0a_cus_01926c58bc6e77c09e809964e72af8c8",
             "maxLength": 64,
             "minLength": 32
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "The identifier for the customer object",
+            "description": "The identifier for the customer.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "maxLength": 64,
             "minLength": 1
           },
           "connector_customer_ids": {
             "type": "object",
-            "description": "Connector specific customer reference ids",
+            "description": "Connector-specific customer reference IDs, keyed by merchant connector account ID.",
             "nullable": true
           },
           "name": {
@@ -15241,14 +15297,14 @@
           },
           "phone_country_code": {
             "type": "string",
-            "description": "The country code for the customer phone number",
+            "description": "The country code for the customer's phone number, such as `+65`.",
             "example": "+65",
             "nullable": true,
             "maxLength": 255
           },
           "description": {
             "type": "string",
-            "description": "An arbitrary string that you can attach to a customer object.",
+            "description": "An arbitrary string that you can attach to a customer.",
             "example": "First Customer",
             "nullable": true,
             "maxLength": 255
@@ -15272,12 +15328,12 @@
           "created_at": {
             "type": "string",
             "format": "date-time",
-            "description": "A timestamp (ISO 8601 code) that determines when the customer was created",
+            "description": "When the customer was created, in ISO 8601 format.",
             "example": "2023-01-18T11:04:09.922Z"
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500\ncharacters long. Metadata is useful for storing additional, structured information on an\nobject.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "default_payment_method_id": {
@@ -15306,6 +15362,7 @@
       },
       "CustomerUpdateRequest": {
         "type": "object",
+        "description": "The customer details to update.",
         "required": [
           "name",
           "email"
@@ -15332,14 +15389,14 @@
           },
           "description": {
             "type": "string",
-            "description": "An arbitrary string that you can attach to a customer object.",
+            "description": "An arbitrary string that you can attach to a customer.",
             "example": "First Customer",
             "nullable": true,
             "maxLength": 255
           },
           "phone_country_code": {
             "type": "string",
-            "description": "The country code for the customer phone number",
+            "description": "The country code for the customer's phone number, such as `+65`.",
             "example": "+65",
             "nullable": true,
             "maxLength": 255
@@ -15362,12 +15419,12 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500\ncharacters long. Metadata is useful for storing additional, structured information on an\nobject.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "default_payment_method_id": {
             "type": "string",
-            "description": "The unique identifier of the payment method",
+            "description": "The unique identifier of the payment method.",
             "example": "0a_pm_01926c58bc6e77c09e809964e72af8c8",
             "nullable": true
           },
@@ -16797,7 +16854,7 @@
       },
       "FeatureMetadata": {
         "type": "object",
-        "description": "Additional data that Hyperswitch needs for specific features.",
+        "description": "Additional data that might be required by Hyperswitch.",
         "properties": {
           "redirect_response": {
             "allOf": [
@@ -18371,7 +18428,7 @@
         "properties": {
           "gateway": {
             "type": "string",
-            "description": "The payment gateway that receives the token.",
+            "description": "The name of the connector.",
             "nullable": true
           },
           "gateway_merchant_id": {
@@ -19658,7 +19715,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Sets up a mandate together with this payment: the customer's consent, and whether the mandate\ncan be used once or many times.",
+        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed\nby the server.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -21702,7 +21759,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           },
@@ -21782,7 +21839,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           },
@@ -22205,7 +22262,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           },
@@ -22353,7 +22410,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           },
@@ -28927,7 +28984,7 @@
           },
           "three_ds_connector": {
             "type": "string",
-            "description": "The 3DS authentication provider handling the authentication.",
+            "description": "The preferred 3DS connector.",
             "nullable": true
           }
         }
@@ -31376,7 +31433,7 @@
           },
           "destination_bank_account_id": {
             "type": "string",
-            "description": "Partially masked destination bank account number.",
+            "description": "Partially masked destination bank account number. Deprecated: it will be removed in the\nnext stable release.",
             "deprecated": true,
             "example": "********-****-460b-****-f23b4e71c97b",
             "nullable": true
@@ -31535,7 +31592,7 @@
           "frequency": {
             "type": "integer",
             "format": "int32",
-            "description": "The maximum number of status checks.",
+            "description": "The frequency of the poll.",
             "minimum": 0
           }
         }
@@ -31561,7 +31618,7 @@
           "frequency": {
             "type": "integer",
             "format": "int32",
-            "description": "The maximum number of status checks."
+            "description": "The frequency of the poll."
           }
         }
       },
@@ -32495,7 +32552,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           },
@@ -38499,7 +38556,7 @@
           },
           "nick_name": {
             "type": "string",
-            "description": "A nickname for the card.",
+            "description": "The card holder's nickname.",
             "example": "John Test",
             "nullable": true
           },

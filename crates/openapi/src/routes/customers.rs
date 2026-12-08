@@ -1,13 +1,15 @@
 /// Customers - Create
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
-/// Incase the customer already exists in the system, this API will respond with the customer details.
+///
+/// If the customer already exists, the API returns a `400` error with code `IR_12`:
+/// "Customer with the given `customer_id` already exists".
 #[utoipa::path(
     post,
     path = "/customers",
     request_body  (
         content = CustomerRequest,
-        examples  (( "Update name and email of a customer" =(
+        examples  (( "Create a customer with name and email" =(
         value =json!( {
             "email": "guest@example.com",
             "name": "John Doe"
@@ -15,8 +17,8 @@
         )))
     ),
     responses(
-        (status = 200, description = "Customer Created", body = CustomerResponse),
-        (status = 400, description = "Invalid data")
+        (status = 200, description = "Customer created.", body = CustomerResponse),
+        (status = 400, description = "Invalid data, or customer with the given `customer_id` already exists.")
 
     ),
     tag = "Customers",
@@ -32,10 +34,10 @@ pub async fn customers_create() {}
 #[utoipa::path(
     get,
     path = "/customers/{customer_id}",
-    params (("customer_id" = String, Path, description = "The unique identifier for the Customer")),
+    params (("customer_id" = String, Path, description = "The ID of the customer.")),
     responses(
-        (status = 200, description = "Customer Retrieved", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer retrieved.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Retrieve a Customer",
@@ -46,7 +48,7 @@ pub async fn customers_retrieve() {}
 
 /// Customers - Update
 ///
-/// Updates the customer's details in a customer object.
+/// Updates a customer's details.
 #[utoipa::path(
     post,
     path = "/customers/{customer_id}",
@@ -59,10 +61,10 @@ pub async fn customers_retrieve() {}
         })
         )))
     ),
-    params (("customer_id" = String, Path, description = "The unique identifier for the Customer")),
+    params (("customer_id" = String, Path, description = "The ID of the customer.")),
     responses(
-        (status = 200, description = "Customer was Updated", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer updated.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Update a Customer",
@@ -73,14 +75,19 @@ pub async fn customers_update() {}
 
 /// Customers - Delete
 ///
-/// Delete a customer record.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone
+/// number, address and other personal details are replaced with `Redacted`.
+///
+/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`:
+/// "Customer has active mandate/subsciption".
 #[utoipa::path(
     delete,
     path = "/customers/{customer_id}",
-    params (("customer_id" = String, Path, description = "The unique identifier for the Customer")),
+    params (("customer_id" = String, Path, description = "The ID of the customer.")),
     responses(
-        (status = 200, description = "Customer was Deleted", body = CustomerDeleteResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer deleted.", body = CustomerDeleteResponse),
+        (status = 400, description = "Customer has active mandate/subsciption"),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Delete a Customer",
@@ -91,15 +98,16 @@ pub async fn customers_delete() {}
 
 /// Customers - List
 ///
-/// Lists all the customers for a particular merchant id.
+/// Lists all the customers for a merchant. Returns 10 customers unless you set `limit`.
 #[utoipa::path(
     get,
     path = "/customers/list",
-    params (("offset" = Option<u32>, Query, description = "Offset for pagination"),
-    ("limit" = Option<u16>, Query, description = "Limit for pagination")),
+    params (("offset" = Option<u32>, Query, description = "The number of customers to skip."),
+    ("limit" = Option<u16>, Query, description = "The most customers to return. Defaults to 10."),
+    ("customer_id" = Option<String>, Query, description = "Return only the customer with this ID.")),
     responses(
-        (status = 200, description = "Customers retrieved", body = Vec<CustomerResponse>),
-        (status = 400, description = "Invalid Data"),
+        (status = 200, description = "Customers retrieved.", body = Vec<CustomerResponse>),
+        (status = 400, description = "Invalid data."),
     ),
     tag = "Customers",
     operation_id = "List all Customers for a Merchant",
@@ -111,14 +119,16 @@ pub async fn customers_list() {}
 /// Customers - Create
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
-/// Incase the customer already exists in the system, this API will respond with the customer details.
+///
+/// If the customer already exists, the API returns a `400` error with code `IR_12`:
+/// "Customer with the given `customer_id` already exists".
 #[utoipa::path(
     post,
     path = "/v2/customers",
     params (
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
@@ -132,8 +142,8 @@ pub async fn customers_list() {}
         )))
     ),
     responses(
-        (status = 200, description = "Customer Created", body = CustomerResponse),
-        (status = 400, description = "Invalid data")
+        (status = 200, description = "Customer created.", body = CustomerResponse),
+        (status = 400, description = "Invalid data, or customer with the given `customer_id` already exists.")
 
     ),
     tag = "Customers",
@@ -146,14 +156,16 @@ pub async fn customers_create() {}
 /// Customers - Create
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
-/// Incase the customer already exists in the system, this API will respond with the customer details.
+///
+/// If the customer already exists, the API returns a `400` error with code `IR_12`:
+/// "Customer with the given `customer_id` already exists".
 #[utoipa::path(
     post,
     path = "/v1/customers",
     params (
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
@@ -167,8 +179,8 @@ pub async fn customers_create() {}
         )))
     ),
     responses(
-        (status = 200, description = "Customer Created", body = CustomerResponse),
-        (status = 400, description = "Invalid data")
+        (status = 200, description = "Customer created.", body = CustomerResponse),
+        (status = 400, description = "Invalid data, or customer with the given `customer_id` already exists.")
 
     ),
     tag = "Customers",
@@ -184,16 +196,16 @@ pub async fn customers_create_v1() {}
     get,
     path = "/v2/customers/{id}",
     params (
-        ("id" = String, Path, description = "The unique identifier for the Customer"),
+        ("id" = String, Path, description = "The ID of the customer."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer Retrieved", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer retrieved.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Retrieve a Customer",
@@ -204,7 +216,7 @@ pub async fn customers_retrieve() {}
 
 /// Customers - Retrieve using Merchant Reference ID
 ///
-/// Retrieves a customer's details using the merchant supplied reference ID.
+/// Retrieves a customer's details using the merchant-supplied reference ID.
 #[utoipa::path(
     get,
     path = "/v2/customers/reference/{merchant_reference_id}",
@@ -212,17 +224,17 @@ pub async fn customers_retrieve() {}
         (
             "merchant_reference_id" = String,
             Path,
-            description = "The merchant supplied reference identifier for the Customer"
+            description = "The merchant-supplied reference ID for the customer."
         ),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer Retrieved", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer retrieved.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Retrieve a Customer using Merchant Reference ID",
@@ -233,7 +245,7 @@ pub async fn customers_retrieve_by_merchant_reference_id() {}
 
 /// Customers - Retrieve using Merchant Reference ID
 ///
-/// Retrieves a customer's details using the merchant supplied reference ID.
+/// Retrieves a customer's details using the merchant-supplied reference ID.
 #[utoipa::path(
     get,
     path = "/v1/customers/reference/{merchant_reference_id}",
@@ -241,12 +253,12 @@ pub async fn customers_retrieve_by_merchant_reference_id() {}
         (
             "merchant_reference_id" = String,
             Path,
-            description = "The merchant supplied reference identifier for the Customer"
+            description = "The merchant-supplied reference ID for the customer."
         )
     ),
     responses(
-        (status = 200, description = "Customer Retrieved", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer retrieved.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Retrieve a Customer using Merchant Reference ID",
@@ -262,16 +274,16 @@ pub async fn customers_retrieve_by_merchant_reference_id() {}
     get,
     path = "/v1/customers/{id}",
     params (
-        ("id" = String, Path, description = "The unique identifier for the Customer"),
+        ("id" = String, Path, description = "The ID of the customer."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer Retrieved", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer retrieved.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Retrieve a Customer",
@@ -282,7 +294,7 @@ pub async fn customers_retrieve_v1() {}
 
 /// Customers - Update
 ///
-/// Updates the customer's details in a customer object.
+/// Updates a customer's details.
 #[utoipa::path(
     put,
     path = "/v2/customers/{id}",
@@ -296,16 +308,16 @@ pub async fn customers_retrieve_v1() {}
         )))
     ),
     params (
-        ("id" = String, Path, description = "The unique identifier for the Customer"),
+        ("id" = String, Path, description = "The ID of the customer."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer was Updated", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer updated.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Update a Customer",
@@ -316,7 +328,7 @@ pub async fn customers_update() {}
 
 /// Customers - Update
 ///
-/// Updates the customer's details in a customer object.
+/// Updates a customer's details.
 #[utoipa::path(
     put,
     path = "/v1/customers/{id}",
@@ -330,16 +342,16 @@ pub async fn customers_update() {}
         )))
     ),
     params (
-        ("id" = String, Path, description = "The unique identifier for the Customer"),
+        ("id" = String, Path, description = "The ID of the customer."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer was Updated", body = CustomerResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer updated.", body = CustomerResponse),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Update a Customer",
@@ -350,21 +362,26 @@ pub async fn customers_update_v1() {}
 
 /// Customers - Delete
 ///
-/// Delete a customer record.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone
+/// number, address and other personal details are replaced with `Redacted`.
+///
+/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`:
+/// "Customer has active mandate/subsciption".
 #[utoipa::path(
     delete,
     path = "/v2/customers/{id}",
     params (
-        ("id" = String, Path, description = "The unique identifier for the Customer"),
+        ("id" = String, Path, description = "The ID of the customer."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer was Deleted", body = CustomerDeleteResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer deleted.", body = CustomerDeleteResponse),
+        (status = 400, description = "Customer has active mandate/subsciption"),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Delete a Customer",
@@ -375,21 +392,26 @@ pub async fn customers_delete() {}
 
 /// Customers - Delete
 ///
-/// Delete a customer record.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone
+/// number, address and other personal details are replaced with `Redacted`.
+///
+/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`:
+/// "Customer has active mandate/subsciption".
 #[utoipa::path(
     delete,
     path = "/v1/customers/{id}",
     params (
-        ("id" = String, Path, description = "The unique identifier for the Customer"),
+        ("id" = String, Path, description = "The ID of the customer."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customer was Deleted", body = CustomerDeleteResponse),
-        (status = 404, description = "Customer was not found")
+        (status = 200, description = "Customer deleted.", body = CustomerDeleteResponse),
+        (status = 400, description = "Customer has active mandate/subsciption"),
+        (status = 404, description = "Customer does not exist in our records")
     ),
     tag = "Customers",
     operation_id = "Delete a Customer",
@@ -399,20 +421,22 @@ pub async fn customers_delete() {}
 pub async fn customers_delete_v1() {}
 /// Customers - List
 ///
-/// Lists all the customers for a particular merchant id.
+/// Lists all the customers for a merchant. Returns 10 customers unless you set `limit`.
 #[utoipa::path(
     get,
     path = "/v2/customers/list",
     params (
+        ("offset" = Option<u32>, Query, description = "The number of customers to skip."),
+        ("limit" = Option<u16>, Query, description = "The most customers to return. Defaults to 10."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customers retrieved", body = Vec<CustomerResponse>),
-        (status = 400, description = "Invalid Data"),
+        (status = 200, description = "Customers retrieved.", body = Vec<CustomerResponse>),
+        (status = 400, description = "Invalid data."),
     ),
     tag = "Customers",
     operation_id = "List all Customers for a Merchant",
@@ -423,20 +447,22 @@ pub async fn customers_list() {}
 
 /// Customers - List
 ///
-/// Lists all the customers for a particular merchant id.
+/// Lists all the customers for a merchant. Returns 10 customers unless you set `limit`.
 #[utoipa::path(
     get,
     path = "/v1/customers/list",
     params (
+        ("offset" = Option<u32>, Query, description = "The number of customers to skip."),
+        ("limit" = Option<u16>, Query, description = "The most customers to return. Defaults to 10."),
         (
             "X-Profile-Id" = String, Header,
-            description = "Profile ID associated to the customer",
+            description = "The profile ID associated with the customer.",
             example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
-        (status = 200, description = "Customers retrieved", body = Vec<CustomerResponse>),
-        (status = 400, description = "Invalid Data"),
+        (status = 200, description = "Customers retrieved.", body = Vec<CustomerResponse>),
+        (status = 400, description = "Invalid data."),
     ),
     tag = "Customers",
     operation_id = "List all Customers for a Merchant",

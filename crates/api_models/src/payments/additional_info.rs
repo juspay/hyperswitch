@@ -412,7 +412,8 @@ pub struct PixBankTransferAdditionalData {
     #[smithy(value_type = "Option<String>")]
     pub source_bank_account_id: Option<MaskedBankAccount>,
 
-    /// Partially masked destination bank account number.
+    /// Partially masked destination bank account number. Deprecated: it will be removed in the
+    /// next stable release.
     #[schema(value_type = Option<String>, example = "********-****-460b-****-f23b4e71c97b", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub destination_bank_account_id: Option<MaskedBankAccount>,

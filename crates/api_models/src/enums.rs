@@ -624,7 +624,8 @@ mod test {
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum RetryAction {
-    /// Manual retry through the request. Configure retries on the profile instead.
+    /// Manual retry through the request. This is being deprecated: configure retries on the
+    /// profile instead.
     ManualRetry,
     /// Denotes that the payment is requeued
     Requeue,

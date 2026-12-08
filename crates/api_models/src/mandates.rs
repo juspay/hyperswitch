@@ -354,7 +354,7 @@ pub struct NetworkTransactionIdAndCardDetails {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -467,7 +467,7 @@ pub struct NetworkTransactionIdAndNetworkTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -541,7 +541,7 @@ pub struct NetworkTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -603,7 +603,7 @@ pub struct VaultCardData {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// A nickname for the card.
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,

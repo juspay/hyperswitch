@@ -421,7 +421,7 @@ pub struct CardPayout {
     pub card_network: Option<CardNetwork>,
 }
 
-/// Bank details for a payout. Use `BankTransfer` instead.
+/// Bank details for a payout. Deprecated: use `BankTransfer` instead.
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum Bank {

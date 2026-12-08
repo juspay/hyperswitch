@@ -155,25 +155,25 @@ pub struct WebhookSecretErrorDetails {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterConnectorWebhookResponse {
-    /// The event type of a legacy registration. Use `scope_type`, `requested` and `results`
-    /// instead.
+    /// The event type. To be deprecated soon; use the scope-based response fields (`scope_type`,
+    /// `requested`, `results`) instead.
     #[schema(value_type = Option<ConnectorWebhookEventType>, deprecated)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_type: Option<ConnectorWebhookEventType>,
-    /// The connector's webhook ID for a legacy registration. Use `results` instead.
-    #[schema(value_type = Option<String>, deprecated)]
+    /// The connector's webhook ID. To be deprecated soon; use `results` for per-identifier registration outcomes.
+    #[schema(value_type = Option<String>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connector_webhook_id: Option<String>,
-    /// The registration status of a legacy registration. Use `results` instead.
-    #[schema(value_type = Option<WebhookRegistrationStatus>, deprecated)]
+    /// The registration status. To be deprecated soon; use `results` for per-identifier registration outcomes.
+    #[schema(value_type = Option<WebhookRegistrationStatus>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub webhook_registration_status: Option<WebhookRegistrationStatus>,
-    /// The error code of a legacy registration. Use `results` instead.
-    #[schema(value_type = Option<String>, deprecated)]
+    /// The error code. To be deprecated soon; use `results` for per-identifier registration outcomes.
+    #[schema(value_type = Option<String>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
-    /// The error message of a legacy registration. Use `results` instead.
-    #[schema(value_type = Option<String>, deprecated)]
+    /// The error message. To be deprecated soon; use `results` for per-identifier registration outcomes.
+    #[schema(value_type = Option<String>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
     /// Status of the webhook secret key generation. `None` when the connector does not require a separate webhook secret generation step after registration.

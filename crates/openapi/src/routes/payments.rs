@@ -683,7 +683,7 @@ pub fn payments_create() {}
     params(
         ("payment_id" = String, Path, description = "The ID of the payment."),
         ("force_sync" = Option<bool>, Query, description = "If `true`, Hyperswitch gets the latest status from the processor before it responds."),
-        ("client_secret" = Option<String>, Query, description = "The payment's client secret. Send it when you call this endpoint from the client with a publishable key."),
+        ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK."),
         ("expand_attempts" = Option<bool>, Query, description = "If `true`, the response lists every attempt for this payment in `attempts`."),
         ("expand_captures" = Option<bool>, Query, description = "If `true`, the response lists the captures for the latest attempt in `captures`."),
         (
@@ -695,8 +695,8 @@ pub fn payments_create() {}
         )
     ),
     responses(
-        (status = 200, description = "The payment.", body = PaymentsResponse),
-        (status = 404, description = "No payment with this ID was found.", body = GenericErrorResponseOpenApi)
+        (status = 200, description = "Gets the payment with its final status.", body = PaymentsResponse),
+        (status = 404, description = "No payment found.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Retrieve a Payment",
@@ -706,8 +706,8 @@ pub fn payments_retrieve() {}
 
 /// Payments - Update
 ///
-/// Updates a payment before it's confirmed. Use it to change the amount, attach a customer or
-/// payment method, or set metadata.
+/// Updates the properties of a payment after it's created. This may include attaching a payment
+/// method, a customer object or metadata fields.
 ///
 /// You can update a payment only while its status is `requires_payment_method`,
 /// `requires_confirmation` or `requires_customer_action`.
@@ -767,7 +767,7 @@ pub fn payments_retrieve() {}
      )
     ),
     responses(
-        (status = 200, description = "The updated payment.", body = PaymentsCreateResponseOpenApi,
+        (status = 200, description = "Payment updated.", body = PaymentsCreateResponseOpenApi,
             examples(
                 ("Server integration response" = (
                     value = json!({
@@ -917,7 +917,7 @@ pub fn payments_update() {}
      )
     ),
     responses(
-        (status = 200, description = "The confirmed payment.", body = PaymentsCreateResponseOpenApi),
+        (status = 200, description = "Payment confirmed.", body = PaymentsCreateResponseOpenApi),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
@@ -936,6 +936,10 @@ pub fn payments_confirm() {}
 ///
 /// After a successful capture, the payment's status is usually `succeeded`. Capturing a payment
 /// that can't be captured, such as one that is already fully captured, returns an error.
+///
+/// When authentication restricts access to a profile, the payment must belong to that profile.
+/// This is checked before a capture record is created, including for multiple captures. Payments
+/// outside the authenticated merchant or profile scope are treated as not found.
 ///
 /// With a profile-level API key, you can capture only payments in that profile. Other payments
 /// return `404`.
@@ -968,9 +972,9 @@ pub fn payments_confirm() {}
         )
     ),
     responses(
-        (status = 200, description = "The captured payment.", body = PaymentsResponse),
+        (status = 200, description = "Payment captured.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi),
-        (status = 404, description = "No payment with this ID was found for your account or profile.", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "Payment not found in the authenticated merchant or profile scope.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Capture a Payment",
@@ -1055,9 +1059,9 @@ pub fn payments_connector_session() {}
         )
     ),
     responses(
-        (status = 200, description = "The cancelled payment.", body = PaymentsResponse),
+        (status = 200, description = "Payment cancelled.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi),
-        (status = 404, description = "No payment with this ID was found for your account or profile.", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "Payment not found in the authenticated merchant or profile scope.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Cancel a Payment",
@@ -1226,7 +1230,7 @@ pub async fn profile_payments_list() {}
       )
   ),
   responses(
-      (status = 200, description = "The payment with its new authorized amount.", body = PaymentsResponse),
+      (status = 200, description = "Payment authorized amount incremented.", body = PaymentsResponse),
       (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
   ),
   tag = "Payments",
@@ -1255,7 +1259,7 @@ pub fn payments_incremental_authorization() {}
         )
     ),
     responses(
-        (status = 200, description = "The payment with its extended authorization.", body = PaymentsResponse),
+        (status = 200, description = "Extended authorization for the payment.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
@@ -1279,7 +1283,7 @@ pub fn payments_extend_authorization() {}
       ("payment_id" = String, Path, description = "The ID of the payment.")
   ),
   responses(
-      (status = 200, description = "The authentication result.", body = PaymentsExternalAuthenticationResponse),
+      (status = 200, description = "Authentication created.", body = PaymentsExternalAuthenticationResponse),
       (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
   ),
   tag = "Payments",
@@ -1304,7 +1308,7 @@ pub fn payments_external_authentication() {}
     ("payment_id" = String, Path, description = "The ID of the payment.")
   ),
  responses(
-      (status = 200, description = "The payment.", body = PaymentsResponse),
+      (status = 200, description = "Payments complete authorize succeeded.", body = PaymentsResponse),
       (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi)
   ),
   tag = "Payments",

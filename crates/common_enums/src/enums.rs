@@ -1070,7 +1070,8 @@ pub enum IncomingWebhookEventType {
     Other,
 }
 
-/// The three-letter ISO 4217 currency code, for example `USD` or `EUR`.
+/// The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory
+/// for creating a payment.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(
     Clone,
