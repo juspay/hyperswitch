@@ -699,7 +699,6 @@ signup_disabled = false              # Whether to reject self-serve sign ups (ma
 signup_contact_email = "signup@example.com" # Address shown to unknown emails that request a magic link while sign up is disabled
 
 [user.default_magic_link_config]
-magic_link_config_version = "v1"
 restrictions = []
 
 [oidc.key.k1]

@@ -5,7 +5,7 @@ use api_models::user as user_api;
 use common_enums::connector_enums;
 use common_enums::UserAuthType;
 use common_types::user::user_auth::{
-    AuthConfig, AuthMethod, AuthMethodV1, AuthType, SsoConfig, SsoConfigV1,
+    AuthConfig, AuthMethod, AuthMethodV1, AuthType, MagicLinkConfig, SsoConfig, SsoConfigV1,
 };
 use common_utils::{
     encryption::Encryption,
@@ -297,6 +297,12 @@ pub async fn find_auth_config_by_owner_name(
         .ok_or(UserErrors::AuthConfigNotFound)?;
 
     Ok((auth_method.id, auth_config))
+}
+
+pub fn get_default_magic_link(state: &SessionState) -> AuthMethod {
+    AuthMethod::V1(AuthMethodV1::MagicLink(MagicLinkConfig::V1(
+        state.conf.user.default_magic_link_config.clone(),
+    )))
 }
 
 pub fn get_magic_link_from_auth_config(auth_config: &AuthConfig) -> UserResult<AuthMethod> {

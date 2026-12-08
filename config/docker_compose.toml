@@ -138,7 +138,6 @@ accept_password_on_signup_with_merchant_id = true
 internal_merchant_id = "juspay000"
 
 [user.default_magic_link_config]
-magic_link_config_version = "v1"
 restrictions = []
 
 [oidc.key.k1]

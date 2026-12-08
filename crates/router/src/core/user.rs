@@ -360,9 +360,7 @@ pub async fn connect_account_v2(
     auth_owner_name: Option<SafeString>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
-    let default_magic_link = AuthMethod::V1(AuthMethodV1::MagicLink(
-        state.conf.user.default_magic_link_config.clone(),
-    ));
+    let default_magic_link = utils::user::get_default_magic_link(&state);
     let owner_magic_link = if let Some(auth_owner_name) = auth_owner_name.as_ref() {
         let (_, auth_config) =
             utils::user::find_auth_config_by_owner_name(&state, auth_owner_name).await?;
@@ -3844,9 +3842,7 @@ pub async fn terminate_auth_select_v2(
                 utils::user::find_auth_config_by_owner_name(&state, &auth_owner_name).await?;
             utils::user::get_magic_link_from_auth_config(&auth_config)?
         }
-        (None, false) => AuthMethod::V1(AuthMethodV1::MagicLink(
-            state.conf.user.default_magic_link_config.clone(),
-        )),
+        (None, false) => utils::user::get_default_magic_link(&state),
         (None, true) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
     };
 
