@@ -167,7 +167,7 @@ pub async fn user_connect_account_v2(
     state: web::Data<AppState>,
     http_req: HttpRequest,
     json_payload: web::Json<user_api::ConnectAccountRequest>,
-    query: web::Query<user_api::user_auth::ConnectAccountV2QueryParam>,
+    query: web::Query<user_api::ConnectAccountV2QueryParam>,
 ) -> HttpResponse {
     let flow = Flow::UserConnectAccountV2;
     let req_payload = json_payload.into_inner();
@@ -1167,24 +1167,15 @@ pub async fn terminate_auth_select_v2(
     state: web::Data<AppState>,
     req: HttpRequest,
     json_payload: web::Json<user_api::user_auth::AuthSelectV2Request>,
-    query: web::Query<user_api::user_auth::AuthSelectV2QueryParam>,
 ) -> HttpResponse {
     let flow = Flow::AuthSelectV2;
-    let query_params = query.into_inner();
 
     Box::pin(api::server_wrap(
         flow,
         state.clone(),
         &req,
         json_payload.into_inner(),
-        |state, user, req, _| {
-            user_core::terminate_auth_select_v2(
-                state,
-                user,
-                req,
-                query_params.auth_owner_name.clone(),
-            )
-        },
+        |state, user, req, _| user_core::terminate_auth_select_v2(state, user, req),
         &auth::SinglePurposeJWTAuth(TokenPurpose::AuthSelect),
         api_locking::LockAction::NotApplicable,
     ))

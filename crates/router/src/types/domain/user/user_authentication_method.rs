@@ -1,19 +1,18 @@
 use std::sync::LazyLock;
 
-use common_enums::{Owner, UserAuthType};
+use common_enums::{Owner, SsoAuthType, UserAuthType};
 use common_types::user::user_auth::{
-    AuthMethod, AuthMethodV1, AuthType, EmailRestriction, MagicLinkConfig, Restriction,
-    RoleRestriction, SsoConfig,
+    AuthMethod, AuthMethodV1, MagicLinkConfig, SsoConfig, SsoConfigV1,
 };
-use diesel_models::{user_authentication_method as storage, user_role::UserRole};
-use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
+use common_utils::pii;
+use diesel_models::user_authentication_method as storage;
+use error_stack::report;
 
 use crate::{
     core::errors::{UserErrors, UserResult},
-    db::user_role::ListUserRolesByUserIdPayload,
     routes::SessionState,
     types::domain::UserFromStorage,
+    utils,
 };
 
 pub static DEFAULT_USER_AUTH_METHOD: LazyLock<storage::UserAuthenticationMethod> =
@@ -36,115 +35,87 @@ pub static DEFAULT_USER_AUTH_METHOD: LazyLock<storage::UserAuthenticationMethod>
 
 #[async_trait::async_trait]
 pub trait AuthMethodExt {
-    async fn is_restricted_for(
+    async fn validate_existing_user(
+        &self,
+        state: &SessionState,
+        user: &UserFromStorage,
+    ) -> UserResult<()>;
+
+    fn validate_existing_user_with_roles(
         &self,
         user: &UserFromStorage,
-        state: &SessionState,
-    ) -> UserResult<bool>;
+        role_ids: &[String],
+    ) -> UserResult<()>;
+
+    fn validate_new_user(&self, email: &pii::Email, role_id: &str) -> UserResult<()>;
+
+    fn get_sso_config(&self) -> UserResult<&SsoConfigV1>;
 }
 
 #[async_trait::async_trait]
 impl AuthMethodExt for AuthMethod {
-    async fn is_restricted_for(
+    async fn validate_existing_user(
+        &self,
+        state: &SessionState,
+        user: &UserFromStorage,
+    ) -> UserResult<()> {
+        let role_ids =
+            utils::user::user_auth::get_role_ids_for_user(state, user.get_user_id()).await?;
+
+        self.validate_existing_user_with_roles(user, &role_ids)
+    }
+
+    fn validate_existing_user_with_roles(
         &self,
         user: &UserFromStorage,
-        state: &SessionState,
-    ) -> UserResult<bool> {
-        let restrictions = match self {
-            AuthMethod::V1(AuthMethodV1::MagicLink(MagicLinkConfig::V1(config))) => {
-                &config.restrictions
+        role_ids: &[String],
+    ) -> UserResult<()> {
+        ensure_unrestricted(self, &user.get_email(), role_ids)
+    }
+
+    fn validate_new_user(&self, email: &pii::Email, role_id: &str) -> UserResult<()> {
+        ensure_unrestricted(self, email, &[role_id.to_owned()])
+    }
+
+    fn get_sso_config(&self) -> UserResult<&SsoConfigV1> {
+        match self {
+            Self::V1(
+                AuthMethodV1::Okta(SsoConfig::V1(sso_config))
+                | AuthMethodV1::Google(SsoConfig::V1(sso_config))
+                | AuthMethodV1::MicrosoftEntraId(SsoConfig::V1(sso_config)),
+            ) => Ok(sso_config),
+            Self::V1(AuthMethodV1::MagicLink(_)) => {
+                Err(report!(UserErrors::InvalidUserAuthMethodOperation))
             }
-            AuthMethod::V1(
-                AuthMethodV1::Okta(SsoConfig::V1(config))
-                | AuthMethodV1::Google(SsoConfig::V1(config)),
-            ) => &config.restrictions,
-        };
-
-        let user_roles = state
-            .global_store
-            .list_user_roles_by_user_id(ListUserRolesByUserIdPayload {
-                user_id: user.get_user_id(),
-                tenant_id: &state.tenant.tenant_id,
-                org_id: None,
-                merchant_id: None,
-                profile_id: None,
-                entity_id: None,
-                version: None,
-                status: None,
-                limit: None,
-            })
-            .await
-            .change_context(UserErrors::InternalServerError)?;
-
-        Ok(restrictions
-            .iter()
-            .any(|restriction| restriction.is_restricted(user, &user_roles)))
-    }
-}
-
-pub trait AuthTypeExt {
-    fn is_sso(self) -> bool;
-    fn name(self) -> &'static str;
-}
-
-impl AuthTypeExt for AuthType {
-    fn is_sso(self) -> bool {
-        match self {
-            Self::MagicLink => false,
-            Self::Okta | Self::Google => true,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::MagicLink => "magic_link",
-            Self::Okta => "okta",
-            Self::Google => "google",
         }
     }
 }
 
-pub trait RestrictionExt {
-    fn is_restricted(&self, user: &UserFromStorage, user_roles: &[UserRole]) -> bool;
-}
-
-impl RestrictionExt for Restriction {
-    fn is_restricted(&self, user: &UserFromStorage, user_roles: &[UserRole]) -> bool {
-        match self {
-            Self::Email(restriction) => restriction.is_restricted(user, user_roles),
-            Self::Role(restriction) => restriction.is_restricted(user, user_roles),
+fn ensure_unrestricted(
+    auth_method: &AuthMethod,
+    email: &pii::Email,
+    role_ids: &[String],
+) -> UserResult<()> {
+    let restrictions = match auth_method {
+        AuthMethod::V1(AuthMethodV1::MagicLink(MagicLinkConfig::V1(config))) => {
+            &config.restrictions
         }
-    }
-}
+        AuthMethod::V1(
+            AuthMethodV1::Okta(SsoConfig::V1(config))
+            | AuthMethodV1::Google(SsoConfig::V1(config))
+            | AuthMethodV1::MicrosoftEntraId(SsoConfig::V1(config)),
+        ) => &config.restrictions,
+    };
 
-impl RestrictionExt for EmailRestriction {
-    fn is_restricted(&self, user: &UserFromStorage, _user_roles: &[UserRole]) -> bool {
-        match self {
-            Self::Contains(value) => !email_contains(user, value),
-            Self::NotContains(value) => email_contains(user, value),
-        }
-    }
-}
-
-impl RestrictionExt for RoleRestriction {
-    fn is_restricted(&self, _user: &UserFromStorage, user_roles: &[UserRole]) -> bool {
-        match self {
-            Self::NotHasRole(role_id) => user_roles
-                .iter()
-                .any(|user_role| &user_role.role_id == role_id),
-        }
-    }
-}
-
-fn email_contains(user: &UserFromStorage, value: &str) -> bool {
-    user.get_email()
-        .peek()
-        .to_lowercase()
-        .contains(&value.to_lowercase())
+    restrictions
+        .iter()
+        .all(|restriction| !restriction.is_restricted(email, role_ids))
+        .then_some(())
+        .ok_or(UserErrors::InvalidUserAuthMethodOperation.into())
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct SsoStateV2 {
     pub id: String,
-    pub sso_type: AuthType,
+    pub sso_type: SsoAuthType,
 }

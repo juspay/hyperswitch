@@ -7,7 +7,7 @@ use api_models::{
     payments::RedirectionResponse,
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
-use common_enums::{connector_enums, EntityType, MerchantProductType, UserAuthType};
+use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, UserAuthType};
 use common_types::user::user_auth::OwnerName;
 use common_utils::{
     ext_traits::{Encode, StringExt},
@@ -41,9 +41,7 @@ use crate::{
         offer_engine,
     },
     db::{
-        domain::user_authentication_method::{
-            AuthMethodExt, AuthTypeExt, DEFAULT_USER_AUTH_METHOD,
-        },
+        domain::user_authentication_method::{AuthMethodExt, DEFAULT_USER_AUTH_METHOD},
         user_role::ListUserRolesByUserIdPayload,
     },
     routes::{app::ReqState, SessionState},
@@ -357,19 +355,6 @@ pub async fn connect_account_v2(
     auth_owner_name: Option<OwnerName>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
-    let default_magic_link = utils::user::user_auth::get_default_magic_link(&state);
-    let owner_magic_link = if let Some(auth_owner_name) = auth_owner_name.clone() {
-        let (_, auth_config) =
-            utils::user::user_auth::find_auth_config_by_owner_name(&state, auth_owner_name).await?;
-        Some(utils::user::user_auth::get_magic_link_from_auth_config(
-            &auth_config,
-        )?)
-    } else {
-        None
-    };
-
-    let auth_owner_name = auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string());
-
     let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
 
     let find_user = state
@@ -380,19 +365,23 @@ pub async fn connect_account_v2(
     if let Ok(found_user) = find_user {
         let user_from_db: domain::UserFromStorage = found_user.into();
 
-        if default_magic_link
-            .is_restricted_for(&user_from_db, &state)
-            .await?
-        {
-            return Err(UserErrors::InvalidUserAuthMethodOperation.into());
-        }
-        if let Some(owner_magic_link) = owner_magic_link.as_ref() {
-            if owner_magic_link
-                .is_restricted_for(&user_from_db, &state)
+        let role_ids =
+            utils::user::user_auth::get_role_ids_for_user(&state, user_from_db.get_user_id())
+                .await?;
+
+        utils::user::user_auth::get_default_magic_link(&state)
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+
+        if let Some(auth_owner_name) = auth_owner_name.clone() {
+            let auth_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method)
                 .await?
-            {
-                return Err(UserErrors::InvalidUserAuthMethodOperation.into());
-            }
+                .get_auth_method(AuthType::MagicLink)?
+                .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
         }
 
         let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
@@ -401,7 +390,7 @@ pub async fn connect_account_v2(
             recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
             settings: state.conf.clone(),
             user_name: domain::UserName::new(user_from_db.get_name())?,
-            auth_id: auth_owner_name,
+            auth_id: auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string()),
             theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
             theme_config: theme
                 .map(|theme| theme.email_config())
@@ -430,6 +419,24 @@ pub async fn connect_account_v2(
         .err()
         .unwrap_or(false)
     {
+        let signup_role_id = common_utils::consts::ROLE_ID_ORGANIZATION_ADMIN;
+
+        utils::user::user_auth::get_default_magic_link(&state)
+            .validate_new_user(&request.email, signup_role_id)?;
+
+        if let Some(auth_owner_name) = auth_owner_name.clone() {
+            let auth_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method)
+                .await?
+                .get_auth_method(AuthType::MagicLink)?
+                .validate_new_user(&request.email, signup_role_id)?;
+        }
+
+        // TODO: Should be moved to user_auth
         if state.conf.user.signup_disabled {
             let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
@@ -471,7 +478,7 @@ pub async fn connect_account_v2(
         let _user_role = new_user
             .insert_org_level_user_role_in_db(
                 state.clone(),
-                common_utils::consts::ROLE_ID_ORGANIZATION_ADMIN.to_string(),
+                signup_role_id.to_string(),
                 UserStatus::Active,
                 user_from_db.get_user_id().to_string(),
             )
@@ -482,7 +489,7 @@ pub async fn connect_account_v2(
         let magic_link_email = email_types::VerifyEmail {
             recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
             settings: state.conf.clone(),
-            auth_id: auth_owner_name,
+            auth_id: auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string()),
             theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
             theme_config: theme
                 .map(|theme| theme.email_config())
@@ -3552,15 +3559,25 @@ pub async fn get_sso_auth_url_v2(
     state: SessionState,
     request: user_api::user_auth::GetSsoAuthUrlV2Request,
 ) -> UserResponse<()> {
-    let (id, auth_config) =
-        utils::user::user_auth::find_auth_config_by_owner_name(&state, request.auth_owner_name)
-            .await?;
-    let (_, sso_config) =
-        utils::user::user_auth::get_sso_from_auth_config(&auth_config, request.sso_type)?;
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(request.auth_owner_name)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
+        &state,
+        user_authentication_method,
+    )
+    .await?;
+
+    let sso_config = user_authentication_method
+        .get_auth_method(AuthType::Sso(request.sso_type))?
+        .get_sso_config()?;
 
     let oidc_state = Secret::new(common_utils::generate_nanoid_with_default_alphabet(21));
     let sso_state = domain::user_authentication_method::SsoStateV2 {
-        id,
+        id: user_authentication_method.id.clone(),
         sso_type: request.sso_type,
     }
     .encode_to_string_of_json()
@@ -3568,7 +3585,7 @@ pub async fn get_sso_auth_url_v2(
     .attach_printable("Failed to serialize sso state")?;
     utils::user::set_sso_id_in_redis(&state, oidc_state.clone(), sso_state).await?;
 
-    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, request.sso_type.name());
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, request.sso_type.into());
 
     openidconnect::get_authorization_url(
         state,
@@ -3612,14 +3629,11 @@ pub async fn sso_sign_v2(
         user_authentication_method,
     )
     .await?;
-    let auth_config = user_authentication_method
-        .get_auth_config()
-        .ok_or(UserErrors::InternalServerError)
-        .attach_printable("Auth config not present")?;
-    let (auth_method, sso_config) =
-        utils::user::user_auth::get_sso_from_auth_config(auth_config, sso_state.sso_type)?;
+    let auth_method =
+        user_authentication_method.get_auth_method(AuthType::Sso(sso_state.sso_type))?;
+    let sso_config = auth_method.get_sso_config()?;
 
-    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.name());
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.into());
     let email = openidconnect::get_user_email_from_oidc_provider(
         &state,
         redirect_url,
@@ -3638,9 +3652,9 @@ pub async fn sso_sign_v2(
         .map(Into::into)
         .to_not_found_response(UserErrors::UserNotFound)?;
 
-    if auth_method.is_restricted_for(&user_from_db, &state).await? {
-        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
-    }
+    auth_method
+        .validate_existing_user(&state, &user_from_db)
+        .await?;
 
     if !user_from_db.is_verified() {
         state
@@ -3658,12 +3672,7 @@ pub async fn sso_sign_v2(
             domain::CurrentFlow::new(user_from_single_purpose_token, domain::SPTFlow::SSO.into())?;
         current_flow.next(user_from_db, &state).await?
     } else {
-        let origin = if utils::user::is_auth_v2_enabled(&state).await {
-            domain::Origin::SignInWithSSOV2
-        } else {
-            domain::Origin::SignInWithSSO
-        };
-        domain::NextFlow::from_origin(origin, user_from_db, &state).await?
+        domain::NextFlow::from_origin(domain::Origin::SignInWithSSOV2, user_from_db, &state).await?
     };
 
     let token = next_flow.get_token(&state).await?;
@@ -3821,7 +3830,6 @@ pub async fn terminate_auth_select_v2(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
     req: user_api::user_auth::AuthSelectV2Request,
-    auth_owner_name: Option<OwnerName>,
 ) -> UserResponse<user_api::TokenResponse> {
     let user_from_db: domain::UserFromStorage = state
         .global_store
@@ -3830,37 +3838,40 @@ pub async fn terminate_auth_select_v2(
         .change_context(UserErrors::InternalServerError)?
         .into();
 
-    let auth_method = match (auth_owner_name, req.auth_type.is_sso()) {
-        (Some(auth_owner_name), true) => {
-            let (_, auth_config) =
-                utils::user::user_auth::find_auth_config_by_owner_name(&state, auth_owner_name)
-                    .await?;
-            let (auth_method, _) =
-                utils::user::user_auth::get_sso_from_auth_config(&auth_config, req.auth_type)?;
-            auth_method.clone()
+    let auth_method = match (req.auth_owner_name, req.auth_type) {
+        (Some(auth_owner_name), _) => {
+            let user_authentication_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+            utils::user::user_auth::decrypt_user_authentication_method(
+                &state,
+                user_authentication_method,
+            )
+            .await?
+            .get_auth_method(req.auth_type)?
+            .clone()
         }
-        (Some(auth_owner_name), false) => {
-            let (_, auth_config) =
-                utils::user::user_auth::find_auth_config_by_owner_name(&state, auth_owner_name)
-                    .await?;
-            utils::user::user_auth::get_magic_link_from_auth_config(&auth_config)?
-        }
-        (None, false) => utils::user::user_auth::get_default_magic_link(&state),
-        (None, true) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
+        (None, AuthType::MagicLink) => utils::user::user_auth::get_default_magic_link(&state),
+        (None, AuthType::Sso(_)) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
     };
 
-    if auth_method.is_restricted_for(&user_from_db, &state).await? {
-        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
-    }
+    auth_method
+        .validate_existing_user(&state, &user_from_db)
+        .await?;
 
     let current_flow = domain::CurrentFlow::new(user_token, domain::SPTFlow::AuthSelect.into())?;
-    let mut next_flow = current_flow.next(user_from_db.clone(), &state).await?;
+    let next_flow = current_flow.next(user_from_db.clone(), &state).await?;
 
-    if next_flow.get_flow() == domain::UserFlow::SPTFlow(domain::SPTFlow::SSO)
-        && !req.auth_type.is_sso()
+    let next_flow = if next_flow.get_flow() == domain::UserFlow::SPTFlow(domain::SPTFlow::SSO)
+        && req.auth_type == AuthType::MagicLink
     {
-        next_flow = next_flow.skip(user_from_db, &state).await?;
-    }
+        next_flow.skip(user_from_db, &state).await?
+    } else {
+        next_flow
+    };
     let token = next_flow.get_token(&state).await?;
 
     auth::cookies::set_cookie_response(

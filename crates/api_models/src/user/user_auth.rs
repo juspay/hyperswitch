@@ -1,4 +1,5 @@
-use common_types::user::user_auth::{AuthType, OwnerName, Restriction};
+use common_enums::{AuthType, SsoAuthType};
+use common_types::user::user_auth::{OwnerName, Restriction};
 use common_utils::id_type;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ pub enum AuthMethod {
     MagicLink(MagicLinkConfig),
     Okta(SsoConfig),
     Google(SsoConfig),
+    MicrosoftEntraId(SsoConfig),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -57,19 +59,14 @@ pub struct AuthConfigByOwnerNameResponse {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct ConnectAccountV2QueryParam {
-    pub auth_owner_name: Option<OwnerName>,
-    pub theme_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
 pub struct GetSsoAuthUrlV2Request {
-    pub sso_type: AuthType,
+    pub sso_type: SsoAuthType,
     pub auth_owner_name: OwnerName,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct AuthSelectV2Request {
+    pub auth_owner_name: Option<OwnerName>,
     pub auth_type: AuthType,
 }
 
