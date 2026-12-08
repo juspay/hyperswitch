@@ -50,8 +50,8 @@ pub struct OrgAuthenticationMethodUpdateInternal {
     pub public_config: Option<serde_json::Value>,
     pub last_modified_at: PrimitiveDateTime,
     pub email_domain: Option<String>,
-    pub config: Option<Encryption>,
-    pub owner_name: Option<String>,
+    pub config: Option<Option<Encryption>>,
+    pub owner_name: Option<Option<String>>,
 }
 
 pub enum UserAuthenticationMethodUpdate {
@@ -66,6 +66,7 @@ pub enum UserAuthenticationMethodUpdate {
         config: Option<Encryption>,
         owner_name: Option<String>,
     },
+    ClearAuthConfig,
 }
 
 impl From<UserAuthenticationMethodUpdate> for OrgAuthenticationMethodUpdateInternal {
@@ -96,8 +97,16 @@ impl From<UserAuthenticationMethodUpdate> for OrgAuthenticationMethodUpdateInter
                 public_config: None,
                 last_modified_at,
                 email_domain: None,
-                config,
-                owner_name,
+                config: config.map(Some),
+                owner_name: owner_name.map(Some),
+            },
+            UserAuthenticationMethodUpdate::ClearAuthConfig => Self {
+                private_config: None,
+                public_config: None,
+                last_modified_at,
+                email_domain: None,
+                config: Some(None),
+                owner_name: Some(None),
             },
         }
     }

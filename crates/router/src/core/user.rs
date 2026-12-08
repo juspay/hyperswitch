@@ -3245,11 +3245,22 @@ pub async fn update_auth_config(
         .map(|config| common_types::user::AuthConfig::from_request_value(config.expose()))
         .transpose()?;
 
-    state
-        .store
-        .get_user_authentication_method_by_id(&id)
-        .await
-        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+    // GET returns secrets as a placeholder; keep the stored ones where it was sent back.
+    let auth_config = match auth_config {
+        Some(auth_config) if auth_config.has_redacted_secrets() => {
+            let stored_auth_method = state
+                .store
+                .get_user_authentication_method_by_id(&id)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            let stored_config =
+                utils::user::decrypt_auth_config(&state, stored_auth_method.config, id.clone())
+                    .await?;
+
+            Some(auth_config.restore_redacted_secrets(stored_config.as_ref())?)
+        }
+        auth_config => auth_config,
+    };
 
     let encrypted_config = match &auth_config {
         Some(auth_config) => {
@@ -3269,23 +3280,37 @@ pub async fn update_auth_config(
             },
         )
         .await
-        .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
-            "Owner name already in use".to_string(),
-        ))?;
+        .map_err(to_auth_config_update_error)?;
 
     build_auth_config_response(&state, updated_auth_method)
         .await
         .map(ApplicationResponse::Json)
 }
 
+/// Removes the auth config and owner name but keeps the auth method row, so the
+/// email domain's existing auth methods (and their enforcement) stay as they are.
 pub async fn delete_auth_config(state: SessionState, id: String) -> UserResponse<()> {
     state
         .store
-        .delete_user_authentication_method_by_id(&id)
+        .update_user_authentication_method(&id, UserAuthenticationMethodUpdate::ClearAuthConfig)
         .await
-        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+        .map_err(to_auth_config_update_error)?;
 
     Ok(ApplicationResponse::StatusOk)
+}
+
+fn to_auth_config_update_error(
+    error: error_stack::Report<StorageError>,
+) -> error_stack::Report<UserErrors> {
+    let user_error = if error.current_context().is_db_not_found() {
+        UserErrors::AuthConfigNotFound
+    } else if error.current_context().is_db_unique_violation() {
+        UserErrors::InvalidAuthMethodOperationWithMessage("Owner name already in use".to_string())
+    } else {
+        UserErrors::InternalServerError
+    };
+
+    error.change_context(user_error)
 }
 
 async fn build_auth_config_response(

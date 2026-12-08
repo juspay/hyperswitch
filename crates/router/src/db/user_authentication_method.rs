@@ -306,6 +306,14 @@ impl UserAuthenticationMethodInterface for MockDb {
                             ..auth_method_inner.to_owned()
                         }
                     }
+                    storage::UserAuthenticationMethodUpdate::ClearAuthConfig => {
+                        storage::UserAuthenticationMethod {
+                            config: None,
+                            owner_name: None,
+                            last_modified_at: common_utils::date_time::now(),
+                            ..auth_method_inner.to_owned()
+                        }
+                    }
                 };
                 auth_method_inner.to_owned()
             })

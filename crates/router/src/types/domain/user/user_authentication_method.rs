@@ -6,7 +6,7 @@ use common_types::user::{
 };
 use diesel_models::UserAuthenticationMethod;
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
 
 use crate::core::errors::{UserErrors, UserResult};
@@ -43,6 +43,10 @@ pub trait AuthConfigExt: Sized {
     fn auth_methods(&self) -> &[AuthMethod];
 
     fn redacted(&self) -> Self;
+
+    fn has_redacted_secrets(&self) -> bool;
+
+    fn restore_redacted_secrets(self, stored: Option<&Self>) -> UserResult<Self>;
 }
 
 impl AuthConfigExt for AuthConfig {
@@ -113,6 +117,108 @@ impl AuthConfigExt for AuthConfig {
                 auth_methods: config.auth_methods.iter().map(redact_auth_method).collect(),
             }),
         }
+    }
+
+    fn has_redacted_secrets(&self) -> bool {
+        self.auth_methods()
+            .iter()
+            .filter_map(sso_config_v1)
+            .any(|config| {
+                is_redacted(&config.client_secret)
+                    || config.private_key.as_ref().is_some_and(is_redacted)
+            })
+    }
+
+    fn restore_redacted_secrets(mut self, stored: Option<&Self>) -> UserResult<Self> {
+        let auth_methods = match &mut self {
+            Self::V1(config) => &mut config.auth_methods,
+        };
+
+        for auth_method in auth_methods.iter_mut() {
+            let name = auth_method.name();
+            let Some(config) = sso_config_v1_mut(auth_method) else {
+                continue;
+            };
+            let stored_config = stored
+                .and_then(|stored| {
+                    stored
+                        .auth_methods()
+                        .iter()
+                        .find(|stored_method| stored_method.name() == name)
+                })
+                .and_then(sso_config_v1);
+
+            // A stored secret belongs to its provider app, so keep it only for that same app.
+            let has_redacted_secret = is_redacted(&config.client_secret)
+                || config.private_key.as_ref().is_some_and(is_redacted);
+            if has_redacted_secret
+                && stored_config.is_some_and(|stored_config| {
+                    stored_config.client_id.peek() != config.client_id.peek()
+                        || stored_config.base_url != config.base_url
+                })
+            {
+                return Err(provider_app_changed_error(name));
+            }
+
+            if is_redacted(&config.client_secret) {
+                config.client_secret = stored_config
+                    .map(|stored_config| stored_config.client_secret.clone())
+                    .filter(|secret| !is_redacted(secret))
+                    .ok_or_else(|| missing_stored_secret_error(name, "client_secret"))?;
+            }
+
+            if config.private_key.as_ref().is_some_and(is_redacted) {
+                config.private_key = Some(
+                    stored_config
+                        .and_then(|stored_config| stored_config.private_key.clone())
+                        .filter(|secret| !is_redacted(secret))
+                        .ok_or_else(|| missing_stored_secret_error(name, "private_key"))?,
+                );
+            }
+        }
+
+        Ok(self)
+    }
+}
+
+fn is_redacted(secret: &Secret<String>) -> bool {
+    secret.peek() == REDACTED_SECRET
+}
+
+fn provider_app_changed_error(auth_method_name: &str) -> error_stack::Report<UserErrors> {
+    report!(UserErrors::InvalidAuthMethodOperationWithMessage(format!(
+        "`{auth_method_name}`: client_id or base_url changed, so send its secrets again instead of the masked value"
+    )))
+}
+
+fn missing_stored_secret_error(
+    auth_method_name: &str,
+    field: &str,
+) -> error_stack::Report<UserErrors> {
+    report!(UserErrors::InvalidAuthMethodOperationWithMessage(format!(
+        "Send the {field} for `{auth_method_name}`: there is no stored value to keep"
+    )))
+}
+
+fn sso_config_v1(auth_method: &AuthMethod) -> Option<&SsoConfigV1> {
+    match auth_method {
+        AuthMethod::V1(AuthMethodV1::Okta(sso_config) | AuthMethodV1::Google(sso_config)) => {
+            match sso_config {
+                SsoConfig::V1(config) => Some(config),
+            }
+        }
+        AuthMethod::V1(AuthMethodV1::MagicLink(_)) => None,
+    }
+}
+
+fn sso_config_v1_mut(auth_method: &mut AuthMethod) -> Option<&mut SsoConfigV1> {
+    match auth_method {
+        AuthMethod::V1(AuthMethodV1::Okta(sso_config) | AuthMethodV1::Google(sso_config)) => {
+            match sso_config {
+                SsoConfig::V1(config) => Some(config),
+            }
+        }
+        AuthMethod::V1(AuthMethodV1::MagicLink(_)) => None,
     }
 }
 
