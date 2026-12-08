@@ -5982,6 +5982,17 @@
                 "$ref": "#/components/schemas/PassthroughAdditionalData"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "GiftCard"
+            ],
+            "properties": {
+              "GiftCard": {
+                "$ref": "#/components/schemas/GiftCardAdditionalData"
+              }
+            }
           }
         ],
         "description": "Masked payout method details for storing in db"
@@ -6640,6 +6651,32 @@
         "items": {
           "$ref": "#/components/schemas/ApplePayAddressParameters"
         }
+      },
+      "ApplePayCreateData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "payment_data": {
+                "type": "string",
+                "description": "Base64-encoded Apple Pay paymentData JSON; decrypted card data is not accepted.",
+                "nullable": true
+              },
+              "payment_method": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ApplepayPaymentMethod"
+                  }
+                ],
+                "nullable": true
+              }
+            }
+          }
+        ],
+        "description": "Apple Pay create accepts existing wallet metadata or an encrypted token.\nFor decryption, supply payment_data, payment_method"
       },
       "ApplePayCryptogramData": {
         "type": "object",
@@ -17407,6 +17444,22 @@
           }
         }
       },
+      "GiftCardPayout": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "pay_safe_card"
+            ],
+            "properties": {
+              "pay_safe_card": {
+                "$ref": "#/components/schemas/PaysafeCardPayout"
+              }
+            }
+          }
+        ],
+        "description": "The brand of gift card being paid out, mirroring the payment-side\n`GiftCardData` enumeration so each issuer can carry its own payout fields"
+      },
       "GiftCardResponse": {
         "allOf": [
           {
@@ -25390,7 +25443,7 @@
             ],
             "properties": {
               "wallet": {
-                "$ref": "#/components/schemas/WalletPaymentMethodData"
+                "$ref": "#/components/schemas/WalletPaymentMethodResponseData"
               }
             }
           }
@@ -25458,6 +25511,12 @@
             "type": "string",
             "description": "The unique identifier of the Payment method",
             "example": "0a_pm_01926c58bc6e77c09e809964e72af8c8"
+          },
+          "payment_method_token": {
+            "type": "string",
+            "description": "Unique retrieval reference for this encrypted-wallet create.\nUse it instead of the PM ID to retrieve the transaction cryptogram once.",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
           },
           "merchant_id": {
             "type": "string",
@@ -25599,7 +25658,7 @@
             ],
             "properties": {
               "wallet": {
-                "$ref": "#/components/schemas/WalletPaymentMethodData"
+                "$ref": "#/components/schemas/WalletPaymentMethodResponseData"
               }
             }
           }
@@ -25724,6 +25783,89 @@
           }
         }
       },
+      "PaymentMethodSessionApplePayData": {
+        "type": "object",
+        "required": [
+          "payment_data"
+        ],
+        "properties": {
+          "payment_data": {
+            "type": "string",
+            "description": "Encrypted Apple Pay payment token. Decrypted input is not accepted here."
+          },
+          "payment_method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApplepayPaymentMethod"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "PaymentMethodSessionBankDebitData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ach_bank_debit"
+            ],
+            "properties": {
+              "ach_bank_debit": {
+                "type": "object",
+                "required": [
+                  "account_number",
+                  "routing_number"
+                ],
+                "properties": {
+                  "billing_details": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankDebitBilling"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "account_number": {
+                    "type": "string"
+                  },
+                  "routing_number": {
+                    "type": "string"
+                  },
+                  "bank_account_holder_name": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "bank_name": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankNames"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "bank_type": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankType"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "bank_holder_type": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankHolderType"
+                      }
+                    ],
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
       "PaymentMethodSessionConfirmRequest": {
         "type": "object",
         "required": [
@@ -25743,7 +25885,7 @@
             "nullable": true
           },
           "payment_method_data": {
-            "$ref": "#/components/schemas/PaymentMethodDataRequest"
+            "$ref": "#/components/schemas/PaymentMethodSessionDataRequest"
           },
           "return_url": {
             "type": "string",
@@ -25759,6 +25901,64 @@
             "nullable": true
           }
         }
+      },
+      "PaymentMethodSessionData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "card"
+            ],
+            "properties": {
+              "card": {
+                "$ref": "#/components/schemas/Card"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "bank_debit"
+            ],
+            "properties": {
+              "bank_debit": {
+                "$ref": "#/components/schemas/PaymentMethodSessionBankDebitData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "wallet"
+            ],
+            "properties": {
+              "wallet": {
+                "$ref": "#/components/schemas/PaymentMethodSessionWalletData"
+              }
+            }
+          }
+        ]
+      },
+      "PaymentMethodSessionDataRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PaymentMethodSessionData"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "billing": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Address"
+                  }
+                ],
+                "nullable": true
+              }
+            }
+          }
+        ],
+        "description": "Instrument data accepted by the modular payment-method session."
       },
       "PaymentMethodSessionDeleteSavedPaymentMethod": {
         "type": "object",
@@ -25976,6 +26176,21 @@
                 "description": "The payment method token associated with the payment method session.\nIf not provided, a new token will be generated.",
                 "example": "token_9wcXDRVkfEtLEsSnYKgQ",
                 "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "PaymentMethodSessionWalletData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "apple_pay"
+            ],
+            "properties": {
+              "apple_pay": {
+                "$ref": "#/components/schemas/PaymentMethodSessionApplePayData"
               }
             }
           }
@@ -28550,6 +28765,7 @@
           "nuvei",
           "payone",
           "paypal",
+          "paysafe",
           "stripe",
           "truelayer",
           "trustly",
@@ -29510,6 +29726,17 @@
                 "$ref": "#/components/schemas/BankTransfer"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "gift_card"
+            ],
+            "properties": {
+              "gift_card": {
+                "$ref": "#/components/schemas/GiftCardPayout"
+              }
+            }
           }
         ],
         "description": "The payout method information required for carrying out a payout"
@@ -29568,6 +29795,17 @@
             "properties": {
               "passthrough": {
                 "$ref": "#/components/schemas/PassthroughAdditionalData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "gift_card"
+            ],
+            "properties": {
+              "gift_card": {
+                "$ref": "#/components/schemas/GiftCardAdditionalData"
               }
             }
           }
@@ -29689,7 +29927,8 @@
           "card",
           "bank",
           "wallet",
-          "bank_redirect"
+          "bank_redirect",
+          "gift_card"
         ]
       },
       "PayoutsBillingDescriptor": {
@@ -29948,6 +30187,19 @@
             "description": "Unique identifier of the payer's PayPal account.",
             "example": "7DY7FRMPQ8CT6",
             "nullable": true
+          }
+        }
+      },
+      "PaysafeCardPayout": {
+        "type": "object",
+        "description": "The consumer's details for a Paysafe card gift card",
+        "required": [
+          "paysafecard_id"
+        ],
+        "properties": {
+          "paysafecard_id": {
+            "type": "string",
+            "example": "1234567890"
           }
         }
       },
@@ -31743,6 +31995,44 @@
           }
         }
       },
+      "ProxyEncoding": {
+        "type": "string",
+        "description": "Encodings for ciphertexts and signatures",
+        "enum": [
+          "base64"
+        ]
+      },
+      "ProxyEncryptScheme": {
+        "type": "string",
+        "description": "Encryption algorithms",
+        "enum": [
+          "rsa_oaep_sha256"
+        ]
+      },
+      "ProxyMessagePart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "header"
+            ],
+            "properties": {
+              "header": {
+                "type": "string",
+                "description": "Name of a request header whose value is signed. `Content-Length` signs the length of the\nbody that is sent, which the proxy computes, as the caller's value no longer matches the\nchanged body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked."
+              }
+            }
+          },
+          {
+            "type": "string",
+            "description": "The serialized body bytes",
+            "enum": [
+              "body"
+            ]
+          }
+        ],
+        "description": "A part of a signed message: `{\"header\": \"Api-Key\"}` or `\"body\"`"
+      },
       "ProxyRequest": {
         "type": "object",
         "required": [
@@ -31776,6 +32066,14 @@
           },
           "token_type": {
             "$ref": "#/components/schemas/TokenType"
+          },
+          "transformation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProxyTransformation"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -31813,6 +32111,137 @@
           }
         ],
         "description": "The destination's response body: JSON when it parses as JSON, otherwise its text, such\nas an XML document. Only UTF-8 text is supported. Both variants serialize to the bare\nvalue, so a JSON string and text look the same on the wire; this type is serialize-only."
+      },
+      "ProxySerializeFormat": {
+        "type": "string",
+        "description": "Serialization formats",
+        "enum": [
+          "json"
+        ]
+      },
+      "ProxySignScheme": {
+        "type": "string",
+        "description": "Signing algorithms",
+        "enum": [
+          "hmac_sha256"
+        ]
+      },
+      "ProxyTransformInstruction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Encrypt a string field of the JSON body and replace it with the encoded ciphertext",
+            "required": [
+              "field",
+              "scheme",
+              "key",
+              "encoding",
+              "operation"
+            ],
+            "properties": {
+              "field": {
+                "type": "string",
+                "description": "JSON Pointer to the string field to encrypt, such as\n`/source/encryptionData/encryptionBlock`. Its value after vault substitution is the\nplaintext; it is replaced in place by the encoded ciphertext."
+              },
+              "scheme": {
+                "$ref": "#/components/schemas/ProxyEncryptScheme"
+              },
+              "key": {
+                "type": "string",
+                "description": "The base64-encoded encryption key: the public key for an asymmetric scheme, or the secret\nkey for a symmetric one. `rsa_oaep_sha256` takes a DER SubjectPublicKeyInfo (SPKI) RSA\npublic key of at least 2048 bits."
+              },
+              "encoding": {
+                "$ref": "#/components/schemas/ProxyEncoding"
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "encrypt"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Serialize the JSON body to the bytes that are signed and sent",
+            "required": [
+              "format",
+              "operation"
+            ],
+            "properties": {
+              "format": {
+                "$ref": "#/components/schemas/ProxySerializeFormat"
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "serialize"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Sign a message built from request headers and the body bytes, and write the encoded\nsignature to a header",
+            "required": [
+              "message",
+              "scheme",
+              "key",
+              "encoding",
+              "header",
+              "operation"
+            ],
+            "properties": {
+              "message": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProxyMessagePart"
+                },
+                "description": "The parts of the signed message, concatenated in order"
+              },
+              "scheme": {
+                "$ref": "#/components/schemas/ProxySignScheme"
+              },
+              "key": {
+                "type": "string",
+                "description": "The signing secret"
+              },
+              "encoding": {
+                "$ref": "#/components/schemas/ProxyEncoding"
+              },
+              "header": {
+                "type": "string",
+                "description": "The header the signature is written to; it must not already be in the request"
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "sign"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One transformation step",
+        "discriminator": {
+          "propertyName": "operation"
+        }
+      },
+      "ProxyTransformation": {
+        "type": "object",
+        "description": "Steps run in order: encrypt steps, then exactly one serialize step, then sign steps.",
+        "required": [
+          "steps"
+        ],
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxyTransformInstruction"
+            },
+            "description": "The steps to run on the body"
+          }
+        }
       },
       "PspTokenization": {
         "type": "object",
@@ -31913,7 +32342,7 @@
             ],
             "properties": {
               "wallet": {
-                "$ref": "#/components/schemas/WalletDetail"
+                "$ref": "#/components/schemas/RawWalletDetail"
               }
             }
           },
@@ -31951,6 +32380,75 @@
             "nullable": true
           }
         }
+      },
+      "RawWalletDetail": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "apple_pay_decrypted_data"
+            ],
+            "properties": {
+              "apple_pay_decrypted_data": {
+                "type": "object",
+                "required": [
+                  "application_primary_account_number",
+                  "expiry_month",
+                  "expiry_year"
+                ],
+                "properties": {
+                  "application_primary_account_number": {
+                    "type": "string"
+                  },
+                  "expiry_month": {
+                    "type": "string"
+                  },
+                  "expiry_year": {
+                    "type": "string"
+                  },
+                  "cryptogram": {
+                    "type": "string",
+                    "description": "Transaction cryptogram; null after one-time consumption or expiry.",
+                    "nullable": true
+                  },
+                  "eci": {
+                    "type": "string",
+                    "description": "ECI associated with the one-time transaction cryptogram.",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "google_pay_decrypted_data"
+            ],
+            "properties": {
+              "google_pay_decrypted_data": {
+                "type": "object",
+                "required": [
+                  "application_primary_account_number",
+                  "expiry_month",
+                  "expiry_year"
+                ],
+                "properties": {
+                  "application_primary_account_number": {
+                    "type": "string"
+                  },
+                  "expiry_month": {
+                    "type": "string"
+                  },
+                  "expiry_year": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "description": "Raw wallet output. Transaction secrets are attached only during authorized retrieval,\nnever included in the persistent wallet payload."
       },
       "RealTimePaymentData": {
         "oneOf": [
@@ -38568,7 +39066,7 @@
             ],
             "properties": {
               "apple_pay": {
-                "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+                "$ref": "#/components/schemas/ApplePayCreateData"
               }
             }
           },
@@ -38617,6 +39115,44 @@
             }
           }
         ]
+      },
+      "WalletPaymentMethodResponseData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "apple_pay"
+            ],
+            "properties": {
+              "apple_pay": {
+                "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "google_pay"
+            ],
+            "properties": {
+              "google_pay": {
+                "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "pay_pal"
+            ],
+            "properties": {
+              "pay_pal": {
+                "$ref": "#/components/schemas/PaypalRedirection"
+              }
+            }
+          }
+        ],
+        "description": "Wallet metadata returned by payment-method APIs, without decrypted credentials."
       },
       "WalletProviderDetails": {
         "oneOf": [
