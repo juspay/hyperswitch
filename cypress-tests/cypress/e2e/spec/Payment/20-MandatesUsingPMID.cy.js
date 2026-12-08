@@ -992,26 +992,35 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
         }
       });
 
-      it("customer-create-call-test -> Create No 3DS Payment Intent -> Confirm No 3DS CIT -> retrieve-payment-call-test -> Confirm No 3DS MIT 1 -> retrieve-payment-call-test -> Confirm No 3DS MIT 2 -> retrieve-payment-call-test", () => {
+      it("customer-create-call-test -> Create Payment Intent -> Confirm CIT -> Handle redirection -> retrieve-payment-call-test -> Confirm MIT 1 -> retrieve-payment-call-test -> Confirm MIT 2 -> retrieve-payment-call-test", () => {
         let shouldContinue = true;
+
+        // Cybersource sandbox triggers 3DS even with no-3DS cards, so
+        // pick the right CIT config and authentication type per connector.
+        const connectorId = globalState.get("connectorId");
+        const is3DS = connectorId === "cybersource";
+        const citConfigKey = is3DS
+          ? "PaymentMethodIdMandate3DSAutoCapture"
+          : "PaymentMethodIdMandateNo3DSAutoCapture";
+        const authType = is3DS ? "three_ds" : "no_three_ds";
 
         cy.step("customer-create-call-test", () => {
           cy.createCustomerCallTest(fixtures.customerCreateBody, globalState);
         });
 
-        cy.step("Create No 3DS Payment Intent", () => {
+        cy.step("Create Payment Intent", () => {
           if (!shouldContinue) {
-            cy.task("cli_log", "Skipping step: Create No 3DS Payment Intent");
+            cy.task("cli_log", "Skipping step: Create Payment Intent");
             return;
           }
-          const data = getConnectorDetails(globalState.get("connectorId"))[
-            "card_pm"
-          ]["PaymentIntentOffSession"];
+          const data = getConnectorDetails(connectorId)["card_pm"][
+            "PaymentIntentOffSession"
+          ];
 
           cy.createPaymentIntentTest(
             fixtures.createPaymentBody,
             data,
-            "no_three_ds",
+            authType,
             "automatic",
             globalState
           );
@@ -1021,14 +1030,14 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
           }
         });
 
-        cy.step("Confirm No 3DS CIT", () => {
+        cy.step("Confirm CIT", () => {
           if (!shouldContinue) {
-            cy.task("cli_log", "Skipping step: Confirm No 3DS CIT");
+            cy.task("cli_log", "Skipping step: Confirm CIT");
             return;
           }
-          const data = getConnectorDetails(globalState.get("connectorId"))[
-            "card_pm"
-          ]["PaymentMethodIdMandateNo3DSAutoCapture"];
+          const data = getConnectorDetails(connectorId)["card_pm"][
+            citConfigKey
+          ];
 
           cy.citForMandatesCallTest(
             fixtures.citConfirmBody,
@@ -1044,14 +1053,26 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
           }
         });
 
+        cy.step("Handle redirection", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Handle redirection");
+            return;
+          }
+          const nextActionUrl = globalState.get("nextActionUrl");
+          if (nextActionUrl) {
+            const expected_redirection = fixtures.citConfirmBody["return_url"];
+            cy.handleRedirection(globalState, expected_redirection);
+          }
+        });
+
         cy.step("retrieve-payment-call-test", () => {
           if (!shouldContinue) {
             cy.task("cli_log", "Skipping step: retrieve-payment-call-test");
             return;
           }
-          const data = getConnectorDetails(globalState.get("connectorId"))[
-            "card_pm"
-          ]["PaymentMethodIdMandateNo3DSAutoCapture"];
+          const data = getConnectorDetails(connectorId)["card_pm"][
+            citConfigKey
+          ];
 
           cy.retrievePaymentCallTest({ globalState, data });
 
