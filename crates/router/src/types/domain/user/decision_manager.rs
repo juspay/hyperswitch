@@ -95,6 +95,10 @@ impl SPTFlow {
         state: &SessionState,
         next_flow: &NextFlow,
     ) -> UserResult<Secret<String>> {
+        // Mark sign-in tokens of users holding an internal role
+        let is_internal =
+            utils::user_role::user_holds_internal_role(state, next_flow.user.get_user_id()).await?;
+
         auth::SinglePurposeToken::new_token(
             next_flow.user.get_user_id().to_string(),
             self.into(),
@@ -102,6 +106,7 @@ impl SPTFlow {
             &state.conf,
             next_flow.path.to_vec(),
             Some(state.tenant.tenant_id.clone()),
+            is_internal,
         )
         .await
         .map(|token| token.into())
