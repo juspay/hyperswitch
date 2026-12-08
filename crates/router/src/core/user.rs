@@ -3309,16 +3309,18 @@ async fn get_configured_auth_types(
     encrypted_config: Option<common_utils::encryption::Encryption>,
     id: String,
 ) -> UserResult<Vec<common_types::user::AuthType>> {
-    Ok(utils::user::decrypt_auth_config(state, encrypted_config, id)
-        .await?
-        .map(|auth_config| {
-            auth_config
-                .auth_methods()
-                .iter()
-                .map(common_types::user::AuthMethod::auth_type)
-                .collect()
-        })
-        .unwrap_or_default())
+    Ok(
+        utils::user::decrypt_auth_config(state, encrypted_config, id)
+            .await?
+            .map(|auth_config| {
+                auth_config
+                    .auth_methods()
+                    .iter()
+                    .map(common_types::user::AuthMethod::auth_type)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    )
 }
 
 #[cfg(feature = "v1")]
