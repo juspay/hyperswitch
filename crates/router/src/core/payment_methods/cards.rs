@@ -6393,6 +6393,28 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
             helpers::verify_payment_intent_time_and_client_secret(&state, &platform, cloned_secret)
                 .await?;
 
+        if let Some(payment_link_id) = payment_intent
+            .as_ref()
+            .and_then(|intent| intent.payment_link_id.as_ref())
+        {
+            let payment_link = state
+                .store
+                .find_payment_link_by_payment_link_id(payment_link_id)
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentLinkNotFound)?;
+
+            // Require a configured secure link before exposing saved payment methods.
+            // Public and secure URLs still share the same payment client secret.
+            if payment_link.secure_link.is_none() {
+                return Err(report!(errors::ApiErrorResponse::AccessForbidden {
+                    resource: "customer_payment_methods".to_string(),
+                }))
+                .attach_printable(
+                    "Saved payment methods are unavailable for unsecured payment links",
+                );
+            }
+        }
+
         let payment_attempt = payment_intent
             .as_ref()
             .async_map(|payment_intent| async {
