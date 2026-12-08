@@ -8,7 +8,10 @@ use api_models::{
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
 use common_enums::{connector_enums, EntityType, MerchantProductType, UserAuthType};
-use common_types::primitive_wrappers::SafeString;
+use common_types::{
+    primitive_wrappers::SafeString,
+    user::user_auth::{AuthMethod, AuthMethodV1},
+};
 use common_utils::{
     ext_traits::{Encode, StringExt},
     fp_utils, type_name,
@@ -357,11 +360,9 @@ pub async fn connect_account_v2(
     auth_owner_name: Option<SafeString>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
-    let default_magic_link = common_types::user::user_auth::AuthMethod::V1(
-        common_types::user::user_auth::AuthMethodV1::MagicLink(
-            state.conf.user.default_magic_link_config.clone(),
-        ),
-    );
+    let default_magic_link = AuthMethod::V1(AuthMethodV1::MagicLink(
+        state.conf.user.default_magic_link_config.clone(),
+    ));
     let owner_magic_link = if let Some(auth_owner_name) = auth_owner_name.as_ref() {
         let (_, auth_config) =
             utils::user::find_auth_config_by_owner_name(&state, auth_owner_name).await?;
@@ -3843,11 +3844,9 @@ pub async fn terminate_auth_select_v2(
                 utils::user::find_auth_config_by_owner_name(&state, &auth_owner_name).await?;
             utils::user::get_magic_link_from_auth_config(&auth_config)?
         }
-        (None, false) => common_types::user::user_auth::AuthMethod::V1(
-            common_types::user::user_auth::AuthMethodV1::MagicLink(
-                state.conf.user.default_magic_link_config.clone(),
-            ),
-        ),
+        (None, false) => AuthMethod::V1(AuthMethodV1::MagicLink(
+            state.conf.user.default_magic_link_config.clone(),
+        )),
         (None, true) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
     };
 

@@ -4,6 +4,9 @@ use api_models::user as user_api;
 #[cfg(feature = "v1")]
 use common_enums::connector_enums;
 use common_enums::UserAuthType;
+use common_types::user::user_auth::{
+    AuthConfig, AuthMethod, AuthMethodV1, AuthType, SsoConfig, SsoConfigV1,
+};
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
@@ -296,11 +299,7 @@ pub async fn find_auth_config_by_owner_name(
     Ok((auth_method.id, auth_config))
 }
 
-pub fn get_magic_link_from_auth_config(
-    auth_config: &AuthConfig,
-) -> UserResult<common_types::user::user_auth::AuthMethod> {
-    use common_types::user::user_auth::{AuthMethod, AuthMethodV1};
-
+pub fn get_magic_link_from_auth_config(auth_config: &AuthConfig) -> UserResult<AuthMethod> {
     auth_config
         .auth_methods()
         .iter()
@@ -315,13 +314,8 @@ pub fn get_magic_link_from_auth_config(
 
 pub fn get_sso_from_auth_config(
     auth_config: &AuthConfig,
-    sso_type: common_types::user::user_auth::AuthType,
-) -> UserResult<(
-    &common_types::user::user_auth::AuthMethod,
-    &common_types::user::user_auth::SsoConfigV1,
-)> {
-    use common_types::user::user_auth::{AuthMethod, AuthMethodV1, AuthType, SsoConfig};
-
+    sso_type: AuthType,
+) -> UserResult<(&AuthMethod, &SsoConfigV1)> {
     auth_config
         .auth_methods()
         .iter()

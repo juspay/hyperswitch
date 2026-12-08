@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
-use common_types::primitive_wrappers::SafeString;
+use common_types::{primitive_wrappers::SafeString, user::user_auth::AuthType};
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
@@ -431,7 +431,7 @@ pub struct GetSsoAuthUrlRequest {
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct GetSsoAuthUrlV2Request {
-    pub sso_type: common_types::user::user_auth::AuthType,
+    pub sso_type: AuthType,
     pub auth_owner_name: SafeString,
 }
 
@@ -454,7 +454,7 @@ pub struct AuthSelectRequest {
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthSelectV2Request {
-    pub auth_type: common_types::user::user_auth::AuthType,
+    pub auth_type: AuthType,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
