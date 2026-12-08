@@ -38,6 +38,37 @@ fn accumulate_external_latency(total: Option<u128>, attempt: Option<u128>) -> Op
     }
 }
 
+#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+fn report_retried_attempt_to_decision_engine(
+    state: &routes::SessionState,
+    failed_attempt: storage::PaymentAttempt,
+    dimensions: dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    profile_id: common_utils::id_type::ProfileId,
+) {
+    use router_env::tracing::Instrument;
+
+    use crate::core::payments::routing::utils as routing_utils;
+
+    let state = state.clone();
+    tokio::spawn(
+        async move {
+            if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
+                routing_helpers::update_gateway_score_helper_with_open_router(
+                    &state,
+                    &failed_attempt,
+                    &profile_id,
+                )
+                .await
+                .map_err(
+                    |e| logger::error!(open_router_retried_attempt_update_gateway_score_err=?e),
+                )
+                .ok();
+            }
+        }
+        .in_current_span(),
+    );
+}
+
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
@@ -436,6 +467,18 @@ where
 
     metrics::AUTO_RETRY_PAYMENT_COUNT.add(1, &[]);
 
+    // The attempt that just failed, before modify_trackers replaces it with the retry's attempt.
+    #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+    let failed_attempt = {
+        let mut attempt = payment_data.get_payment_attempt().clone();
+        attempt.status = if router_data.response.is_err() {
+            storage_enums::AttemptStatus::Failure
+        } else {
+            router_data.status
+        };
+        attempt
+    };
+
     modify_trackers(
         state,
         connector.connector_name.to_string(),
@@ -447,6 +490,18 @@ where
         initial_gsm,
     )
     .await?;
+
+    // A step-up retries the same connector with 3DS, so its first attempt is not the connector's fault.
+    #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+    if !is_step_up {
+        let profile_id = business_profile.get_id().to_owned();
+        report_retried_attempt_to_decision_engine(
+            state,
+            failed_attempt,
+            dimensions.with_profile_id(profile_id.clone()),
+            profile_id,
+        );
+    }
 
     let (merchant_connector_account, router_data, tokenization_action) =
         Box::pin(payments::call_connector_service_prerequisites(

@@ -870,6 +870,11 @@ pub async fn update_gateway_score_helper_with_open_router(
         routing::format_connector_for_logging(routable_connector.connector, routable_connector.merchant_connector_id.as_ref()),
         profile_id.get_string_repr()
     );
+
+    let is_smart_retry = matches!(
+        payment_attempt.retry_type,
+        Some(common_enums::RetryType::AutoRetry)
+    );
     routing::payments_routing::update_gateway_score_with_open_router(
         state,
         routable_connector,
@@ -877,6 +882,7 @@ pub async fn update_gateway_score_helper_with_open_router(
         &payment_attempt.merchant_id,
         &payment_attempt.payment_id,
         payment_attempt.status,
+        is_smart_retry,
     )
     .await
     .change_context(errors::ApiErrorResponse::InternalServerError)
