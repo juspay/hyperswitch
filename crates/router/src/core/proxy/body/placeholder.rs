@@ -56,25 +56,28 @@ pub fn find_field<'a>(vault: &'a Value, field: &str) -> Option<&'a Value> {
     }
 }
 
-/// The value of a placeholder embedded in text, after its modifier. A field stored without a
-/// value, such as an optional cardholder name, is empty text: the connector decides whether it
-/// is required.
-fn scalar(vault: &Value, placeholder: &Placeholder<'_>) -> CustomResult<String, ProxyBodyError> {
+/// The value of a placeholder embedded in text, after its modifier; `None` when the field is
+/// stored without a value.
+fn scalar(
+    vault: &Value,
+    placeholder: &Placeholder<'_>,
+) -> CustomResult<Option<String>, ProxyBodyError> {
     let field = placeholder.field;
     let text = match find_field(vault, field) {
-        Some(Value::String(s)) => Ok(s.clone()),
-        Some(Value::Number(n)) => Ok(n.to_string()),
-        Some(Value::Bool(b)) => Ok(b.to_string()),
-        Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(Value::Number(n)) => Ok(Some(n.to_string())),
+        Some(Value::Bool(b)) => Ok(Some(b.to_string())),
+        Some(Value::Null) => Ok(None),
         _ => Err(report!(ProxyBodyError::InvalidField(field.to_owned())))
             .attach_printable("The field is not in the vault record, or is an array or object"),
     }?;
-    match placeholder.modifier {
-        None => Ok(text),
-        Some(modifier) => modifier
+    match (text, placeholder.modifier) {
+        (Some(text), Some(modifier)) => modifier
             .apply(&text)
             .ok_or_else(|| ProxyBodyError::InvalidModifierInput(field.to_owned()))
-            .attach_printable_lazy(|| format!("The {modifier:?} modifier rejected the value")),
+            .attach_printable_lazy(|| format!("The {modifier:?} modifier rejected the value"))
+            .map(Some),
+        (text, _) => Ok(text),
     }
 }
 
@@ -146,7 +149,11 @@ pub(super) fn substitute(
         rest = &rest[start..];
         match parse_placeholder(rest)? {
             Some((placeholder, consumed)) => {
-                output.push_str(&escape(&scalar(vault, &placeholder)?));
+                // A field stored without a value, such as an optional cardholder name, is skipped:
+                // the connector decides whether it is required.
+                if let Some(text) = scalar(vault, &placeholder)? {
+                    output.push_str(&escape(&text));
+                }
                 rest = &rest[consumed..];
             }
             // Not a placeholder: keep the `{{` as text.
