@@ -1,21 +1,23 @@
-use std::{collections::HashSet, sync::LazyLock};
+use std::sync::LazyLock;
 
+use api_models::user::auth_config as auth_config_api;
 use common_enums::{Owner, UserAuthType};
 use common_types::user::{
-    AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, SsoConfig, SsoConfigV1,
+    AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, EmailRestriction, MagicLinkConfig,
+    MagicLinkConfigV1, Restriction, RoleRestriction, SsoConfig, SsoConfigV1,
 };
 use diesel_models::UserAuthenticationMethod;
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::PeekInterface;
 use router_env::logger;
 
-use crate::core::errors::{UserErrors, UserResult};
+use crate::{
+    core::errors::{UserErrors, UserResult},
+    types::transformers::ForeignFrom,
+};
 
 /// Longest `owner_name` the column holds.
 const OWNER_NAME_MAX_LENGTH: usize = 64;
-
-/// Shown in place of SSO secrets in admin responses.
-const REDACTED_SECRET: &str = "*****";
 
 pub static DEFAULT_USER_AUTH_METHOD: LazyLock<UserAuthenticationMethod> =
     LazyLock::new(|| UserAuthenticationMethod {
@@ -38,15 +40,7 @@ pub static DEFAULT_USER_AUTH_METHOD: LazyLock<UserAuthenticationMethod> =
 pub trait AuthConfigExt: Sized {
     fn from_stored_value(value: serde_json::Value) -> UserResult<Self>;
 
-    fn from_request_value(value: serde_json::Value) -> UserResult<Self>;
-
     fn auth_methods(&self) -> &[AuthMethod];
-
-    fn redacted(&self) -> Self;
-
-    fn has_redacted_secrets(&self) -> bool;
-
-    fn restore_redacted_secrets(self, stored: Option<&Self>) -> UserResult<Self>;
 }
 
 impl AuthConfigExt for AuthConfig {
@@ -72,195 +66,93 @@ impl AuthConfigExt for AuthConfig {
             .attach_printable("Failed to parse stored auth config")
     }
 
-    fn from_request_value(value: serde_json::Value) -> UserResult<Self> {
-        // Parse each entry on its own first, so the admin gets the reason and the index.
-        if let Some(entries) = value
-            .get("auth_methods")
-            .and_then(serde_json::Value::as_array)
-        {
-            for (index, entry) in entries.iter().enumerate() {
-                serde_json::from_value::<AuthMethod>(entry.clone()).map_err(|error| {
-                    report!(UserErrors::InvalidAuthMethodOperationWithMessage(format!(
-                        "Invalid auth method at index {index}: {error}"
-                    )))
-                })?;
-            }
-        }
-
-        let config: Self = serde_json::from_value(value).map_err(|error| {
-            report!(UserErrors::InvalidAuthMethodOperationWithMessage(format!(
-                "Invalid auth config: {error}"
-            )))
-        })?;
-
-        let mut seen = HashSet::new();
-        for name in config.auth_methods().iter().map(AuthMethod::name) {
-            if !seen.insert(name) {
-                return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
-                    format!("Auth method `{name}` is listed more than once")
-                )));
-            }
-        }
-
-        Ok(config)
-    }
-
     fn auth_methods(&self) -> &[AuthMethod] {
         match self {
             Self::V1(config) => &config.auth_methods,
         }
     }
+}
 
-    fn redacted(&self) -> Self {
-        match self {
-            Self::V1(config) => Self::V1(AuthConfigV1 {
-                auth_methods: config.auth_methods.iter().map(redact_auth_method).collect(),
-            }),
+/// Rejects a config that lists the same auth method more than once.
+pub fn validate_unique_auth_methods(auth_config: &AuthConfig) -> UserResult<()> {
+    let mut seen = Vec::new();
+    for auth_type in auth_config.auth_methods().iter().map(AuthMethod::auth_type) {
+        if seen.contains(&auth_type) {
+            return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
+                format!("Auth method {auth_type:?} is listed more than once")
+            )));
         }
+        seen.push(auth_type);
     }
 
-    fn has_redacted_secrets(&self) -> bool {
-        self.auth_methods()
-            .iter()
-            .filter_map(sso_config_v1)
-            .any(|config| {
-                is_redacted(&config.client_secret)
-                    || config.private_key.as_ref().is_some_and(is_redacted)
-            })
+    Ok(())
+}
+
+impl ForeignFrom<auth_config_api::AuthConfig> for AuthConfig {
+    fn foreign_from(config: auth_config_api::AuthConfig) -> Self {
+        Self::V1(AuthConfigV1 {
+            auth_methods: config
+                .auth_methods
+                .into_iter()
+                .map(AuthMethod::foreign_from)
+                .collect(),
+        })
     }
+}
 
-    fn restore_redacted_secrets(mut self, stored: Option<&Self>) -> UserResult<Self> {
-        let auth_methods = match &mut self {
-            Self::V1(config) => &mut config.auth_methods,
-        };
-
-        for auth_method in auth_methods.iter_mut() {
-            let name = auth_method.name();
-            let Some(config) = sso_config_v1_mut(auth_method) else {
-                continue;
-            };
-            let stored_config = stored
-                .and_then(|stored| {
-                    stored
-                        .auth_methods()
-                        .iter()
-                        .find(|stored_method| stored_method.name() == name)
-                })
-                .and_then(sso_config_v1);
-
-            // A stored secret belongs to its provider app, so keep it only for that same app.
-            let has_redacted_secret = is_redacted(&config.client_secret)
-                || config.private_key.as_ref().is_some_and(is_redacted);
-            if has_redacted_secret
-                && stored_config.is_some_and(|stored_config| {
-                    stored_config.client_id.peek() != config.client_id.peek()
-                        || stored_config.base_url != config.base_url
-                })
-            {
-                return Err(provider_app_changed_error(name));
+impl ForeignFrom<auth_config_api::AuthMethod> for AuthMethod {
+    fn foreign_from(auth_method: auth_config_api::AuthMethod) -> Self {
+        Self::V1(match auth_method {
+            auth_config_api::AuthMethod::MagicLink(config) => {
+                AuthMethodV1::MagicLink(MagicLinkConfig::V1(MagicLinkConfigV1 {
+                    restrictions: config
+                        .restrictions
+                        .into_iter()
+                        .map(Restriction::foreign_from)
+                        .collect(),
+                }))
             }
-
-            if is_redacted(&config.client_secret) {
-                config.client_secret = stored_config
-                    .map(|stored_config| stored_config.client_secret.clone())
-                    .filter(|secret| !is_redacted(secret))
-                    .ok_or_else(|| missing_stored_secret_error(name, "client_secret"))?;
+            auth_config_api::AuthMethod::Okta(config) => {
+                AuthMethodV1::Okta(SsoConfig::foreign_from(config))
             }
-
-            if config.private_key.as_ref().is_some_and(is_redacted) {
-                config.private_key = Some(
-                    stored_config
-                        .and_then(|stored_config| stored_config.private_key.clone())
-                        .filter(|secret| !is_redacted(secret))
-                        .ok_or_else(|| missing_stored_secret_error(name, "private_key"))?,
-                );
+            auth_config_api::AuthMethod::Google(config) => {
+                AuthMethodV1::Google(SsoConfig::foreign_from(config))
             }
-        }
-
-        Ok(self)
+        })
     }
 }
 
-fn is_redacted(secret: &Secret<String>) -> bool {
-    secret.peek() == REDACTED_SECRET
-}
-
-fn provider_app_changed_error(auth_method_name: &str) -> error_stack::Report<UserErrors> {
-    report!(UserErrors::InvalidAuthMethodOperationWithMessage(format!(
-        "`{auth_method_name}`: client_id or base_url changed, so send its secrets again instead of the masked value"
-    )))
-}
-
-fn missing_stored_secret_error(
-    auth_method_name: &str,
-    field: &str,
-) -> error_stack::Report<UserErrors> {
-    report!(UserErrors::InvalidAuthMethodOperationWithMessage(format!(
-        "Send the {field} for `{auth_method_name}`: there is no stored value to keep"
-    )))
-}
-
-fn sso_config_v1(auth_method: &AuthMethod) -> Option<&SsoConfigV1> {
-    match auth_method {
-        AuthMethod::V1(AuthMethodV1::Okta(sso_config) | AuthMethodV1::Google(sso_config)) => {
-            match sso_config {
-                SsoConfig::V1(config) => Some(config),
-            }
-        }
-        AuthMethod::V1(AuthMethodV1::MagicLink(_)) => None,
+impl ForeignFrom<auth_config_api::SSOConfig> for SsoConfig {
+    fn foreign_from(config: auth_config_api::SSOConfig) -> Self {
+        Self::V1(SsoConfigV1 {
+            base_url: config.domain,
+            client_id: config.client_id,
+            client_secret: config.client_secret,
+            // The API always sends a private key; an empty one means the method uses none.
+            private_key: Some(config.private_key)
+                .filter(|private_key| !private_key.peek().is_empty()),
+            restrictions: config
+                .restrictions
+                .into_iter()
+                .map(Restriction::foreign_from)
+                .collect(),
+        })
     }
 }
 
-fn sso_config_v1_mut(auth_method: &mut AuthMethod) -> Option<&mut SsoConfigV1> {
-    match auth_method {
-        AuthMethod::V1(AuthMethodV1::Okta(sso_config) | AuthMethodV1::Google(sso_config)) => {
-            match sso_config {
-                SsoConfig::V1(config) => Some(config),
-            }
+impl ForeignFrom<auth_config_api::Restriction> for Restriction {
+    fn foreign_from(restriction: auth_config_api::Restriction) -> Self {
+        match restriction {
+            auth_config_api::Restriction::Email(auth_config_api::EmailRestriction::Contains(
+                value,
+            )) => Self::Email(EmailRestriction::Contains(value)),
+            auth_config_api::Restriction::Email(
+                auth_config_api::EmailRestriction::NotContains(value),
+            ) => Self::Email(EmailRestriction::NotContains(value)),
+            auth_config_api::Restriction::RoleRestriction(
+                auth_config_api::RoleRestriction::NotHasRole(role_id),
+            ) => Self::Role(RoleRestriction::NotHasRole(role_id)),
         }
-        AuthMethod::V1(AuthMethodV1::MagicLink(_)) => None,
-    }
-}
-
-pub trait AuthMethodExt {
-    /// The method's JSON key, e.g. `okta`.
-    fn name(&self) -> &'static str;
-}
-
-impl AuthMethodExt for AuthMethod {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::V1(AuthMethodV1::MagicLink(_)) => "magic_link",
-            Self::V1(AuthMethodV1::Okta(_)) => "okta",
-            Self::V1(AuthMethodV1::Google(_)) => "google",
-        }
-    }
-}
-
-fn redact_auth_method(auth_method: &AuthMethod) -> AuthMethod {
-    match auth_method {
-        AuthMethod::V1(AuthMethodV1::MagicLink(config)) => {
-            AuthMethod::V1(AuthMethodV1::MagicLink(config.clone()))
-        }
-        AuthMethod::V1(AuthMethodV1::Okta(config)) => {
-            AuthMethod::V1(AuthMethodV1::Okta(redact_sso_config(config)))
-        }
-        AuthMethod::V1(AuthMethodV1::Google(config)) => {
-            AuthMethod::V1(AuthMethodV1::Google(redact_sso_config(config)))
-        }
-    }
-}
-
-fn redact_sso_config(sso_config: &SsoConfig) -> SsoConfig {
-    match sso_config {
-        SsoConfig::V1(config) => SsoConfig::V1(SsoConfigV1 {
-            client_secret: Secret::new(REDACTED_SECRET.to_string()),
-            private_key: config
-                .private_key
-                .as_ref()
-                .map(|_| Secret::new(REDACTED_SECRET.to_string())),
-            ..config.clone()
-        }),
     }
 }
 

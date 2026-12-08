@@ -6,6 +6,7 @@ use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
 
 use crate::{offer_engine, user_role::UserStatus};
+pub mod auth_config;
 pub mod dashboard_metadata;
 #[cfg(feature = "dummy_connector")]
 pub mod sample_data;
@@ -442,7 +443,7 @@ pub struct AuthSelectRequest {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct UpdateAuthConfigRequest {
     pub owner_name: Option<String>,
-    pub config: Option<pii::SecretSerdeValue>,
+    pub config: Option<auth_config::AuthConfig>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -450,13 +451,13 @@ pub struct AuthConfigResponse {
     pub id: String,
     pub owner_name: Option<String>,
     pub org_id: Option<id_type::OrganizationId>,
-    pub config: Option<serde_json::Value>,
+    pub auth_methods: Vec<common_types::user::AuthType>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthConfigByOwnerNameResponse {
     pub owner_name: String,
-    pub auth_methods: Vec<AuthMethodDetails>,
+    pub auth_methods: Vec<common_types::user::AuthType>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

@@ -28,6 +28,29 @@ pub enum AuthMethod {
     V1(AuthMethodV1),
 }
 
+impl AuthMethod {
+    /// The type of this authentication method
+    pub fn auth_type(&self) -> AuthType {
+        match self {
+            Self::V1(AuthMethodV1::MagicLink(_)) => AuthType::MagicLink,
+            Self::V1(AuthMethodV1::Okta(_)) => AuthType::Okta,
+            Self::V1(AuthMethodV1::Google(_)) => AuthType::Google,
+        }
+    }
+}
+
+/// Type of an authentication method
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthType {
+    /// Magic link authentication
+    MagicLink,
+    /// Okta SSO authentication
+    Okta,
+    /// Google SSO authentication
+    Google,
+}
+
 /// Version 1 of the authentication method
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

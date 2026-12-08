@@ -3189,17 +3189,8 @@ pub async fn get_auth_config_by_owner_name(
         .await
         .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
-    let auth_methods: Vec<user_api::AuthMethodDetails> =
-        utils::user::decrypt_auth_config(&state, auth_method.config, auth_method.id)
-            .await?
-            .map(|auth_config| {
-                auth_config
-                    .auth_methods()
-                    .iter()
-                    .map(get_public_auth_method_details)
-                    .collect()
-            })
-            .unwrap_or_default();
+    let auth_methods =
+        get_configured_auth_types(&state, auth_method.config, auth_method.id).await?;
 
     Ok(ApplicationResponse::Json(
         user_api::AuthConfigByOwnerNameResponse {
@@ -3240,27 +3231,11 @@ pub async fn update_auth_config(
         .as_deref()
         .map(domain::user_authentication_method::OwnerName::new)
         .transpose()?;
-    let auth_config = request
-        .config
-        .map(|config| common_types::user::AuthConfig::from_request_value(config.expose()))
-        .transpose()?;
-
-    // GET returns secrets as a placeholder; keep the stored ones where it was sent back.
-    let auth_config = match auth_config {
-        Some(auth_config) if auth_config.has_redacted_secrets() => {
-            let stored_auth_method = state
-                .store
-                .get_user_authentication_method_by_id(&id)
-                .await
-                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
-            let stored_config =
-                utils::user::decrypt_auth_config(&state, stored_auth_method.config, id.clone())
-                    .await?;
-
-            Some(auth_config.restore_redacted_secrets(stored_config.as_ref())?)
-        }
-        auth_config => auth_config,
-    };
+    let auth_config: Option<common_types::user::AuthConfig> =
+        request.config.map(ForeignInto::foreign_into);
+    if let Some(auth_config) = &auth_config {
+        domain::user_authentication_method::validate_unique_auth_methods(auth_config)?;
+    }
 
     let encrypted_config = match &auth_config {
         Some(auth_config) => {
@@ -3317,40 +3292,33 @@ async fn build_auth_config_response(
     state: &SessionState,
     auth_method: UserAuthenticationMethod,
 ) -> UserResult<user_api::AuthConfigResponse> {
-    let config =
-        utils::user::decrypt_auth_config(state, auth_method.config, auth_method.id.clone())
-            .await?
-            .map(|auth_config| serde_json::to_value(auth_config.redacted()))
-            .transpose()
-            .change_context(UserErrors::InternalServerError)
-            .attach_printable("Failed to convert auth config to json")?;
+    let auth_methods =
+        get_configured_auth_types(state, auth_method.config, auth_method.id.clone()).await?;
 
     Ok(user_api::AuthConfigResponse {
         id: auth_method.id,
         owner_name: auth_method.owner_name,
         org_id: auth_method.org_id,
-        config,
+        auth_methods,
     })
 }
 
-fn get_public_auth_method_details(
-    auth_method: &common_types::user::AuthMethod,
-) -> user_api::AuthMethodDetails {
-    use common_types::user::{AuthMethod, AuthMethodV1};
-
-    let (auth_type, name) = match auth_method {
-        AuthMethod::V1(AuthMethodV1::MagicLink(_)) => (UserAuthType::MagicLink, None),
-        AuthMethod::V1(AuthMethodV1::Okta(_)) => (
-            UserAuthType::OpenIdConnect,
-            Some(user_api::OpenIdProvider::Okta),
-        ),
-        AuthMethod::V1(AuthMethodV1::Google(_)) => (
-            UserAuthType::OpenIdConnect,
-            Some(user_api::OpenIdProvider::Google),
-        ),
-    };
-
-    user_api::AuthMethodDetails { auth_type, name }
+/// The types of the auth methods in a stored config; empty when there is no config.
+async fn get_configured_auth_types(
+    state: &SessionState,
+    encrypted_config: Option<common_utils::encryption::Encryption>,
+    id: String,
+) -> UserResult<Vec<common_types::user::AuthType>> {
+    Ok(utils::user::decrypt_auth_config(state, encrypted_config, id)
+        .await?
+        .map(|auth_config| {
+            auth_config
+                .auth_methods()
+                .iter()
+                .map(common_types::user::AuthMethod::auth_type)
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 #[cfg(feature = "v1")]
