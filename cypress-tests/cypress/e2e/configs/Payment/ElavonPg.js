@@ -1,5 +1,15 @@
 import { getCustomExchange } from "./Modifiers";
 
+// Elavon PG in this suite only has a verified hosted-page 3DS flow (see
+// 3DSManualCapture above); no-3DS auto-capture mandate/MIT/save-card behavior
+// hasn't been exercised live, so these are stubbed TRIGGER_SKIP rather than
+// asserting an unverified response shape.
+const unverifiedNo3DSFlow = {
+  Configs: {
+    TRIGGER_SKIP: true,
+  },
+};
+
 const hostedPageCard = {
   card_number: "4546341111111119",
   card_exp_month: "12",
@@ -107,5 +117,12 @@ export const connectorDetails = {
         },
       },
     }),
+    // PR #14898 (mandates, NTID MIT, pre-decrypted wallets for UCS) and
+    // #15145 (create shopper and stored card through UCS) touch these flows.
+    MandateSingleUseNo3DSAutoCapture: getCustomExchange(unverifiedNo3DSFlow),
+    MandateMultiUseNo3DSAutoCapture: getCustomExchange(unverifiedNo3DSFlow),
+    MITAutoCapture: getCustomExchange(unverifiedNo3DSFlow),
+    ZeroAuthMandate: getCustomExchange(unverifiedNo3DSFlow),
+    SaveCardUseNo3DSAutoCapture: getCustomExchange(unverifiedNo3DSFlow),
   },
 };
