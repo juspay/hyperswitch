@@ -1013,9 +1013,10 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
             cy.task("cli_log", "Skipping step: Create Payment Intent");
             return;
           }
-          const data = getConnectorDetails(connectorId)["card_pm"][
-            "PaymentIntentOffSession"
-          ];
+          const data =
+            getConnectorDetails(connectorId)["card_pm"][
+              "PaymentIntentOffSession"
+            ];
 
           cy.createPaymentIntentTest(
             fixtures.createPaymentBody,
@@ -1035,9 +1036,8 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
             cy.task("cli_log", "Skipping step: Confirm CIT");
             return;
           }
-          const data = getConnectorDetails(connectorId)["card_pm"][
-            citConfigKey
-          ];
+          const data =
+            getConnectorDetails(connectorId)["card_pm"][citConfigKey];
 
           cy.citForMandatesCallTest(
             fixtures.citConfirmBody,
@@ -1070,9 +1070,8 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
             cy.task("cli_log", "Skipping step: retrieve-payment-call-test");
             return;
           }
-          const data = getConnectorDetails(connectorId)["card_pm"][
-            citConfigKey
-          ];
+          const data =
+            getConnectorDetails(connectorId)["card_pm"][citConfigKey];
 
           cy.retrievePaymentCallTest({ globalState, data });
 
