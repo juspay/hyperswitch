@@ -4,7 +4,7 @@ use api_models::observability::alert_manager::alert_rules::{
     AlertRuleCreateRequest, AlertRuleDeleteResponse, AlertRuleListResponse, AlertRuleResponse,
     AlertRuleUpdateRequest,
 };
-use common_types::alert_rules::{AlertQuery, AlertRuleConfig, MetricSource};
+use common_types::alert_rules::AlertRuleConfig;
 use common_utils::date_time;
 use error_stack::{report, ResultExt};
 
@@ -116,9 +116,7 @@ pub async fn delete(
 /// What the rule's own checks cannot know: whether this deployment can query its datasource and
 /// deliver to its destinations. Done on the evaluator's shape, so it checks what will be used.
 fn check_against_settings(state: &AppState, rule: &AlertRuleConfig) -> ObservabilityApiResult<()> {
-    let source = match rule.query {
-        AlertQuery::GrafanaCloudwatch(_) => MetricSource::GrafanaCloudwatch,
-    };
+    let source = rule.query.metric_source();
     if !state
         .conf
         .alert

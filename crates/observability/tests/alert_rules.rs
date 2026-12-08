@@ -1020,9 +1020,12 @@ fn stored_rule(
 
 async fn notify(state: AppState) -> Value {
     serde_json::to_value(
-        observability::core::alert_evaluation::notify(state, ())
-            .await
-            .unwrap(),
+        observability::core::alert_evaluation::notify(
+            state,
+            common_types::alert_rules::MetricSource::GrafanaCloudwatch,
+        )
+        .await
+        .unwrap(),
     )
     .unwrap()
 }
@@ -1104,9 +1107,12 @@ fn the_dry_run_checks_every_active_rule_and_claims_nothing() {
         let (state, messages) = database_state(&grafana_url, Arc::clone(&store), None);
 
         let response = serde_json::to_value(
-            observability::core::alert_evaluation::evaluate(state, ())
-                .await
-                .unwrap(),
+            observability::core::alert_evaluation::evaluate(
+                state,
+                common_types::alert_rules::MetricSource::GrafanaCloudwatch,
+            )
+            .await
+            .unwrap(),
         )
         .unwrap();
 

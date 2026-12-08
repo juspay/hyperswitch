@@ -112,6 +112,8 @@ pub struct AlertConfigurationV1 {
 pub enum AlertQuery {
     /// A CloudWatch metric.
     Cloudwatch(CloudwatchQuery),
+    /// A Loki LogQL metric query.
+    Loki(LokiQuery),
 }
 
 /// A CloudWatch metric query.
@@ -147,6 +149,36 @@ pub struct CloudwatchQueryV1 {
 
 fn end_offset_default() -> u32 {
     180
+}
+
+/// A Loki LogQL metric query.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum LokiQuery {
+    /// The first version.
+    V1(LokiQueryV1),
+}
+
+/// Version 1 of the Loki query: one instant LogQL metric query per period.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LokiQueryV1 {
+    /// Region named in the alert heading, e.g. `us-east-1`.
+    pub region: String,
+    /// LogQL metric expression whose range selector matches `period`.
+    pub expr: String,
+    /// Size of each bucket, in seconds.
+    pub period: u32,
+    /// How many seconds before the check the newest bucket is cut off. Left out, 60.
+    #[serde(default = "loki_end_offset_default")]
+    pub end_offset_seconds: u32,
+    /// Extra lines shown in the message, e.g. `Service`.
+    #[serde(default)]
+    pub context: BTreeMap<String, String>,
+}
+
+fn loki_end_offset_default() -> u32 {
+    60
 }
 
 /// When the query's result counts as breaching.
@@ -215,6 +247,7 @@ impl AlertQuery {
     fn validate(&self, path: &str) -> Result<(), String> {
         match self {
             Self::Cloudwatch(CloudwatchQuery::V1(query)) => query.validate(path),
+            Self::Loki(LokiQuery::V1(query)) => query.validate(path),
         }
     }
 }
@@ -265,6 +298,27 @@ impl CloudwatchQueryV1 {
             ));
         }
 
+        Ok(())
+    }
+}
+
+impl LokiQueryV1 {
+    fn validate(&self, path: &str) -> Result<(), String> {
+        if blank(&self.region) {
+            return Err(format!("{path}.region must not be empty"));
+        }
+        if blank(&self.expr) {
+            return Err(format!("{path}.expr must not be empty"));
+        }
+        if self.period == 0 {
+            return Err(format!("{path}.period must be greater than 0"));
+        }
+        if self.end_offset_seconds > MAX_END_OFFSET_SECONDS {
+            return Err(format!(
+                "{path}.end_offset_seconds must be at most {MAX_END_OFFSET_SECONDS}, not {}",
+                self.end_offset_seconds
+            ));
+        }
         Ok(())
     }
 }
@@ -324,6 +378,15 @@ impl From<AlertConfiguration> for AlertRuleConfig {
                     end_offset_seconds: query.end_offset_seconds,
                 })
             }
+            AlertQuery::Loki(LokiQuery::V1(query)) => {
+                super::AlertQuery::GrafanaLoki(super::GrafanaLokiQuery {
+                    region: query.region,
+                    expr: query.expr,
+                    period: query.period,
+                    end_offset_seconds: query.end_offset_seconds,
+                    context: query.context,
+                })
+            }
         };
 
         let AlertThresholds::V1(thresholds) = configuration.thresholds;
@@ -366,6 +429,13 @@ impl From<AlertRuleConfig> for AlertConfiguration {
                     end_offset_seconds: query.end_offset_seconds,
                 }))
             }
+            super::AlertQuery::GrafanaLoki(query) => AlertQuery::Loki(LokiQuery::V1(LokiQueryV1 {
+                region: query.region,
+                expr: query.expr,
+                period: query.period,
+                end_offset_seconds: query.end_offset_seconds,
+                context: query.context,
+            })),
         };
 
         let severities = configuration
@@ -479,7 +549,9 @@ mod tests {
         assert_eq!(parsed.validate(), Ok(()));
 
         let AlertConfiguration::V1(v1) = parsed;
-        let AlertQuery::Cloudwatch(CloudwatchQuery::V1(query)) = v1.query;
+        let AlertQuery::Cloudwatch(CloudwatchQuery::V1(query)) = v1.query else {
+            panic!("expected a CloudWatch query");
+        };
         assert_eq!(query.statistic, CloudwatchStatistic::Average);
         let AlertThresholds::V1(thresholds) = v1.thresholds;
         assert_eq!(
