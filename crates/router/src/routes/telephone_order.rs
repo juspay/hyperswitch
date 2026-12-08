@@ -59,7 +59,11 @@ where
                     .unwrap_or_default(),
             );
 
-            let locking_action = telephone_order::locking_action(payment_id.as_ref(), flow.clone());
+            let locking_action = telephone_order::locking_action(
+                payment_id.as_ref(),
+                A::parameters(&payload).and_then(|parameters| parameters.customer_id.as_ref()),
+                flow.clone(),
+            );
 
             let authenticator = A::authenticator(merchant_id, &payload);
 

@@ -57,7 +57,9 @@ use events::EventInfo;
 use futures::future::join_all;
 use helpers::{decrypt_paze_token, ApplePayData};
 #[cfg(feature = "v1")]
-use hyperswitch_domain_models::payments::SurchargeMode;
+use hyperswitch_domain_models::payments::{
+    payment_attempt::MerchantConnectorAccountInformation, SurchargeMode,
+};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::{
     PaymentAttemptListData, PaymentCancelData, PaymentCaptureData, PaymentConfirmData,
@@ -74,7 +76,7 @@ use hyperswitch_domain_models::{
     payments::{self, payment_intent::CustomerData, ClickToPayMetaData},
     router_data::{AccessToken, FeatureData},
 };
-use hyperswitch_interfaces::api::ConnectorSpecifications;
+use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 #[cfg(feature = "v2")]
 use operations::ValidateStatusForOperation;
@@ -716,6 +718,7 @@ async fn restore_pre_call_state<F, D>(
         payment_method: attempt.payment_method,
         browser_info: attempt.browser_info.clone(),
         connector: attempt.connector.clone(),
+        account_information: Some(attempt.account_information.clone().unwrap_or_default()),
         payment_token: attempt.payment_token.clone(),
         payment_method_data: attempt.payment_method_data.clone(),
         payment_method_type: attempt.payment_method_type,
@@ -3759,6 +3762,19 @@ where
         .is_none()
     {
         payment_data.set_merchant_connector_id_in_attempt(merchant_connector_account.get_mca_id());
+    }
+
+    if payment_data
+        .get_payment_attempt()
+        .account_information
+        .as_ref()
+        .is_none_or(|information| information.connector_label.is_none())
+    {
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
     }
 
     let provider_business_profile =
@@ -7059,6 +7075,19 @@ where
         payment_data.set_merchant_connector_id_in_attempt(merchant_connector_account.get_mca_id());
     }
 
+    if payment_data
+        .get_payment_attempt()
+        .account_information
+        .as_ref()
+        .is_none_or(|information| information.connector_label.is_none())
+    {
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
+    }
+
     operation
         .to_domain()?
         .populate_payment_data(
@@ -8109,6 +8138,19 @@ where
         payment_data.set_merchant_connector_id_in_attempt(merchant_connector_account.get_mca_id());
     }
 
+    if payment_data
+        .get_payment_attempt()
+        .account_information
+        .as_ref()
+        .is_none_or(|information| information.connector_label.is_none())
+    {
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
+    }
+
     let merchant_recipient_data = None;
 
     let mut router_data = payment_data
@@ -8744,14 +8786,22 @@ async fn decrypt_apple_pay_wallet_data(
     let apple_pay_data =
         ApplePayData::token_json(domain::WalletData::ApplePay(apple_pay_wallet_data.clone()))
             .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("failed to parse apple pay token to json")?
-            .decrypt(
-                &payment_processing_details.payment_processing_certificate,
-                &payment_processing_details.payment_processing_certificate_key,
-            )
-            .await
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("failed to decrypt apple pay token")?;
+            .attach_printable("failed to parse apple pay token to json")?;
+    decrypt_apple_pay_data(payment_processing_details, &apple_pay_data).await
+}
+
+async fn decrypt_apple_pay_data(
+    payment_processing_details: &payments_api::PaymentProcessingDetails,
+    apple_pay_data: &ApplePayData,
+) -> CustomResult<common_types::payments::ApplePayPredecryptData, errors::ApiErrorResponse> {
+    let apple_pay_data = apple_pay_data
+        .decrypt(
+            &payment_processing_details.payment_processing_certificate,
+            &payment_processing_details.payment_processing_certificate_key,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("failed to decrypt apple pay token")?;
 
     let apple_pay_predecrypt_internal = apple_pay_data
         .parse_value::<hyperswitch_domain_models::router_data::ApplePayPredecryptDataInternal>(
@@ -8767,6 +8817,45 @@ async fn decrypt_apple_pay_wallet_data(
         .attach_printable(
             "failed to convert ApplePayPredecryptDataInternal to ApplePayPredecryptData",
         )
+}
+
+/// Decrypt using a linked certificate cache, independently of connector accounts.
+#[cfg(feature = "v2")]
+pub(crate) async fn decrypt_apple_pay_resource(
+    resource_data: &serde_json::Value,
+    resource_key: &Secret<serde_json::Value>,
+    payment_data: &Secret<String>,
+) -> RouterResult<common_types::payments::ApplePayPredecryptData> {
+    let details = apple_pay_processing_details_from_resource(resource_data, resource_key)
+        .ok_or(errors::ApiErrorResponse::InvalidRequestData {
+            message: "The linked Apple Pay resource has no certificate or private key".to_string(),
+        })
+        .attach_printable(
+            "Failed to extract Apple Pay processing details from the linked resource",
+        )?;
+    let apple_pay_data = ApplePayData::from_encoded_token(payment_data)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("failed to parse apple pay token to json")?;
+    decrypt_apple_pay_data(&details, &apple_pay_data).await
+}
+
+fn apple_pay_processing_details_from_resource(
+    resource_data: &serde_json::Value,
+    resource_key: &Secret<serde_json::Value>,
+) -> Option<payments_api::PaymentProcessingDetails> {
+    let certificate = resource_data
+        .get("data")?
+        .get("payment_processing_certificate")?
+        .as_str()?;
+    let certificate_key = resource_key
+        .peek()
+        .get("data")?
+        .get("payment_processing_certificate_key")?
+        .as_str()?;
+    Some(payments_api::PaymentProcessingDetails {
+        payment_processing_certificate: Secret::new(certificate.to_owned()),
+        payment_processing_certificate_key: Secret::new(certificate_key.to_owned()),
+    })
 }
 
 /// Shared by the confirm flow (`WalletFlow::decrypt_wallet_token`) and the eligibility check.
@@ -10188,23 +10277,8 @@ async fn resolve_managed_apple_pay_certificate(
                 })
         })?;
 
-    let certificate = data
-        .get("data")
-        .and_then(|data| data.get("payment_processing_certificate"))
-        .and_then(|value| value.as_str())?
-        .to_string();
     let certificate_key_json: Secret<serde_json::Value> = encrypted_data?.into_inner();
-    let certificate_key = certificate_key_json
-        .peek()
-        .get("data")
-        .and_then(|data| data.get("payment_processing_certificate_key"))
-        .and_then(|value| value.as_str())?
-        .to_string();
-
-    Some(payments_api::PaymentProcessingDetails {
-        payment_processing_certificate: Secret::new(certificate),
-        payment_processing_certificate_key: Secret::new(certificate_key),
-    })
+    apple_pay_processing_details_from_resource(&data, &certificate_key_json)
 }
 
 async fn check_apple_pay_metadata(
@@ -10638,8 +10712,18 @@ where
                 .get_payment_attempt()
                 .setup_future_usage_applied;
 
-            let is_connector_tokenization_enabled =
-                is_payment_method_tokenization_enabled_for_connector(
+            // Connector-specific overrides (e.g. Datatrans Google Pay DPAN routing)
+            // are resolved before the wallet can be replaced by its connector alias.
+            // `None` retains the current per-flow config-based eligibility filters.
+            let is_connector_tokenization_enabled = match connector_data
+                .connector
+                .get_connector_tokenization_override(
+                    payment_method,
+                    payment_method_type,
+                    payment_data.get_payment_method_data(),
+                ) {
+                Some(decision) => decision.enabled,
+                None => is_payment_method_tokenization_enabled_for_connector(
                     state,
                     &connector,
                     payment_method,
@@ -10647,7 +10731,8 @@ where
                     payment_data.get_payment_method_token(),
                     mandate_flow_enabled,
                     payment_data.get_payment_attempt().authentication_type,
-                )?;
+                )?,
+            };
 
             let single_use_token_decision = single_use_token::decide_single_use_token(
                 &connector_data.connector,
@@ -16537,6 +16622,12 @@ pub trait OperationSessionSetters<F> {
     fn set_connector_in_payment_attempt(&mut self, connector: Option<String>);
 
     #[cfg(feature = "v1")]
+    fn set_account_information_in_attempt(
+        &mut self,
+        account_information: Option<MerchantConnectorAccountInformation>,
+    );
+
+    #[cfg(feature = "v1")]
     fn set_vault_operation(&mut self, vault_operation: domain_payments::VaultOperation);
 
     #[cfg(feature = "v2")]
@@ -16930,6 +17021,13 @@ impl<F: Clone> OperationSessionSetters<F> for PaymentData<F> {
 
     fn set_connector_in_payment_attempt(&mut self, connector: Option<String>) {
         self.payment_attempt.connector = connector;
+    }
+
+    fn set_account_information_in_attempt(
+        &mut self,
+        account_information: Option<MerchantConnectorAccountInformation>,
+    ) {
+        self.payment_attempt.account_information = account_information;
     }
 
     fn set_vault_operation(&mut self, vault_operation: domain_payments::VaultOperation) {
