@@ -39,8 +39,9 @@ use crate::{admin, enums as api_enums, open_router, payments};
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
+/// The details of the payment method to create.
 pub struct PaymentMethodCreate {
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: Option<api_enums::PaymentMethod>,
 
@@ -60,11 +61,11 @@ pub struct PaymentMethodCreate {
     #[schema(example = json!({
     "card_number": "4111111145551142",
     "card_exp_month": "10",
-    "card_exp_year": "25",
+    "card_exp_year": "30",
     "card_holder_name": "John Doe"}))]
     pub card: Option<CardDetail>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -91,14 +92,13 @@ pub struct PaymentMethodCreate {
     #[schema(value_type = Option<Wallet>)]
     pub wallet: Option<payouts::Wallet>,
 
-    /// For Client based calls, SDK will use the client_secret
-    /// in order to call /payment_methods
-    /// Client secret will be generated whenever a new
-    /// payment method is created
+    /// For client-based calls, the SDK uses the client_secret
+    /// to call /payment_methods.
+    /// A client secret is generated whenever a new
+    /// payment method is created.
     pub client_secret: Option<String>,
 
-    /// Payment method data to be passed in case of client
-    /// based flow
+    /// Payment method data to be passed in the client-based flow.
     pub payment_method_data: Option<PaymentMethodCreateData>,
 
     /// The billing details of the payment method
@@ -131,7 +131,7 @@ pub struct PaymentMethodRetrieveRequest {
 #[cfg(feature = "v2")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 pub struct PaymentMethodCreate {
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method_type: api_enums::PaymentMethod,
 
@@ -199,7 +199,7 @@ pub struct PaymentMethodIntentConfirm {
     /// Payment method data to be passed
     pub payment_method_data: PaymentMethodCreateData,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method_type: api_enums::PaymentMethod,
 
@@ -249,7 +249,7 @@ pub struct PaymentMethodMigrate {
     /// Merchant id
     pub merchant_id: id_type::MerchantId,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     pub payment_method: Option<api_enums::PaymentMethod>,
 
     /// This is a sub-category of payment method.
@@ -551,22 +551,23 @@ impl PaymentMethodCreate {
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
+/// The payment method details to update.
 pub struct PaymentMethodUpdate {
+    /// Set to `true` to update `last_used_at` to the current time.
     #[schema(example = true)]
     pub update_last_used_at: Option<bool>,
 
-    /// Card Details
+    /// The card details to update. The card number can't be changed.
     #[schema(example = json!({
-    "card_number": "4111111145551142",
     "card_exp_month": "10",
-    "card_exp_year": "25",
+    "card_exp_year": "30",
     "card_holder_name": "John Doe"}))]
     pub card: Option<CardDetailUpdate>,
 
     /// Wallet Details
     pub wallet: Option<PaymentMethodDataWalletInfo>,
 
-    /// This is a 15 minute expiry token which shall be used from the client to authenticate and perform sessions from the SDK
+    /// A token that expires after 15 minutes, used from the client to authenticate and perform sessions from the SDK.
     #[schema(max_length = 30, min_length = 30, example = "secret_k2uj3he2893eiu2d")]
     pub client_secret: Option<String>,
 }
@@ -928,6 +929,7 @@ impl From<BankDebitDetail> for BankDebitDetailsPaymentMethod {
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
+/// The card details to save.
 pub struct CardDetail {
     /// Card Number
     #[schema(value_type = String,example = "4111111145551142")]
@@ -1226,6 +1228,7 @@ pub struct MigrateNetworkTokenDetail {
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
+/// The card details to update.
 pub struct CardDetailUpdate {
     /// Card Expiry Month
     #[schema(value_type = String, example = "10")]
@@ -1398,6 +1401,7 @@ pub enum RawPaymentMethodData {
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+/// A saved payment method.
 pub struct PaymentMethodResponse {
     /// Unique identifier for a merchant
     #[schema(example = "merchant_1671528864", value_type = String)]
@@ -1408,10 +1412,10 @@ pub struct PaymentMethodResponse {
     pub customer_id: Option<id_type::CustomerId>,
 
     /// The unique identifier of the Payment method
-    #[schema(example = "card_rGK4Vi5iSW70MY7J2mIg")]
+    #[schema(example = "pm_rGK4Vi5iSW70MY7J2mIg")]
     pub payment_method_id: String,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method: Option<api_enums::PaymentMethod>,
 
@@ -1420,7 +1424,7 @@ pub struct PaymentMethodResponse {
     pub payment_method_type: Option<api_enums::PaymentMethodType>,
 
     /// Card details from card locker
-    #[schema(example = json!({"last4": "1142","exp_month": "03","exp_year": "2030"}))]
+    #[schema(example = json!({"last4_digits": "1142","expiry_month": "03","expiry_year": "2030"}))]
     pub card: Option<CardDetailFromLocker>,
 
     /// Indicates whether the payment method supports recurring payments. Optional.
@@ -1435,7 +1439,7 @@ pub struct PaymentMethodResponse {
     #[schema(value_type = Option<Vec<PaymentExperience>>, example = json!(["redirect_to_url"]))]
     pub payment_experience: Option<Vec<api_enums::PaymentExperience>>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -1450,11 +1454,12 @@ pub struct PaymentMethodResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bank_transfer: Option<payouts::Bank>,
 
+    /// A timestamp (ISO 8601 code) that determines when the payment method was last used
     #[schema(value_type = Option<PrimitiveDateTime>, example = "2024-02-24T11:04:09.922Z")]
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     pub last_used_at: Option<time::PrimitiveDateTime>,
 
-    /// For Client based calls
+    /// For client-based calls.
     pub client_secret: Option<String>,
 }
 
@@ -1470,10 +1475,10 @@ pub struct CustomerPaymentMethodUpdateResponse {
     pub customer_id: Option<id_type::CustomerId>,
 
     /// The unique identifier of the Payment method
-    #[schema(example = "card_rGK4Vi5iSW70MY7J2mIg")]
+    #[schema(example = "pm_rGK4Vi5iSW70MY7J2mIg")]
     pub payment_method_id: String,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method: Option<api_enums::PaymentMethod>,
 
@@ -1482,7 +1487,7 @@ pub struct CustomerPaymentMethodUpdateResponse {
     pub payment_method_type: Option<api_enums::PaymentMethodType>,
 
     /// Card details from card locker
-    #[schema(example = json!({"last4": "1142","exp_month": "03","exp_year": "2030"}))]
+    #[schema(example = json!({"last4_digits": "1142","expiry_month": "03","expiry_year": "2030"}))]
     pub card: Option<CardDetailFromLocker>,
 
     /// Updated Wallet Details
@@ -1519,7 +1524,7 @@ pub struct CustomerPaymentMethodUpdateResponse {
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     pub last_used_at: Option<time::PrimitiveDateTime>,
 
-    /// For Client based calls
+    /// For client-based calls.
     pub client_secret: Option<String>,
 }
 #[cfg(feature = "v2")]
@@ -1576,7 +1581,7 @@ pub struct PaymentMethodResponse {
     )]
     pub customer_id: Option<id_type::GlobalCustomerId>,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method_type: Option<api_enums::PaymentMethod>,
 
@@ -1658,7 +1663,7 @@ pub struct PaymentMethodDetailsResponse {
     )]
     pub customer_id: Option<id_type::GlobalCustomerId>,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method_type: Option<api_enums::PaymentMethod>,
 
@@ -1964,7 +1969,7 @@ pub struct PaymentMethodDataBankCreds {
 pub struct PaymentMethodDataWalletInfo {
     /// Last 4 digits of the card number
     pub last4: Option<String>,
-    /// The information of the payment method
+    /// The card network, for example `Visa`.
     pub card_network: Option<String>,
     /// The card type the wallet reported, for example `credit` or `debit`.
     #[serde(rename = "type")]
@@ -2644,7 +2649,7 @@ pub struct ResponsePaymentMethodTypes {
     /// surcharge details for this payment method type if exists
     pub surcharge_details: Option<SurchargeDetailsResponse>,
 
-    /// auth service connector label for this payment method type, if exists
+    /// Auth service connector label for this payment method type, if it exists
     pub pm_auth_connector: Option<String>,
 
     /// Whether saving this payment method type is supported by all, some, or none of the
@@ -2706,11 +2711,11 @@ pub struct SurchargeDetailsResponse {
     pub surcharge: SurchargeResponse,
     /// tax on surcharge value
     pub tax_on_surcharge: Option<SurchargePercentage>,
-    /// surcharge amount for this payment
+    /// Surcharge amount for this payment
     pub display_surcharge_amount: f64,
-    /// tax on surcharge amount for this payment
+    /// Tax on surcharge amount for this payment
     pub display_tax_on_surcharge_amount: f64,
-    /// sum of display_surcharge_amount and display_tax_on_surcharge_amount
+    /// Sum of display_surcharge_amount and display_tax_on_surcharge_amount
     pub display_total_surcharge_amount: f64,
     /// Surcharge percentage returned by the external surcharge connector, if provided.
     pub surcharge_percentage: Option<f64>,
@@ -3152,6 +3157,7 @@ fn set_or_reject_duplicate<T, E: de::Error>(
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Serialize, ToSchema)]
+/// The payment methods available to the merchant.
 pub struct PaymentMethodListResponse {
     /// Redirect URL of the merchant
     #[schema(example = "https://www.google.com")]
@@ -3170,31 +3176,31 @@ pub struct PaymentMethodListResponse {
     #[schema(value_type = Option<String>)]
     pub merchant_name: OptionalEncryptableName,
 
-    /// flag to indicate if surcharge and tax breakup screen should be shown or not
+    /// Flag to indicate if surcharge and tax breakup screen should be shown or not
     #[schema(value_type = bool)]
     pub show_surcharge_breakup_screen: bool,
 
     #[schema(value_type = Option<PaymentType>)]
     pub payment_type: Option<api_enums::PaymentType>,
 
-    /// flag to indicate whether to perform external 3ds authentication
+    /// Flag to indicate whether to perform external 3DS authentication
     #[schema(example = true)]
     pub request_external_three_ds_authentication: bool,
 
-    /// flag that indicates whether to collect shipping details from wallets or from the customer
+    /// Flag that indicates whether to collect shipping details from wallets or from the customer
     pub collect_shipping_details_from_wallets: Option<bool>,
 
-    /// flag that indicates whether to collect billing details from wallets or from the customer
+    /// Flag that indicates whether to collect billing details from wallets or from the customer
     pub collect_billing_details_from_wallets: Option<bool>,
 
-    /// flag that indicates whether to calculate tax on the order amount
+    /// Flag that indicates whether to calculate tax on the order amount
     pub is_tax_calculation_enabled: bool,
 
     /// indicates the next action to be performed by the SDK
     #[schema(value_type = SdkNextAction)]
     pub sdk_next_action: payments::SdkNextAction,
 
-    /// indicates whether this is a guest customer flow
+    /// Indicates whether this is a guest customer flow
     pub is_guest_customer: bool,
 
     /// Payment intent details associated with this payment method list request
@@ -3379,7 +3385,7 @@ pub struct ResponsePaymentMethodsEnabledForClient {
 }
 
 /// Typed subtype-specific data for a saved customer payment method, returned in the
-/// `GET /payments/{payment_id}/payment-methods/client` response.
+/// `GET /payments/{payment_id}/client` response.
 ///
 /// Serializes as an externally-tagged enum, producing e.g.:
 /// `{ "card": { "last4_digits": "4242", ... } }`
@@ -3450,7 +3456,7 @@ pub enum CustomerPaymentMethodDataForClient {
 /// A saved customer payment method as returned in the client-facing PM list.
 ///
 /// This is a slimmed-down version of `CustomerPaymentMethod` intended for the
-/// `GET /payments/{payment_id}/payment-methods/client` endpoint.  Fields that are
+/// `GET /payments/{payment_id}/client` endpoint.
 /// Only the fields needed by the SDK are included; server-side fields
 /// (e.g. `surcharge_details`, `metadata`) are omitted.
 #[cfg(feature = "v1")]
@@ -3496,7 +3502,7 @@ pub struct CustomerPaymentMethodForClient {
     pub payment_method_data: Option<CustomerPaymentMethodDataForClient>,
 }
 
-/// Response for the GET /payments/{payment_id}/payment-methods/client endpoint
+/// Response for the `GET /payments/{payment_id}/client` endpoint.
 #[cfg(feature = "v1")]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, ToSchema)]
 #[schema(title = "Payment methods")]
@@ -3663,6 +3669,7 @@ impl PaymentMethodListInstallmentOption {
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Serialize, ToSchema)]
+/// A customer's saved payment methods.
 pub struct CustomerPaymentMethodsListResponse {
     /// List of payment methods for customer
     pub customer_payment_methods: Vec<CustomerPaymentMethod>,
@@ -3782,9 +3789,10 @@ impl common_utils::events::ApiEventMetric for TotalPaymentMethodCountResponse {}
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Serialize, ToSchema)]
+/// The result of deleting a payment method.
 pub struct PaymentMethodDeleteResponse {
     /// The unique identifier of the Payment method
-    #[schema(example = "card_rGK4Vi5iSW70MY7J2mIg")]
+    #[schema(example = "pm_rGK4Vi5iSW70MY7J2mIg")]
     pub payment_method_id: String,
 
     /// Whether payment method was deleted or not
@@ -3813,14 +3821,15 @@ impl common_utils::events::ApiEventMetric for PaymentMethodDeleteSessionResponse
 
 #[cfg(feature = "v1")]
 #[derive(Debug, serde::Serialize, ToSchema)]
+/// The customer's default payment method.
 pub struct CustomerDefaultPaymentMethodResponse {
     /// The unique identifier of the Payment method
-    #[schema(example = "card_rGK4Vi5iSW70MY7J2mIg")]
+    #[schema(example = "pm_rGK4Vi5iSW70MY7J2mIg")]
     pub default_payment_method_id: Option<String>,
     /// The unique identifier of the customer.
     #[schema(value_type = String, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub customer_id: id_type::CustomerId,
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: api_enums::PaymentMethod,
     /// This is a sub-category of payment method.
@@ -3837,7 +3846,7 @@ pub struct CustomerDefaultPaymentMethodResponse {
     /// The unique identifier of the customer.
     #[schema(value_type = String, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub customer_id: id_type::GlobalCustomerId,
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method_type: api_enums::PaymentMethod,
     /// This is a sub-category of payment method.
@@ -3866,7 +3875,7 @@ pub struct PaymentMethodResponseItem {
     #[schema(value_type = Option<String>, example = "merchant_customer_123")]
     pub merchant_customer_reference_id: Option<id_type::CustomerId>,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method_type: api_enums::PaymentMethod,
 
@@ -3931,7 +3940,7 @@ pub struct CustomerPaymentMethodResponseItem {
     )]
     pub customer_id: id_type::GlobalCustomerId,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method_type: api_enums::PaymentMethod,
 
@@ -3991,11 +4000,12 @@ pub enum PaymentMethodListData {
 
 #[cfg(feature = "v1")]
 #[derive(Debug, Clone, serde::Serialize, ToSchema)]
+/// A customer's saved payment method.
 pub struct CustomerPaymentMethod {
     /// Token for payment method in temporary card locker which gets refreshed often
     #[schema(example = "7ebf443f-a050-4067-84e5-e6f6d4800aef")]
     pub payment_token: String,
-    /// The unique identifier of the customer.
+    /// The unique identifier of the payment method.
     #[schema(example = "pm_iouuy468iyuowqs")]
     pub payment_method_id: String,
 
@@ -4003,7 +4013,7 @@ pub struct CustomerPaymentMethod {
     #[schema(value_type = String, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub customer_id: id_type::CustomerId,
 
-    /// The type of payment method use for the payment.
+    /// The type of payment method used for the payment.
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: api_enums::PaymentMethod,
 
@@ -4032,14 +4042,14 @@ pub struct CustomerPaymentMethod {
     pub payment_experience: Option<Vec<api_enums::PaymentExperience>>,
 
     /// Card details from card locker
-    #[schema(example = json!({"last4": "1142","exp_month": "03","exp_year": "2030"}))]
+    #[schema(example = json!({"last4_digits": "1142","expiry_month": "03","expiry_year": "2030"}))]
     pub card: Option<CardDetailFromLocker>,
 
     /// Saved wallet account details.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wallets: Option<WalletPaymentMethodDataForClient>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 

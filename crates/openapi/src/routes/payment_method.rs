@@ -2,6 +2,8 @@
 ///
 /// Creates and stores a payment method against a customer.
 /// In case of cards, this API should be used only by PCI compliant merchants.
+///
+/// If the customer has no default payment method, this payment method becomes the default.
 #[utoipa::path(
     post,
     path = "/payment_methods",
@@ -23,9 +25,9 @@
         )))
     ),
     responses(
-        (status = 200, description = "Payment Method Created", body = PaymentMethodResponse),
-        (status = 400, description = "Invalid Data")
-
+        (status = 200, description = "Payment method created.", body = PaymentMethodResponse),
+        (status = 400, description = "Invalid data, or `customer_id` is missing: \"Missing required param: customer_id\".", body = GenericErrorResponseOpenApi),
+        (status = 404, description = "Customer does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "Create a Payment Method",
@@ -38,23 +40,26 @@ pub async fn create_payment_method_api() {}
 ///
 /// Lists the applicable payment methods for a particular Merchant ID.
 /// Use the client secret and publishable key authorization to list all relevant payment methods of the merchant for the payment corresponding to the client secret.
+///
+/// With an API key, don't send `client_secret` (the API returns `422` `IR_06`: "client_secret is not a valid parameter"),
+/// and send the `X-Profile-Id` header (otherwise the API returns `404` `IR_37`: "Profile id not found").
 #[utoipa::path(
     get,
     path = "/account/payment_methods",
     params (
-        ("client_secret" = Option<String>, Query, description = "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
-        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO currency code"),
-        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency code"),
+        ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
+        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO country codes"),
+        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency codes"),
         ("amount" = Option<i64>, Query, description = "The amount accepted for processing by the particular payment method."),
         ("recurring_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for recurring payments"),
         ("installment_payment_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for installment payments"),
         ("limit" = Option<i64>, Query, description = "Indicates the limit of last used payment methods"),
-        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card netwotks"),
+        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card networks"),
     ),
     responses(
-        (status = 200, description = "Payment Methods retrieved", body = PaymentMethodListResponse),
-        (status = 400, description = "Invalid Data"),
-        (status = 404, description = "Payment Methods does not exist in records")
+        (status = 200, description = "Payment methods retrieved.", body = PaymentMethodListResponse),
+        (status = 400, description = "Invalid data."),
+        (status = 404, description = "Profile id not found", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "List all Payment Methods for a Merchant",
@@ -70,19 +75,19 @@ pub async fn list_payment_method_api() {}
     path = "/customers/{customer_id}/payment_methods",
     params (
         ("customer_id" = String, Path, description = "The unique identifier for the customer account"),
-        ("client_secret" = Option<String>, Query, description = "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
-        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO currency code"),
-        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency code"),
+        ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
+        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO country codes"),
+        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency codes"),
         ("amount" = Option<i64>, Query, description = "The amount accepted for processing by the particular payment method."),
         ("recurring_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for recurring payments"),
         ("installment_payment_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for installment payments"),
         ("limit" = Option<i64>, Query, description = "Indicates the limit of last used payment methods"),
-        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card netwotks"),
+        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card networks"),
     ),
     responses(
-        (status = 200, description = "Payment Methods retrieved", body = CustomerPaymentMethodsListResponse),
-        (status = 400, description = "Invalid Data"),
-        (status = 404, description = "Payment Methods does not exist in records")
+        (status = 200, description = "Payment methods retrieved.", body = CustomerPaymentMethodsListResponse),
+        (status = 400, description = "Invalid data."),
+        (status = 404, description = "Customer does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "List all Payment Methods for a Customer",
@@ -98,14 +103,14 @@ pub async fn list_customer_payment_method_api() {}
     get,
     path = "/customers/payment_methods",
     params (
-        ("client_secret" = Option<String>, Query, description = "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
-        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO currency code"),
-        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency code"),
+        ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
+        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO country codes"),
+        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency codes"),
         ("amount" = Option<i64>, Query, description = "The amount accepted for processing by the particular payment method."),
         ("recurring_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for recurring payments"),
         ("installment_payment_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for installment payments"),
         ("limit" = Option<i64>, Query, description = "Indicates the limit of last used payment methods"),
-        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card netwotks"),
+        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card networks"),
     ),
     responses(
         (status = 200, description = "Payment Methods retrieved for customer tied to its respective client-secret passed in the param", body = CustomerPaymentMethodsListResponse),
@@ -127,20 +132,21 @@ pub async fn list_customer_payment_method_api_client() {}
 /// Supported auth:
 /// - SDK auth via `Authorization`.
 /// - Publishable-key auth via `api-key: pk_...` and `client_secret` query param.
-/// - Merchant API-key auth via `api-key: <api_key>`.
+///
+/// A merchant API key isn't accepted: the API returns `401` `IR_01`: "API key not provided or invalid API key used".
 #[utoipa::path(
     get,
     path = "/payments/{payment_id}/client",
     params (
         ("payment_id" = String, Path, description = "The identifier for the payment"),
-        ("client_secret" = Option<String>, Query, description = "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
-        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO currency code"),
-        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency code"),
+        ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
+        ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO country codes"),
+        ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency codes"),
         ("amount" = Option<i64>, Query, description = "The amount accepted for processing by the particular payment method."),
         ("recurring_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for recurring payments"),
         ("installment_payment_enabled" = Option<bool>, Query, description = "Indicates whether the payment method is eligible for installment payments"),
         ("limit" = Option<i64>, Query, description = "Indicates the limit of last used payment methods"),
-        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card netwotks"),
+        ("card_networks" = Option<Vec<CardNetwork>>, Query, description = "Indicates whether the payment method is eligible for card networks"),
     ),
     responses(
         (status = 200, description = "Payment Methods retrieved", body = ClientPaymentMethodsListResponse),
@@ -149,7 +155,7 @@ pub async fn list_customer_payment_method_api_client() {}
     ),
     tag = "Payment Methods",
     operation_id = "List Payment Methods for a Payment via Client SDK",
-    security(("publishable_key" = []), ("api_key" = []))
+    security(("publishable_key" = []))
 )]
 #[cfg(feature = "v1")]
 pub async fn list_payment_methods_for_payments_client() {}
@@ -164,8 +170,8 @@ pub async fn list_payment_methods_for_payments_client() {}
         ("method_id" = String, Path, description = "The unique identifier for the Payment Method"),
     ),
     responses(
-        (status = 200, description = "Payment Method retrieved", body = PaymentMethodResponse),
-        (status = 404, description = "Payment Method does not exist in records")
+        (status = 200, description = "Payment method retrieved.", body = PaymentMethodResponse),
+        (status = 404, description = "Payment method does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "Retrieve a Payment method",
@@ -176,18 +182,32 @@ pub async fn payment_method_retrieve_api() {}
 
 /// Payment Method - Update
 ///
-/// Update an existing payment method of a customer.
-/// This API is useful for use cases such as updating the card number for expired cards to prevent discontinuity in recurring payments.
+/// Updates an existing payment method of a customer.
+/// This API is useful for use cases such as updating the expiry date of a card to prevent discontinuity in recurring payments.
+/// The card number can't be changed.
 #[utoipa::path(
     post,
     path = "/payment_methods/{method_id}/update",
     params (
         ("method_id" = String, Path, description = "The unique identifier for the Payment Method"),
     ),
-    request_body = PaymentMethodUpdate,
+    request_body(
+        content = PaymentMethodUpdate,
+        examples((
+            "Update the card expiry date and holder name" = (
+                value = json!({
+                    "card": {
+                        "card_exp_month": "12",
+                        "card_exp_year": "2031",
+                        "card_holder_name": "Jane Doe"
+                    }
+                })
+            )
+        ))
+    ),
     responses(
-        (status = 200, description = "Payment Method updated", body = PaymentMethodResponse),
-        (status = 404, description = "Payment Method does not exist in records")
+        (status = 200, description = "Payment method updated.", body = PaymentMethodResponse),
+        (status = 404, description = "Payment method does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "Update a Payment method",
@@ -199,6 +219,7 @@ pub async fn payment_method_update_api() {}
 /// Payment Method - Delete
 ///
 /// Deletes a payment method of a customer.
+/// If it's the customer's default payment method, the customer is left with no default.
 #[utoipa::path(
     delete,
     path = "/payment_methods/{method_id}",
@@ -206,8 +227,8 @@ pub async fn payment_method_update_api() {}
         ("method_id" = String, Path, description = "The unique identifier for the Payment Method"),
     ),
     responses(
-        (status = 200, description = "Payment Method deleted", body = PaymentMethodDeleteResponse),
-        (status = 404, description = "Payment Method does not exist in records")
+        (status = 200, description = "Payment method deleted.", body = PaymentMethodDeleteResponse),
+        (status = 404, description = "Payment method does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "Delete a Payment method",
@@ -218,18 +239,18 @@ pub async fn payment_method_delete_api() {}
 
 /// Payment Method - Set Default Payment Method for Customer
 ///
-/// Set the Payment Method as Default for the Customer.
+/// Sets the payment method as the customer's default.
 #[utoipa::path(
     post,
-    path = "/{customer_id}/payment_methods/{payment_method_id}/default",
+    path = "/customers/{customer_id}/payment_methods/{payment_method_id}/default",
     params (
         ("customer_id" = String,Path, description ="The unique identifier for the Customer"),
         ("payment_method_id" = String,Path, description = "The unique identifier for the Payment Method"),
     ),
     responses(
-        (status = 200, description = "Payment Method has been set as default", body =CustomerDefaultPaymentMethodResponse ),
-        (status = 400, description = "Payment Method has already been set as default for that customer"),
-        (status = 404, description = "Payment Method not found for the customer")
+        (status = 200, description = "Payment method has been set as default.", body = CustomerDefaultPaymentMethodResponse),
+        (status = 400, description = "Payment Method is already set as default, or the payment method belongs to another customer: \"The payment_method_id is not valid\".", body = GenericErrorResponseOpenApi),
+        (status = 404, description = "Payment method does not exist in our records, or Customer does not exist in our records.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "Set the Payment Method as Default",

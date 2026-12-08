@@ -112,7 +112,7 @@
                     "currency": "USD",
                     "confirm": true,
                     "customer": {
-                      "id": "StripeCustomer"
+                      "id": "StripeCustomer123"
                     },
                     "authentication_type": "no_three_ds",
                     "recurring_details": {
@@ -696,7 +696,7 @@ pub fn payments_create() {}
     ),
     responses(
         (status = 200, description = "Gets the payment with its final status.", body = PaymentsResponse),
-        (status = 404, description = "No payment found.", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "Payment does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Retrieve a Payment",
@@ -974,7 +974,7 @@ pub fn payments_confirm() {}
     responses(
         (status = 200, description = "Payment captured.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi),
-        (status = 404, description = "Payment not found in the authenticated merchant or profile scope.", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "Payment does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Capture a Payment",
@@ -1061,7 +1061,7 @@ pub fn payments_connector_session() {}
     responses(
         (status = 200, description = "Payment cancelled.", body = PaymentsResponse),
         (status = 400, description = "Missing mandatory fields", body = GenericErrorResponseOpenApi),
-        (status = 404, description = "Payment not found in the authenticated merchant or profile scope.", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "Payment does not exist in our records", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payments",
     operation_id = "Cancel a Payment",

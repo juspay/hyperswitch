@@ -155,7 +155,7 @@
                     "confirm": true,
                     "currency": "USD",
                     "customer": {
-                      "id": "StripeCustomer"
+                      "id": "StripeCustomer123"
                     },
                     "off_session": true,
                     "recurring_details": {
@@ -1031,7 +1031,7 @@
             }
           },
           "404": {
-            "description": "No payment found.",
+            "description": "Payment does not exist in our records",
             "content": {
               "application/json": {
                 "schema": {
@@ -1221,7 +1221,7 @@
             }
           },
           "404": {
-            "description": "Payment not found in the authenticated merchant or profile scope.",
+            "description": "Payment does not exist in our records",
             "content": {
               "application/json": {
                 "schema": {
@@ -1357,7 +1357,7 @@
             }
           },
           "404": {
-            "description": "Payment not found in the authenticated merchant or profile scope.",
+            "description": "Payment does not exist in our records",
             "content": {
               "application/json": {
                 "schema": {
@@ -3867,6 +3867,16 @@
           },
           "400": {
             "description": "Invalid Data"
+          },
+          "404": {
+            "description": "Mandate does not exist in our records. Returned when the customer has no mandates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4180,7 +4190,7 @@
           "Payment Methods"
         ],
         "summary": "PaymentMethods - Create",
-        "description": "Creates and stores a payment method against a customer.\nIn case of cards, this API should be used only by PCI compliant merchants.",
+        "description": "Creates and stores a payment method against a customer.\nIn case of cards, this API should be used only by PCI compliant merchants.\n\nIf the customer has no default payment method, this payment method becomes the default.",
         "operationId": "Create a Payment Method",
         "requestBody": {
           "content": {
@@ -4210,7 +4220,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment Method Created",
+            "description": "Payment method created.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4220,7 +4230,24 @@
             }
           },
           "400": {
-            "description": "Invalid Data"
+            "description": "Invalid data, or `customer_id` is missing: \"Missing required param: customer_id\".",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer does not exist in our records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4236,13 +4263,13 @@
           "Payment Methods"
         ],
         "summary": "List payment methods for a Merchant",
-        "description": "Lists the applicable payment methods for a particular Merchant ID.\nUse the client secret and publishable key authorization to list all relevant payment methods of the merchant for the payment corresponding to the client secret.",
+        "description": "Lists the applicable payment methods for a particular Merchant ID.\nUse the client secret and publishable key authorization to list all relevant payment methods of the merchant for the payment corresponding to the client secret.\n\nWith an API key, don't send `client_secret` (the API returns `422` `IR_06`: \"client_secret is not a valid parameter\"),\nand send the `X-Profile-Id` header (otherwise the API returns `404` `IR_37`: \"Profile id not found\").",
         "operationId": "List all Payment Methods for a Merchant",
         "parameters": [
           {
             "name": "client_secret",
             "in": "query",
-            "description": "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
             "required": false,
             "schema": {
               "type": "string",
@@ -4252,7 +4279,7 @@
           {
             "name": "accepted_countries",
             "in": "query",
-            "description": "The two-letter ISO currency code",
+            "description": "The two-letter ISO country codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4265,7 +4292,7 @@
           {
             "name": "accepted_currencies",
             "in": "query",
-            "description": "The three-letter ISO currency code",
+            "description": "The three-letter ISO currency codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4320,7 +4347,7 @@
           {
             "name": "card_networks",
             "in": "query",
-            "description": "Indicates whether the payment method is eligible for card netwotks",
+            "description": "Indicates whether the payment method is eligible for card networks",
             "required": false,
             "schema": {
               "type": "array",
@@ -4333,7 +4360,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Methods retrieved",
+            "description": "Payment methods retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4343,10 +4370,17 @@
             }
           },
           "400": {
-            "description": "Invalid Data"
+            "description": "Invalid data."
           },
           "404": {
-            "description": "Payment Methods does not exist in records"
+            "description": "Profile id not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4380,7 +4414,7 @@
           {
             "name": "client_secret",
             "in": "query",
-            "description": "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
             "required": false,
             "schema": {
               "type": "string",
@@ -4390,7 +4424,7 @@
           {
             "name": "accepted_countries",
             "in": "query",
-            "description": "The two-letter ISO currency code",
+            "description": "The two-letter ISO country codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4403,7 +4437,7 @@
           {
             "name": "accepted_currencies",
             "in": "query",
-            "description": "The three-letter ISO currency code",
+            "description": "The three-letter ISO currency codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4458,7 +4492,7 @@
           {
             "name": "card_networks",
             "in": "query",
-            "description": "Indicates whether the payment method is eligible for card netwotks",
+            "description": "Indicates whether the payment method is eligible for card networks",
             "required": false,
             "schema": {
               "type": "array",
@@ -4471,7 +4505,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Methods retrieved",
+            "description": "Payment methods retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4481,10 +4515,17 @@
             }
           },
           "400": {
-            "description": "Invalid Data"
+            "description": "Invalid data."
           },
           "404": {
-            "description": "Payment Methods does not exist in records"
+            "description": "Customer does not exist in our records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4506,7 +4547,7 @@
           {
             "name": "client_secret",
             "in": "query",
-            "description": "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
             "required": false,
             "schema": {
               "type": "string",
@@ -4516,7 +4557,7 @@
           {
             "name": "accepted_countries",
             "in": "query",
-            "description": "The two-letter ISO currency code",
+            "description": "The two-letter ISO country codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4529,7 +4570,7 @@
           {
             "name": "accepted_currencies",
             "in": "query",
-            "description": "The three-letter ISO currency code",
+            "description": "The three-letter ISO currency codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4584,7 +4625,7 @@
           {
             "name": "card_networks",
             "in": "query",
-            "description": "Indicates whether the payment method is eligible for card netwotks",
+            "description": "Indicates whether the payment method is eligible for card networks",
             "required": false,
             "schema": {
               "type": "array",
@@ -4626,7 +4667,7 @@
           "Payment Methods"
         ],
         "summary": "List payment methods for a Payment",
-        "description": "Client SDK endpoint. Returns a unified response combining merchant-enabled\npayment methods and customer saved payment methods, filtered via Euclid\nconstraint graph and session flow routing.\n\nSupported auth:\n- SDK auth via `Authorization`.\n- Publishable-key auth via `api-key: pk_...` and `client_secret` query param.\n- Merchant API-key auth via `api-key: <api_key>`.",
+        "description": "Client SDK endpoint. Returns a unified response combining merchant-enabled\npayment methods and customer saved payment methods, filtered via Euclid\nconstraint graph and session flow routing.\n\nSupported auth:\n- SDK auth via `Authorization`.\n- Publishable-key auth via `api-key: pk_...` and `client_secret` query param.\n\nA merchant API key isn't accepted: the API returns `401` `IR_01`: \"API key not provided or invalid API key used\".",
         "operationId": "List Payment Methods for a Payment via Client SDK",
         "parameters": [
           {
@@ -4641,7 +4682,7 @@
           {
             "name": "client_secret",
             "in": "query",
-            "description": "This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
             "required": false,
             "schema": {
               "type": "string",
@@ -4651,7 +4692,7 @@
           {
             "name": "accepted_countries",
             "in": "query",
-            "description": "The two-letter ISO currency code",
+            "description": "The two-letter ISO country codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4664,7 +4705,7 @@
           {
             "name": "accepted_currencies",
             "in": "query",
-            "description": "The three-letter ISO currency code",
+            "description": "The three-letter ISO currency codes",
             "required": false,
             "schema": {
               "type": "array",
@@ -4719,7 +4760,7 @@
           {
             "name": "card_networks",
             "in": "query",
-            "description": "Indicates whether the payment method is eligible for card netwotks",
+            "description": "Indicates whether the payment method is eligible for card networks",
             "required": false,
             "schema": {
               "type": "array",
@@ -4751,20 +4792,17 @@
         "security": [
           {
             "publishable_key": []
-          },
-          {
-            "api_key": []
           }
         ]
       }
     },
-    "/{customer_id}/payment_methods/{payment_method_id}/default": {
+    "/customers/{customer_id}/payment_methods/{payment_method_id}/default": {
       "post": {
         "tags": [
           "Payment Methods"
         ],
         "summary": "Payment Method - Set Default Payment Method for Customer",
-        "description": "Set the Payment Method as Default for the Customer.",
+        "description": "Sets the payment method as the customer's default.",
         "operationId": "Set the Payment Method as Default",
         "parameters": [
           {
@@ -4788,7 +4826,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Method has been set as default",
+            "description": "Payment method has been set as default.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4798,10 +4836,24 @@
             }
           },
           "400": {
-            "description": "Payment Method has already been set as default for that customer"
+            "description": "Payment Method is already set as default, or the payment method belongs to another customer: \"The payment_method_id is not valid\".",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Payment Method not found for the customer"
+            "description": "Payment method does not exist in our records, or Customer does not exist in our records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4832,7 +4884,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Method retrieved",
+            "description": "Payment method retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4842,7 +4894,14 @@
             }
           },
           "404": {
-            "description": "Payment Method does not exist in records"
+            "description": "Payment method does not exist in our records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4856,7 +4915,7 @@
           "Payment Methods"
         ],
         "summary": "Payment Method - Delete",
-        "description": "Deletes a payment method of a customer.",
+        "description": "Deletes a payment method of a customer.\nIf it's the customer's default payment method, the customer is left with no default.",
         "operationId": "Delete a Payment method",
         "parameters": [
           {
@@ -4871,7 +4930,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Method deleted",
+            "description": "Payment method deleted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4881,7 +4940,14 @@
             }
           },
           "404": {
-            "description": "Payment Method does not exist in records"
+            "description": "Payment method does not exist in our records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4897,7 +4963,7 @@
           "Payment Methods"
         ],
         "summary": "Payment Method - Update",
-        "description": "Update an existing payment method of a customer.\nThis API is useful for use cases such as updating the card number for expired cards to prevent discontinuity in recurring payments.",
+        "description": "Updates an existing payment method of a customer.\nThis API is useful for use cases such as updating the expiry date of a card to prevent discontinuity in recurring payments.\nThe card number can't be changed.",
         "operationId": "Update a Payment method",
         "parameters": [
           {
@@ -4915,6 +4981,17 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PaymentMethodUpdate"
+              },
+              "examples": {
+                "Update the card expiry date and holder name": {
+                  "value": {
+                    "card": {
+                      "card_exp_month": "12",
+                      "card_exp_year": "2031",
+                      "card_holder_name": "Jane Doe"
+                    }
+                  }
+                }
               }
             }
           },
@@ -4922,7 +4999,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment Method updated",
+            "description": "Payment method updated.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4932,7 +5009,14 @@
             }
           },
           "404": {
-            "description": "Payment Method does not exist in records"
+            "description": "Payment method does not exist in our records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11099,7 +11183,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "bank_routing_number": {
@@ -13973,12 +14057,12 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "bank_sort_code": {
             "type": "string",
-            "description": "[6 digits] Sort Code - used in UK and Ireland for identifying a bank and it's branches.",
+            "description": "[6 digits] Sort Code - used in UK and Ireland for identifying a bank and its branches.",
             "example": "98-76-54"
           },
           "account_holder_name": {
@@ -18782,6 +18866,7 @@
       },
       "CardDetail": {
         "type": "object",
+        "description": "The card details to save.",
         "required": [
           "card_number",
           "card_exp_month",
@@ -18982,6 +19067,7 @@
       },
       "CardDetailUpdate": {
         "type": "object",
+        "description": "The card details to update.",
         "required": [
           "card_exp_month",
           "card_exp_year",
@@ -20026,7 +20112,7 @@
       "ClientPaymentMethodsListResponse": {
         "type": "object",
         "title": "Payment methods",
-        "description": "Response for the GET /payments/{payment_id}/payment-methods/client endpoint",
+        "description": "Response for the `GET /payments/{payment_id}/client` endpoint.",
         "required": [
           "payment_methods_enabled",
           "customer_payment_methods",
@@ -22538,6 +22624,7 @@
       },
       "CustomerDefaultPaymentMethodResponse": {
         "type": "object",
+        "description": "The customer's default payment method.",
         "required": [
           "customer_id",
           "payment_method"
@@ -22546,7 +22633,7 @@
           "default_payment_method_id": {
             "type": "string",
             "description": "The unique identifier of the Payment method",
-            "example": "card_rGK4Vi5iSW70MY7J2mIg",
+            "example": "pm_rGK4Vi5iSW70MY7J2mIg",
             "nullable": true
           },
           "customer_id": {
@@ -22812,6 +22899,7 @@
       },
       "CustomerPaymentMethod": {
         "type": "object",
+        "description": "A customer's saved payment method.",
         "required": [
           "payment_token",
           "payment_method_id",
@@ -22828,7 +22916,7 @@
           },
           "payment_method_id": {
             "type": "string",
-            "description": "The unique identifier of the customer.",
+            "description": "The unique identifier of the payment method.",
             "example": "pm_iouuy468iyuowqs"
           },
           "customer_id": {
@@ -22904,7 +22992,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "created": {
@@ -23020,7 +23108,7 @@
       },
       "CustomerPaymentMethodForClient": {
         "type": "object",
-        "description": "A saved customer payment method as returned in the client-facing PM list.\n\nThis is a slimmed-down version of `CustomerPaymentMethod` intended for the\n`GET /payments/{payment_id}/payment-methods/client` endpoint.  Fields that are\nOnly the fields needed by the SDK are included; server-side fields\n(e.g. `surcharge_details`, `metadata`) are omitted.",
+        "description": "A saved customer payment method as returned in the client-facing PM list.\n\nThis is a slimmed-down version of `CustomerPaymentMethod` intended for the\n`GET /payments/{payment_id}/client` endpoint.\nOnly the fields needed by the SDK are included; server-side fields\n(e.g. `surcharge_details`, `metadata`) are omitted.",
         "required": [
           "payment_token",
           "payment_method",
@@ -23108,7 +23196,7 @@
           "payment_method_id": {
             "type": "string",
             "description": "The unique identifier of the Payment method",
-            "example": "card_rGK4Vi5iSW70MY7J2mIg"
+            "example": "pm_rGK4Vi5iSW70MY7J2mIg"
           },
           "payment_method": {
             "$ref": "#/components/schemas/PaymentMethod"
@@ -23188,13 +23276,14 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "For Client based calls",
+            "description": "For client-based calls.",
             "nullable": true
           }
         }
       },
       "CustomerPaymentMethodsListResponse": {
         "type": "object",
+        "description": "A customer's saved payment methods.",
         "required": [
           "customer_payment_methods"
         ],
@@ -32277,7 +32366,7 @@
           },
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "DE89370400440532013000"
           }
         }
@@ -32362,7 +32451,7 @@
           },
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "DE89370400440532013000"
           }
         }
@@ -34594,6 +34683,7 @@
       },
       "PaymentMethodCreate": {
         "type": "object",
+        "description": "The details of the payment method to create.",
         "required": [
           "payment_method"
         ],
@@ -34633,7 +34723,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "customer_id": {
@@ -34676,7 +34766,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "For Client based calls, SDK will use the client_secret\nin order to call /payment_methods\nClient secret will be generated whenever a new\npayment method is created",
+            "description": "For client-based calls, the SDK uses the client_secret\nto call /payment_methods.\nA client secret is generated whenever a new\npayment method is created.",
             "nullable": true
           },
           "payment_method_data": {
@@ -35318,7 +35408,7 @@
           },
           "card_network": {
             "type": "string",
-            "description": "The information of the payment method",
+            "description": "The card network, for example `Visa`.",
             "nullable": true
           },
           "type": {
@@ -35362,6 +35452,7 @@
       },
       "PaymentMethodDeleteResponse": {
         "type": "object",
+        "description": "The result of deleting a payment method.",
         "required": [
           "payment_method_id",
           "deleted"
@@ -35370,7 +35461,7 @@
           "payment_method_id": {
             "type": "string",
             "description": "The unique identifier of the Payment method",
-            "example": "card_rGK4Vi5iSW70MY7J2mIg"
+            "example": "pm_rGK4Vi5iSW70MY7J2mIg"
           },
           "deleted": {
             "type": "boolean",
@@ -35636,6 +35727,7 @@
       },
       "PaymentMethodListResponse": {
         "type": "object",
+        "description": "The payment methods available to the merchant.",
         "required": [
           "currency",
           "payment_methods",
@@ -35672,7 +35764,7 @@
           },
           "show_surcharge_breakup_screen": {
             "type": "boolean",
-            "description": "flag to indicate if surcharge and tax breakup screen should be shown or not"
+            "description": "Flag to indicate if surcharge and tax breakup screen should be shown or not"
           },
           "payment_type": {
             "allOf": [
@@ -35684,29 +35776,29 @@
           },
           "request_external_three_ds_authentication": {
             "type": "boolean",
-            "description": "flag to indicate whether to perform external 3ds authentication",
+            "description": "Flag to indicate whether to perform external 3DS authentication",
             "example": true
           },
           "collect_shipping_details_from_wallets": {
             "type": "boolean",
-            "description": "flag that indicates whether to collect shipping details from wallets or from the customer",
+            "description": "Flag that indicates whether to collect shipping details from wallets or from the customer",
             "nullable": true
           },
           "collect_billing_details_from_wallets": {
             "type": "boolean",
-            "description": "flag that indicates whether to collect billing details from wallets or from the customer",
+            "description": "Flag that indicates whether to collect billing details from wallets or from the customer",
             "nullable": true
           },
           "is_tax_calculation_enabled": {
             "type": "boolean",
-            "description": "flag that indicates whether to calculate tax on the order amount"
+            "description": "Flag that indicates whether to calculate tax on the order amount"
           },
           "sdk_next_action": {
             "$ref": "#/components/schemas/SdkNextAction"
           },
           "is_guest_customer": {
             "type": "boolean",
-            "description": "indicates whether this is a guest customer flow"
+            "description": "Indicates whether this is a guest customer flow"
           },
           "intent_data": {
             "allOf": [
@@ -35757,6 +35849,7 @@
       },
       "PaymentMethodResponse": {
         "type": "object",
+        "description": "A saved payment method.",
         "required": [
           "merchant_id",
           "payment_method_id",
@@ -35779,7 +35872,7 @@
           "payment_method_id": {
             "type": "string",
             "description": "The unique identifier of the Payment method",
-            "example": "card_rGK4Vi5iSW70MY7J2mIg"
+            "example": "pm_rGK4Vi5iSW70MY7J2mIg"
           },
           "payment_method": {
             "$ref": "#/components/schemas/PaymentMethod"
@@ -35825,7 +35918,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "created": {
@@ -35846,12 +35939,13 @@
           "last_used_at": {
             "type": "string",
             "format": "date-time",
+            "description": "A timestamp (ISO 8601 code) that determines when the payment method was last used",
             "example": "2024-02-24T11:04:09.922Z",
             "nullable": true
           },
           "client_secret": {
             "type": "string",
-            "description": "For Client based calls",
+            "description": "For client-based calls.",
             "nullable": true
           }
         }
@@ -36094,9 +36188,11 @@
       },
       "PaymentMethodUpdate": {
         "type": "object",
+        "description": "The payment method details to update.",
         "properties": {
           "update_last_used_at": {
             "type": "boolean",
+            "description": "Set to `true` to update `last_used_at` to the current time.",
             "example": true,
             "nullable": true
           },
@@ -36118,7 +36214,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "This is a 15 minute expiry token which shall be used from the client to authenticate and perform sessions from the SDK",
+            "description": "A token that expires after 15 minutes, used from the client to authenticate and perform sessions from the SDK.",
             "example": "secret_k2uj3he2893eiu2d",
             "nullable": true,
             "maxLength": 30,
@@ -43353,12 +43449,12 @@
           },
           "telephone_number": {
             "type": "string",
-            "description": "mobile number linked to paypal account",
+            "description": "Mobile number linked to PayPal account",
             "example": "16608213349"
           },
           "paypal_id": {
             "type": "string",
-            "description": "id of the paypal account",
+            "description": "ID of the PayPal account",
             "example": "G83KXTJ5EHCQ2"
           }
         }
@@ -43873,7 +43969,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "tax_id": {
@@ -44136,7 +44232,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "pix_key": {
@@ -47499,7 +47595,7 @@
           },
           "pm_auth_connector": {
             "type": "string",
-            "description": "auth service connector label for this payment method type, if exists",
+            "description": "Auth service connector label for this payment method type, if it exists",
             "nullable": true
           },
           "customer_acceptance_support": {
@@ -49410,12 +49506,12 @@
           },
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "DE89370400440532013000"
           },
           "bic": {
             "type": "string",
-            "description": "[8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and it's branches",
+            "description": "[8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and its branches",
             "example": "HSBCGB2LXXX"
           },
           "account_holder_name": {
@@ -50796,17 +50892,17 @@
           "display_surcharge_amount": {
             "type": "number",
             "format": "double",
-            "description": "surcharge amount for this payment"
+            "description": "Surcharge amount for this payment"
           },
           "display_tax_on_surcharge_amount": {
             "type": "number",
             "format": "double",
-            "description": "tax on surcharge amount for this payment"
+            "description": "Tax on surcharge amount for this payment"
           },
           "display_total_surcharge_amount": {
             "type": "number",
             "format": "double",
-            "description": "sum of display_surcharge_amount and display_tax_on_surcharge_amount"
+            "description": "Sum of display_surcharge_amount and display_tax_on_surcharge_amount"
           },
           "surcharge_percentage": {
             "type": "number",
@@ -51666,7 +51762,7 @@
         "properties": {
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "token_12345"
           },
           "country_code": {
@@ -51726,7 +51822,7 @@
         "properties": {
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "token_12345"
           },
           "bank_country_code": {
@@ -52528,7 +52624,7 @@
         "properties": {
           "telephone_number": {
             "type": "string",
-            "description": "mobile number linked to venmo account",
+            "description": "Mobile number linked to Venmo account",
             "example": "16608213349"
           }
         }
@@ -53535,7 +53631,7 @@
             }
           }
         ],
-        "description": "Typed subtype-specific data for a saved customer payment method, returned in the\n`GET /payments/{payment_id}/payment-methods/client` response.\n\nSerializes as an externally-tagged enum, producing e.g.:\n`{ \"card\": { \"last4_digits\": \"4242\", ... } }`\n\nOnly variants for subtypes that actually carry extra data are included;\nfor all other subtypes the `payment_method_data` field on\n`CustomerPaymentMethodForClient` is `None`.\nWallet payment method data returned in the client-facing PM list."
+        "description": "Typed subtype-specific data for a saved customer payment method, returned in the\n`GET /payments/{payment_id}/client` response.\n\nSerializes as an externally-tagged enum, producing e.g.:\n`{ \"card\": { \"last4_digits\": \"4242\", ... } }`\n\nOnly variants for subtypes that actually carry extra data are included;\nfor all other subtypes the `payment_method_data` field on\n`CustomerPaymentMethodForClient` is `None`.\nWallet payment method data returned in the client-facing PM list."
       },
       "WalletProviderDetails": {
         "oneOf": [

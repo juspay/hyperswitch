@@ -478,7 +478,7 @@ pub struct AchBankTransfer {
     #[schema(value_type = Option<String>, example = "California")]
     pub bank_city: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Secret<String>,
 
@@ -506,11 +506,11 @@ pub struct BacsBankTransfer {
     #[schema(value_type = Option<String>, example = "California")]
     pub bank_city: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Secret<String>,
 
-    /// [6 digits] Sort Code - used in UK and Ireland for identifying a bank and it's branches.
+    /// [6 digits] Sort Code - used in UK and Ireland for identifying a bank and its branches.
     #[schema(value_type = String, example = "98-76-54")]
     pub bank_sort_code: Secret<String>,
 
@@ -535,11 +535,11 @@ pub struct SepaBankTransfer {
     #[schema(value_type = Option<String>, example = "California")]
     pub bank_city: Option<String>,
 
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "DE89370400440532013000")]
     pub iban: Secret<String>,
 
-    /// [8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and it's branches
+    /// [8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and its branches
     #[schema(value_type = String, example = "HSBCGB2LXXX")]
     pub bic: Option<Secret<String>>,
 
@@ -559,7 +559,7 @@ pub struct PixBankTransfer {
     #[schema(value_type = Option<String>, example = "3707")]
     pub bank_branch: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Option<Secret<String>>,
 
@@ -602,7 +602,7 @@ pub struct PixAccountBankTransfer {
     #[schema(value_type = Option<String>, example = "3707")]
     pub bank_branch: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Secret<String>,
 
@@ -749,7 +749,7 @@ pub struct OpenBankingUk {
     /// Account holder name
     #[schema(value_type = String, example = "John Doe")]
     pub account_holder_name: Secret<String>,
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "DE89370400440532013000")]
     pub iban: Secret<String>,
 }
@@ -760,7 +760,7 @@ pub struct OpenBanking {
     /// Account holder name
     #[schema(value_type = String, example = "John Doe")]
     pub account_holder_name: Secret<String>,
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "DE89370400440532013000")]
     pub iban: Secret<String>,
 }
@@ -768,7 +768,7 @@ pub struct OpenBanking {
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[schema(title = "Trustly")]
 pub struct TrustlyBankTransfer {
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "token_12345")]
     pub iban: Option<Secret<String>>,
     /// country code of the customer's bank account.
@@ -784,7 +784,7 @@ pub struct TrustlyBankTransfer {
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct TrustlyBankTransferData {
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "token_12345")]
     pub iban: Option<Secret<String>>,
     /// country code of the customer's bank account.
@@ -820,18 +820,18 @@ pub struct Paypal {
     #[schema(value_type = String, example = "john.doe@example.com")]
     pub email: Option<Email>,
 
-    /// mobile number linked to paypal account
+    /// Mobile number linked to PayPal account
     #[schema(value_type = String, example = "16608213349")]
     pub telephone_number: Option<Secret<String>>,
 
-    /// id of the paypal account
+    /// ID of the PayPal account
     #[schema(value_type = String, example = "G83KXTJ5EHCQ2")]
     pub paypal_id: Option<Secret<String>>,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct Venmo {
-    /// mobile number linked to venmo account
+    /// Mobile number linked to Venmo account
     #[schema(value_type = String, example = "16608213349")]
     pub telephone_number: Option<Secret<String>>,
 }

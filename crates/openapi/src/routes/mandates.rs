@@ -72,6 +72,7 @@ pub async fn retrieve_mandates_list() {}
     responses(
         (status = 200, description = "List of retrieved mandates for a customer", body = Vec<MandateResponse>),
         (status = 400, description = "Invalid Data"),
+        (status = 404, description = "Mandate does not exist in our records. Returned when the customer has no mandates.", body = GenericErrorResponseOpenApi),
     ),
     tag = "Mandates",
     operation_id = "List Mandates for a Customer",

@@ -994,7 +994,7 @@ pub struct AmountDetails {
     skip_surcharge_calculation: common_enums::SurchargeCalculationOverride,
     /// The surcharge amount to be added to the order, collected from the merchant
     surcharge_amount: Option<MinorUnit>,
-    /// tax on surcharge amount
+    /// Tax on surcharge amount
     tax_on_surcharge: Option<MinorUnit>,
 }
 
@@ -1036,7 +1036,7 @@ pub struct AmountDetailsUpdate {
     skip_surcharge_calculation: Option<common_enums::SurchargeCalculationOverride>,
     /// The surcharge amount to be added to the order, collected from the merchant
     surcharge_amount: Option<MinorUnit>,
-    /// tax on surcharge amount
+    /// Tax on surcharge amount
     tax_on_surcharge: Option<MinorUnit>,
 }
 
@@ -1073,7 +1073,7 @@ pub struct AmountDetailsResponse {
     pub surcharge_calculation: common_enums::SurchargeCalculationOverride,
     /// The surcharge amount to be added to the order, collected from the merchant
     pub surcharge_amount: Option<MinorUnit>,
-    /// tax on surcharge amount
+    /// Tax on surcharge amount
     pub tax_on_surcharge: Option<MinorUnit>,
     /// The total amount captured for the order. This is the sum of all the captured amounts for the order.
     /// For automatic captures, this will be the same as net amount for the order
@@ -1102,7 +1102,7 @@ pub struct PaymentAmountDetailsResponse {
     pub surcharge_calculation: common_enums::SurchargeCalculationOverride,
     /// The surcharge amount to be added to the order, collected from the merchant
     pub surcharge_amount: Option<MinorUnit>,
-    /// tax on surcharge amount
+    /// Tax on surcharge amount
     pub tax_on_surcharge: Option<MinorUnit>,
     /// The total amount of the order including tax, surcharge and shipping cost
     pub net_amount: MinorUnit,

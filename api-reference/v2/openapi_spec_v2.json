@@ -5739,7 +5739,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "bank_routing_number": {
@@ -7609,12 +7609,12 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "bank_sort_code": {
             "type": "string",
-            "description": "[6 digits] Sort Code - used in UK and Ireland for identifying a bank and it's branches.",
+            "description": "[6 digits] Sort Code - used in UK and Ireland for identifying a bank and its branches.",
             "example": "98-76-54"
           },
           "account_holder_name": {
@@ -22987,7 +22987,7 @@
           },
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "DE89370400440532013000"
           }
         }
@@ -23072,7 +23072,7 @@
           },
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "DE89370400440532013000"
           }
         }
@@ -25902,7 +25902,7 @@
           },
           "card_network": {
             "type": "string",
-            "description": "The information of the payment method",
+            "description": "The card network, for example `Visa`.",
             "nullable": true
           },
           "type": {
@@ -30581,12 +30581,12 @@
           },
           "telephone_number": {
             "type": "string",
-            "description": "mobile number linked to paypal account",
+            "description": "Mobile number linked to PayPal account",
             "example": "16608213349"
           },
           "paypal_id": {
             "type": "string",
-            "description": "id of the paypal account",
+            "description": "ID of the PayPal account",
             "example": "G83KXTJ5EHCQ2"
           }
         }
@@ -31092,7 +31092,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "tax_id": {
@@ -31355,7 +31355,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "Bank account number is an unique identifier assigned by a bank to a customer.",
+            "description": "Bank account number is a unique identifier assigned by a bank to a customer.",
             "example": "000123456"
           },
           "pix_key": {
@@ -36206,12 +36206,12 @@
           },
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "DE89370400440532013000"
           },
           "bic": {
             "type": "string",
-            "description": "[8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and it's branches",
+            "description": "[8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and its branches",
             "example": "HSBCGB2LXXX"
           },
           "account_holder_name": {
@@ -37308,17 +37308,17 @@
           "display_surcharge_amount": {
             "type": "number",
             "format": "double",
-            "description": "surcharge amount for this payment"
+            "description": "Surcharge amount for this payment"
           },
           "display_tax_on_surcharge_amount": {
             "type": "number",
             "format": "double",
-            "description": "tax on surcharge amount for this payment"
+            "description": "Tax on surcharge amount for this payment"
           },
           "display_total_surcharge_amount": {
             "type": "number",
             "format": "double",
-            "description": "sum of display_surcharge_amount and display_tax_on_surcharge_amount"
+            "description": "Sum of display_surcharge_amount and display_tax_on_surcharge_amount"
           },
           "surcharge_percentage": {
             "type": "number",
@@ -37995,7 +37995,7 @@
         "properties": {
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "token_12345"
           },
           "country_code": {
@@ -38055,7 +38055,7 @@
         "properties": {
           "iban": {
             "type": "string",
-            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.",
+            "description": "International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.",
             "example": "token_12345"
           },
           "bank_country_code": {
@@ -38685,7 +38685,7 @@
         "properties": {
           "telephone_number": {
             "type": "string",
-            "description": "mobile number linked to venmo account",
+            "description": "Mobile number linked to Venmo account",
             "example": "16608213349"
           }
         }
