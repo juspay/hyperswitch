@@ -17,6 +17,7 @@ updates:
     directory: "/cypress-tests"
     schedule:
       interval: weekly
+    # Disable routine version updates, but keep security updates enabled.
     open-pull-requests-limit: 0
     groups:
       cypress-security:
@@ -30,6 +31,8 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Disable routine version updates, but keep security updates enabled.
     open-pull-requests-limit: 0
     commit-message:
-      prefix: "ci"
+      prefix: "build"
+      include: "scope"
