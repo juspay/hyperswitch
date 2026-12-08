@@ -3606,84 +3606,6 @@ pub async fn get_sso_auth_url_v2(
     })
 }
 
-pub async fn sso_sign_v2(
-    state: SessionState,
-    request: user_api::SsoSignInRequest,
-    user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
-) -> UserResponse<user_api::TokenResponse> {
-    let sso_state: domain::user_authentication_method::SsoStateV2 =
-        utils::user::get_sso_id_from_redis(&state, request.state.clone())
-            .await?
-            .parse_struct("SsoStateV2")
-            .change_context(UserErrors::InternalServerError)
-            .attach_printable("Failed to parse sso state")?;
-
-    let user_authentication_method = state
-        .store
-        .get_user_authentication_method_by_id(&sso_state.id)
-        .await
-        .change_context(UserErrors::InternalServerError)?;
-
-    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
-        &state,
-        user_authentication_method,
-    )
-    .await?;
-    let auth_method =
-        user_authentication_method.get_auth_method(AuthType::Sso(sso_state.sso_type))?;
-    let sso_config = auth_method.get_sso_config()?;
-
-    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.into());
-    let email = openidconnect::get_user_email_from_oidc_provider(
-        &state,
-        redirect_url,
-        request.state,
-        sso_config.base_url.clone().into(),
-        sso_config.client_id.clone(),
-        request.code,
-        sso_config.client_secret.clone(),
-    )
-    .await?;
-
-    let user_from_db: domain::UserFromStorage = state
-        .global_store
-        .find_active_user_by_user_email(&email)
-        .await
-        .map(Into::into)
-        .to_not_found_response(UserErrors::UserNotFound)?;
-
-    auth_method
-        .validate_existing_user(&state, &user_from_db)
-        .await?;
-
-    if !user_from_db.is_verified() {
-        state
-            .global_store
-            .update_active_user_by_user_id(
-                user_from_db.get_user_id(),
-                storage_user::UserUpdate::VerifyUser,
-            )
-            .await
-            .change_context(UserErrors::InternalServerError)?;
-    }
-
-    let next_flow = if let Some(user_from_single_purpose_token) = user_from_single_purpose_token {
-        let current_flow =
-            domain::CurrentFlow::new(user_from_single_purpose_token, domain::SPTFlow::SSO.into())?;
-        current_flow.next(user_from_db, &state).await?
-    } else {
-        domain::NextFlow::from_origin(domain::Origin::SignInWithSSOV2, user_from_db, &state).await?
-    };
-
-    let token = next_flow.get_token(&state).await?;
-    let response = user_api::TokenResponse {
-        token: token.clone(),
-        token_type: next_flow.get_flow().into(),
-    };
-
-    auth::cookies::set_cookie_response(response, token)
-}
-
 pub async fn sso_sign(
     state: SessionState,
     request: user_api::SsoSignInRequest,
@@ -3763,6 +3685,84 @@ pub async fn sso_sign(
         current_flow.next(user_from_db, &state).await?
     } else {
         domain::NextFlow::from_origin(domain::Origin::SignInWithSSO, user_from_db, &state).await?
+    };
+
+    let token = next_flow.get_token(&state).await?;
+    let response = user_api::TokenResponse {
+        token: token.clone(),
+        token_type: next_flow.get_flow().into(),
+    };
+
+    auth::cookies::set_cookie_response(response, token)
+}
+
+pub async fn sso_sign_v2(
+    state: SessionState,
+    request: user_api::SsoSignInRequest,
+    user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
+) -> UserResponse<user_api::TokenResponse> {
+    let sso_state: domain::user_authentication_method::SsoStateV2 =
+        utils::user::get_sso_id_from_redis(&state, request.state.clone())
+            .await?
+            .parse_struct("SsoStateV2")
+            .change_context(UserErrors::InternalServerError)
+            .attach_printable("Failed to parse sso state")?;
+
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&sso_state.id)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
+        &state,
+        user_authentication_method,
+    )
+    .await?;
+    let auth_method =
+        user_authentication_method.get_auth_method(AuthType::Sso(sso_state.sso_type))?;
+    let sso_config = auth_method.get_sso_config()?;
+
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.into());
+    let email = openidconnect::get_user_email_from_oidc_provider(
+        &state,
+        redirect_url,
+        request.state,
+        sso_config.base_url.clone().into(),
+        sso_config.client_id.clone(),
+        request.code,
+        sso_config.client_secret.clone(),
+    )
+    .await?;
+
+    let user_from_db: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_email(&email)
+        .await
+        .map(Into::into)
+        .to_not_found_response(UserErrors::UserNotFound)?;
+
+    auth_method
+        .validate_existing_user(&state, &user_from_db)
+        .await?;
+
+    if !user_from_db.is_verified() {
+        state
+            .global_store
+            .update_active_user_by_user_id(
+                user_from_db.get_user_id(),
+                storage_user::UserUpdate::VerifyUser,
+            )
+            .await
+            .change_context(UserErrors::InternalServerError)?;
+    }
+
+    let next_flow = if let Some(user_from_single_purpose_token) = user_from_single_purpose_token {
+        let current_flow =
+            domain::CurrentFlow::new(user_from_single_purpose_token, domain::SPTFlow::SSO.into())?;
+        current_flow.next(user_from_db, &state).await?
+    } else {
+        domain::NextFlow::from_origin(domain::Origin::SignInWithSSOV2, user_from_db, &state).await?
     };
 
     let token = next_flow.get_token(&state).await?;
