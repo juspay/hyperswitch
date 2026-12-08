@@ -1,0 +1,46 @@
+name: Build scheduled maintenance router image
+
+on:
+  push:
+    branches:
+      - practice/scheduled-maintenance
+
+permissions:
+  contents: read
+
+jobs:
+  build-router:
+    runs-on: ubuntu-24.04
+    env:
+      ROUTER_IMAGE: hyperswitch-router:scheduled-maintenance
+      IMAGE_ARCHIVE: scheduled-maintenance-router.tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build v1 router with PhonyPay and FauxPay
+        shell: bash
+        run: |
+          docker build \
+            --tag "$ROUTER_IMAGE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --build-arg BINARY=router \
+            --build-arg VERSION_FEATURE_SET=v1 \
+            --build-arg CARGO_BUILD_PROFILE=release-fast \
+            --build-arg 'EXTRA_FEATURES=--package router --bin router --features dummy_connector,redis-rs --locked --jobs 2' \
+            .
+
+      - name: Export Docker image
+        shell: bash
+        run: docker image save "$ROUTER_IMAGE" | gzip -1 > "$IMAGE_ARCHIVE"
+
+      - name: Upload Docker image archive
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: scheduled-maintenance-router-${{ github.sha }}
+          path: ${{ env.IMAGE_ARCHIVE }}
+          if-no-files-found: error
+          compression-level: 0
