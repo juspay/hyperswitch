@@ -43,9 +43,12 @@ jobs:
     name: Run formatter on Cypress tests and address lints
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: hypersage-runners
+    env:
+      # Allow bot pushes for PRs from same repository not created by Dependabot (user ID 49699333)
+      BOT_PUSH_ALLOWED: ${{ (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name) && (github.event.pull_request.user.id != 49699333) }}
     steps:
       - name: Generate a token
-        if: ${{ github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         id: generate_token
         uses: actions/create-github-app-token@v3.4.0
         env:
@@ -57,7 +60,7 @@ jobs:
           permission-contents: write
 
       - name: Checkout repository with token
-        if: ${{ github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -66,7 +69,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout repository for fork
-        if: ${{ github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -81,14 +84,14 @@ jobs:
           npm ci --prefix ./cypress-tests
 
       - name: Check formatting for forked pull requests
-        if: ${{ github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
         shell: bash
         run: |
           npm run format:check --prefix cypress-tests
           npm run lint --prefix cypress-tests
 
       - name: Check formatting
-        if: ${{ github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         shell: bash
         env:
           PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
