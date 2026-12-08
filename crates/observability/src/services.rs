@@ -49,7 +49,7 @@ where
         .unwrap_or_default();
     let path = request.path().to_owned();
 
-    if let Err(error) = auth.authenticate(request.headers(), &state) {
+    if let Err(error) = auth.authenticate(request.headers(), &state).await {
         // The rejection is logged with enough to find the caller and nothing that would help an
         // attacker: never the supplied key, and never its length.
         logger::warn!(

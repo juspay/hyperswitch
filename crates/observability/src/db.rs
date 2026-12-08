@@ -15,6 +15,7 @@
 //! no encrypted columns.
 
 pub mod alert_occurrence;
+pub mod alert_rules;
 pub mod alerts_info;
 pub mod blacklist;
 pub mod dictionary;
@@ -42,6 +43,7 @@ pub trait StorageInterface:
     Send
     + Sync
     + alert_occurrence::AlertOccurrenceInterface
+    + alert_rules::AlertRulesInterface
     + alerts_info::AlertsInfoInterface
     + blacklist::BlacklistInterface
     + dictionary::DictionaryInterface

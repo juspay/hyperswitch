@@ -18,13 +18,17 @@ use crate::{
         chat::{AlertState, ChatAlert},
         Outcome,
     },
-    domain_models::evaluator::{
-        AlertEvaluationLevel, Delivery, Evaluation, EvaluatorError, EvaluatorResult, Notification,
-        RuleDefinition, RuleRun,
+    domain_models::{
+        alert_rules::next_run_after,
+        evaluator::{
+            AlertEvaluationLevel, Delivery, Evaluation, EvaluatorError, EvaluatorResult,
+            Notification, RuleDefinition, RuleRun,
+        },
     },
-    errors::ObservabilityApiResult,
+    errors::{ObservabilityApiResult, ObservabilityError},
     logger,
     services::chat,
+    settings::evaluator::RuleSource,
     state::AppState,
     types::{AlertEvaluationResponse, AlertRuleEvaluationResponse, ChatNotifyRequest},
 };
@@ -51,9 +55,20 @@ pub async fn evaluate(
 ) -> ObservabilityApiResult<AlertEvaluationResponse> {
     let settings = state.conf.alert.get_inner();
     let now = date_time::now();
+    let definitions = match settings.rule_source {
+        RuleSource::Config => settings.rules.clone(),
+        RuleSource::Database => state
+            .store
+            .list_active_alert_rules()
+            .await
+            .change_context(ObservabilityError::InternalServerError)
+            .attach_printable("Failed to list active alert rules")?
+            .into_iter()
+            .map(RuleDefinition::from)
+            .collect(),
+    };
     let rules = join_all(
-        settings
-            .rules
+        definitions
             .iter()
             .filter(|rule| rule.config.query.metric_source() == source)
             .map(|rule| {
@@ -83,9 +98,12 @@ pub async fn notify(
 ) -> ObservabilityApiResult<AlertEvaluationResponse> {
     let settings = state.conf.alert.get_inner();
     let now = date_time::now();
+    let definitions = match settings.rule_source {
+        RuleSource::Config => settings.rules.clone(),
+        RuleSource::Database => claim_due_rules(&state, now, source).await?,
+    };
     let rules = join_all(
-        settings
-            .rules
+        definitions
             .iter()
             .filter(|rule| rule.config.query.metric_source() == source)
             .map(|rule| {
@@ -126,6 +144,41 @@ pub async fn notify(
         evaluated_at: now,
         rules,
     })
+}
+
+/// The due rules of one datasource from the table that this call claimed. Claiming moves a rule's
+/// `next_run_at` first, so another replica or an overlapping tick that read the same rule skips it.
+async fn claim_due_rules(
+    state: &AppState,
+    now: PrimitiveDateTime,
+    source: MetricSource,
+) -> ObservabilityApiResult<Vec<RuleDefinition>> {
+    let due = state
+        .store
+        .list_due_alert_rules(now)
+        .await
+        .change_context(ObservabilityError::InternalServerError)
+        .attach_printable("Failed to list due alert rules")?;
+
+    let mut claimed = Vec::with_capacity(due.len());
+    for rule in due {
+        let seen = rule.next_run_at;
+        let definition = RuleDefinition::from(rule);
+        if definition.config.query.metric_source() != source {
+            continue;
+        }
+        let next = next_run_after(now, definition.config.interval_seconds);
+        if state
+            .store
+            .claim_alert_rule(&definition.id, seen, next)
+            .await
+            .change_context(ObservabilityError::InternalServerError)
+            .attach_printable("Failed to claim alert rule")?
+        {
+            claimed.push(definition);
+        }
+    }
+    Ok(claimed)
 }
 
 pub async fn evaluate_metrics<P: MetricsProvider>(
