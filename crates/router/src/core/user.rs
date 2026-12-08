@@ -3845,8 +3845,14 @@ pub async fn terminate_auth_select_v2(
         .change_context(UserErrors::InternalServerError)?
         .into();
 
-    let auth_method = match (req.auth_owner_name, req.auth_type) {
-        (Some(auth_owner_name), _) => {
+    let role_ids =
+        utils::user::user_auth::get_role_ids_for_user(&state, user_from_db.get_user_id()).await?;
+
+    match (req.auth_owner_name, req.auth_type) {
+        (Some(auth_owner_name), AuthType::MagicLink) => {
+            utils::user::user_auth::get_default_magic_link(&state)
+                .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+
             let user_authentication_method = state
                 .store
                 .get_user_authentication_method_by_owner_name(auth_owner_name)
@@ -3858,16 +3864,28 @@ pub async fn terminate_auth_select_v2(
                 user_authentication_method,
             )
             .await?
-            .get_auth_method(req.auth_type)?
-            .clone()
+            .get_auth_method(AuthType::MagicLink)?
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
         }
-        (None, AuthType::MagicLink) => utils::user::user_auth::get_default_magic_link(&state),
-        (None, AuthType::Sso(_)) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
-    };
+        (Some(auth_owner_name), AuthType::Sso(sso_type)) => {
+            let user_authentication_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
-    auth_method
-        .validate_existing_user(&state, &user_from_db)
-        .await?;
+            utils::user::user_auth::decrypt_user_authentication_method(
+                &state,
+                user_authentication_method,
+            )
+            .await?
+            .get_auth_method(AuthType::Sso(sso_type))?
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+        (None, AuthType::MagicLink) => utils::user::user_auth::get_default_magic_link(&state)
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?,
+        (None, AuthType::Sso(_)) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
+    }
 
     let current_flow = domain::CurrentFlow::new(user_token, domain::SPTFlow::AuthSelect.into())?;
     let next_flow = current_flow.next(user_from_db.clone(), &state).await?;
