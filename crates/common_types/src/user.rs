@@ -33,7 +33,7 @@ pub enum AuthMethod {
 }
 
 /// Type of an authentication method
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthType {
     /// Magic link authentication
