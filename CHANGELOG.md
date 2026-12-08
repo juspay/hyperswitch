@@ -4,6 +4,40 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.08.0
+
+### Features
+
+- **ProxyVault:** Implementing payload encryption in vault-Proxy flow for connectors ([#15329](https://github.com/juspay/hyperswitch/pull/15329)) ([`fd78d7c`](https://github.com/juspay/hyperswitch/commit/fd78d7c314e57edce06dfea1fed6b4c8bc223a5f))
+- **connector:**
+  - [Paysafe] Add Paysafe Payout Flow ([#14388](https://github.com/juspay/hyperswitch/pull/14388)) ([`68f0bb9`](https://github.com/juspay/hyperswitch/commit/68f0bb96c84c449ad29f808ebab6eaa6d874c2a3))
+  - Restrict Worldpay Raft currency to USD ([#15506](https://github.com/juspay/hyperswitch/pull/15506)) ([`db674b8`](https://github.com/juspay/hyperswitch/commit/db674b8365b324ca730205f0a6a5cdc451efffba))
+- **loadtest:** Add home page and embed grafana panels in performance console ([#15539](https://github.com/juspay/hyperswitch/pull/15539)) ([`177a514`](https://github.com/juspay/hyperswitch/commit/177a5141502e62024cfa54c49d4cc517a5a9dc15))
+- **payment_methods:** Decrypt apple pay tokens in session confirm and payment method create ([#15304](https://github.com/juspay/hyperswitch/pull/15304)) ([`ec29569`](https://github.com/juspay/hyperswitch/commit/ec2956951106d01c5e7ddbe9c9e1ccaa69132784))
+- **scheduler:** Add config to limit tasks fetched by producer ([#15501](https://github.com/juspay/hyperswitch/pull/15501)) ([`345e9ae`](https://github.com/juspay/hyperswitch/commit/345e9ae9c72b0c64c338283e090c155c028f0520))
+
+### Bug Fixes
+
+- **connector:**
+  - [checkout] mark void post capture flow as NotSupported ([#15473](https://github.com/juspay/hyperswitch/pull/15473)) ([`1aaf429`](https://github.com/juspay/hyperswitch/commit/1aaf42959b4ad38d285ab345a78ae185e1f151b1))
+  - [ENVOY] fix SOAP webhook deserialization ([#15488](https://github.com/juspay/hyperswitch/pull/15488)) ([`c7c2189`](https://github.com/juspay/hyperswitch/commit/c7c218983b8204f3612f180b15ec09253bede60a))
+  - [PayNearMe] Fix recurring card setup ([#15444](https://github.com/juspay/hyperswitch/pull/15444)) ([`a494c5d`](https://github.com/juspay/hyperswitch/commit/a494c5d62321356fc9087f0539408301abcc251e))
+- **external_vault:** Preserve external 3DS data on proxy confirm ([#15485](https://github.com/juspay/hyperswitch/pull/15485)) ([`8eaf6e8`](https://github.com/juspay/hyperswitch/commit/8eaf6e81a7ddb4cac2983630eb28a6e9ba4b0b3e))
+- **routing:** Resolve Apple Pay decrypt capability from linked certificate resources ([#15511](https://github.com/juspay/hyperswitch/pull/15511)) ([`0e1dedf`](https://github.com/juspay/hyperswitch/commit/0e1dedf3635f61256a718c5495efd579f10d7ec9))
+
+### Testing
+
+- **cypress:** Fix cybersource AVS expectation and make Bluecode/DuitNow redirect tests retry-safe ([#15452](https://github.com/juspay/hyperswitch/pull/15452)) ([`a883765`](https://github.com/juspay/hyperswitch/commit/a88376548aa31766f39d53113c7d813f4fdafb93))
+
+### Miscellaneous Tasks
+
+- **ci:** Configure weekly GitHub Actions updates ([#15502](https://github.com/juspay/hyperswitch/pull/15502)) ([`e30a713`](https://github.com/juspay/hyperswitch/commit/e30a7130be416340a4815cb3fb9355c210dc1309))
+- **nix:** Upgrade library ([#15508](https://github.com/juspay/hyperswitch/pull/15508)) ([`fbd829d`](https://github.com/juspay/hyperswitch/commit/fbd829d5532372096753c25e1b71e0f7b6be8474))
+
+**Full Changelog:** [`2026.12.04.0...2026.12.08.0`](https://github.com/juspay/hyperswitch/compare/2026.12.04.0...2026.12.08.0)
+
+- - -
+
 ## 2026.12.04.0
 
 ### Features

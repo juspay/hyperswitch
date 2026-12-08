@@ -8,15 +8,24 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"go.k6.io/k6/errext"
 )
 
 func TestRecordingCompletenessIndependentOfFinalThresholds(t *testing.T) {
-	for _, reason := range []errext.AbortReason{errext.AbortedByThresholdsAfterTestEnd, errext.AbortedByThreshold, errext.AbortedByUser, errext.AbortedByScriptError} {
-		err := errext.WithAbortReasonIfNone(errors.New("test failed"), reason)
-		if (recordingError(err) == nil) != (reason == errext.AbortedByThresholdsAfterTestEnd) {
-			t.Fatalf("unexpected recording classification for %v", reason)
+	for _, test := range []struct {
+		code     int
+		message  string
+		complete bool
+	}{
+		{0, "", true},
+		{99, "thresholds on metrics 'http_req_failed' have been crossed", true},
+		{99, "thresholds on metrics 'http_req_failed' were crossed; at least one has abortOnFail enabled, stopping test prematurely", false},
+		{99, `{"level":"error","msg":"thresholds on metrics 'http_req_failed' have been crossed"}`, true},
+		{99, "", false},
+		{105, "test run was aborted because k6 received a 'interrupt' signal", false},
+		{107, "", false},
+	} {
+		if (testError(test.code, test.message) == nil) != test.complete {
+			t.Fatalf("exit %d %q misclassified", test.code, test.message)
 		}
 	}
 }

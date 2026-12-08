@@ -1718,7 +1718,6 @@ default_imp_for_cancel_post_capture!(
     connectors::Celero,
     connectors::Chargebee,
     connectors::Checkbook,
-    connectors::Checkout,
     connectors::Coinbase,
     connectors::Coingate,
     connectors::Cryptopay,
