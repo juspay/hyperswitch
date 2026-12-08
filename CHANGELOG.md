@@ -4,6 +4,22 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.02.0-hotfix1
+
+### Bug Fixes
+
+- **authentication:** Fixed race condition while processing webhook in decline flow ([#15558](https://github.com/juspay/hyperswitch/pull/15558)) ([`6bcf4f7`](https://github.com/juspay/hyperswitch/commit/6bcf4f749a0c42af1e7a042273f7a5a93a9bf9bd))
+- **routing:** Resolve Apple Pay decrypt capability from linked certificate resources ([#15554](https://github.com/juspay/hyperswitch/pull/15554)) ([`8f5d45f`](https://github.com/juspay/hyperswitch/commit/8f5d45fd7525717bf931017a7396ef973e949a3e))
+
+### Miscellaneous Tasks
+
+- **deps:** Bump cross-spawn to 7.1.2 and ws to 7.5.14 in cypress lockfiles ([#15560](https://github.com/juspay/hyperswitch/pull/15560)) ([`3f8bfb7`](https://github.com/juspay/hyperswitch/commit/3f8bfb7b9fd0be3bc081f200c22bc61be512a7f4))
+- **nix:** Upgrade library ([#15544](https://github.com/juspay/hyperswitch/pull/15544)) ([`466ac47`](https://github.com/juspay/hyperswitch/commit/466ac47263d8aa46cc384172beec1c83ef158ea6))
+
+**Full Changelog:** [`2026.12.02.0...2026.12.02.0-hotfix1`](https://github.com/juspay/hyperswitch/compare/2026.12.02.0...2026.12.02.0-hotfix1)
+
+- - -
+
 ## 2026.12.02.0
 
 ### Features
