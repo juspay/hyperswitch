@@ -133,15 +133,12 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsStartReq
         )
         .await?;
 
-        // In case of modular payment method flow payment token in the request will belong to payment method modular service
-        // hence populating token data is not required
+        // Modular PM sessions resolve their token at confirm; redirect start only needs legacy token data.
         let token_data = {
             let feature_config = utils::get_feature_config(state, platform, dimensions).await;
-            let should_use_modular_payment_method_flow =
-                feature_config.should_use_modular_pm_path(None, None, None);
             match (
                 payment_attempt.payment_token.clone(),
-                should_use_modular_payment_method_flow,
+                feature_config.is_payment_method_modular_allowed,
             ) {
                 (Some(token), false) => Some(
                     helpers::retrieve_payment_token_data(

@@ -413,7 +413,7 @@ impl TryFrom<&BraintreeRouterData<&types::PaymentsAuthorizeRouterData>>
             Some(metadata.merchant_config_currency),
         )?;
         match item.router_data.request.payment_method_data.clone() {
-            PaymentMethodData::Card(_) => {
+            PaymentMethodData::Card(_) | PaymentMethodData::CardWithOptionalCVC(_) => {
                 if item.router_data.is_three_ds()
                     && item.router_data.request.authentication_data.is_none()
                 {
@@ -649,7 +649,6 @@ impl TryFrom<&BraintreeRouterData<&types::PaymentsAuthorizeRouterData>>
             | PaymentMethodData::CardToken(_)
             | PaymentMethodData::NetworkToken(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-            | PaymentMethodData::CardWithOptionalCVC(_)
             | PaymentMethodData::CardWithNetworkTokenDetails(_)
             | PaymentMethodData::CardWithLimitedDetails(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
@@ -1599,7 +1598,8 @@ pub struct CreditCardData {
     number: cards::CardNumber,
     expiration_year: Secret<String>,
     expiration_month: Secret<String>,
-    cvv: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cvv: Option<Secret<String>>,
     cardholder_name: Secret<String>,
 }
 
@@ -1636,24 +1636,21 @@ pub struct InputClientTokenData {
 impl TryFrom<&types::TokenizationRouterData> for BraintreeTokenRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &types::TokenizationRouterData) -> Result<Self, Self::Error> {
-        match item.request.payment_method_data.clone() {
-            PaymentMethodData::Card(card_data) => Ok(Self {
-                query: TOKENIZE_CREDIT_CARD.to_string(),
-                variables: VariableInput {
-                    input: InputData::CreditCard(CreditCardInputData {
-                        credit_card: CreditCardData {
-                            number: card_data.card_number,
-                            expiration_year: card_data.card_exp_year,
-                            expiration_month: card_data.card_exp_month,
-                            cvv: card_data.card_cvc,
-                            cardholder_name: item
-                                .get_optional_billing_full_name()
-                                .unwrap_or(Secret::new("".to_string())),
-                        },
-                    }),
-                },
-            }),
-            PaymentMethodData::Wallet(wallet_data) => Self::try_from((item, wallet_data)),
+        let payment_method_data = item.request.payment_method_data.clone();
+        let (number, expiration_month, expiration_year, cvv) = match payment_method_data {
+            PaymentMethodData::Card(card) => (
+                card.card_number,
+                card.card_exp_month,
+                card.card_exp_year,
+                Some(card.card_cvc),
+            ),
+            PaymentMethodData::CardWithOptionalCVC(card) => (
+                card.card_number,
+                card.card_exp_month,
+                card.card_exp_year,
+                card.card_cvc,
+            ),
+            PaymentMethodData::Wallet(wallet_data) => return Self::try_from((item, wallet_data)),
             PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::PayLater(_)
             | PaymentMethodData::BankRedirect(_)
@@ -1671,17 +1668,30 @@ impl TryFrom<&types::TokenizationRouterData> for BraintreeTokenRequest {
             | PaymentMethodData::CardToken(_)
             | PaymentMethodData::NetworkToken(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-            | PaymentMethodData::CardWithOptionalCVC(_)
             | PaymentMethodData::CardWithNetworkTokenDetails(_)
             | PaymentMethodData::CardWithLimitedDetails(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => {
-                Err(errors::ConnectorError::NotImplemented(
+                return Err(errors::ConnectorError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("braintree"),
                 )
-                .into())
+                .into());
             }
-        }
+        };
+        Ok(Self {
+            query: TOKENIZE_CREDIT_CARD.to_string(),
+            variables: VariableInput {
+                input: InputData::CreditCard(CreditCardInputData {
+                    credit_card: CreditCardData {
+                        number,
+                        expiration_year,
+                        expiration_month,
+                        cvv,
+                        cardholder_name: item.get_optional_billing_full_name().unwrap_or_default(),
+                    },
+                }),
+            },
+        })
     }
 }
 
@@ -2746,6 +2756,7 @@ fn get_braintree_redirect_form(
         },
         bin: match card_details {
             PaymentMethodData::Card(card_details) => card_details.card_number.get_card_isin(),
+            PaymentMethodData::CardWithOptionalCVC(card) => card.card_number.get_card_isin(),
             PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::Wallet(_)
             | PaymentMethodData::PayLater(_)
@@ -2764,7 +2775,6 @@ fn get_braintree_redirect_form(
             | PaymentMethodData::CardToken(_)
             | PaymentMethodData::NetworkToken(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-            | PaymentMethodData::CardWithOptionalCVC(_)
             | PaymentMethodData::CardWithNetworkTokenDetails(_)
             | PaymentMethodData::CardWithLimitedDetails(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)

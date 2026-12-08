@@ -2205,15 +2205,15 @@ pub async fn retrieve_pm_modular_service_call(
         );
     }
     let pm_response = result
-        .map_err(|err| {
+        .inspect_err(|err| {
             logger::error!(
                 error=?err,
                 merchant_id=%processor_merchant_id.get_string_repr(),
                 profile_id=%profile_id.get_string_repr(),
                 "modular payment method retrieve failed"
             );
-            errors::ApiErrorResponse::InternalServerError
         })
+        .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to retrieve payment method from modular service")?;
     logger::info!(
         payment_method_id=%pm_response.payment_method_id,

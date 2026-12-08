@@ -39,6 +39,32 @@ pub struct CompleteAuthorize;
 type CompleteAuthorizeOperation<'b, F> =
     BoxedOperation<'b, F, api::PaymentsRequest, PaymentData<F>>;
 
+// Modular session tokens can lack a legacy locker entry. Use the locker data when
+// present, and otherwise verify the token against the attempt before continuing.
+async fn complete_authorize_token_data(
+    legacy: RouterResult<storage::PaymentTokenData>,
+    allow_modular_lookup: bool,
+    verify_modular_token: impl std::future::Future<Output = RouterResult<bool>>,
+) -> RouterResult<Option<storage::PaymentTokenData>> {
+    match legacy {
+        Ok(data) => Ok(Some(data)),
+        Err(missing)
+            if allow_modular_lookup
+                && matches!(
+                    missing.current_context(),
+                    errors::ApiErrorResponse::UnprocessableEntity { .. }
+                ) =>
+        {
+            match verify_modular_token.await {
+                Ok(true) => Ok(None),
+                Ok(false) => Err(missing),
+                Err(err) => Err(missing.attach_printable(err)),
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
 #[async_trait]
 impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
     for CompleteAuthorize
@@ -54,7 +80,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         _flow_kind: operations::PaymentFlowKind,
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         payment_method_fetch_data: operations::PaymentMethodFetchData,
-        _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
+        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
         payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<operations::GetTrackerResponse<'a, F, api::PaymentsRequest, PaymentData<F>>>
@@ -229,10 +255,34 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .as_ref()
             .zip(payment_method.or(payment_attempt.payment_method))
         {
-            Some(
+            let legacy =
                 helpers::retrieve_payment_token_data(state, token.clone(), Some(payment_method))
-                    .await?,
-            )
+                    .await;
+            let allow_modular_lookup = legacy.is_err()
+                && payment_attempt.payment_token.as_ref() == Some(token)
+                && payment_method_info
+                    .as_ref()
+                    .is_some_and(|pm| pm.version == common_enums::ApiVersion::V2)
+                && core_utils::get_feature_config(state, platform, dimensions)
+                    .await
+                    .is_payment_method_modular_allowed;
+            complete_authorize_token_data(legacy, allow_modular_lookup, async {
+                let profile_id = payment_intent
+                    .profile_id
+                    .as_ref()
+                    .get_required_value("profile_id")?;
+                let resolved =
+                    Box::pin(pm_transformers::fetch_payment_method_from_modular_service(
+                        state, platform, profile_id, token, None, false, false,
+                    ))
+                    .await?
+                    .payment_method;
+                Ok(
+                    Some(resolved.get_id()) == payment_attempt.payment_method_id.as_ref()
+                        && resolved.payment_method == Some(payment_method),
+                )
+            })
+            .await?
         } else {
             None
         };
