@@ -639,9 +639,32 @@ impl RedisTokenManager {
                             .card_network
                             .clone()
                     });
+                // The same for the issuer and funding type, which the retry stats are keyed on.
+                let card_issuer = token_data
+                    .payment_processor_token_details
+                    .card_issuer
+                    .clone()
+                    .or_else(|| {
+                        existing_token
+                            .payment_processor_token_details
+                            .card_issuer
+                            .clone()
+                    });
+                let card_type = token_data
+                    .payment_processor_token_details
+                    .card_type
+                    .clone()
+                    .or_else(|| {
+                        existing_token
+                            .payment_processor_token_details
+                            .card_type
+                            .clone()
+                    });
                 existing_token.payment_processor_token_details =
                     token_data.payment_processor_token_details.clone();
                 existing_token.payment_processor_token_details.card_network = card_network;
+                existing_token.payment_processor_token_details.card_issuer = card_issuer;
+                existing_token.payment_processor_token_details.card_type = card_type;
 
                 existing_token
                     .modified_at
@@ -1393,14 +1416,24 @@ impl AccountUpdaterAction {
 
                 logger::info!("Successfully deactivated old token.");
 
+                let card_bin_info = crate::core::webhooks::recovery_incoming::get_card_bin_info(
+                    state,
+                    updated_mandate_details.card_isin.as_deref(),
+                )
+                .await;
+
                 let new_token = PaymentProcessorTokenStatus {
                     payment_processor_token_details: PaymentProcessorTokenDetails {
                         payment_processor_token: new_token.to_owned(),
                         expiry_month: updated_mandate_details.card_exp_month.clone(),
                         expiry_year: updated_mandate_details.card_exp_year.clone(),
-                        card_issuer: None,
+                        card_issuer: card_bin_info
+                            .as_ref()
+                            .and_then(|card_bin_info| card_bin_info.card_issuer.clone()),
                         last_four_digits: None,
-                        card_type: None,
+                        card_type: card_bin_info
+                            .as_ref()
+                            .and_then(|card_bin_info| card_bin_info.card_type.clone()),
                         card_network: updated_mandate_details.card_network.clone().or_else(|| {
                             scheduled_token
                                 .payment_processor_token_details
