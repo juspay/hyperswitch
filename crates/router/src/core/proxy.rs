@@ -89,7 +89,9 @@ async fn body_request(
         .get_proxy_record(state, platform.get_provider())
         .await?;
 
-    let vault_data = proxy_record.get_vault_data(state, platform).await?;
+    let vault_data = proxy_record
+        .get_vault_data(state, platform, req_wrapper.get_retrieval_token())
+        .await?;
 
     let url = req_wrapper.get_destination_url();
     let method = req_wrapper.get_method();
