@@ -3712,7 +3712,7 @@ pub async fn sso_signin_v2(
         .store
         .get_user_authentication_method_by_id(&sso_state.id)
         .await
-        .change_context(UserErrors::InternalServerError)?;
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
     let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
         &state,

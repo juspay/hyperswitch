@@ -69,8 +69,3 @@ pub struct AuthSelectV2Request {
     pub auth_owner_name: Option<OwnerName>,
     pub auth_type: AuthType,
 }
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AuthSelectV2QueryParam {
-    pub auth_owner_name: Option<OwnerName>,
-}
