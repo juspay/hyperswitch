@@ -110,7 +110,7 @@ const payment_method_data_no3ds = {
     card_holder_name: "morino",
     payment_checks: {
       cvc_check: "pass",
-      address_postal_code_check: null,
+      address_postal_code_check: "pass",
       address_line1_check: "pass",
     },
     authentication_data: null,
