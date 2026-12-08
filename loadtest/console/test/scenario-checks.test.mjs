@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';import os from 'node:os';
-import {evaluateScenarioChecks,scenarioChecks,faultOccurrences} from '../server/scenario-checks.mjs';
+import {evaluateScenarioChecks,scenarioChecks,faultOccurrences,scenarioChecksVersion} from '../server/scenario-checks.mjs';
 import {defaultResultsLimits,validateResultsLimits} from '../src/results-limits.mjs';
 import {executionSample,executionClock,stageIntervals} from '../server/execution-clock.mjs';
 
@@ -103,6 +103,33 @@ test('DB availability ends outage before provider operation finishes, repeated f
  assert.equal(faults.length,2);assert.equal(faults[0].to,5);assert.equal(faults[1].recoveredAt,15);assert.equal(faults[1].stageIndex,1);
 });
 
+test('renewed DB unavailability invalidates early recovery and uses the final availability boundary',()=>{
+ const event=(at,kind)=>({at,kind});
+ const events=[event(1000,'fault_requested'),event(2000,'database_unavailable'),event(3000,'database_available'),event(4000,'database_unavailable')];
+ const stages=[{index:0,fault:{}}];
+ const pending=faultOccurrences(events,stages,15000)[0];
+ assert.equal(pending.recoveredAt,null);
+ assert.equal(pending.to,15000);
+ const [recovered]=faultOccurrences([...events,event(9000,'database_available'),event(10000,'fault_restored')],stages,15000);
+ assert.equal(recovered.unavailableAt,2000);
+ assert.equal(recovered.recoveredAt,9000);
+ assert.equal(recovered.to,9000);
+});
+
+test('flapping recovery drives throughput, latency and reconnection from the final SQL recovery',()=>{
+ const cfg={...faultConfig,load:{start_rps:5,stages:[{target_rps:5,duration_seconds:10},{target_rps:5,duration_seconds:20,fault:{targetId:'postgres',action:'failover'}},{target_rps:5,duration_seconds:40}]},faultPlan:[{index:1,target:{id:'postgres',serviceType:'postgres'}}]};
+ const ev=[{at:11000,kind:'fault_requested'},{at:12000,kind:'database_unavailable'},{at:13000,kind:'database_available'},{at:14000,kind:'database_unavailable'},{at:31000,kind:'database_available'},{at:32000,kind:'fault_restored'}];
+ const request=(at,ms=80)=>({operation:'payment_confirm',api_status_code:200,status:'succeeded',observed_at:at,latency_ms:10,server_latency_ms:ms});
+ const requests=[request(13500,9000),...Array.from({length:50},(_,i)=>request(31050+i*200)),request(42000,120)];
+ const summary=evaluateScenarioChecks({config:cfg,recording:{...recording,ended_at:71000},events:ev,samples:Array.from({length:71},(_,i)=>({at:1000+i*1000,active:i})),requests,flows:requests.map(r=>({at:r.observed_at,startedAt:r.observed_at-10,success:1})),jobStatus:'complete'});
+ const recovery=summary.groups.find(g=>g.kind==='recovery');
+ assert.equal(row(summary.groups.find(g=>g.kind==='fault'),'recovery').actual,19);
+ assert.equal(row(recovery,'throughput').actual,100);
+ assert.equal(row(recovery,'completed').actual,50);
+ assert.equal(row(recovery,'p99').actual,120);
+ assert.equal(summary.states.find(s=>s.state==='recovery').p99,120);
+});
+
 test('a recovery boundary overlapping the next stage does not disable its healthy checks',()=>{
  const group=evaluate({config:faultConfig,events}).groups.find(g=>g.id==='stage-2');
  assert.equal(row(group,'errors').limit,.1);assert.equal(row(group,'throughput').limit,97);
@@ -148,7 +175,7 @@ test('reconciliation is required before claiming zero acknowledged payments lost
 });
 
 test('Results limits reject invalid numbers, bounds and fractional lost-payment limits',()=>{
- for(const limits of [{minimumThroughputPercent:101},{maximumHttpErrorPercent:-1},{maximumHoldP99Ms:Infinity},{recoveryWindowSeconds:0},{maximumLostPayments:.5},{maximumRecoverySeconds:''}])assert.throws(()=>validateResultsLimits(limits),/Invalid Results limit/);
+ for(const limits of [{minimumThroughputPercent:101},{minimumConfirmationSuccessPercent:101},{minimumConfirmationSuccessPercent:-1},{minimumConfirmationSuccessPercent:Infinity},{maximumHttpErrorPercent:-1},{maximumHoldP99Ms:Infinity},{recoveryWindowSeconds:0},{maximumLostPayments:.5},{maximumRecoverySeconds:''}])assert.throws(()=>validateResultsLimits(limits),/Invalid Results limit/);
  assert.deepEqual(validateResultsLimits(),defaultResultsLimits);assert.equal(validateResultsLimits({maximumHoldP99Ms:'200'}).maximumHoldP99Ms,200);
 });
 
@@ -161,7 +188,7 @@ test('SQLite-backed summaries persist, honor snapshots and refresh after reconci
   await writeFile(path.join(directory,'execution.jsonl'),samples.map(s=>JSON.stringify(s)).join('\n'));
   const input={config:faultConfig,recording,events,jobStatus:'complete'};
   const first=await scenarioChecks(directory,input),artifact=JSON.parse(await readFile(path.join(directory,'scenario-checks.json')));
-  assert.equal(row(first.groups[0],'completed').actual,100);assert.equal(artifact.summary.version,16);
+  assert.equal(row(first.groups[0],'completed').actual,100);assert.equal(artifact.summary.version,scenarioChecksVersion);
   const second=await scenarioChecks(directory,{...input,reconciliation:{recordingState:'complete',total:300,expected:300,missing:0}});
   assert.equal(row(second.groups.at(-1),'lost').outcome,'pass');
   assert.notEqual(JSON.parse(await readFile(path.join(directory,'scenario-checks.json'))).fingerprint,artifact.fingerprint);
@@ -190,6 +217,19 @@ test('outage confirmation failures remain visible without failing outside-outage
  assert.equal(bad.completion.check.outcome,'fail');
 });
 
+test('confirmation success uses the saved budget while older snapshots retain the strict default',()=>{
+ const failures=n=>rows.map((r,i)=>i<n?{...r,api_status_code:500,status:'failed'}:r);
+ const budget={...config,resultsLimits:{...defaultResultsLimits,minimumConfirmationSuccessPercent:99}};
+ const accepted=evaluate({config:budget,requests:failures(3)}).completion;
+ assert.equal(accepted.check.limit,99);assert.equal(accepted.check.actual,99);
+ assert.equal(accepted.check.outcome,'pass');assert.equal(accepted.successful,297);
+ assert.equal(evaluate({config:budget,requests:failures(4)}).completion.check.outcome,'fail');
+ const oldLimits={...defaultResultsLimits};delete oldLimits.minimumConfirmationSuccessPercent;
+ const historical=evaluate({config:{...config,resultsLimits:oldLimits},requests:failures(3)}).completion;
+ assert.equal(historical.check.limit,100);assert.equal(historical.check.outcome,'fail');
+ assert.equal(defaultResultsLimits.minimumConfirmationSuccessPercent,100);
+});
+
 test('non-confirmation request durations cannot affect any server latency percentile',()=>{
  const result=evaluate({requests:[...rows,{...rows[0],operation:'customer_create',server_latency_ms:999999},{...rows[0],operation:'pm_session_confirm',server_latency_ms:999999}]});
  assert.equal(row(result.steady,'p99').actual,50);assert.equal(result.states.find(s=>s.state==='normal').p99,50);
@@ -205,7 +245,12 @@ test('unavailable informational outage latency cannot block measured recovery an
 test('outage payment-creation failures exclude successes, other operations and failures outside outage',()=>{
  const request=(operation,observed_at,api_status_code,latency_ms=10)=>({operation,observed_at,api_status_code,latency_ms});
  const result=evaluate({config:faultConfig,events,requests:[...rows,request('payment_create',20000,500),request('payment_create',26000,0,6000),request('payment_create',20000,200),request('customer_create',20000,500),request('pm_session_create',20000,500),request('payment_confirm',20000,500),request('payment_create',5000,500)]});
- assert.equal(row(result.groups.find(g=>g.kind==='fault'),'failed-creation').actual,2);
+ const fault=result.groups.find(g=>g.kind==='fault');
+ assert.equal(row(fault,'failed-creation').actual,2);
+ // The same failures are also listed by the step that failed, in flow order, and add up to the total.
+ const steps=fault.checks.filter(c=>c.id.startsWith('failed-step:'));
+ assert.deepEqual(steps.map(c=>[c.step,c.label,c.actual]),[['customer_create','at customer creation',1],['pm_session_create','at payment method session creation',1],['payment_create','at payment creation',2],['payment_confirm','at payment confirmation',1]]);
+ assert.equal(steps.reduce((sum,c)=>sum+c.actual,0),row(fault,'failed').actual);
 });
 
 test('HTTP errors include payment create and confirm failures without dilution by setup requests',()=>{
@@ -225,4 +270,27 @@ test('DB recovery counts observed unavailability even when availability precedes
  const pending=evaluate({config:faultConfig,events:ev.slice(0,3),recording:{...recording,ended_at:100000},samples:[...samples,{at:100000,active:30}]});
  const overdue=row(pending.groups.find(g=>g.kind==='fault'),'recovery');
  assert.equal(overdue.actual,89);assert.equal(overdue.outcome,'fail');
+});
+
+test('connector latency windows include settled steady load before and after recovery, excluding ramps and transitions',()=>{
+ const cfg={...config,resultsLimits:{...defaultResultsLimits,recoveryWindowSeconds:2},load:{start_rps:5,stages:[{target_rps:5,duration_seconds:10},{target_rps:5,duration_seconds:10,fault:{targetId:'vault',action:'outage'}},{target_rps:5,duration_seconds:20},{target_rps:10,duration_seconds:10}]}};
+ const events=[{at:11000,kind:'scheduled_fault',message:'scheduled step 2'},{at:11000,kind:'fault_requested'},{at:12000,kind:'fault_started'},{at:21000,kind:'fault_restored'}];
+ const result=evaluateScenarioChecks({config:cfg,recording:{...recording,ended_at:51000},events,samples:Array.from({length:51},(_,i)=>({at:1000+i*1000,active:i})),requests:[],flows:[],jobStatus:'complete'});
+ assert.deepEqual(result.connectorLatencyWindows,[{from:3000,to:11000},{from:23000,to:41000}]);
+ const missing=evaluateScenarioChecks({config:cfg,recording:{...recording,ended_at:51000},events,samples:[],requests:[],flows:[],jobStatus:'complete'});
+ assert.equal(missing.connectorLatencyWindows,null);
+});
+
+test('payments are counted against an outage by when they started, and succeeded plus failed equals started',()=>{
+ const flow=(startedAt,at,success)=>({flow_id:`run:guest:1:${startedAt}`,startedAt,at,success});
+ const result=evaluate({config:faultConfig,events,flows:[
+  flow(13000,14000,0),flow(15000,16000,0),            // started and failed during the outage
+  flow(19000,24500,1),flow(20000,25000,1),flow(20500,26000,1), // started during the outage, succeeded after recovery
+  flow(9000,13000,0),                                  // started before the outage: not counted
+  flow(26000,27000,1)                                  // started after recovery: not counted
+ ]});
+ const outage=row(result.groups.find(g=>g.kind==='fault'),'outage-recovered');
+ assert.deepEqual(outage.parts,[3,5]);assert.equal(outage.actual,60);assert.equal(outage.outcome,'recorded');
+ const none=row(evaluate({config:faultConfig,events,flows:[flow(26000,27000,1)]}).groups.find(g=>g.kind==='fault'),'outage-recovered');
+ assert.deepEqual(none.parts,[0,0]);assert.equal(none.actual,null,'no payments started during the outage is not 0%');
 });
