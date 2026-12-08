@@ -2,8 +2,8 @@ use std::sync::LazyLock;
 
 use common_enums::{Owner, UserAuthType};
 use common_types::user::user_auth::{
-    AuthMethod, AuthMethodV1, AuthType, EmailRestriction, MagicLinkConfig, Restriction, RoleRestriction,
-    SsoConfig,
+    AuthMethod, AuthMethodV1, AuthType, EmailRestriction, MagicLinkConfig, Restriction,
+    RoleRestriction, SsoConfig,
 };
 use diesel_models::{user_authentication_method as storage, user_role::UserRole};
 use error_stack::ResultExt;
@@ -79,6 +79,28 @@ impl AuthMethodExt for AuthMethod {
         Ok(restrictions
             .iter()
             .any(|restriction| restriction.is_restricted(user, &user_roles)))
+    }
+}
+
+pub trait AuthTypeExt {
+    fn is_sso(self) -> bool;
+    fn name(self) -> &'static str;
+}
+
+impl AuthTypeExt for AuthType {
+    fn is_sso(self) -> bool {
+        match self {
+            Self::MagicLink => false,
+            Self::Okta | Self::Google => true,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::MagicLink => "magic_link",
+            Self::Okta => "okta",
+            Self::Google => "google",
+        }
     }
 }
 

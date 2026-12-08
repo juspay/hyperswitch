@@ -167,7 +167,7 @@ pub async fn user_connect_account_v2(
     state: web::Data<AppState>,
     http_req: HttpRequest,
     json_payload: web::Json<user_api::ConnectAccountRequest>,
-    query: web::Query<user_api::ConnectAccountV2QueryParam>,
+    query: web::Query<user_api::user_auth::ConnectAccountV2QueryParam>,
 ) -> HttpResponse {
     let flow = Flow::UserConnectAccountV2;
     let req_payload = json_payload.into_inner();
@@ -946,7 +946,7 @@ pub async fn sso_sign(
 pub async fn get_sso_auth_url_v2(
     state: web::Data<AppState>,
     req: HttpRequest,
-    query: web::Query<user_api::GetSsoAuthUrlV2Request>,
+    query: web::Query<user_api::user_auth::GetSsoAuthUrlV2Request>,
 ) -> HttpResponse {
     let flow = Flow::GetSsoAuthUrlV2;
     let payload = query.into_inner();
@@ -1166,8 +1166,8 @@ pub async fn terminate_auth_select(
 pub async fn terminate_auth_select_v2(
     state: web::Data<AppState>,
     req: HttpRequest,
-    json_payload: web::Json<user_api::AuthSelectV2Request>,
-    query: web::Query<user_api::AuthSelectV2QueryParam>,
+    json_payload: web::Json<user_api::user_auth::AuthSelectV2Request>,
+    query: web::Query<user_api::user_auth::AuthSelectV2QueryParam>,
 ) -> HttpResponse {
     let flow = Flow::AuthSelectV2;
     let query_params = query.into_inner();

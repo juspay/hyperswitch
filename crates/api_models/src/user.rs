@@ -38,12 +38,6 @@ pub struct ConnectAccountRequest {
     pub email: pii::Email,
 }
 
-#[derive(serde::Deserialize, Debug, serde::Serialize)]
-pub struct ConnectAccountV2QueryParam {
-    pub auth_owner_name: Option<SafeString>,
-    pub theme_id: Option<String>,
-}
-
 pub type ConnectAccountResponse = AuthorizeResponse;
 
 #[derive(serde::Serialize, Debug, Clone)]
@@ -430,12 +424,6 @@ pub struct GetSsoAuthUrlRequest {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct GetSsoAuthUrlV2Request {
-    pub sso_type: AuthType,
-    pub auth_owner_name: SafeString,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct SsoSignInRequest {
     pub state: Secret<String>,
     pub code: Secret<String>,
@@ -450,16 +438,6 @@ pub struct AuthIdAndThemeIdQueryParam {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthSelectRequest {
     pub id: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct AuthSelectV2Request {
-    pub auth_type: AuthType,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct AuthSelectV2QueryParam {
-    pub auth_owner_name: Option<SafeString>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

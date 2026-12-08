@@ -55,3 +55,25 @@ pub struct AuthConfigByOwnerNameResponse {
     pub owner_name: OwnerName,
     pub auth_methods: Vec<AuthType>,
 }
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ConnectAccountV2QueryParam {
+    pub auth_owner_name: Option<OwnerName>,
+    pub theme_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GetSsoAuthUrlV2Request {
+    pub sso_type: AuthType,
+    pub auth_owner_name: OwnerName,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AuthSelectV2Request {
+    pub auth_type: AuthType,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AuthSelectV2QueryParam {
+    pub auth_owner_name: Option<OwnerName>,
+}

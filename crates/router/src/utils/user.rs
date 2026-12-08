@@ -4,9 +4,6 @@ use api_models::user as user_api;
 #[cfg(feature = "v1")]
 use common_enums::connector_enums;
 use common_enums::UserAuthType;
-use common_types::user::user_auth::{
-    AuthConfig, AuthMethod, AuthMethodV1, AuthType, MagicLinkConfig, SsoConfig, SsoConfigV1,
-};
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
@@ -277,68 +274,6 @@ pub async fn decrypt_oidc_private_config(
     serde_json::from_value::<user_api::OpenIdConnectPrivateConfig>(private_config)
         .change_context(UserErrors::InternalServerError)
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
-}
-
-pub async fn find_auth_config_by_owner_name(
-    state: &SessionState,
-    owner_name: &str,
-) -> UserResult<(String, AuthConfig)> {
-    let owner_name = domain::user_authentication_method::OwnerName::new(owner_name)
-        .change_context(UserErrors::AuthConfigNotFound)?;
-
-    let auth_method = state
-        .store
-        .get_user_authentication_method_by_owner_name(owner_name.get_inner())
-        .await
-        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
-
-    let auth_config = decrypt_auth_config(state, auth_method.config, auth_method.id.clone())
-        .await?
-        .ok_or(UserErrors::AuthConfigNotFound)?;
-
-    Ok((auth_method.id, auth_config))
-}
-
-pub fn get_default_magic_link(state: &SessionState) -> AuthMethod {
-    AuthMethod::V1(AuthMethodV1::MagicLink(MagicLinkConfig::V1(
-        state.conf.user.default_magic_link_config.clone(),
-    )))
-}
-
-pub fn get_magic_link_from_auth_config(auth_config: &AuthConfig) -> UserResult<AuthMethod> {
-    auth_config
-        .auth_methods()
-        .iter()
-        .find(|auth_method| match auth_method {
-            AuthMethod::V1(AuthMethodV1::MagicLink(_)) => true,
-            AuthMethod::V1(AuthMethodV1::Okta(_) | AuthMethodV1::Google(_)) => false,
-        })
-        .cloned()
-        .ok_or(UserErrors::InvalidUserAuthMethodOperation)
-        .attach_printable("Magic link is not enabled for the owner")
-}
-
-pub fn get_sso_from_auth_config(
-    auth_config: &AuthConfig,
-    sso_type: AuthType,
-) -> UserResult<(&AuthMethod, &SsoConfigV1)> {
-    auth_config
-        .auth_methods()
-        .iter()
-        .find_map(|auth_method| {
-            let AuthMethod::V1(auth_method_v1) = auth_method;
-            match (auth_method_v1, sso_type) {
-                (AuthMethodV1::Okta(SsoConfig::V1(sso_config)), AuthType::Okta)
-                | (AuthMethodV1::Google(SsoConfig::V1(sso_config)), AuthType::Google) => {
-                    Some((auth_method, sso_config))
-                }
-                (AuthMethodV1::MagicLink(_), _)
-                | (AuthMethodV1::Okta(_), AuthType::MagicLink | AuthType::Google)
-                | (AuthMethodV1::Google(_), AuthType::MagicLink | AuthType::Okta) => None,
-            }
-        })
-        .ok_or(UserErrors::InvalidUserAuthMethodOperation)
-        .attach_printable("Sso type is not enabled for the owner")
 }
 
 pub async fn is_auth_v2_enabled(state: &SessionState) -> bool {

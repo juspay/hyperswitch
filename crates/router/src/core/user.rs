@@ -8,10 +8,7 @@ use api_models::{
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
 use common_enums::{connector_enums, EntityType, MerchantProductType, UserAuthType};
-use common_types::{
-    primitive_wrappers::SafeString,
-    user::user_auth::{AuthMethod, AuthMethodV1},
-};
+use common_types::user::user_auth::{AuthMethod, AuthMethodV1, OwnerName};
 use common_utils::{
     ext_traits::{Encode, StringExt},
     fp_utils, type_name,
@@ -357,19 +354,21 @@ pub async fn signin_token_only_flow(
 pub async fn connect_account_v2(
     state: SessionState,
     request: user_api::ConnectAccountRequest,
-    auth_owner_name: Option<SafeString>,
+    auth_owner_name: Option<OwnerName>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
-    let default_magic_link = utils::user::get_default_magic_link(&state);
-    let owner_magic_link = if let Some(auth_owner_name) = auth_owner_name.as_ref() {
+    let default_magic_link = utils::user::user_auth::get_default_magic_link(&state);
+    let owner_magic_link = if let Some(auth_owner_name) = auth_owner_name.clone() {
         let (_, auth_config) =
-            utils::user::find_auth_config_by_owner_name(&state, auth_owner_name).await?;
-        Some(utils::user::get_magic_link_from_auth_config(&auth_config)?)
+            utils::user::user_auth::find_auth_config_by_owner_name(&state, auth_owner_name).await?;
+        Some(utils::user::user_auth::get_magic_link_from_auth_config(
+            &auth_config,
+        )?)
     } else {
         None
     };
 
-    let auth_owner_name = auth_owner_name.map(|auth_owner_name| auth_owner_name.into_inner());
+    let auth_owner_name = auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string());
 
     let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
 
@@ -3551,12 +3550,13 @@ pub async fn get_sso_auth_url(
 #[cfg(feature = "v1")]
 pub async fn get_sso_auth_url_v2(
     state: SessionState,
-    request: user_api::GetSsoAuthUrlV2Request,
+    request: user_api::user_auth::GetSsoAuthUrlV2Request,
 ) -> UserResponse<()> {
     let (id, auth_config) =
-        utils::user::find_auth_config_by_owner_name(&state, &request.auth_owner_name).await?;
+        utils::user::user_auth::find_auth_config_by_owner_name(&state, request.auth_owner_name)
+            .await?;
     let (auth_method, sso_config) =
-        utils::user::get_sso_from_auth_config(&auth_config, request.sso_type)?;
+        utils::user::user_auth::get_sso_from_auth_config(&auth_config, request.sso_type)?;
 
     let oidc_state = Secret::new(common_utils::generate_nanoid_with_default_alphabet(21));
     let sso_state = domain::user_authentication_method::SsoStateV2 {
@@ -3568,7 +3568,7 @@ pub async fn get_sso_auth_url_v2(
     .attach_printable("Failed to serialize sso state")?;
     utils::user::set_sso_id_in_redis(&state, oidc_state.clone(), sso_state).await?;
 
-    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, auth_method.name());
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, request.sso_type.name());
 
     openidconnect::get_authorization_url(
         state,
@@ -3607,18 +3607,19 @@ pub async fn sso_sign_v2(
         .await
         .change_context(UserErrors::InternalServerError)?;
 
-    let auth_config = utils::user::decrypt_auth_config(
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
         &state,
-        user_authentication_method.config,
-        user_authentication_method.id,
+        user_authentication_method,
     )
-    .await?
-    .ok_or(UserErrors::InternalServerError)
-    .attach_printable("Auth config not present")?;
+    .await?;
+    let auth_config = user_authentication_method
+        .get_auth_config()
+        .ok_or(UserErrors::InternalServerError)
+        .attach_printable("Auth config not present")?;
     let (auth_method, sso_config) =
-        utils::user::get_sso_from_auth_config(&auth_config, sso_state.sso_type)?;
+        utils::user::user_auth::get_sso_from_auth_config(auth_config, sso_state.sso_type)?;
 
-    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, auth_method.name());
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.name());
     let email = openidconnect::get_user_email_from_oidc_provider(
         &state,
         redirect_url,
@@ -3819,8 +3820,8 @@ pub async fn terminate_auth_select(
 pub async fn terminate_auth_select_v2(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
-    req: user_api::AuthSelectV2Request,
-    auth_owner_name: Option<SafeString>,
+    req: user_api::user_auth::AuthSelectV2Request,
+    auth_owner_name: Option<OwnerName>,
 ) -> UserResponse<user_api::TokenResponse> {
     let user_from_db: domain::UserFromStorage = state
         .global_store
@@ -3832,17 +3833,19 @@ pub async fn terminate_auth_select_v2(
     let auth_method = match (auth_owner_name, req.auth_type.is_sso()) {
         (Some(auth_owner_name), true) => {
             let (_, auth_config) =
-                utils::user::find_auth_config_by_owner_name(&state, &auth_owner_name).await?;
+                utils::user::user_auth::find_auth_config_by_owner_name(&state, auth_owner_name)
+                    .await?;
             let (auth_method, _) =
-                utils::user::get_sso_from_auth_config(&auth_config, req.auth_type)?;
+                utils::user::user_auth::get_sso_from_auth_config(&auth_config, req.auth_type)?;
             auth_method.clone()
         }
         (Some(auth_owner_name), false) => {
             let (_, auth_config) =
-                utils::user::find_auth_config_by_owner_name(&state, &auth_owner_name).await?;
-            utils::user::get_magic_link_from_auth_config(&auth_config)?
+                utils::user::user_auth::find_auth_config_by_owner_name(&state, auth_owner_name)
+                    .await?;
+            utils::user::user_auth::get_magic_link_from_auth_config(&auth_config)?
         }
-        (None, false) => utils::user::get_default_magic_link(&state),
+        (None, false) => utils::user::user_auth::get_default_magic_link(&state),
         (None, true) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
     };
 
