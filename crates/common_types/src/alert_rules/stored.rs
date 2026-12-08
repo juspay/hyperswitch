@@ -12,6 +12,7 @@
 
 use std::{collections::BTreeMap, str::FromStr};
 
+#[cfg(feature = "diesel")]
 use diesel::{
     sql_types::{Jsonb, Text},
     AsExpression, FromSqlRow,
@@ -30,8 +31,9 @@ const MAX_DIMENSIONS: usize = 30;
 const MAX_END_OFFSET_SECONDS: u32 = 3_600;
 
 /// `alert_rules.status`: whether the evaluator checks a rule. Stored as text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Text)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Text))]
 #[serde(rename_all = "snake_case")]
 pub enum AlertRuleStatus {
     /// Checked by the evaluator.
@@ -64,6 +66,7 @@ impl FromStr for AlertRuleStatus {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl diesel::serialize::ToSql<Text, diesel::pg::Pg> for AlertRuleStatus {
     fn to_sql<'b>(
         &'b self,
@@ -73,6 +76,7 @@ impl diesel::serialize::ToSql<Text, diesel::pg::Pg> for AlertRuleStatus {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl diesel::deserialize::FromSql<Text, diesel::pg::Pg> for AlertRuleStatus {
     fn from_sql(bytes: diesel::pg::PgValue<'_>) -> diesel::deserialize::Result<Self> {
         let value =
@@ -82,14 +86,16 @@ impl diesel::deserialize::FromSql<Text, diesel::pg::Pg> for AlertRuleStatus {
 }
 
 /// `alert_rules.alerts_configuration`: how a rule is checked.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, AsExpression, FromSqlRow)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(tag = "version", rename_all = "snake_case")]
 pub enum AlertConfiguration {
     /// The first version.
     V1(AlertConfigurationV1),
 }
 
+#[cfg(feature = "diesel")]
 common_utils::impl_to_sql_from_sql_json!(AlertConfiguration);
 
 /// Version 1 of the configuration.
