@@ -8,7 +8,8 @@
 //!
 //! Unlike the router's trait, ours yields `()`. The router's returns a merchant context the
 //! handler goes on to use — which is why it cannot be middleware. Ours has nothing to hand back,
-//! and gains a type parameter the day it does.
+//! and gains a type parameter the day it does. Like the router's, it is async, because a check
+//! may have to ask another service: [`JwtAuth`] asks the router.
 
 use actix_web::http::header::{HeaderMap, AUTHORIZATION};
 use error_stack::report;
@@ -44,9 +45,10 @@ pub const X_INTERNAL_API_KEY: &str = "X-Internal-Api-Key";
 /// A way of authenticating a request.
 ///
 /// `Sync` because implementations are passed as `&dyn Authenticate` into an async wrapper.
+#[async_trait::async_trait]
 pub trait Authenticate: Sync {
     /// Authenticate a request, or reject it.
-    fn authenticate(
+    async fn authenticate(
         &self,
         request_headers: &HeaderMap,
         state: &AppState,
@@ -57,8 +59,9 @@ pub trait Authenticate: Sync {
 #[derive(Debug, Default)]
 pub struct InternalApiKeyAuth;
 
+#[async_trait::async_trait]
 impl Authenticate for InternalApiKeyAuth {
-    fn authenticate(
+    async fn authenticate(
         &self,
         request_headers: &HeaderMap,
         state: &AppState,
@@ -97,12 +100,50 @@ impl Authenticate for InternalApiKeyAuth {
 #[derive(Debug, Default)]
 pub struct NoAuth;
 
+#[async_trait::async_trait]
 impl Authenticate for NoAuth {
-    fn authenticate(
+    async fn authenticate(
         &self,
         _request_headers: &HeaderMap,
         _state: &AppState,
     ) -> error_stack::Result<(), ObservabilityError> {
         Ok(())
+    }
+}
+
+/// Requires a Bearer JWT in the `Authorization` header that the router confirms holds
+/// `permission`.
+///
+/// The router keeps the signing secret, the revoked tokens and the roles, so it makes the whole
+/// check; this only extracts the token and asks. Without a configured router every request is
+/// refused with `503`.
+#[derive(Debug)]
+pub struct JwtAuth {
+    /// A router permission name, such as `MerchantAlertWrite`.
+    pub permission: &'static str,
+}
+
+#[async_trait::async_trait]
+impl Authenticate for JwtAuth {
+    async fn authenticate(
+        &self,
+        request_headers: &HeaderMap,
+        state: &AppState,
+    ) -> error_stack::Result<(), ObservabilityError> {
+        let token = get_jwt_from_authorization_header(request_headers)?;
+        let router = state.router_transport.as_deref().ok_or_else(|| {
+            report!(ObservabilityError::RouterUnavailable)
+                .attach_printable("No router is configured to check the JWT")
+        })?;
+
+        router
+            .authorize_token(&token, self.permission)
+            .await
+            .map_err(|error| {
+                report!(ObservabilityError::from(error)).attach_printable(format!(
+                    "The router did not confirm the `{}` permission",
+                    self.permission
+                ))
+            })
     }
 }

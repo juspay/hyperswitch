@@ -18,13 +18,14 @@ use crate::{
     errors::types::{ApiError, ApiErrorResponse},
     logger,
     routes::{
-        alert_occurrence, alerts_info, blacklist, dictionary, evaluator, health_check,
+        alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, evaluator, health_check,
         lifecycle_events, metadata, notify, rule_toggles, thresholds,
     },
     state::AppState,
 };
 
-/// The service's routes, all of them behind the internal API key.
+/// The service's routes, all of them behind the internal API key except the alert rule routes,
+/// which take a dashboard user's JWT.
 pub struct Alerts;
 
 impl Alerts {
@@ -110,6 +111,17 @@ impl Alerts {
             .service(web::resource("/rule_toggles").route(web::get().to(rule_toggles::list)))
             .service(
                 web::resource("/rule_toggles/{rule_id}").route(web::put().to(rule_toggles::set)),
+            )
+            .service(
+                web::resource("/rules")
+                    .route(web::get().to(alert_rules::list))
+                    .route(web::post().to(alert_rules::create)),
+            )
+            .service(
+                web::resource("/rules/{id}")
+                    .route(web::get().to(alert_rules::get))
+                    .route(web::put().to(alert_rules::update))
+                    .route(web::delete().to(alert_rules::delete)),
             )
             .service(
                 web::resource("/thresholds")

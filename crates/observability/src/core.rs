@@ -8,6 +8,7 @@
 
 pub mod alert_evaluation;
 pub mod alert_occurrence;
+pub mod alert_rules;
 pub mod alerts_info;
 pub mod blacklist;
 pub mod dictionary;
