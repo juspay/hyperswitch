@@ -364,7 +364,7 @@ impl UserAuthenticationMethodInterface for MockDb {
 
         user_authentication_methods
             .iter()
-            .find(|auth_method_inner| auth_method_inner.owner_name.as_ref() == Some(owner_name))
+            .find(|auth_method_inner| auth_method_inner.owner_name.as_ref() == Some(&owner_name))
             .cloned()
             .ok_or_else(|| {
                 report!(errors::StorageError::ValueNotFound(format!(
