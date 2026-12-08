@@ -547,7 +547,7 @@ pub async fn connect_account(
     auth_id: Option<String>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
-    if utils::user::is_auth_v2_enabled(&state).await {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
         return Err(UserErrors::InvalidUserAuthMethodOperation.into());
     }
 
@@ -3502,7 +3502,7 @@ pub async fn get_sso_auth_url(
     state: SessionState,
     request: user_api::GetSsoAuthUrlRequest,
 ) -> UserResponse<()> {
-    if utils::user::is_auth_v2_enabled(&state).await {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
         return Err(UserErrors::InvalidUserAuthMethodOperation.into());
     }
 
@@ -3611,7 +3611,7 @@ pub async fn sso_sign(
     request: user_api::SsoSignInRequest,
     user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
 ) -> UserResponse<user_api::TokenResponse> {
-    if utils::user::is_auth_v2_enabled(&state).await {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
         return Err(UserErrors::InvalidUserAuthMethodOperation.into());
     }
 
@@ -3786,7 +3786,7 @@ pub async fn terminate_auth_select(
     user_token: auth::UserFromSinglePurposeToken,
     req: user_api::AuthSelectRequest,
 ) -> UserResponse<user_api::TokenResponse> {
-    if utils::user::is_auth_v2_enabled(&state).await {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
         return Err(UserErrors::InvalidUserAuthMethodOperation.into());
     }
 

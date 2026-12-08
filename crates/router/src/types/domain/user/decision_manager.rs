@@ -63,10 +63,8 @@ impl SPTFlow {
             Self::AuthSelect => Ok(true),
             Self::SSO => Ok(true),
             // TOTP
-            Self::TOTP => {
-                Ok(!path.contains(&TokenPurpose::SSO)
-                    || utils::user::is_auth_v2_enabled(state).await)
-            }
+            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)
+                || utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await),
             // Main email APIs
             Self::AcceptInvitationFromEmail | Self::ResetPassword => Ok(true),
             Self::VerifyEmail => Ok(true),

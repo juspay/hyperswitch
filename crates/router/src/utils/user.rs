@@ -22,9 +22,8 @@ use router_env::{env, instrument, logger, tracing::Instrument};
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
     core::{
-        configs::{
-            dimension_config::{PasswordFlowDisabled, RecoveryCodesDisabled},
-            dimension_state,
+        configs::dimension_config::{
+            PasswordFlowDisabled, RecoveryCodesDisabled, UserAuthV2Enabled,
         },
         errors::{StorageError, UserErrors, UserResult},
     },
@@ -276,15 +275,10 @@ pub async fn decrypt_oidc_private_config(
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }
 
-pub async fn is_auth_v2_enabled(state: &SessionState) -> bool {
-    let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();
-    dimensions
-        .get_user_auth_v2_enabled(
-            state.store.as_ref(),
-            state.superposition_service.as_ref(),
-            None,
-        )
+pub async fn is_auth_v2_enabled(superposition_client: &SuperpositionClient) -> bool {
+    UserAuthV2Enabled::fetch(superposition_client, None, None)
         .await
+        .unwrap_or_else(|_| UserAuthV2Enabled::default_value())
 }
 
 pub async fn set_sso_id_in_redis(
