@@ -14649,7 +14649,7 @@ pub struct PaymentRevenueRecoveryMetadata {
     #[schema(value_type = Option<StandardisedCode>)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure_code: Option<common_enums::StandardisedCode>,
-    /// Number of hard declined transactions recorded on the invoice.
+    /// Number of merchant-initiated hard declined transactions recorded on the invoice.
     #[schema(value_type = u16, example = "0")]
     #[serde(default)]
     pub total_hard_decline_count: u16,
@@ -14830,8 +14830,9 @@ pub struct PaymentsAttemptRecordRequest {
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_error_code: Option<common_enums::StandardisedCode>,
 
-    /// Whether the attempt failed with a hard decline.
-    #[serde(default)]
+    /// Whether the attempt failed with a hard decline. Set by the recovery flow, never read from a
+    /// request body.
+    #[serde(skip_deserializing)]
     pub is_hard_decline: bool,
 }
 

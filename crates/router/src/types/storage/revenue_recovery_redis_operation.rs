@@ -1408,7 +1408,8 @@ impl AccountUpdaterAction {
                 let mut updated_token = scheduled_token.clone();
                 updated_token.is_active = Some(false);
                 updated_token.modified_at = Some(date_time::now());
-                // The upsert adds this to the stored history, which already holds it
+                // The upsert adds both histories to the stored ones, which already hold them
+                updated_token.daily_retry_history = HashMap::new();
                 updated_token.daily_hard_decline_history = HashMap::new();
 
                 RedisTokenManager::upsert_payment_processor_token(
@@ -1481,7 +1482,8 @@ impl AccountUpdaterAction {
                 updated_token.payment_processor_token_details.card_isin =
                     updated_mandate_details.card_isin.clone();
                 updated_token.modified_at = Some(date_time::now());
-                // The upsert adds this to the stored history, which already holds it
+                // The upsert adds both histories to the stored ones, which already hold them
+                updated_token.daily_retry_history = HashMap::new();
                 updated_token.daily_hard_decline_history = HashMap::new();
                 updated_token
                     .account_update_history
