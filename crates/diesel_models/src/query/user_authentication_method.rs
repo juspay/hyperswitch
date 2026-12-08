@@ -1,4 +1,4 @@
-use common_types::user::OwnerName;
+use common_types::user::user_auth::OwnerName;
 use diesel::{associations::HasTable, ExpressionMethods};
 
 use crate::{

@@ -1,4 +1,4 @@
-use common_types::user::OwnerName;
+use common_types::user::user_auth::OwnerName;
 use diesel_models::user_authentication_method as storage;
 use error_stack::report;
 use router_env::instrument;

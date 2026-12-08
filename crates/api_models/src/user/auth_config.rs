@@ -1,4 +1,4 @@
-use common_types::user::Restriction;
+use common_types::user::user_auth::Restriction;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 

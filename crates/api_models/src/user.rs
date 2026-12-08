@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
-use common_types::user::{AuthType, OwnerName};
+use common_types::user::user_auth::{AuthType, OwnerName};
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;

@@ -1,5 +1,5 @@
 use common_enums::{Owner, UserAuthType};
-use common_types::user::{AuthConfig, OwnerName};
+use common_types::user::user_auth::{AuthConfig, OwnerName};
 use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},

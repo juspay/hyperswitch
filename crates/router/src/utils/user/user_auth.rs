@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use api_models::user::auth_config as auth_config_api;
-use common_types::user::{
+use common_types::user::user_auth::{
     AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, AuthType, MagicLinkConfig,
     MagicLinkConfigV1, SsoConfig, SsoConfigV1,
 };

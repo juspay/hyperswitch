@@ -1,4 +1,4 @@
-use common_types::user::OwnerName;
+use common_types::user::user_auth::OwnerName;
 use common_utils::{encryption::Encryption, id_type};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
