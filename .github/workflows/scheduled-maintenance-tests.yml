@@ -60,7 +60,7 @@ jobs:
           printf 'Expected test: %s\n' "${test_names[@]}"
 
           test_log=$(mktemp)
-          cargo test --locked -p router --lib --features v1,dummy_connector \
+          cargo test --locked -p router --lib --features v1,dummy_connector,email \
             -- --exact --format pretty "${test_names[@]}" | tee "$test_log"
 
           for test in "${test_names[@]}"; do
