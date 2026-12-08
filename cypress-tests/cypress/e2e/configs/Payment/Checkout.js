@@ -406,6 +406,7 @@ export const connectorDetails = {
         body: {
           status: "processing",
           capture_method: "manual",
+          connector_transaction_id: "dynamic_connector_transaction_id",
         },
       },
     },
