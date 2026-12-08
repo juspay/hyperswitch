@@ -1,7 +1,8 @@
 //! `{{$field}}` and `{{$field | modifier}}` placeholder parsing and vault field lookup, shared by
 //! every body format.
 
-use common_utils::{date_time, fp_utils::when};
+use common_utils::{date_time, errors::CustomResult, fp_utils::when};
+use error_stack::{report, ResultExt};
 use serde_json::Value;
 
 use super::ProxyBodyError;
@@ -55,28 +56,34 @@ pub fn find_field<'a>(vault: &'a Value, field: &str) -> Option<&'a Value> {
     }
 }
 
-/// The value of a placeholder embedded in text, after its modifier.
-fn scalar(vault: &Value, placeholder: &Placeholder<'_>) -> Result<String, ProxyBodyError> {
+/// The value of a placeholder embedded in text, after its modifier. A field stored without a
+/// value, such as an optional cardholder name, is empty text: the connector decides whether it
+/// is required.
+fn scalar(vault: &Value, placeholder: &Placeholder<'_>) -> CustomResult<String, ProxyBodyError> {
     let field = placeholder.field;
     let text = match find_field(vault, field) {
         Some(Value::String(s)) => Ok(s.clone()),
         Some(Value::Number(n)) => Ok(n.to_string()),
         Some(Value::Bool(b)) => Ok(b.to_string()),
-        _ => Err(ProxyBodyError::InvalidField(field.to_owned())),
+        Some(Value::Null) => Ok(String::new()),
+        _ => Err(report!(ProxyBodyError::InvalidField(field.to_owned())))
+            .attach_printable("The field is not in the vault record, or is an array or object"),
     }?;
     match placeholder.modifier {
         None => Ok(text),
         Some(modifier) => modifier
             .apply(&text)
-            .ok_or_else(|| ProxyBodyError::InvalidModifierInput(field.to_owned())),
+            .ok_or_else(|| ProxyBodyError::InvalidModifierInput(field.to_owned()))
+            .attach_printable_lazy(|| format!("The {modifier:?} modifier rejected the value")),
     }
 }
 
 /// The value of a placeholder that is a whole JSON value, keeping its JSON type.
-pub(super) fn value(vault: &Value, field: &str) -> Result<Value, ProxyBodyError> {
+pub(super) fn value(vault: &Value, field: &str) -> CustomResult<Value, ProxyBodyError> {
     find_field(vault, field)
         .cloned()
         .ok_or_else(|| ProxyBodyError::InvalidField(field.to_owned()))
+        .attach_printable("The vault record does not have this field")
 }
 
 /// Parse a `{{$field}}` or `{{$field | modifier}}` placeholder at the start of `input`.
@@ -84,12 +91,17 @@ pub(super) fn value(vault: &Value, field: &str) -> Result<Value, ProxyBodyError>
 /// Returns the placeholder and the number of bytes consumed, `None` when `input` does not
 /// start with a placeholder, and an error for a malformed one such as `{{$}}` or one with an
 /// unknown modifier.
-pub fn parse_placeholder(input: &str) -> Result<Option<(Placeholder<'_>, usize)>, ProxyBodyError> {
+pub fn parse_placeholder(
+    input: &str,
+) -> CustomResult<Option<(Placeholder<'_>, usize)>, ProxyBodyError> {
     input
         .strip_prefix("{{")
         .filter(|rest| rest.trim_start().starts_with('$'))
-        .map(|rest| -> Result<_, ProxyBodyError> {
-            let end = rest.find("}}").ok_or(ProxyBodyError::InvalidPlaceholder)?;
+        .map(|rest| -> CustomResult<_, ProxyBodyError> {
+            let end = rest
+                .find("}}")
+                .ok_or(ProxyBodyError::InvalidPlaceholder)
+                .attach_printable("The placeholder is not closed with `}}`")?;
             let inner = &rest[..end];
             let (field, modifier) = inner
                 .split_once('|')
@@ -99,13 +111,21 @@ pub fn parse_placeholder(input: &str) -> Result<Option<(Placeholder<'_>, usize)>
             let field = field
                 .trim()
                 .strip_prefix('$')
-                .ok_or(ProxyBodyError::InvalidPlaceholder)?;
+                .ok_or(ProxyBodyError::InvalidPlaceholder)
+                .attach_printable("The field name does not start with `$`")?;
             when(
                 field.is_empty() || !field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
-                || Err(ProxyBodyError::InvalidPlaceholder),
+                || {
+                    Err(report!(ProxyBodyError::InvalidPlaceholder))
+                        .attach_printable("The field name is empty or has an unsupported character")
+                },
             )?;
             let modifier = modifier
-                .map(|name| name.parse().map_err(|_| ProxyBodyError::InvalidPlaceholder))
+                .map(|name| {
+                    name.parse::<Modifier>()
+                        .change_context(ProxyBodyError::InvalidPlaceholder)
+                        .attach_printable_lazy(|| format!("Unknown modifier on field {field}"))
+                })
                 .transpose()?;
             Ok((Placeholder { field, modifier }, end + 4))
         })
@@ -118,7 +138,7 @@ pub(super) fn substitute(
     template: &str,
     vault: &Value,
     escape: impl Fn(&str) -> String,
-) -> Result<String, ProxyBodyError> {
+) -> CustomResult<String, ProxyBodyError> {
     let mut output = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find("{{") {
@@ -141,14 +161,14 @@ pub(super) fn substitute(
 }
 
 /// Check the syntax of every placeholder in `template`.
-pub(super) fn validate_placeholders(template: &str) -> Result<(), ProxyBodyError> {
+pub(super) fn validate_placeholders(template: &str) -> CustomResult<(), ProxyBodyError> {
     template
         .match_indices("{{")
         .try_for_each(|(start, _)| parse_placeholder(&template[start..]).map(|_| ()))
 }
 
 /// Whether `template` contains at least one placeholder.
-pub(super) fn has_reference(template: &str) -> Result<bool, ProxyBodyError> {
+pub(super) fn has_reference(template: &str) -> CustomResult<bool, ProxyBodyError> {
     // The first valid or malformed placeholder decides; other `{{` text is skipped.
     template
         .match_indices("{{")
