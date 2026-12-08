@@ -93,8 +93,29 @@ where
     else {
         return override_skipped(wallet_type, "active_connector_accounts_unavailable");
     };
+    // Filter by eligibility first: resolving decrypt capability can load an account from the
+    // database, so only pay that cost for connectors the cgraph keeps.
+    let Ok(routable_candidates) = super::perform_cgraph_filtering(
+        state,
+        key_store,
+        fallback_config,
+        input.clone(),
+        routing.eligible_connectors,
+        profile_id,
+        &TransactionType::Payment,
+        &accounts.get_ids(),
+        business_profile.get_auto_fallback_capture_method(),
+    )
+    .await
+    else {
+        return override_skipped(wallet_type, "eligibility_filtering_failed");
+    };
+    if routable_candidates.is_empty() {
+        return override_skipped(wallet_type, "every_candidate_filtered_out");
+    }
+    let routable_connectors = routable_candidates.len();
     let mut candidates = Vec::new();
-    for choice in fallback_config {
+    for choice in routable_candidates {
         let connector_name = choice.connector.to_string();
         let Some(account) = accounts.iter().find(|account| {
             choice.merchant_connector_id.as_ref() == Some(&account.merchant_connector_id)
@@ -132,24 +153,6 @@ where
         return override_skipped(wallet_type, "no_connector_accepts_decrypted_token");
     }
     let decrypt_capable_connectors = candidates.len();
-    let Ok(candidates) = super::perform_cgraph_filtering(
-        state,
-        key_store,
-        candidates,
-        input.clone(),
-        routing.eligible_connectors,
-        profile_id,
-        &TransactionType::Payment,
-        &accounts.get_ids(),
-        business_profile.get_auto_fallback_capture_method(),
-    )
-    .await
-    else {
-        return override_skipped(wallet_type, "eligibility_filtering_failed");
-    };
-    if candidates.is_empty() {
-        return override_skipped(wallet_type, "every_candidate_filtered_out");
-    }
     let payment_id = payment
         .payment_attempt
         .payment_id
@@ -204,8 +207,8 @@ where
     logger::info!(
         wallet_type = ?wallet_type,
         issuer_country = ?issuer_country,
+        routable_connectors,
         decrypt_capable_connectors,
-        routable_connectors = candidates.len(),
         routing_approach = %outcome.routing_approach,
         selected_connector = %selected.connector,
         selected_merchant_connector_id = ?selected.merchant_connector_id,
@@ -265,16 +268,22 @@ async fn apple_pay_accepts_decrypted_token(
     account: &domain::MerchantConnectorAccountWithoutEncrypted,
     resolved_account: Option<&MerchantConnectorAccountType>,
 ) -> bool {
-    let accepts_by_metadata = account
+    let Ok(metadata) = account
         .get_metadata()
         .parse_value::<ApplepayCombinedSessionTokenData>("ApplepayCombinedSessionTokenData")
-        .is_ok_and(|metadata| {
-            metadata
-                .apple_pay_combined
-                .apple_pay_accepts_decrypted_token()
-        });
-    if accepts_by_metadata {
+    else {
+        // No Apple Pay metadata: the account cannot take a decrypted token, and there is nothing
+        // to resolve, so skip it before loading anything.
+        return false;
+    };
+    let combined = metadata.apple_pay_combined;
+    if combined.apple_pay_accepts_decrypted_token() {
         return true;
+    }
+    if !combined.may_decrypt_via_linked_certificate() {
+        // The account routes decryption to the connector (or declares no processing config); a
+        // certificate linked on the profile or merchant must not reclassify it, so do not load it.
+        return false;
     }
     // Linked certificates are only readable from a database-backed account.
     let resolved_account = resolved_account.filter(|resolved| match resolved {
