@@ -687,10 +687,12 @@ impl RedisTokenManager {
                 None
             });
 
+        // Only this card is written back, so a write to another card of the customer made since
+        // the read is not overwritten.
         Self::update_or_add_connector_customer_payment_processor_tokens(
             state,
             connector_customer_id,
-            token_map,
+            token_map.remove_entry(&token_id).into_iter().collect(),
         )
         .await?;
         tracing::debug!(
