@@ -178,6 +178,8 @@ pub enum Flow {
     PaymentMethodsRetrieveOlap,
     /// Payment methods update flow.
     PaymentMethodsUpdate,
+    /// Payment methods connector mandate revoke flow.
+    PaymentMethodsConnectorMandateRevoke,
     /// Payment methods delete flow.
     PaymentMethodsDelete,
     /// Network token status check flow.
@@ -615,6 +617,10 @@ pub enum Flow {
     UpdateUserAuthenticationMethod,
     /// List user authentication methods
     ListUserAuthenticationMethods,
+    /// Get user authentication method
+    GetUserAuthenticationMethod,
+    /// Delete user authentication method
+    DeleteUserAuthenticationMethod,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO

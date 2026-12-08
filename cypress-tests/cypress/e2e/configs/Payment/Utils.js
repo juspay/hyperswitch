@@ -577,6 +577,10 @@ export const CONNECTOR_LISTS = {
       "tsys_transit",
     ],
     SAVE_CARD: ["helcim"],
+    // No-3DS unsupported (redsys), auto-capture unsupported with our creds
+    // (ilixium), flow already marked TRIGGER_SKIP in its own config (noon) -
+    // pre-existing gaps the surcharge spec's no-3DS confirm can't work around.
+    EXTERNAL_SURCHARGE: ["redsys", "ilixium", "noon"],
     // fiservcommercehub's RSA card-encryption block requires
     // card_holder_name, which the external vault proxy flow (VGS) never
     // supplies (it only vaults PAN/expiry) — and unlike most connectors,
@@ -615,6 +619,7 @@ export const CONNECTOR_LISTS = {
     DDC_RACE_CONDITION: ["worldpay"],
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
     VOID_PAYMENT_SYNC: ["zift"],
+    POST_CAPTURE_VOID: ["authorizedotnet"],
     CONNECTOR_TESTING_DATA: ["adyen", "airwallex", "braintree", "noon"],
     // ucs connectors
     UCS_CONNECTORS: [

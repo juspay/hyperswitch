@@ -9,6 +9,7 @@ use diesel_models::process_tracker as storage;
 use error_stack::{report, ResultExt};
 use futures::stream::SelectNextSome;
 use hyperswitch_domain_models::{
+    gsm::GatewayStatusMap,
     payments as domain_payments,
     revenue_recovery::{self, RecoveryPaymentIntent},
     router_data_v2::flow_common_types,
@@ -935,6 +936,11 @@ impl RevenueRecoveryAttempt {
         ),
         errors::RevenueRecoveryError,
     > {
+        // One GSM row gives both the error's standardised code and whether the card is hard
+        // declined.
+        let gsm_record = self
+            .get_recovery_gsm_record(state, connector_details.get_connector())
+            .await;
         let request_payload: api_payments::PaymentsAttemptRecordRequest = self
             .create_payment_record_request(
                 state,
@@ -943,8 +949,11 @@ impl RevenueRecoveryAttempt {
                 customer_present,
                 setup_future_usage,
                 recovery_request_id,
+                gsm_record.as_ref(),
             )
             .await?;
+        // The response carries back the error the request was built with.
+        let standardised_error_code = request_payload.standardised_error_code;
         let attempt_response = Box::pin(payments::record_attempt_and_get_intent(
             state.clone(),
             req_state.clone(),
@@ -962,25 +971,6 @@ impl RevenueRecoveryAttempt {
                     services::ApplicationResponse::JsonWithHeaders((attempt_response, _)),
                     recorded_payment_intent,
                 )) => {
-                    let standardised_error_code =
-                        retry_stats::events::resolve_standardised_error_code(
-                            state,
-                            Some(connector_details.get_connector().to_string()),
-                            attempt_response
-                                .error_details
-                                .as_ref()
-                                .map(|error| error.code.clone()),
-                            attempt_response
-                                .error_details
-                                .as_ref()
-                                .map(|error| error.message.clone()),
-                            attempt_response
-                                .error_details
-                                .as_ref()
-                                .and_then(|error| error.network_decline_code.clone()),
-                            self.0.card_info.card_network.clone(),
-                        )
-                        .await;
                     Ok((
                         revenue_recovery::RecoveryPaymentAttempt {
                             attempt_id: attempt_response.id.clone(),
@@ -1050,16 +1040,34 @@ impl RevenueRecoveryAttempt {
             common_types::payments::RecoveryConnectorDetails::ReportedByMerchant { .. }
         ) || invoice_card
             .is_none_or(|card| self.0.processor_payment_method_token.as_ref() == Some(card));
-        if recovery_attempt.attempt_status.is_terminal_status() && is_on_invoice_card {
-            retry_stats::RetryOutcomeEvent::from_retry_outcome(
-                recovery_attempt.created_at,
+        let response = (recovery_attempt, updated_recovery_intent);
+
+        let stored_in_redis = self
+            .store_payment_processor_tokens_in_redis(state, &response.0, gsm_record.as_ref())
+            .await;
+
+        // Recorded after the card is stored, as its issuer and funding type are read from there.
+        if response.0.attempt_status.is_terminal_status() && is_on_invoice_card {
+            let cluster_key = retry_stats::events::get_cluster_key_for_card(
+                state,
                 payment_intent
                     .feature_metadata
                     .as_ref()
                     .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
                     .and_then(|recovery_metadata| recovery_metadata.last_failure_code),
+                recorded_payment_intent.get_billing_country(),
+                recorded_payment_intent
+                    .extract_connector_customer_id_from_payment_intent()
+                    .ok()
+                    .as_deref(),
+                self.0.processor_payment_method_token.as_deref(),
+            )
+            .await;
+            retry_stats::RetryOutcomeEvent::from_retry_outcome(
+                response.0.created_at,
+                cluster_key,
                 matches!(
-                    recovery_attempt.attempt_status,
+                    response.0.attempt_status,
                     common_enums::AttemptStatus::Charged
                         | common_enums::AttemptStatus::PartialCharged
                 ),
@@ -1068,16 +1076,7 @@ impl RevenueRecoveryAttempt {
             .await;
         }
 
-        let response = (recovery_attempt, updated_recovery_intent);
-
-        if let Err(error) = self
-            .store_payment_processor_tokens_in_redis(
-                state,
-                &response.0,
-                connector_details.get_connector(),
-            )
-            .await
-        {
+        if let Err(error) = stored_in_redis {
             router_env::logger::error!(
                 "Failed to store payment processor tokens in Redis: {:?}",
                 error
@@ -1092,6 +1091,30 @@ impl RevenueRecoveryAttempt {
         Ok((response, recorded_payment_intent))
     }
 
+    /// The revenue recovery GSM row of the transaction's error, which gives both whether the
+    /// card is hard declined and the error's standardised code. A transaction without an error
+    /// code has none.
+    pub(crate) async fn get_recovery_gsm_record(
+        &self,
+        state: &SessionState,
+        connector: common_enums::connector_enums::Connector,
+    ) -> Option<GatewayStatusMap> {
+        let attempt_data = &self.0;
+        let error_code = attempt_data.error_code.clone()?;
+        helpers::get_gsm_record(
+            state,
+            connector.to_string(),
+            REVENUE_RECOVERY,
+            consts::DEFAULT_SUBFLOW_STR,
+            Some(error_code),
+            attempt_data.error_message.clone(),
+            attempt_data.network_decline_code.clone(),
+            attempt_data.card_info.card_network.clone(),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_payment_record_request(
         &self,
         state: &SessionState,
@@ -1100,6 +1123,7 @@ impl RevenueRecoveryAttempt {
         customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
+        gsm_record: Option<&GatewayStatusMap>,
     ) -> CustomResult<api_payments::PaymentsAttemptRecordRequest, errors::RevenueRecoveryError>
     {
         let revenue_recovery_attempt_data = &self.0;
@@ -1147,17 +1171,12 @@ impl RevenueRecoveryAttempt {
             common_enums::AttemptStatus::Charged | common_enums::AttemptStatus::PartialCharged => {
                 None
             }
-            _ => {
-                retry_stats::events::resolve_standardised_error_code(
-                    state,
-                    Some(connector_details.get_connector().to_string()),
-                    revenue_recovery_attempt_data.error_code.clone(),
-                    revenue_recovery_attempt_data.error_message.clone(),
-                    revenue_recovery_attempt_data.network_decline_code.clone(),
-                    revenue_recovery_attempt_data.card_info.card_network.clone(),
-                )
-                .await
-            }
+            _ => revenue_recovery_attempt_data
+                .error_code
+                .as_deref()
+                .and_then(|error_code| {
+                    retry_stats::events::get_standardised_code(gsm_record, error_code)
+                }),
         };
 
         Ok(api_payments::PaymentsAttemptRecordRequest {
@@ -1313,7 +1332,7 @@ impl RevenueRecoveryAttempt {
         &self,
         state: &SessionState,
         recovery_attempt: &revenue_recovery::RecoveryPaymentAttempt,
-        payment_connector: common_enums::connector_enums::Connector,
+        gsm_record: Option<&GatewayStatusMap>,
     ) -> CustomResult<(), errors::RevenueRecoveryError> {
         let revenue_recovery_attempt_data = &self.0;
         let Some(payment_processor_token) = revenue_recovery_attempt_data
@@ -1324,26 +1343,6 @@ impl RevenueRecoveryAttempt {
         };
 
         let error_code = revenue_recovery_attempt_data.error_code.clone();
-        let error_message = revenue_recovery_attempt_data.error_message.clone();
-
-        // The recorded attempt is synced with the payment connector, so prefer the decline code
-        // it carries and fall back to the one the caller sent.
-        let network_decline_code = recovery_attempt
-            .network_decline_code
-            .clone()
-            .or_else(|| revenue_recovery_attempt_data.network_decline_code.clone());
-
-        let gsm_record = helpers::get_gsm_record(
-            state,
-            payment_connector.to_string(),
-            REVENUE_RECOVERY,
-            consts::DEFAULT_SUBFLOW_STR,
-            error_code.clone(),
-            error_message,
-            network_decline_code,
-            revenue_recovery_attempt_data.card_info.card_network.clone(),
-        )
-        .await;
 
         let is_hard_decline = gsm_record
             .and_then(|record| record.error_category)
@@ -1358,6 +1357,14 @@ impl RevenueRecoveryAttempt {
 
         // Extract required fields from the revenue recovery attempt data
         let connector_customer_id = revenue_recovery_attempt_data.connector_customer_id.clone();
+
+        // The card's issuer and funding type are taken from the card info table where the bin has
+        // a row, over what the transaction carried.
+        let card_bin_info = get_card_bin_info(
+            state,
+            revenue_recovery_attempt_data.card_info.card_isin.as_deref(),
+        )
+        .await;
 
         let attempt_id = recovery_attempt.attempt_id.clone();
         let token_unit = PaymentProcessorTokenStatus {
@@ -1377,10 +1384,16 @@ impl RevenueRecoveryAttempt {
                     .card_info
                     .card_exp_year
                     .clone(),
-                card_issuer: revenue_recovery_attempt_data.card_info.card_issuer.clone(),
+                card_issuer: card_bin_info
+                    .as_ref()
+                    .and_then(|card_bin_info| card_bin_info.card_issuer.clone())
+                    .or_else(|| revenue_recovery_attempt_data.card_info.card_issuer.clone()),
                 last_four_digits: revenue_recovery_attempt_data.card_info.last4.clone(),
                 card_network: revenue_recovery_attempt_data.card_info.card_network.clone(),
-                card_type: revenue_recovery_attempt_data.card_info.card_type.clone(),
+                card_type: card_bin_info
+                    .as_ref()
+                    .and_then(|card_bin_info| card_bin_info.card_type.clone())
+                    .or_else(|| revenue_recovery_attempt_data.card_info.card_type.clone()),
                 card_isin: revenue_recovery_attempt_data.card_info.card_isin.clone(),
             },
             is_active: Some(true), // Tokens created from recovery attempts are active by default
@@ -2068,4 +2081,19 @@ impl RecoveryAction {
             }
         }
     }
+}
+
+/// The card info table's row for a card bin, or `None` when there is no bin, no row or the lookup
+/// fails.
+pub(crate) async fn get_card_bin_info(
+    state: &SessionState,
+    card_isin: Option<&str>,
+) -> Option<diesel_models::cards_info::CardInfo> {
+    state
+        .store
+        .get_card_info(card_isin?)
+        .await
+        .map_err(|error| services::logger::warn!(card_info_error=?error))
+        .ok()
+        .flatten()
 }
