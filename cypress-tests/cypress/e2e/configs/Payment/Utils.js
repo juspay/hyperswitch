@@ -617,7 +617,7 @@ export const CONNECTOR_LISTS = {
       // "stripe",
     ],
     DDC_RACE_CONDITION: ["worldpay"],
-    CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
+    CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml", "nuvei", "zift"],
     VOID_PAYMENT_SYNC: ["zift"],
     POST_CAPTURE_VOID: ["authorizedotnet"],
     CONNECTOR_TESTING_DATA: ["adyen", "airwallex", "braintree", "noon"],
