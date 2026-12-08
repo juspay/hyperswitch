@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use api_models::user::auth_config as auth_config_api;
+use api_models::user::user_auth as user_auth_api;
 use common_types::user::user_auth::{
     AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, AuthType, MagicLinkConfig,
     MagicLinkConfigV1, SsoConfig, SsoConfigV1,
@@ -73,23 +73,23 @@ impl UserAuthenticationMethodExt for UserAuthenticationMethod {
     }
 }
 
-pub fn has_repeated_auth_types(auth_config: &auth_config_api::AuthConfig) -> bool {
+pub fn has_repeated_auth_types(auth_config: &user_auth_api::AuthConfig) -> bool {
     let unique_auth_types: HashSet<AuthType> =
         auth_config.auth_methods.iter().map(get_auth_type).collect();
 
     unique_auth_types.len() != auth_config.auth_methods.len()
 }
 
-fn get_auth_type(auth_method: &auth_config_api::AuthMethod) -> AuthType {
+fn get_auth_type(auth_method: &user_auth_api::AuthMethod) -> AuthType {
     match auth_method {
-        auth_config_api::AuthMethod::MagicLink(_) => AuthType::MagicLink,
-        auth_config_api::AuthMethod::Okta(_) => AuthType::Okta,
-        auth_config_api::AuthMethod::Google(_) => AuthType::Google,
+        user_auth_api::AuthMethod::MagicLink(_) => AuthType::MagicLink,
+        user_auth_api::AuthMethod::Okta(_) => AuthType::Okta,
+        user_auth_api::AuthMethod::Google(_) => AuthType::Google,
     }
 }
 
-impl ForeignFrom<auth_config_api::AuthConfig> for AuthConfig {
-    fn foreign_from(config: auth_config_api::AuthConfig) -> Self {
+impl ForeignFrom<user_auth_api::AuthConfig> for AuthConfig {
+    fn foreign_from(config: user_auth_api::AuthConfig) -> Self {
         Self::V1(AuthConfigV1 {
             auth_methods: config
                 .auth_methods
@@ -100,26 +100,26 @@ impl ForeignFrom<auth_config_api::AuthConfig> for AuthConfig {
     }
 }
 
-impl ForeignFrom<auth_config_api::AuthMethod> for AuthMethod {
-    fn foreign_from(auth_method: auth_config_api::AuthMethod) -> Self {
+impl ForeignFrom<user_auth_api::AuthMethod> for AuthMethod {
+    fn foreign_from(auth_method: user_auth_api::AuthMethod) -> Self {
         Self::V1(match auth_method {
-            auth_config_api::AuthMethod::MagicLink(config) => {
+            user_auth_api::AuthMethod::MagicLink(config) => {
                 AuthMethodV1::MagicLink(MagicLinkConfig::V1(MagicLinkConfigV1 {
                     restrictions: config.restrictions,
                 }))
             }
-            auth_config_api::AuthMethod::Okta(config) => {
+            user_auth_api::AuthMethod::Okta(config) => {
                 AuthMethodV1::Okta(SsoConfig::foreign_from(config))
             }
-            auth_config_api::AuthMethod::Google(config) => {
+            user_auth_api::AuthMethod::Google(config) => {
                 AuthMethodV1::Google(SsoConfig::foreign_from(config))
             }
         })
     }
 }
 
-impl ForeignFrom<auth_config_api::SsoConfig> for SsoConfig {
-    fn foreign_from(config: auth_config_api::SsoConfig) -> Self {
+impl ForeignFrom<user_auth_api::SsoConfig> for SsoConfig {
+    fn foreign_from(config: user_auth_api::SsoConfig) -> Self {
         Self::V1(SsoConfigV1 {
             base_url: config.domain,
             client_id: config.client_id,

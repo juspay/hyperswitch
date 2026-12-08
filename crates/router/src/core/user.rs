@@ -3183,8 +3183,8 @@ pub async fn list_user_authentication_methods(
 
 pub async fn get_auth_config_by_owner_name(
     state: SessionState,
-    request: user_api::GetAuthConfigByOwnerNameRequest,
-) -> UserResponse<user_api::AuthConfigByOwnerNameResponse> {
+    request: user_api::user_auth::GetAuthConfigByOwnerNameRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigByOwnerNameResponse> {
     let auth_method = state
         .store
         .get_user_authentication_method_by_owner_name(request.owner_name.clone())
@@ -3205,7 +3205,7 @@ pub async fn get_auth_config_by_owner_name(
         .attach_printable("Failed to decrypt user authentication method")?;
 
     Ok(ApplicationResponse::Json(
-        user_api::AuthConfigByOwnerNameResponse {
+        user_api::user_auth::AuthConfigByOwnerNameResponse {
             owner_name: request.owner_name,
             auth_methods: auth_method.configured_auth_types(),
         },
@@ -3215,7 +3215,7 @@ pub async fn get_auth_config_by_owner_name(
 pub async fn get_auth_config(
     state: SessionState,
     id: String,
-) -> UserResponse<user_api::AuthConfigResponse> {
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
     let auth_method = state
         .store
         .get_user_authentication_method_by_id(&id)
@@ -3230,19 +3230,21 @@ pub async fn get_auth_config(
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Failed to decrypt user authentication method")?;
 
-    Ok(ApplicationResponse::Json(user_api::AuthConfigResponse {
-        auth_methods: auth_method.configured_auth_types(),
-        id: auth_method.id,
-        owner_name: auth_method.owner_name,
-        org_id: auth_method.org_id,
-    }))
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
 }
 
 pub async fn update_auth_config(
     state: SessionState,
     id: String,
-    request: user_api::UpdateAuthConfigRequest,
-) -> UserResponse<user_api::AuthConfigResponse> {
+    request: user_api::user_auth::UpdateAuthConfigRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
     let auth_method = state
         .store
         .get_user_authentication_method_by_id(&id)
@@ -3309,12 +3311,14 @@ pub async fn update_auth_config(
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Failed to decrypt user authentication method")?;
 
-    Ok(ApplicationResponse::Json(user_api::AuthConfigResponse {
-        auth_methods: auth_method.configured_auth_types(),
-        id: auth_method.id,
-        owner_name: auth_method.owner_name,
-        org_id: auth_method.org_id,
-    }))
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
 }
 
 #[cfg(feature = "v1")]

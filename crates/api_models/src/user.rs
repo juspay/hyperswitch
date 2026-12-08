@@ -1,18 +1,17 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
-use common_types::user::user_auth::{AuthType, OwnerName};
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
 
 use crate::{offer_engine, user_role::UserStatus};
-pub mod auth_config;
 pub mod dashboard_metadata;
 #[cfg(feature = "dummy_connector")]
 pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
+pub mod user_auth;
 
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct SignUpWithMerchantIdRequest {
@@ -438,32 +437,6 @@ pub struct AuthIdAndThemeIdQueryParam {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthSelectRequest {
     pub id: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct UpdateAuthConfigRequest {
-    pub owner_name: Option<OwnerName>,
-    pub org_id: Option<id_type::OrganizationId>,
-    pub config: Option<auth_config::AuthConfig>,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct AuthConfigResponse {
-    pub id: String,
-    pub owner_name: Option<OwnerName>,
-    pub org_id: Option<id_type::OrganizationId>,
-    pub auth_methods: Vec<AuthType>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct GetAuthConfigByOwnerNameRequest {
-    pub owner_name: OwnerName,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct AuthConfigByOwnerNameResponse {
-    pub owner_name: OwnerName,
-    pub auth_methods: Vec<AuthType>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

@@ -986,7 +986,7 @@ pub async fn list_user_authentication_methods(
 pub async fn get_auth_config_by_owner_name(
     state: web::Data<AppState>,
     req: HttpRequest,
-    query: web::Query<user_api::GetAuthConfigByOwnerNameRequest>,
+    query: web::Query<user_api::user_auth::GetAuthConfigByOwnerNameRequest>,
 ) -> HttpResponse {
     let flow = Flow::GetAuthConfigByOwnerName;
 
@@ -1026,7 +1026,7 @@ pub async fn update_auth_config(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<String>,
-    json_payload: web::Json<user_api::UpdateAuthConfigRequest>,
+    json_payload: web::Json<user_api::user_auth::UpdateAuthConfigRequest>,
 ) -> HttpResponse {
     let flow = Flow::UpdateAuthConfig;
     let id = path.into_inner();
