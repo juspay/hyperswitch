@@ -5045,6 +5045,7 @@ pub async fn build_merchant_enabled_pms_context(
         let attempt_update = storage::PaymentAttemptUpdate::UpdateTrackers {
             payment_token: None,
             connector: None,
+            account_information: None,
             straight_through_algorithm: Some(encoded),
             amount_capturable: None,
             updated_by: platform
@@ -6931,16 +6932,10 @@ pub async fn get_pm_list_context(
                 .map(|token| PaymentTokenData::temporary_generic(token.clone())),
         }),
 
-        _ => Some(PaymentMethodListContext {
-            card_details: None,
-            #[cfg(feature = "payouts")]
-            bank_transfer_details: None,
-            #[cfg(feature = "payouts")]
-            wallet_details: None,
-            hyperswitch_token_data: is_payment_associated.then_some(
-                PaymentTokenData::temporary_generic(generate_id(consts::ID_LENGTH, "token")),
-            ),
-        }),
+        // No payment token can be resolved for any other saved payment method (pay later,
+        // voucher, gift card, ...): a temporary token would point to nothing in the vault, so
+        // confirming with it fails. Such payment methods are left out of the list instead.
+        _ => None,
     };
 
     Ok(payment_method_retrieval_context)
@@ -7545,6 +7540,10 @@ pub async fn get_bank_from_vault(
             }
             .into())
         }
+        api::PayoutMethodData::GiftCard(_) => Err(errors::ApiErrorResponse::InvalidRequestData {
+            message: "Expected bank details, found gift card details instead".to_string(),
+        }
+        .into()),
     }
 }
 
