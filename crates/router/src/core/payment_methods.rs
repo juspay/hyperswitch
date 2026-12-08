@@ -1329,6 +1329,52 @@ pub async fn retrieve_payment_method_with_token(
     Ok(token)
 }
 
+/// A wallet resource and its encrypted private key.
+#[cfg(feature = "v2")]
+type WalletResource<'a> = (
+    &'a serde_json::Value,
+    &'a common_utils::crypto::OptionalEncryptableValue,
+);
+
+/// Wallet resources configured on a profile or merchant account. Each accessor returns the
+/// resource together with its own key, so a profile resource is never paired with a merchant
+/// key; callers fall back to the merchant only when the profile has no resource.
+#[cfg(feature = "v2")]
+trait WalletResourceScope {
+    fn apple_pay_resource(&self) -> Option<WalletResource<'_>>;
+    fn google_pay_resource(&self) -> Option<WalletResource<'_>>;
+}
+
+#[cfg(feature = "v2")]
+impl WalletResourceScope for domain::Profile {
+    fn apple_pay_resource(&self) -> Option<WalletResource<'_>> {
+        self.apple_pay_certificates
+            .as_ref()
+            .map(|data| (data, &self.apple_pay_certificates_encrypted))
+    }
+
+    fn google_pay_resource(&self) -> Option<WalletResource<'_>> {
+        self.google_pay_decryption_config
+            .as_ref()
+            .map(|data| (data, &self.google_pay_decryption_config_encrypted))
+    }
+}
+
+#[cfg(feature = "v2")]
+impl WalletResourceScope for domain::MerchantAccount {
+    fn apple_pay_resource(&self) -> Option<WalletResource<'_>> {
+        self.apple_pay_certificates
+            .as_ref()
+            .map(|data| (data, &self.apple_pay_certificates_encrypted))
+    }
+
+    fn google_pay_resource(&self) -> Option<WalletResource<'_>> {
+        self.google_pay_decryption_config
+            .as_ref()
+            .map(|data| (data, &self.google_pay_decryption_config_encrypted))
+    }
+}
+
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
 fn decrypt_google_pay_for_vault(
@@ -1349,29 +1395,15 @@ fn decrypt_google_pay_for_vault(
     )?;
     let merchant = platform.get_provider().get_account();
     let (resource_data, resource_key) = profile
-        .google_pay_decryption_config
-        .as_ref()
-        .map(|data| {
-            (
-                data,
-                profile.google_pay_decryption_config_encrypted.as_ref(),
-            )
-        })
-        .or_else(|| {
-            merchant.google_pay_decryption_config.as_ref().map(|data| {
-                (
-                    data,
-                    merchant.google_pay_decryption_config_encrypted.as_ref(),
-                )
-            })
-        })
+        .google_pay_resource()
+        .or_else(|| merchant.google_pay_resource())
         .ok_or_else(|| {
             report!(errors::ApiErrorResponse::InvalidRequestData {
                 message: "No Google Pay resource is configured for the profile or merchant"
                     .to_string(),
             })
         })?;
-    let resource_key = resource_key.ok_or_else(|| {
+    let resource_key = resource_key.as_ref().ok_or_else(|| {
         report!(errors::ApiErrorResponse::InvalidRequestData {
             message: "The linked Google Pay resource has no private key".to_string(),
         })
@@ -1464,24 +1496,16 @@ async fn decrypt_apple_pay_for_vault(
     wallet_info: payment_methods::PaymentMethodDataWalletInfo,
 ) -> RouterResult<payment_methods::ApplePayDecryptedInfo> {
     let merchant = platform.get_provider().get_account();
-    // Keep the certificate and key at the same scope. Invalid profile configuration
-    // must not silently fall back to a different merchant certificate.
     let (resource_data, resource_key) = profile
-        .apple_pay_certificates
-        .as_ref()
-        .map(|data| (data, profile.apple_pay_certificates_encrypted.as_ref()))
-        .or_else(|| {
-            merchant
-                .apple_pay_certificates
-                .as_ref()
-                .map(|data| (data, merchant.apple_pay_certificates_encrypted.as_ref()))
-        })
+        .apple_pay_resource()
+        .or_else(|| merchant.apple_pay_resource())
         .ok_or(errors::ApiErrorResponse::InvalidRequestData {
             message: "No Apple Pay certificate is configured for the profile or merchant"
                 .to_string(),
         })
         .attach_printable("Apple Pay certificate missing on both profile and merchant account")?;
     let resource_key = resource_key
+        .as_ref()
         .ok_or(errors::ApiErrorResponse::InvalidRequestData {
             message: "The linked Apple Pay resource has no private key".to_string(),
         })
