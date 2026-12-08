@@ -57,16 +57,11 @@ impl Intent {
         }
     }
 
-    /// Runs `f` over the payment, keeping the operation attached to it.
-    fn try_map(
-        self,
-        f: impl FnOnce(
-            api_models::payments::PaymentsRequest,
-        ) -> Result<api_models::payments::PaymentsRequest, Failure>,
-    ) -> Result<Self, Failure> {
+    /// Validates the payment and settles its id. Carries the operation, which the rules need.
+    fn finalize(self) -> Result<Self, Failure> {
         Ok(Self {
             operation: self.operation,
-            payments_request: f(self.payments_request)?,
+            payments_request: finalize_payments_request(self.operation, self.payments_request)?,
         })
     }
 }
@@ -196,8 +191,7 @@ pub trait TelephoneOrderAdapter {
             Self::resolve_payment_id(&request),
         );
 
-        let intent = Self::build_intent(&request, context)
-            .and_then(|intent| intent.try_map(finalize_payments_request));
+        let intent = Self::build_intent(&request, context).and_then(Intent::finalize);
 
         let outcome = match intent {
             Err(failure) => Err(failure),
@@ -270,25 +264,31 @@ pub trait TelephoneOrderAdapter {
                         );
                         Err(Failure::processing_error())
                     }
-                    // The one error with a payment behind it. Answered with that charge's own
-                    // outcome, so the retry does not read as a decline and send the caller round
-                    // for a second card.
+                    // How a provider's retry is kept from charging the card twice. The merchant
+                    // reads the outcome by retrieving the `payment_id` this carries.
                     Err(error) => match error.current_context() {
                         errors::ApiErrorResponse::DuplicatePayment { payment_id } => {
                             logger::info!(
                                 transaction_reference = %transaction_reference,
                                 payment_id = %payment_id.get_string_repr(),
-                                "A charge that already exists was retried; replaying its outcome"
+                                "A charge that already exists was retried; reporting a duplicate"
                             );
 
-                            retrieve_payment(&state, req_state, &auth, payment_id).await
+                            Err(Failure::new(
+                                error_codes::DUPLICATE_TRANSACTION,
+                                "A payment already exists for this payment_id. Retrieve that \
+                                 payment to read whether it was paid",
+                            )
+                            .with_parameters(ResponseParameters::from([(
+                                response_parameters::PAYMENT_ID.to_string(),
+                                payment_id.get_string_repr().to_owned(),
+                            )])))
                         }
                         _ => Err(classify_core_error(&transaction_reference, &error)),
                     },
                 };
 
-                // Carried alongside the payment: a replayed duplicate must still answer *this*
-                // request's operation.
+                // Only a payment this request created reaches here, so the operation always fits.
                 payment.map(|payment| (operation, payment))
             }
         };
@@ -345,10 +345,11 @@ pub trait TelephoneOrderAdapter {
 }
 
 /// Locks the payment this request becomes, so a provider's retry waits for the charge in flight
-/// instead of racing it. `NotApplicable` only when there is no id to lock on at all — the route
-/// resolves the id once, records it on the span and hands it here.
+/// instead of racing it. The customer is held alongside it, so the customer this payment creates
+/// cannot be created twice. `NotApplicable` when there is no id to lock on.
 pub fn locking_action<F>(
     payment_id: Option<&common_utils::id_type::PaymentId>,
+    customer_id: Option<&common_utils::id_type::CustomerId>,
     flow: F,
 ) -> api_locking::LockAction
 where
@@ -356,11 +357,25 @@ where
     lock_utils::ApiIdentifier: From<F>,
 {
     payment_id.map_or(api_locking::LockAction::NotApplicable, |payment_id| {
-        api_locking::LockAction::Hold {
-            input: api_locking::LockingInput {
-                unique_locking_key: payment_id.get_string_repr().to_owned(),
-                api_identifier: lock_utils::ApiIdentifier::from(flow),
-                override_lock_retries: None,
+        let api_identifier = lock_utils::ApiIdentifier::from(flow);
+        let payment_id_input = api_locking::LockingInput {
+            unique_locking_key: payment_id.get_string_repr().to_owned(),
+            api_identifier: api_identifier.clone(),
+            override_lock_retries: None,
+        };
+        match customer_id {
+            Some(customer_id) => api_locking::LockAction::HoldMultiple {
+                inputs: vec![
+                    payment_id_input,
+                    api_locking::LockingInput {
+                        unique_locking_key: customer_id.get_string_repr().to_owned(),
+                        api_identifier,
+                        override_lock_retries: None,
+                    },
+                ],
+            },
+            None => api_locking::LockAction::Hold {
+                input: payment_id_input,
             },
         }
     })
@@ -427,9 +442,10 @@ fn build_metadata(parameters: Option<&Parameters>) -> Option<serde_json::Value> 
 
 /// Validates the mapped payment and settles its id, keeping the one the IVR supplied.
 fn finalize_payments_request(
+    operation: Operation,
     mut payments_request: api_models::payments::PaymentsRequest,
 ) -> Result<api_models::payments::PaymentsRequest, Failure> {
-    validate_card_storage(&payments_request)?;
+    validate_card_storage(operation, &payments_request)?;
 
     // `PaymentsRequest::validate` is derived by `router_derive::ValidateSchema` and enforces only
     // the field lengths the schema declares, which is why the rules above are ours.
@@ -453,15 +469,21 @@ fn finalize_payments_request(
 /// [`finalize_payments_request`]. A telephone order's own rules — an IVR cannot come back for a
 /// second call to collect what it missed — so not `PaymentsRequest`'s.
 fn validate_card_storage(
+    operation: Operation,
     payments_request: &api_models::payments::PaymentsRequest,
 ) -> Result<(), Failure> {
+    // A tokenize always stores a card. A charge only when the IVR asked for it.
+    let storing_card = match operation {
+        Operation::Tokenize => true,
+        Operation::Charge => payments_request.setup_future_usage.is_some(),
+    };
+
     // Nothing is being stored, so neither rule applies.
-    if payments_request.setup_future_usage.is_none() {
+    if !storing_card {
         return Ok(());
     }
 
-    // The core rejects this too, but its message names `setup_future_usage` — not a field any
-    // IVR set. Caught here so the merchant is told which `<Parameter>` is missing.
+    // Caught here because the core's own message names `setup_future_usage`, not a `<Parameter>`.
     if payments_request.customer_id.is_none() {
         return Err(Failure::new(
             error_codes::CUSTOMER_REQUIRED,
@@ -469,8 +491,7 @@ fn validate_card_storage(
         ));
     }
 
-    // Never written here: an invented consent record would be worth nothing. The save is gated on
-    // it anyway, so without it the payment succeeds and stores nothing.
+    // Never synthesised. The save is gated on it, so without it the payment stores nothing.
     if payments_request.customer_acceptance.is_none() {
         return Err(Failure::new(
             error_codes::ACCEPTANCE_REQUIRED,
@@ -503,64 +524,6 @@ fn derive_payment_id(reference: &str) -> Option<common_utils::id_type::PaymentId
     common_utils::id_type::PaymentId::wrap(format!("pay_{}", hex::encode(digest.get(..16)?))).ok()
 }
 
-/// Reads back the payment a retry collided with, so the collision answers with the original
-/// outcome rather than a decline. Not force-synced: the lock means that charge already finished.
-async fn retrieve_payment(
-    state: &SessionState,
-    req_state: ReqState,
-    auth: &AuthenticationData,
-    payment_id: &common_utils::id_type::PaymentId,
-) -> Result<api_models::payments::PaymentsResponse, Failure> {
-    let response = Box::pin(payments::payments_core::<
-        api::PSync,
-        api::PaymentsResponse,
-        _,
-        _,
-        _,
-        payments::PaymentData<api::PSync>,
-    >(
-        state.clone(),
-        req_state,
-        auth.platform.clone(),
-        None,
-        payments::operations::PaymentStatus,
-        api::PaymentsRetrieveRequest {
-            resource_id: api_models::payments::PaymentIdType::PaymentIntentId(payment_id.clone()),
-            merchant_id: Some(auth.platform.get_processor().get_account().get_id().clone()),
-            force_sync: false,
-            ..Default::default()
-        },
-        services::api::AuthFlow::Merchant,
-        payments::CallConnectorAction::Avoid,
-        None,
-        None,
-        HeaderPayload::default(),
-        None,
-    ))
-    .await;
-
-    match response {
-        Ok(ApplicationResponse::Json(payment))
-        | Ok(ApplicationResponse::JsonWithHeaders((payment, _))) => Ok(payment),
-        // The payment exists, so failing to read it is ours. Still not a decline: the first charge
-        // stands either way, and a decline would send the caller round for another card.
-        other => {
-            logger::error!(
-                payment_id = %payment_id.get_string_repr(),
-                "Could not read back the payment a telephone order retry collided with: {other:?}"
-            );
-            Err(Failure::new(
-                error_codes::DUPLICATE_TRANSACTION,
-                "A payment already exists for this payment_id",
-            )
-            .with_parameters(ResponseParameters::from([(
-                response_parameters::PAYMENT_ID.to_string(),
-                payment_id.get_string_repr().to_owned(),
-            )])))
-        }
-    }
-}
-
 /// Reads a payments core error back as something the provider can act on.
 fn classify_core_error(
     transaction_reference: &str,
@@ -577,6 +540,18 @@ fn classify_core_error(
             Failure::new(
                 error_codes::PROFILE_NOT_FOUND,
                 format!("profile_id {id} is not available for this merchant"),
+            )
+        }
+        // The merchant's configuration, not the card: another card fails identically, so this is
+        // named apart from `PROCESSING_ERROR` to stop the IVR re-prompting.
+        errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration => {
+            logger::warn!(
+                transaction_reference = %transaction_reference,
+                "Telephone order found no connector configured to take the collected card"
+            );
+            Failure::new(
+                error_codes::CONNECTOR_NOT_CONFIGURED,
+                "No connector is configured to take this card on this profile",
             )
         }
         // Kept apart from `PROCESSING_ERROR`: a mistyped expiry is worth re-prompting for, an

@@ -656,10 +656,9 @@ pub enum BankDebitDetailUpdate {
 
 #[cfg(feature = "v2")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
-#[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodData {
-    ApplePay(Box<PaymentMethodDataWalletInfo>),
+    ApplePay(Box<ApplePayCreateData>),
     ApplePayDecrypted(Box<ApplePayDecryptedInfo>),
     GooglePay(Box<GooglePayCreateData>),
     GooglePayDecrypted(Box<GooglePayDecryptedInfo>),
@@ -704,6 +703,20 @@ impl From<GooglePayCreateData> for PaymentMethodDataWalletInfo {
             provider_details: data.provider_details,
         }
     }
+}
+
+/// Apple Pay create accepts existing wallet metadata or an encrypted token.
+/// For decryption, supply payment_data, payment_method
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
+pub struct ApplePayCreateData {
+    #[serde(flatten)]
+    pub wallet_info: PaymentMethodDataWalletInfo,
+    /// Base64-encoded Apple Pay paymentData JSON; decrypted card data is not accepted.
+    #[schema(value_type = Option<String>)]
+    pub payment_data: Option<hyperswitch_masking::Secret<String>>,
+    #[schema(value_type = Option<ApplepayPaymentMethod>)]
+    pub payment_method: Option<payments::ApplepayPaymentMethod>,
 }
 
 /// Wallet metadata returned by payment-method APIs, without decrypted credentials.
@@ -868,6 +881,11 @@ pub enum RawWalletDetail {
         expiry_month: hyperswitch_masking::Secret<String>,
         #[schema(value_type = String)]
         expiry_year: hyperswitch_masking::Secret<String>,
+        /// Transaction cryptogram; null after one-time consumption or expiry.
+        #[schema(value_type = Option<String>)]
+        cryptogram: Option<hyperswitch_masking::Secret<String>>,
+        /// ECI associated with the one-time transaction cryptogram.
+        eci: Option<String>,
     },
     GooglePayDecryptedData {
         #[schema(value_type = String)]
@@ -897,6 +915,8 @@ impl From<WalletDetail> for RawWalletDetail {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                cryptogram: None,
+                eci: None,
             },
             WalletDetail::GooglePayDecryptedData {
                 application_primary_account_number,
@@ -1645,6 +1665,7 @@ pub struct PaymentMethodResponse {
     /// The unique identifier of the Payment method
     #[schema(value_type = String, example = "0a_pm_01926c58bc6e77c09e809964e72af8c8")]
     pub id: id_type::GlobalPaymentMethodId,
+    /// Unique retrieval reference for this encrypted-wallet create.
     /// Use it instead of the PM ID to retrieve the transaction cryptogram once.
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub payment_method_token: Option<String>,
@@ -1862,7 +1883,11 @@ impl PaymentMethodsData {
 impl From<WalletPaymentMethodData> for PaymentMethodsData {
     fn from(wallet_data: WalletPaymentMethodData) -> Self {
         match wallet_data {
-            WalletPaymentMethodData::ApplePay(data) => Self::WalletDetails(*data),
+            WalletPaymentMethodData::ApplePay(data) => Self::WalletDetails(
+                data.payment_method
+                    .map(PaymentMethodDataWalletInfo::from)
+                    .unwrap_or(data.wallet_info),
+            ),
             WalletPaymentMethodData::GooglePay(data) => Self::WalletDetails((*data).into()),
             WalletPaymentMethodData::ApplePayDecrypted(data) => {
                 Self::WalletDetails(data.wallet_info)
@@ -2035,7 +2060,7 @@ pub struct PaymentMethodDataBankCreds {
     pub connector_details: Vec<BankAccountConnectorDetails>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct PaymentMethodDataWalletInfo {
     /// Last 4 digits of the card number
     pub last4: Option<String>,
@@ -5092,6 +5117,7 @@ pub enum PaymentMethodSessionBankDebitData {
 #[serde(rename_all = "snake_case")]
 pub enum PaymentMethodSessionWalletData {
     GooglePay(Box<PaymentMethodSessionGooglePayData>),
+    ApplePay(Box<PaymentMethodSessionApplePayData>),
 }
 
 /// Encrypted Google Pay DIRECT input for session confirmation; no payment is authorized.
@@ -5118,6 +5144,17 @@ pub struct PaymentMethodSessionGooglePayTokenizationData {
     /// Google-issued encrypted ECv2 token JSON. Decrypted credentials are not accepted.
     #[schema(value_type = String)]
     pub token: hyperswitch_masking::Secret<String>,
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaymentMethodSessionApplePayData {
+    /// Encrypted Apple Pay payment token. Decrypted input is not accepted here.
+    #[schema(value_type = String)]
+    pub payment_data: hyperswitch_masking::Secret<String>,
+    /// Optional funding-card display metadata; not required to decrypt the token.
+    #[schema(value_type = Option<ApplepayPaymentMethod>)]
+    pub payment_method: Option<payments::ApplepayPaymentMethod>,
 }
 
 #[cfg(feature = "v2")]

@@ -1853,10 +1853,8 @@ impl
                 }
             }
             payment_methods::types::RawPaymentMethodData::Wallet(wallet_detail) => {
-                // The vault holds only the decrypted device PAN and its expiry. The wallet payload
-                // is rebuilt around it: display metadata comes from the wallet info stored with
-                // the payment method, and whatever the vault never had (the one-time cryptogram,
-                // the transaction identifier) is left empty.
+                // Persistent vault data holds only the device PAN and expiry.
+                // Raw retrieval can additionally supply a one-time cryptogram.
                 let (last4, card_network, card_type) = stored_wallet_info
                     .map(|wallet_info| {
                         (
@@ -1875,6 +1873,8 @@ impl
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        cryptogram,
+                        eci,
                     } => domain::WalletData::ApplePay(domain::ApplePayWalletData {
                         payment_data: common_types::payments::ApplePayPaymentData::Decrypted(
                             common_types::payments::ApplePayPredecryptData {
@@ -1882,8 +1882,9 @@ impl
                                 application_expiration_month: expiry_month,
                                 application_expiration_year: expiry_year,
                                 payment_data: common_types::payments::ApplePayCryptogramData {
-                                    online_payment_cryptogram: Secret::new(String::new()),
-                                    eci_indicator: None,
+                                    online_payment_cryptogram: cryptogram
+                                        .unwrap_or_else(|| Secret::new(String::new())),
+                                    eci_indicator: eci,
                                 },
                                 device_manufacturer_identifier: None,
                             },

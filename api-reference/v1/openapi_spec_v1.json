@@ -11377,6 +11377,17 @@
                 "$ref": "#/components/schemas/PassthroughAdditionalData"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "GiftCard"
+            ],
+            "properties": {
+              "GiftCard": {
+                "$ref": "#/components/schemas/GiftCardAdditionalData"
+              }
+            }
           }
         ],
         "description": "Masked payout method details for storing in db"
@@ -25963,6 +25974,22 @@
             "description": "The card verification code."
           }
         }
+      },
+      "GiftCardPayout": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "pay_safe_card"
+            ],
+            "properties": {
+              "pay_safe_card": {
+                "$ref": "#/components/schemas/PaysafeCardPayout"
+              }
+            }
+          }
+        ],
+        "description": "The brand of gift card being paid out, mirroring the payment-side\n`GiftCardData` enumeration so each issuer can carry its own payout fields"
       },
       "GiftCardResponse": {
         "allOf": [
@@ -40981,6 +41008,7 @@
           "nuvei",
           "payone",
           "paypal",
+          "paysafe",
           "stripe",
           "truelayer",
           "trustly",
@@ -41697,6 +41725,17 @@
                 "$ref": "#/components/schemas/BankTransfer"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "gift_card"
+            ],
+            "properties": {
+              "gift_card": {
+                "$ref": "#/components/schemas/GiftCardPayout"
+              }
+            }
           }
         ],
         "description": "The payout method information required for carrying out a payout"
@@ -41755,6 +41794,17 @@
             "properties": {
               "passthrough": {
                 "$ref": "#/components/schemas/PassthroughAdditionalData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "gift_card"
+            ],
+            "properties": {
+              "gift_card": {
+                "$ref": "#/components/schemas/GiftCardAdditionalData"
               }
             }
           }
@@ -41876,7 +41926,8 @@
           "card",
           "bank",
           "wallet",
-          "bank_redirect"
+          "bank_redirect",
+          "gift_card"
         ]
       },
       "PayoutUpdateRequest": {
@@ -42658,6 +42709,19 @@
             "description": "Unique identifier of the payer's PayPal account.",
             "example": "7DY7FRMPQ8CT6",
             "nullable": true
+          }
+        }
+      },
+      "PaysafeCardPayout": {
+        "type": "object",
+        "description": "The consumer's details for a Paysafe card gift card",
+        "required": [
+          "paysafecard_id"
+        ],
+        "properties": {
+          "paysafecard_id": {
+            "type": "string",
+            "example": "1234567890"
           }
         }
       },
@@ -49785,7 +49849,7 @@
               },
               "profile_id": {
                 "type": "string",
-                "description": "The profile to charge against. Absent, the merchant's default profile is used.",
+                "description": "The profile to charge against. Absent, the merchant's default profile is used — which a\nmerchant with more than one profile does not have, so those have to name it here.",
                 "example": "pro_1234",
                 "nullable": true
               },
@@ -50564,7 +50628,7 @@
           },
           "error_code": {
             "type": "string",
-            "description": "Set when the operation did not succeed: the connector's decline code, or one of `INVALID_REQUEST`, `CUSTOMER_REQUIRED`, `ACCEPTANCE_REQUIRED`, `PROFILE_NOT_FOUND`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_PENDING`, `DUPLICATE_TRANSACTION`, `PROCESSING_ERROR`, `TOKENIZE_FAILED`, `BANK_ACCOUNT_UNSUPPORTED`. On `PAYMENT_PENDING` the funds may be held, so do not re-prompt for a card.",
+            "description": "Set when the operation did not succeed: the connector's decline code, or one of `INVALID_REQUEST`, `CUSTOMER_REQUIRED`, `ACCEPTANCE_REQUIRED`, `PROFILE_NOT_FOUND`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_PENDING`, `DUPLICATE_TRANSACTION`, `PROCESSING_ERROR`, `TOKENIZE_FAILED`, `CONNECTOR_NOT_CONFIGURED`, `BANK_ACCOUNT_UNSUPPORTED`. On `PAYMENT_PENDING` the funds may be held, so do not re-prompt for a card.",
             "example": "PAYMENT_NOT_COMPLETED",
             "nullable": true
           },

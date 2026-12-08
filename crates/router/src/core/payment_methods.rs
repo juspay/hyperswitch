@@ -1457,6 +1457,52 @@ fn decrypt_google_pay_for_vault(
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
+async fn decrypt_apple_pay_for_vault(
+    platform: &domain::Platform,
+    profile: &domain::Profile,
+    payment_data: &Secret<String>,
+    wallet_info: payment_methods::PaymentMethodDataWalletInfo,
+) -> RouterResult<payment_methods::ApplePayDecryptedInfo> {
+    let merchant = platform.get_provider().get_account();
+    // Keep the certificate and key at the same scope. Invalid profile configuration
+    // must not silently fall back to a different merchant certificate.
+    let (resource_data, resource_key) = profile
+        .apple_pay_certificates
+        .as_ref()
+        .map(|data| (data, profile.apple_pay_certificates_encrypted.as_ref()))
+        .or_else(|| {
+            merchant
+                .apple_pay_certificates
+                .as_ref()
+                .map(|data| (data, merchant.apple_pay_certificates_encrypted.as_ref()))
+        })
+        .ok_or(errors::ApiErrorResponse::InvalidRequestData {
+            message: "No Apple Pay certificate is configured for the profile or merchant"
+                .to_string(),
+        })
+        .attach_printable("Apple Pay certificate missing on both profile and merchant account")?;
+    let resource_key = resource_key
+        .ok_or(errors::ApiErrorResponse::InvalidRequestData {
+            message: "The linked Apple Pay resource has no private key".to_string(),
+        })
+        .attach_printable(
+            "Apple Pay certificate is configured without its encrypted private key",
+        )?;
+    let decrypted_data = payments_core::decrypt_apple_pay_resource(
+        resource_data,
+        resource_key.get_inner(),
+        payment_data,
+    )
+    .await
+    .attach_printable("Failed to decrypt encrypted Apple Pay token for vaulting")?;
+    Ok(payment_methods::ApplePayDecryptedInfo {
+        decrypted_data,
+        wallet_info,
+    })
+}
+
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
 async fn create_payment_method_retrieval_token(
     state: &SessionState,
     platform: &domain::Platform,
@@ -1480,18 +1526,31 @@ async fn create_payment_method_retrieval_token(
     if let Some(wallet) = wallet_data {
         match wallet {
             payment_methods::WalletPaymentMethodData::GooglePayDecrypted(google_pay) => {
-                vault::store_google_pay_cryptogram(
+                if let Some(cryptogram) = google_pay.decrypted_data.cryptogram.as_ref() {
+                    vault::store_wallet_cryptogram(
+                        state,
+                        Secret::new(parent_payment_method_token.as_str()),
+                        &vault::GooglePayCryptogramRef {
+                            cryptogram,
+                            eci_indicator: google_pay.decrypted_data.eci_indicator.as_deref(),
+                        },
+                        profile.get_order_fulfillment_time_or_default(),
+                        platform.get_provider().get_key_store(),
+                    )
+                    .await?;
+                }
+            }
+            payment_methods::WalletPaymentMethodData::ApplePayDecrypted(apple_pay) => {
+                vault::store_wallet_cryptogram(
                     state,
                     Secret::new(parent_payment_method_token.as_str()),
-                    google_pay.decrypted_data.cryptogram.as_ref(),
-                    google_pay.decrypted_data.eci_indicator.as_deref(),
+                    &apple_pay.decrypted_data.payment_data,
                     profile.get_order_fulfillment_time_or_default(),
                     platform.get_provider().get_key_store(),
                 )
                 .await?;
             }
             payment_methods::WalletPaymentMethodData::ApplePay(_)
-            | payment_methods::WalletPaymentMethodData::ApplePayDecrypted(_)
             | payment_methods::WalletPaymentMethodData::GooglePay(_)
             | payment_methods::WalletPaymentMethodData::PayPal(_) => (),
         }
@@ -1501,18 +1560,18 @@ async fn create_payment_method_retrieval_token(
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
-pub(crate) fn get_payment_method_create_request(
+pub(crate) async fn get_payment_method_create_request(
     state: &SessionState,
     platform: &domain::Platform,
     profile: &domain::Profile,
     request: &payment_methods::PaymentMethodSessionConfirmRequest,
     billing_address: Option<&api_models::payments::Address>,
-    payment_method_session: Option<&domain::payment_methods::PaymentMethodSession>,
+    payment_method_session: &domain::payment_methods::PaymentMethodSession,
     storage_type: common_enums::StorageType,
 ) -> RouterResult<payment_methods::PaymentMethodCreate> {
     let payment_method_type = request.payment_method_type;
     let payment_method_subtype = request.payment_method_subtype;
-    let customer_id = payment_method_session.and_then(|session| session.customer_id.clone());
+    let customer_id = payment_method_session.customer_id.clone();
     match &request.payment_method_data.payment_method_data {
         payment_methods::PaymentMethodSessionData::Card(card) => {
             payments_core::helpers::validate_card_expiry(
@@ -1554,8 +1613,7 @@ pub(crate) fn get_payment_method_create_request(
                 customer_id,
                 payment_method_data: payment_methods::PaymentMethodCreateData::Card(card_detail),
                 billing: billing_address.map(ToOwned::to_owned),
-                network_tokenization: payment_method_session
-                    .and_then(|pm_session| pm_session.network_tokenization.clone()),
+                network_tokenization: payment_method_session.network_tokenization.clone(),
                 storage_type,
             };
             Ok(payment_method_request)
@@ -1613,6 +1671,37 @@ pub(crate) fn get_payment_method_create_request(
                 payment_method_data: payment_methods::PaymentMethodCreateData::Wallet(
                     payment_methods::WalletPaymentMethodData::GooglePayDecrypted(Box::new(
                         google_pay,
+                    )),
+                ),
+                billing: billing_address.cloned(),
+                network_tokenization: None,
+                storage_type,
+            })
+        }
+        payment_methods::PaymentMethodSessionData::Wallet(
+            payment_methods::PaymentMethodSessionWalletData::ApplePay(apple_pay),
+        ) => {
+            let wallet_info = apple_pay
+                .payment_method
+                .as_ref()
+                .cloned()
+                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .unwrap_or_default();
+            let apple_pay = decrypt_apple_pay_for_vault(
+                platform,
+                profile,
+                &apple_pay.payment_data,
+                wallet_info,
+            )
+            .await?;
+            Ok(payment_methods::PaymentMethodCreate {
+                payment_method_type,
+                payment_method_subtype,
+                metadata: None,
+                customer_id,
+                payment_method_data: payment_methods::PaymentMethodCreateData::Wallet(
+                    payment_methods::WalletPaymentMethodData::ApplePayDecrypted(Box::new(
+                        apple_pay,
                     )),
                 ),
                 billing: billing_address.cloned(),
@@ -2013,7 +2102,7 @@ pub async fn create_payment_method_core(
     customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     req.validate()?;
-    let (resolved_payment_method_data, is_encrypted_google_pay) = match &req.payment_method_data {
+    let (resolved_payment_method_data, is_encrypted_wallet) = match &req.payment_method_data {
         payment_methods::PaymentMethodCreateData::Wallet(
             payment_methods::WalletPaymentMethodData::GooglePay(google_pay),
         ) if google_pay.tokenization_data.is_some()
@@ -2063,6 +2152,39 @@ pub async fn create_payment_method_core(
                 true,
             )
         }
+        payment_methods::PaymentMethodCreateData::Wallet(
+            payment_methods::WalletPaymentMethodData::ApplePay(apple_pay),
+        ) if apple_pay.payment_data.is_some() => {
+            when(
+                req.payment_method_subtype != Some(common_enums::PaymentMethodType::ApplePay),
+                || {
+                    Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                        message:
+                            "Encrypted Apple Pay data requires the apple_pay payment method subtype"
+                                .to_string(),
+                    }))
+                },
+            )?;
+            let payment_data = apple_pay
+                .payment_data
+                .as_ref()
+                .get_required_value("payment_method_data.wallet.apple_pay.payment_data")?;
+            let wallet_info = apple_pay
+                .payment_method
+                .clone()
+                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .unwrap_or_else(|| apple_pay.wallet_info.clone());
+            let apple_pay =
+                decrypt_apple_pay_for_vault(platform, profile, payment_data, wallet_info).await?;
+            (
+                payment_methods::PaymentMethodCreateData::Wallet(
+                    payment_methods::WalletPaymentMethodData::ApplePayDecrypted(Box::new(
+                        apple_pay,
+                    )),
+                ),
+                true,
+            )
+        }
         payment_method_data => (payment_method_data.clone(), false),
     };
     let storage_type = req.storage_type;
@@ -2092,7 +2214,7 @@ pub async fn create_payment_method_core(
             .await
         }
     }?;
-    let response = match (&resolved_payment_method_data, is_encrypted_google_pay) {
+    let response = match (&resolved_payment_method_data, is_encrypted_wallet) {
         (payment_methods::PaymentMethodCreateData::Wallet(wallet), true) => {
             let token = create_payment_method_retrieval_token(
                 state,
@@ -2286,6 +2408,9 @@ pub async fn create_volatile_payment_method_core(
         api::PaymentMethodCreateData::Card(_)
         | api::PaymentMethodCreateData::BankDebit(_)
         | api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::GooglePayDecrypted(
+            _,
+        ))
+        | api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::ApplePayDecrypted(
             _,
         )) => {
             let payment_method_type = req.payment_method_type.to_string();
@@ -3404,8 +3529,7 @@ impl PaymentMethodResolver {
         let (response, payment_method) = match resolution {
             PaymentMethodResolution::Get(existing_pm) => {
                 logger::debug!("Payment method is duplicate, found {:?}", existing_pm.id);
-                let card_cvc = req
-                    .payment_method_data
+                let card_cvc = resolved_payment_method_data
                     .get_card()
                     .and_then(|card| card.card_cvc.clone());
 
@@ -3873,7 +3997,10 @@ pub async fn create_generic_volatile_payment_method(
                 payment_method_billing_address.clone(),
                 state,
                 platform.get_provider().get_key_store(),
-                Some(&payment_method_data),
+                Some(build_payment_methods_additional_data_for_create(
+                    resolved_payment_method_data,
+                    &payment_method_data,
+                )),
                 Some(req.payment_method_type),
                 payment_method_subtype,
                 locker_id,
@@ -4688,7 +4815,11 @@ impl PaymentMethodExt for payment_methods::PaymentMethodCreateData {
             ),
             Self::Wallet(wallet_data) => match wallet_data {
                 api::WalletPaymentMethodData::ApplePay(data) => {
-                    Ok(payment_methods::PaymentMethodsData::WalletDetails(*data))
+                    Ok(payment_methods::PaymentMethodsData::WalletDetails(
+                        data.payment_method
+                            .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                            .unwrap_or(data.wallet_info),
+                    ))
                 }
                 api::WalletPaymentMethodData::ApplePayDecrypted(data) => Ok(
                     payment_methods::PaymentMethodsData::WalletDetails(data.wallet_info),
@@ -5310,7 +5441,7 @@ pub async fn construct_payment_method_object(
     >,
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,
-    payment_method_vaulting_data: Option<&domain::PaymentMethodVaultingData>,
+    payment_method_data: Option<domain::PaymentMethodsData>,
     payment_method_type: Option<common_enums::PaymentMethod>,
     payment_method_subtype: Option<common_enums::PaymentMethodType>,
     locker_id: Option<domain::VaultId>,
@@ -5322,8 +5453,7 @@ pub async fn construct_payment_method_object(
 ) -> RouterResult<domain::PaymentMethod> {
     let current_time = common_utils::date_time::now();
 
-    let encrypted_payment_method_data = payment_method_vaulting_data
-        .map(|payment_method_vaulting_data| payment_method_vaulting_data.get_payment_methods_data())
+    let encrypted_payment_method_data = payment_method_data
         .async_map(|payment_method_details| async {
             let key_manager_state = &(state).into();
 
@@ -5639,7 +5769,7 @@ fn build_payment_methods_additional_data_for_create(
         (domain::PaymentMethodsData::WalletDetails(vaulted_wallet_info), Some(wallet_info)) => {
             domain::PaymentMethodsData::WalletDetails(
                 payment_methods::PaymentMethodDataWalletInfo {
-                    last4: wallet_info.last4.or(vaulted_wallet_info.last4),
+                    last4: wallet_info.last4,
                     card_network: wallet_info
                         .card_network
                         .or(vaulted_wallet_info.card_network),
@@ -6586,7 +6716,7 @@ pub async fn get_total_payment_method_count_core(
 #[instrument(skip_all)]
 pub async fn retrieve_payment_method(
     state: SessionState,
-    pm: api::PaymentMethodId,
+    payment_method_id_or_token: api::PaymentMethodId,
     profile: domain::Profile,
     platform: domain::Platform,
     api_key_type: enums::ApiKeyType,
@@ -6599,13 +6729,15 @@ pub async fn retrieve_payment_method(
 
     // 1. Resolve parent token (if any) -> storage type & optional token data
     let (storage_type, pm_token_data_opt) =
-        resolve_storage_type_from_token(&state, &pm.payment_method_id).await?;
+        resolve_storage_type_from_token(&state, &payment_method_id_or_token.payment_method_id)
+            .await?;
+    let is_retrieval_token = pm_token_data_opt.is_some();
 
     // 2. Fetch payment method record based on resolved storage type
     let (storage_type, payment_method) = fetch_payment_method_by_storage(
         &state,
         platform.get_provider(),
-        &pm,
+        &payment_method_id_or_token,
         storage_type,
         pm_token_data_opt,
     )
@@ -6805,12 +6937,17 @@ pub async fn retrieve_payment_method(
                         eci: _,
                     },
                 )) => {
-                    let cryptogram_data = vault::consume_google_pay_cryptogram(
-                        &state,
-                        &pm.payment_method_id,
-                        platform.get_provider().get_key_store(),
-                    )
-                    .await?;
+                    let cryptogram_data = match is_retrieval_token {
+                        true => {
+                            vault::consume_wallet_cryptogram::<vault::GooglePayCryptogramData>(
+                                &state,
+                                &payment_method_id_or_token.payment_method_id,
+                                platform.get_provider().get_key_store(),
+                            )
+                            .await?
+                        }
+                        false => None,
+                    };
                     let (cryptogram, eci) = match cryptogram_data {
                         Some(data) => (Some(data.cryptogram), data.eci_indicator),
                         None => (None, None),
@@ -6821,6 +6958,42 @@ pub async fn retrieve_payment_method(
                             expiry_month,
                             expiry_year,
                             auth_method,
+                            cryptogram,
+                            eci,
+                        },
+                    ))
+                }
+                Some(payment_methods::RawPaymentMethodData::Wallet(
+                    payment_methods::RawWalletDetail::ApplePayDecryptedData {
+                        application_primary_account_number,
+                        expiry_month,
+                        expiry_year,
+                        cryptogram: _,
+                        eci: _,
+                    },
+                )) => {
+                    let cryptogram_data = match is_retrieval_token {
+                        true => {
+                            vault::consume_wallet_cryptogram::<
+                                common_types::payments::ApplePayCryptogramData,
+                            >(
+                                &state,
+                                &payment_method_id_or_token.payment_method_id,
+                                platform.get_provider().get_key_store(),
+                            )
+                            .await?
+                        }
+                        false => None,
+                    };
+                    let (cryptogram, eci) = match cryptogram_data {
+                        Some(data) => (Some(data.online_payment_cryptogram), data.eci_indicator),
+                        None => (None, None),
+                    };
+                    Some(payment_methods::RawPaymentMethodData::Wallet(
+                        payment_methods::RawWalletDetail::ApplePayDecryptedData {
+                            application_primary_account_number,
+                            expiry_month,
+                            expiry_year,
                             cryptogram,
                             eci,
                         },
@@ -7076,8 +7249,7 @@ pub async fn resolve_storage_type_from_token(
                     wallet.storage_type,
                     Some(storage::PaymentTokenData::WalletToken(wallet)),
                 )),
-                // Any token kind other than PermanentCard is invalid for retrieving a saved payment method.
-                // Only PermanentCard is currently supported; all other enum variants should be removed.
+
                 storage::PaymentTokenData::TemporaryGeneric(_)
                 | storage::PaymentTokenData::AuthBankDebit(_)
                 | storage::PaymentTokenData::TemporaryCardToken(_) => {
@@ -8612,9 +8784,10 @@ pub async fn payment_methods_session_confirm(
         &profile,
         &request,
         unified_billing_address.as_ref(),
-        Some(&payment_method_session),
+        &payment_method_session,
         storage_type,
     )
+    .await
     .attach_printable("Failed to create payment method request")?;
 
     let (payment_method_response, payment_method) = Box::pin(create_payment_method_core(
