@@ -21,7 +21,6 @@ use diesel_models::{
     user_authentication_method::{UserAuthenticationMethodNew, UserAuthenticationMethodUpdate},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::user::user_auth::UserAuthenticationMethod;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_env::{env, instrument, logger};
 use storage_impl::errors::StorageError;
@@ -49,10 +48,7 @@ use crate::{
         authorization::{self, permissions::Permission, roles},
         openidconnect, ApplicationResponse,
     },
-    types::{
-        domain::{self, behaviour::ReverseConversion},
-        transformers::ForeignInto,
-    },
+    types::{domain, transformers::ForeignInto},
     utils::{
         self,
         user::{
@@ -3191,18 +3187,8 @@ pub async fn get_auth_config_by_owner_name(
         .await
         .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
-    let encryption_key = utils::user::user_auth::get_encryption_key(&state)?;
-    let auth_method_id = auth_method.id.clone();
-
-    let auth_method: UserAuthenticationMethod = auth_method
-        .convert(
-            &(&state).into(),
-            &encryption_key,
-            Identifier::UserAuth(auth_method_id),
-        )
-        .await
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Failed to decrypt user authentication method")?;
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
 
     Ok(ApplicationResponse::Json(
         user_api::user_auth::AuthConfigByOwnerNameResponse {
@@ -3222,13 +3208,8 @@ pub async fn get_auth_config(
         .await
         .to_not_found_response(UserErrors::AuthConfigNotFound)?;
 
-    let encryption_key = utils::user::user_auth::get_encryption_key(&state)?;
-
-    let auth_method: UserAuthenticationMethod = auth_method
-        .convert(&(&state).into(), &encryption_key, Identifier::UserAuth(id))
-        .await
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Failed to decrypt user authentication method")?;
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
 
     Ok(ApplicationResponse::Json(
         user_api::user_auth::AuthConfigResponse {
@@ -3303,13 +3284,8 @@ pub async fn update_auth_config(
         auth_method
     };
 
-    let encryption_key = utils::user::user_auth::get_encryption_key(&state)?;
-
-    let auth_method: UserAuthenticationMethod = auth_method
-        .convert(&(&state).into(), &encryption_key, Identifier::UserAuth(id))
-        .await
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Failed to decrypt user authentication method")?;
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
 
     Ok(ApplicationResponse::Json(
         user_api::user_auth::AuthConfigResponse {

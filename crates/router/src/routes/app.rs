@@ -3149,7 +3149,7 @@ impl User {
                 .service(
                     web::scope("/v2")
                         .service(
-                            web::resource("/list")
+                            web::resource("/owner")
                                 .route(web::get().to(user::get_auth_config_by_owner_name)),
                         )
                         .service(

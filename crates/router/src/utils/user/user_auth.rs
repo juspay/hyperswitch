@@ -15,7 +15,10 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, WithType};
 use crate::{
     core::errors::{UserErrors, UserResult},
     routes::SessionState,
-    types::{domain, transformers::ForeignFrom},
+    types::{
+        domain::{self, behaviour::ReverseConversion},
+        transformers::ForeignFrom,
+    },
 };
 
 pub fn get_encryption_key(state: &SessionState) -> UserResult<Secret<Vec<u8>>> {
@@ -31,6 +34,20 @@ pub fn get_encryption_key(state: &SessionState) -> UserResult<Secret<Vec<u8>>> {
     .map(Secret::new)
     .change_context(UserErrors::InternalServerError)
     .attach_printable("Failed to decode DEK")
+}
+
+pub async fn decrypt_user_authentication_method(
+    state: &SessionState,
+    auth_method: diesel_models::user_authentication_method::UserAuthenticationMethod,
+) -> UserResult<UserAuthenticationMethod> {
+    let encryption_key = get_encryption_key(state)?;
+    let id = auth_method.id.clone();
+
+    auth_method
+        .convert(&state.into(), &encryption_key, Identifier::UserAuth(id))
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to decrypt user authentication method")
 }
 
 pub async fn encrypt_auth_config(

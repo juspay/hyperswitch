@@ -29,7 +29,7 @@ impl UserAuthenticationMethod {
     ) -> StorageResult<Self> {
         generics::generic_find_one::<<Self as HasTable>::Table, _, _>(
             conn,
-            dsl::owner_name.eq(owner_name.clone()),
+            dsl::owner_name.eq(owner_name),
         )
         .await
     }
