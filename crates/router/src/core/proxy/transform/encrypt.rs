@@ -7,12 +7,15 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::Value;
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
-use crate::consts::proxy::MIN_RSA_KEY_BITS;
+use crate::{consts::proxy::MIN_RSA_KEY_BITS, core::proxy::body::placeholder::literal_len};
 
 /// An encryption algorithm with its key, checked when the algorithm is built.
 pub trait Encryption: std::fmt::Debug + Send + Sync {
     /// Encrypt the plaintext.
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, TransformError>;
+
+    /// The longest plaintext the algorithm can encrypt with its key, in bytes.
+    fn max_plaintext_len(&self) -> usize;
 }
 
 /// RSA-OAEP with SHA-256 for the hash and MGF1, and no label.
@@ -40,6 +43,10 @@ impl Encryption for RsaOaepSha256 {
             .encrypt(plaintext)
             .map_err(|_| TransformError::Failed)
     }
+
+    fn max_plaintext_len(&self) -> usize {
+        self.public_key.max_plaintext_len()
+    }
 }
 
 /// The algorithm a scheme names, built with its key.
@@ -56,8 +63,16 @@ fn algorithm(
 }
 
 impl EncodedAlgorithm<Box<dyn Encryption>> {
+    /// A plaintext of `length` bytes must not be longer than the algorithm can encrypt.
+    fn check_length(&self, length: usize) -> Result<(), TransformError> {
+        when(length > self.algorithm.max_plaintext_len(), || {
+            Err(TransformError::PlaintextTooLong)
+        })
+    }
+
     /// Encrypt the plaintext and encode the ciphertext.
     fn encrypt(&self, plaintext: &[u8]) -> Result<String, TransformError> {
+        self.check_length(plaintext.len())?;
         self.algorithm
             .encrypt(plaintext)
             .map(|ciphertext| self.encode(&ciphertext))
@@ -73,7 +88,8 @@ pub struct EncryptStep {
 
 impl EncryptStep {
     /// The field must be a string in the body template, and the key is base64-encoded and valid
-    /// for the scheme.
+    /// for the scheme. A field whose text without placeholders is already too long for the key
+    /// is rejected here, before the vault is read; vault values can still make it too long.
     pub fn new(
         field: &str,
         scheme: ProxyEncryptScheme,
@@ -81,20 +97,23 @@ impl EncryptStep {
         encoding: ProxyEncoding,
         template: &Value,
     ) -> Result<Self, TransformError> {
-        template
+        let text = template
             .pointer(field)
-            .filter(|value| value.is_string())
+            .and_then(Value::as_str)
             .ok_or(TransformError::InvalidField)?;
         let key = BASE64_ENGINE
             .decode(key.peek())
             .map(Secret::new)
             .map_err(|_| TransformError::InvalidKey)?;
+        let scheme = EncodedAlgorithm {
+            algorithm: algorithm(scheme, key)?,
+            encoding,
+        };
+        let literal = literal_len(text).map_err(|_| TransformError::InvalidField)?;
+        scheme.check_length(literal)?;
         Ok(Self {
             field: field.to_owned(),
-            scheme: EncodedAlgorithm {
-                algorithm: algorithm(scheme, key)?,
-                encoding,
-            },
+            scheme,
         })
     }
 }

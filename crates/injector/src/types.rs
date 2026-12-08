@@ -147,6 +147,8 @@ pub mod models {
         pub max_response_size: Option<usize>,
         /// Steps the vault proxy runs on the body after substituting vault data, such as
         /// encrypting a field and signing the request. Supported only by the Hyperswitch vault.
+        /// A vault version from before transformations ignores this field and forwards the body
+        /// without them, so the vault must be upgraded before this is set.
         pub transformation: Option<ProxyTransformation>,
     }
 

@@ -140,6 +140,17 @@ pub(super) fn substitute(
     Ok(output)
 }
 
+/// The length in bytes of `template` without its placeholders. Vault values only add to it, so
+/// it is the least the resolved text can be.
+pub fn literal_len(template: &str) -> Result<usize, ProxyBodyError> {
+    template
+        .match_indices("{{")
+        .try_fold(template.len(), |length, (start, _)| {
+            parse_placeholder(&template[start..])
+                .map(|placeholder| length - placeholder.map_or(0, |(_, consumed)| consumed))
+        })
+}
+
 /// Check the syntax of every placeholder in `template`.
 pub(super) fn validate_placeholders(template: &str) -> Result<(), ProxyBodyError> {
     template

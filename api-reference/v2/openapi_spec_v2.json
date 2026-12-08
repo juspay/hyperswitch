@@ -32084,7 +32084,7 @@
             "properties": {
               "header": {
                 "type": "string",
-                "description": "Name of a request header whose value is signed. `Content-Length` signs the length of the\nbody that is sent, which the proxy computes, as the caller's value no longer matches the\nchanged body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked."
+                "description": "Name of a request header whose value is signed. `Content-Length` signs the length of the\nbody that is sent, which the proxy computes, as the caller's value no longer matches the\nchanged body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked, nor\n`Via`, as the proxy adds its own. Any other header must be in the request once."
               }
             }
           },
@@ -32140,7 +32140,8 @@
             ],
             "nullable": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProxyResponse": {
         "type": "object",
@@ -32262,21 +32263,21 @@
                 "items": {
                   "$ref": "#/components/schemas/ProxyMessagePart"
                 },
-                "description": "The parts of the signed message, concatenated in order"
+                "description": "The parts of the signed message, concatenated in order. Each part may appear once:\nthe body once, and each header once."
               },
               "scheme": {
                 "$ref": "#/components/schemas/ProxySignScheme"
               },
               "key": {
                 "type": "string",
-                "description": "The signing secret"
+                "description": "The signing secret. `hmac_sha256` takes at least 14 bytes."
               },
               "encoding": {
                 "$ref": "#/components/schemas/ProxyEncoding"
               },
               "header": {
                 "type": "string",
-                "description": "The header the signature is written to; it must not already be in the request"
+                "description": "The header the signature is written to; it must not already be in the request or be\none the proxy sets (`Content-Type`, `Content-Length`, `Transfer-Encoding`, `Via`)"
               },
               "operation": {
                 "type": "string",
@@ -32306,7 +32307,8 @@
             },
             "description": "The steps to run on the body"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PspTokenization": {
         "type": "object",

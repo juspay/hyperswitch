@@ -1,20 +1,19 @@
 //! Sign steps: sign a message built from request headers and the body bytes, and write the
 //! encoded signature to a header. The body bytes are not changed.
 
+use std::collections::HashSet;
+
 use api_models::proxy::{Headers, ProxyEncoding, ProxyMessagePart, ProxySignScheme};
-use common_utils::{
-    crypto::{self, SignMessage},
-    fp_utils::when,
-};
+use common_utils::{crypto, fp_utils::when};
 use hyperswitch_masking::{Mask, PeekInterface, Secret};
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
-use crate::consts::proxy::{CONTENT_LENGTH, TRANSFER_ENCODING};
+use crate::consts::proxy::{CONTENT_LENGTH, MIN_HMAC_KEY_BYTES, TRANSFER_ENCODING, VIA};
 
 /// A signing algorithm with its key, checked when the algorithm is built.
 pub trait Signing: std::fmt::Debug + Send + Sync {
-    /// Sign the message.
-    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, TransformError>;
+    /// Sign the message, given as its parts in order.
+    fn sign(&self, parts: &[&[u8]]) -> Result<Vec<u8>, TransformError>;
 }
 
 /// HMAC with SHA-256.
@@ -24,9 +23,11 @@ struct HmacSha256 {
 }
 
 impl HmacSha256 {
-    /// The key must not be empty.
+    /// The key must be at least [`MIN_HMAC_KEY_BYTES`] long.
     fn new(key: &Secret<String>) -> Result<Self, TransformError> {
-        when(key.peek().is_empty(), || Err(TransformError::InvalidKey))?;
+        when(key.peek().len() < MIN_HMAC_KEY_BYTES, || {
+            Err(TransformError::WeakKey)
+        })?;
         Ok(Self {
             key: Secret::new(key.peek().as_bytes().to_vec()),
         })
@@ -34,10 +35,8 @@ impl HmacSha256 {
 }
 
 impl Signing for HmacSha256 {
-    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, TransformError> {
-        crypto::HmacSha256
-            .sign_message(self.key.peek(), message)
-            .map_err(|_| TransformError::Failed)
+    fn sign(&self, parts: &[&[u8]]) -> Result<Vec<u8>, TransformError> {
+        Ok(crypto::HmacSha256.sign_parts(self.key.peek(), parts))
     }
 }
 
@@ -55,9 +54,9 @@ fn algorithm(
 
 impl EncodedAlgorithm<Box<dyn Signing>> {
     /// Sign the message and encode the signature.
-    fn sign(&self, message: &[u8]) -> Result<String, TransformError> {
+    fn sign(&self, parts: &[&[u8]]) -> Result<String, TransformError> {
         self.algorithm
-            .sign(message)
+            .sign(parts)
             .map(|signature| self.encode(&signature))
     }
 }
@@ -81,8 +80,9 @@ pub struct SignStep {
 }
 
 impl SignStep {
-    /// The message must not be empty, every header in it except Content-Length must be in the
-    /// request and sent as it is, and the key must be valid for the scheme.
+    /// The message must not be empty or repeat a part, every header in it except Content-Length
+    /// must be in the request once and sent as it is, and the key must be valid for the scheme.
+    /// One copy of each part keeps the signed bytes within the body and headers' size.
     pub fn new(
         message: &[ProxyMessagePart],
         scheme: ProxySignScheme,
@@ -91,7 +91,17 @@ impl SignStep {
         header: &str,
         headers: &Headers,
     ) -> Result<Self, TransformError> {
-        when(message.is_empty(), || Err(TransformError::InvalidMessage))?;
+        let distinct = message
+            .iter()
+            .map(|part| match part {
+                ProxyMessagePart::Header(name) => Some(name.to_ascii_lowercase()),
+                ProxyMessagePart::Body => None,
+            })
+            .collect::<HashSet<_>>();
+        when(
+            message.is_empty() || distinct.len() != message.len(),
+            || Err(TransformError::InvalidMessage),
+        )?;
         let scheme = EncodedAlgorithm {
             algorithm: algorithm(scheme, key)?,
             encoding,
@@ -103,14 +113,25 @@ impl SignStep {
                     Ok(Part::BodyLength)
                 }
                 ProxyMessagePart::Header(name) => {
-                    when(name.eq_ignore_ascii_case(TRANSFER_ENCODING), || {
-                        Err(TransformError::InvalidMessage)
-                    })?;
-                    headers
-                        .get(name)
-                        .map_err(|_| TransformError::ConflictingHeader)?
-                        .map(|value| Part::Text(Secret::new(value.to_owned())))
-                        .ok_or(TransformError::MissingHeader)
+                    when(
+                        [TRANSFER_ENCODING, VIA]
+                            .iter()
+                            .any(|unsent| name.eq_ignore_ascii_case(unsent)),
+                        || Err(TransformError::InvalidMessage),
+                    )?;
+                    // Names differing only in case are all sent, so the destination would see
+                    // the header more than once while the signature covers it once.
+                    let values: Vec<_> = headers
+                        .as_map()
+                        .iter()
+                        .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+                        .map(|(_, value)| value)
+                        .collect();
+                    match *values {
+                        [value] => Ok(Part::Text(value.clone())),
+                        [] => Err(TransformError::MissingHeader),
+                        _ => Err(TransformError::ConflictingHeader),
+                    }
                 }
                 ProxyMessagePart::Body => Ok(Part::Body),
             })
@@ -130,17 +151,16 @@ impl Step for SignStep {
             Body::Json(_) => Err(TransformError::InvalidOrder),
         }?;
         let length = bytes.len().to_string();
-        let message: Vec<u8> = self
+        let parts: Vec<&[u8]> = self
             .message
             .iter()
-            .flat_map(|part| match part {
+            .map(|part| match part {
                 Part::Text(text) => text.peek().as_bytes(),
                 Part::Body => bytes.as_slice(),
                 Part::BodyLength => length.as_bytes(),
             })
-            .copied()
             .collect();
-        let signature = self.scheme.sign(&message)?;
+        let signature = self.scheme.sign(&parts)?;
         let headers = payload
             .headers
             .into_iter()

@@ -12,12 +12,12 @@ use std::str::FromStr;
 use api_models::proxy::{Headers, ProxyEncoding, ProxyTransformInstruction, ProxyTransformation};
 use base64::Engine;
 use common_utils::{consts::BASE64_ENGINE, fp_utils::when};
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Maskable, Secret};
 use reqwest::header::HeaderName;
 use serde_json::Value;
 
 use super::body::ProxyBody;
-use crate::consts::proxy::BODY_HEADERS;
+use crate::consts::proxy::{BODY_HEADERS, VIA};
 
 mod encrypt;
 mod serialize;
@@ -34,9 +34,12 @@ pub enum TransformError {
         "Transformation steps must be encrypt steps, then one serialize step, then sign steps"
     )]
     InvalidOrder,
-    /// An encrypt field is missing or not a string.
-    #[error("Encrypt field is missing or not a string")]
+    /// An encrypt field is not a valid JSON Pointer, is missing, or is not a string.
+    #[error("Encrypt field is not a valid JSON Pointer to a string")]
     InvalidField,
+    /// An encrypt field is longer than its key can encrypt.
+    #[error("Encrypt field is too long for its key")]
+    PlaintextTooLong,
     /// A field is encrypted by more than one step.
     #[error("A field is encrypted more than once")]
     DuplicateField,
@@ -49,13 +52,14 @@ pub enum TransformError {
     /// A signed message references a header that is not in the request.
     #[error("Signed message references a header that is not in the request")]
     MissingHeader,
-    /// A signed message is empty, or references a header whose value the proxy does not send.
+    /// A signed message is empty, repeats a part, or references a header whose value the proxy
+    /// does not send.
     #[error("Invalid signed message")]
     InvalidMessage,
     /// A signature header name is not a valid HTTP header name.
     #[error("Invalid signature header name")]
     InvalidHeader,
-    /// A header is set more than once, or a signature header is already set.
+    /// A signed header is set more than once, or a signature header is already set.
     #[error("Conflicting transformation header")]
     ConflictingHeader,
     /// An algorithm failed.
@@ -63,15 +67,14 @@ pub enum TransformError {
     Failed,
 }
 
-/// The body as it moves through the steps: JSON until serialized, then bytes.
-#[derive(Debug)]
+/// The body as it moves through the steps: JSON until serialized, then bytes. It holds vault
+/// data, so it has no `Debug` and cannot be printed.
 enum Body {
     Json(Value),
     Bytes(Vec<u8>),
 }
 
 /// What each step receives and returns: the body and the headers added so far.
-#[derive(Debug)]
 struct Payload {
     body: Body,
     headers: Vec<(String, Maskable<String>)>,
@@ -103,7 +106,7 @@ trait Step: std::fmt::Debug + Send + Sync {
 /// The transformed body bytes and the headers the steps added.
 #[derive(Debug)]
 pub struct TransformOutput {
-    pub(super) body: Vec<u8>,
+    pub(super) body: Secret<Vec<u8>>,
     pub(super) headers: Vec<(String, Maskable<String>)>,
 }
 
@@ -147,7 +150,7 @@ impl ValidatedPlan {
             .try_fold(payload, |payload, step| step.execute(payload))?;
         match payload.body {
             Body::Bytes(body) => Ok(TransformOutput {
-                body,
+                body: Secret::new(body),
                 headers: payload.headers,
             }),
             Body::Json(_) => Err(TransformError::InvalidOrder),
@@ -207,6 +210,9 @@ fn validate_order(steps: &[ProxyTransformInstruction]) -> Result<(), TransformEr
 /// Each field is encrypted at most once: a second step would encrypt the first one's ciphertext,
 /// so the connector would receive a doubly encrypted value. With an asymmetric scheme such as
 /// RSA, it would also fail after the vault read, as that ciphertext is too long for the key.
+///
+/// Fields are compared as text, so a `~` must start a `~0` or `~1` escape: any other `~` is kept
+/// as it is when the pointer is resolved, which would let two different texts name one field.
 fn validate_encrypt_fields(steps: &[ProxyTransformInstruction]) -> Result<(), TransformError> {
     let fields: Vec<&str> = steps
         .iter()
@@ -216,6 +222,13 @@ fn validate_encrypt_fields(steps: &[ProxyTransformInstruction]) -> Result<(), Tr
             | ProxyTransformInstruction::Sign { .. } => None,
         })
         .collect();
+    let malformed = fields.iter().any(|field| {
+        field
+            .split('~')
+            .skip(1)
+            .any(|rest| !rest.starts_with(['0', '1']))
+    });
+    when(malformed, || Err(TransformError::InvalidField))?;
     let repeated = fields
         .iter()
         .enumerate()
@@ -247,6 +260,7 @@ fn validate_signature_headers(
             .keys()
             .map(String::as_str)
             .chain(BODY_HEADERS)
+            .chain([VIA])
             .chain(targets.iter().skip(index + 1).copied())
             .any(|name| name.eq_ignore_ascii_case(target))
     });
