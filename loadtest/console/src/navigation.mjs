@@ -12,6 +12,7 @@ export function rememberPage(url){
 }
 export function sectionHref(section,url,context={}){
   const path=`/${section}`,next=new URL(context[path]||path,url.origin);
+  if(section==='settings')return next.pathname+next.search;
   for(const key of ['profile','fixtures','run','metrics']){
     const value=url.searchParams.get(key)||context[key];
     if(value&&(['profile','fixtures'].includes(key)||['performance','results'].includes(section)))next.searchParams.set(key,value);
@@ -19,8 +20,10 @@ export function sectionHref(section,url,context={}){
   if(!['performance','results'].includes(section)||!context.run&&!url.searchParams.has('run'))next.searchParams.delete('run');
   return next.pathname+next.search;
 }
+// replaceState changes the address later, so build on an update that is still on its way.
+let requested=null;
 export function setQuery(values){
-  const url=new URL(window.location.href);
+  const url=new URL(requested||window.location.href);
   for(const [key,value] of Object.entries(values))if(value===null||value===undefined||value==='')url.searchParams.delete(key);else url.searchParams.set(key,String(value));
-  replaceState(url,{});rememberPage(url);
+  requested=url;replaceState(url,{}).finally(()=>{if(requested===url)requested=null;});rememberPage(url);
 }
