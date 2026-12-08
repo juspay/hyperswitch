@@ -168,6 +168,9 @@ impl UserAuthenticationMethodInterface for MockDb {
             created_at: user_authentication_method.created_at,
             last_modified_at: user_authentication_method.last_modified_at,
             email_domain: user_authentication_method.email_domain,
+            org_id: user_authentication_method.org_id,
+            config: user_authentication_method.config,
+            owner_name: user_authentication_method.owner_name,
         };
 
         user_authentication_methods.push(user_authentication_method.clone());
