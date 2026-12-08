@@ -157,6 +157,23 @@ export const connectorDetails = {
         },
       },
     },
+    // PartialCapture's own amount_capturable (6000) assumes no surcharge; Cybersource's
+    // "processing" status means nothing has settled yet, so the full net_amount
+    // (order + surcharge) is still capturable, not just the base order amount.
+    ExternalSurchargePartialCapture: {
+      Request: {
+        amount_to_capture: 2000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "processing",
+          amount: 6000,
+          amount_capturable: 6180,
+          amount_received: null,
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",

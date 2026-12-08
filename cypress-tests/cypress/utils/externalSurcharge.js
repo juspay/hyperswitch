@@ -11,6 +11,16 @@ import getConnectorDetails, {
 export const cardData = (globalState, flowKey) =>
   getConnectorDetails(globalState.get("connectorId"))["card_pm"][flowKey];
 
+// Connectors whose PartialCapture response/amount depends on a base order
+// amount surcharge changes (or on an unrelated test's amount entirely) define
+// their own ExternalSurchargePartialCapture; everyone else falls back to the
+// shared PartialCapture. Both the capture call and the retrieve-after-capture
+// assertion must resolve through this same helper, not read "PartialCapture"
+// directly, or they can disagree on what was actually captured.
+export const partialCaptureData = (globalState) =>
+  cardData(globalState, "ExternalSurchargePartialCapture") ||
+  cardData(globalState, "PartialCapture");
+
 // The InterPayments surcharge connector is created once, with the other
 // connectors, by 03-ConnectorCreate, unless the connector is on the exclude list
 // and only when creds.json has an InterPayments entry.
@@ -149,11 +159,11 @@ export const runSurchargePayment = (
 };
 
 // Captures only part of the order amount, with the connector's own PartialCapture
-// config. The surcharge is not part of what is captured.
+// config (or its ExternalSurchargePartialCapture override - see partialCaptureData).
 export const capturePartialAmount = (globalState) => {
   cy.captureCallTest(
     Cypress._.cloneDeep(fixtures.captureBody),
-    cardData(globalState, "PartialCapture"),
+    partialCaptureData(globalState),
     globalState
   );
 };
@@ -161,14 +171,19 @@ export const capturePartialAmount = (globalState) => {
 // Retrieves the payment after a capture and checks the surcharge is still there
 // and how much was received: "net_amount" for a full capture, or the amount of a
 // partial one. Connectors that answer "processing" to a capture report the amount
-// later, so for them only the surcharge is checked.
+// later, so for them only the surcharge is checked. captureFlow is "Capture" for a
+// full capture (looked up as-is) or "PartialCapture" for a partial one, which goes
+// through partialCaptureData so it resolves the same override the capture call used.
 export const retrieveAfterCapture = (
   globalState,
   { captureFlow, expectedReceived }
 ) => {
   const data = cardData(globalState, "ExternalSurchargeRetrieve");
-  const captureStatus = cardData(globalState, captureFlow)?.Response?.body
-    ?.status;
+  const captureData =
+    captureFlow === "PartialCapture"
+      ? partialCaptureData(globalState)
+      : cardData(globalState, captureFlow);
+  const captureStatus = captureData?.Response?.body?.status;
   const settled = ["succeeded", "partially_captured"].includes(captureStatus);
 
   cy.retrievePaymentCallTest({

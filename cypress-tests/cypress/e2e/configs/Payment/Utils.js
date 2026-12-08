@@ -577,6 +577,19 @@ export const CONNECTOR_LISTS = {
       "tsys_transit",
     ],
     SAVE_CARD: ["helcim"],
+    // 42-ExternalSurchargePayments.cy.js always confirms with
+    // authentication_type "no_three_ds". Redsys rejects every no-3DS card
+    // confirm outright ("No-3DS cards is not supported by redsys", IR_19),
+    // so the spec can never pass for it regardless of card/configuration.
+    // Ilixium's "Automatic capture" context always needs capture_method
+    // "automatic"; its own No3DSAutoCapture config documents that our
+    // Ilixium sandbox credentials only support manual capture ("Access to
+    // this functionality has been denied", error_code 4), so that context
+    // can never pass either. Noon's own No3DSAutoCapture/No3DSManualCapture
+    // are both marked TRIGGER_SKIP and only reach requires_customer_action
+    // even when unskipped, so a clean no-3DS success isn't reliably
+    // available for Noon in this sandbox either.
+    EXTERNAL_SURCHARGE: ["redsys", "ilixium", "noon"],
     // fiservcommercehub's RSA card-encryption block requires
     // card_holder_name, which the external vault proxy flow (VGS) never
     // supplies (it only vaults PAN/expiry) — and unlike most connectors,

@@ -110,6 +110,25 @@ export const connectorDetails = {
         },
       },
     },
+    // PartialCapture's own Response (amount: 11500, amount_to_capture: 5000) is
+    // written for a different base order amount entirely, unrelated to the
+    // surcharge spec's 6000; scoped to that amount instead. Nuvei zeroes out
+    // amount_capturable on a partial capture regardless of surcharge (same as
+    // its own PartialCapture pattern), so no surcharge-amount adjustment is needed.
+    ExternalSurchargePartialCapture: {
+      Request: {
+        amount_to_capture: 2000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "partially_captured",
+          amount: 6000,
+          amount_capturable: 0,
+          amount_received: 2000,
+        },
+      },
+    },
     // Basic payment intent creation
     PaymentIntent: {
       Request: {
