@@ -215,13 +215,17 @@ const payment_method_data_no3ds = {
   billing: null,
 };
 
-// PR #15201/#15231: card_with_no_cvc payment_method_data has no card_cvc field at all.
-const noCvcCardDetails = {
-  card_number: "4242424242424242",
-  card_exp_month: "12",
-  card_exp_year: "2030",
-  card_holder_name: "John Doe",
+// PR #15201/#15231: card_with_no_cvc payment_method_data has no card_cvc field
+// at all, so each variant is the matching existing card const with card_cvc
+// stripped, rather than a new literal.
+const omitCardCvc = (card) => {
+  const rest = { ...card };
+  delete rest.card_cvc;
+  return rest;
 };
+const noCvcCardDetails = omitCardCvc(externalThreeDSCardDetails);
+const noCvcFailCardDetails = omitCardCvc(failedNo3DSCardDetails);
+const noCvc3DSCardDetails = omitCardCvc(successfulThreeDSTestCardDetails);
 
 // CVC-check-fail test card; with card_with_no_cvc, Stripe never receives a
 // CVC to check, so cvc_check must come back null instead of "fail".
@@ -523,12 +527,7 @@ export const connectorDetails = {
       Request: {
         payment_method: "card",
         payment_method_data: {
-          card_with_no_cvc: {
-            card_number: "4000000000000002",
-            card_exp_month: "12",
-            card_exp_year: "2030",
-            card_holder_name: "John Doe",
-          },
+          card_with_no_cvc: noCvcFailCardDetails,
         },
         currency: "USD",
         customer_acceptance: null,
@@ -547,12 +546,7 @@ export const connectorDetails = {
       Request: {
         payment_method: "card",
         payment_method_data: {
-          card_with_no_cvc: {
-            card_number: "4000002500003155",
-            card_exp_month: "12",
-            card_exp_year: "2030",
-            card_holder_name: "John Doe",
-          },
+          card_with_no_cvc: noCvc3DSCardDetails,
         },
         currency: "USD",
         customer_acceptance: null,
