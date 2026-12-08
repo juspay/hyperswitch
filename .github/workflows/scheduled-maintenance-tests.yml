@@ -1,0 +1,71 @@
+name: Scheduled maintenance tests
+
+on:
+  push:
+    branches:
+      - practice/scheduled-maintenance
+
+permissions:
+  contents: read
+
+jobs:
+  scheduled-maintenance-tests:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read workspace Rust version
+        id: rust-version
+        shell: bash
+        run: |
+          rust_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')
+          echo "version=$rust_version" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust-version.outputs.version }}
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev libssl-dev mold pkg-config protobuf-compiler
+
+      - name: Run all seven scheduled maintenance tests
+        shell: bash
+        run: |
+          test_module=core::payments::routing::maintenance::tests
+          expected_tests=(
+            before_window_preserves_default_order
+            exact_start_skips_phonypay
+            exact_end_restores_phonypay
+            all_candidates_in_maintenance_returns_no_eligible_connector
+            rule_without_eligible_candidates_switches_to_default_maintenance
+            surviving_rule_and_out_of_scope_defaults_do_not_apply_maintenance
+            dsl_fallback_cannot_select_fauxpay_when_only_phonypay_is_allowed
+          )
+          test_names=()
+          for test in "${expected_tests[@]}"; do
+            test_names+=("$test_module::$test")
+          done
+          printf 'Expected test: %s\n' "${test_names[@]}"
+
+          test_log=$(mktemp)
+          cargo test --locked -p router --lib --features v1,dummy_connector \
+            -- --exact --format pretty "${test_names[@]}" | tee "$test_log"
+
+          for test in "${test_names[@]}"; do
+            if ! grep -Fxq "test $test ... ok" "$test_log"; then
+              echo "::error::Expected test did not pass: $test"
+              exit 1
+            fi
+          done
