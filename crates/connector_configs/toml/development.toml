@@ -3251,6 +3251,8 @@ options=["Europe","NorthAmerica","Oceania"]
 [mifinity]
 [[mifinity.wallet]]
   payment_method_type = "mifinity"
+[[mifinity.bank_redirect]]
+  payment_method_type = "open_banking"
 [mifinity.connector_auth.HeaderKey]
 api_key="key"
 [mifinity.metadata.brand_id]
