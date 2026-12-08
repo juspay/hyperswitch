@@ -726,6 +726,20 @@ impl Vaultable for api::WalletPayout {
                     _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
                 }
             }
+            PaymentMethodType::GooglePay => {
+                match (value1.dpan, value1.expiry_month, value1.expiry_year) {
+                    (Some(dpan), Some(expiry_month), Some(expiry_year)) => {
+                        Self::GooglePayDecrypt(api_models::payouts::GooglePayDecrypt {
+                            application_primary_account_number: dpan,
+                            expiry_month,
+                            expiry_year,
+                            card_holder_name: value1.card_holder_name,
+                            card_network: value2.card_network,
+                        })
+                    }
+                    _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
+                }
+            }
             PaymentMethodType::Mifinity => Self::Mifinity(api_models::payouts::Mifinity {
                 destination_account: value1
                     .wallet_id
@@ -1615,6 +1629,7 @@ pub enum VaultPayoutMethod {
     Wallet(String),
     BankRedirect(String),
     Passthrough(String),
+    GiftCard(String),
 }
 
 #[cfg(feature = "payouts")]
@@ -1635,6 +1650,9 @@ impl Vaultable for api::PayoutMethodData {
             }
             Self::Passthrough(passthrough) => {
                 VaultPayoutMethod::Passthrough(passthrough.get_value1(customer_id)?)
+            }
+            Self::GiftCard(gift_card) => {
+                VaultPayoutMethod::GiftCard(gift_card.get_value1(customer_id)?)
             }
         };
 
@@ -1660,6 +1678,9 @@ impl Vaultable for api::PayoutMethodData {
             }
             Self::Passthrough(passthrough) => {
                 VaultPayoutMethod::Passthrough(passthrough.get_value2(customer_id)?)
+            }
+            Self::GiftCard(gift_card) => {
+                VaultPayoutMethod::GiftCard(gift_card.get_value2(customer_id)?)
             }
         };
 
@@ -1715,6 +1736,10 @@ impl Vaultable for api::PayoutMethodData {
                 let (passthrough, supp_data) =
                     api::PassthroughPayout::from_values(mvalue1, mvalue2)?;
                 Ok((Self::Passthrough(passthrough), supp_data))
+            }
+            (VaultPayoutMethod::GiftCard(mvalue1), VaultPayoutMethod::GiftCard(mvalue2)) => {
+                let (gift_card, supp_data) = api::GiftCardPayout::from_values(mvalue1, mvalue2)?;
+                Ok((Self::GiftCard(gift_card), supp_data))
             }
             _ => Err(errors::VaultError::PayoutMethodNotSupported)
                 .attach_printable("Payout method not supported"),
@@ -1892,6 +1917,95 @@ pub struct TokenizedPassthroughSensitiveValues {
 pub struct TokenizedPassthroughInsensitiveValues {
     pub customer_id: Option<id_type::CustomerId>,
     pub token_type: PaymentMethodType,
+}
+
+#[cfg(feature = "payouts")]
+impl Vaultable for api::GiftCardPayout {
+    fn get_value1(
+        &self,
+        _customer_id: Option<id_type::CustomerId>,
+    ) -> CustomResult<String, errors::VaultError> {
+        let value1 = match self {
+            Self::PaySafeCard(paysafe_card) => TokenizedGiftCardSensitiveValues::PaySafeCard {
+                paysafecard_id: paysafe_card.paysafecard_id.clone(),
+            },
+        };
+
+        value1
+            .encode_to_string_of_json()
+            .change_context(errors::VaultError::RequestEncodingFailed)
+            .attach_printable("Failed to encode gift card data - TokenizedGiftCardSensitiveValues")
+    }
+
+    fn get_value2(
+        &self,
+        customer_id: Option<id_type::CustomerId>,
+    ) -> CustomResult<String, errors::VaultError> {
+        let value2 = match self {
+            Self::PaySafeCard(_) => TokenizedGiftCardInsensitiveValues::PaySafeCard { customer_id },
+        };
+
+        value2
+            .encode_to_string_of_json()
+            .change_context(errors::VaultError::RequestEncodingFailed)
+            .attach_printable("Failed to encode gift card data value2")
+    }
+
+    fn from_values(
+        value1: String,
+        value2: String,
+    ) -> CustomResult<(Self, SupplementaryVaultData), errors::VaultError> {
+        let value1: TokenizedGiftCardSensitiveValues = value1
+            .parse_struct("TokenizedGiftCardSensitiveValues")
+            .change_context(errors::VaultError::ResponseDeserializationFailed)
+            .attach_printable("Could not deserialize into gift card data value1")?;
+
+        let value2: TokenizedGiftCardInsensitiveValues = value2
+            .parse_struct("TokenizedGiftCardInsensitiveValues")
+            .change_context(errors::VaultError::ResponseDeserializationFailed)
+            .attach_printable("Could not deserialize into gift card data value2")?;
+
+        // The catch-all arm is currently unreachable since `PaySafeCard` is the only
+        // variant; it keeps deserialization failures handled when new gift cards are added.
+        #[expect(
+            unreachable_patterns,
+            reason = "catch-all arm for future gift card variants"
+        )]
+        let (gift_card, customer_id) = match (value1, value2) {
+            (
+                TokenizedGiftCardSensitiveValues::PaySafeCard { paysafecard_id },
+                TokenizedGiftCardInsensitiveValues::PaySafeCard { customer_id },
+            ) => (
+                Self::PaySafeCard(api::PaysafeCardPayout { paysafecard_id }),
+                customer_id,
+            ),
+            _ => Err(errors::VaultError::ResponseDeserializationFailed)
+                .attach_printable("Mismatched or unsupported gift card tokenized values")?,
+        };
+
+        let supp_data = SupplementaryVaultData {
+            customer_id,
+            payment_method_id: None,
+        };
+
+        Ok((gift_card, supp_data))
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenizedGiftCardSensitiveValues {
+    PaySafeCard {
+        paysafecard_id: Option<hyperswitch_masking::Secret<String>>,
+    },
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenizedGiftCardInsensitiveValues {
+    PaySafeCard {
+        customer_id: Option<id_type::CustomerId>,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2354,14 +2468,20 @@ pub async fn call_to_vault<V: pm_types::VaultingInterface>(
         .attach_printable("Failed to get response from vault")?;
 
     #[cfg(feature = "v2")]
-    let is_plain_response = V::supports_plain_response() && is_plain_vault_response(&response);
+    let is_jws_response = V::supports_jws_response() && is_jws_vault_response(&response);
     #[cfg(not(feature = "v2"))]
-    let is_plain_response = false;
+    let is_jws_response = false;
 
-    if is_plain_response {
-        String::from_utf8(response.response.to_vec())
+    if is_jws_response {
+        let jws_body: services::JwsBody = response
+            .response
+            .parse_struct("JwsBody")
             .change_context(errors::VaultError::ResponseDeserializationFailed)
-            .attach_printable("Plain vault response is not valid UTF-8")
+            .attach_printable("Failed to get JwsBody from vault response")?;
+
+        pm_transforms::get_verified_vault_response_payload(jwekey, jws_body)
+            .change_context(errors::VaultError::ResponseDecryptionFailed)
+            .attach_printable("Error verifying signed vault response payload")
     } else {
         let jwe_body: services::JweBody = response
             .response
@@ -2382,16 +2502,15 @@ pub async fn call_to_vault<V: pm_types::VaultingInterface>(
     }
 }
 
-/// The vault marks a response it returned unencrypted (at the caller's request) with the same
-/// header the caller sent; anything without it is a JWE envelope.
+/// The vault echoes `jws` for signed-only responses; all other responses must be JWE envelopes.
 #[cfg(feature = "v2")]
-fn is_plain_vault_response(response: &types::Response) -> bool {
+fn is_jws_vault_response(response: &types::Response) -> bool {
     response
         .headers
         .as_ref()
         .and_then(|headers| headers.get(consts::V2_VAULT_FP_RESPONSE_ENCODING_HEADER))
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value == consts::V2_VAULT_FP_RESPONSE_ENCODING_PLAIN)
+        .is_some_and(|value| value == consts::V2_VAULT_FP_RESPONSE_ENCODING_JWS)
 }
 
 pub async fn create_entity_in_locker(
@@ -2572,11 +2691,11 @@ fn batch_fingerprint_entry<D: serde::Serialize>(
 }
 
 #[cfg(feature = "v2")]
-fn fingerprint_response_headers(state: &routes::SessionState) -> Option<HashMap<String, String>> {
-    state.conf.locker.plain_fingerprint_response.then(|| {
+fn fingerprint_request_headers(state: &routes::SessionState) -> Option<HashMap<String, String>> {
+    state.conf.locker.jws_fingerprint_response.then(|| {
         HashMap::from([(
             consts::V2_VAULT_FP_RESPONSE_ENCODING_HEADER.to_string(),
-            consts::V2_VAULT_FP_RESPONSE_ENCODING_PLAIN.to_string(),
+            consts::V2_VAULT_FP_RESPONSE_ENCODING_JWS.to_string(),
         )])
     })
 }
@@ -2598,7 +2717,7 @@ async fn get_fingerprint_ids_from_vault_batch(
         state,
         payload,
         None,
-        fingerprint_response_headers(state),
+        fingerprint_request_headers(state),
     )
     .await
     .change_context(errors::VaultError::VaultAPIError)
@@ -2632,7 +2751,7 @@ async fn get_fingerprint_id_from_vault<D: serde::Serialize>(
         state,
         payload,
         None,
-        fingerprint_response_headers(state),
+        fingerprint_request_headers(state),
     )
     .await
     .change_context(errors::VaultError::VaultAPIError)
@@ -2855,6 +2974,7 @@ pub async fn retrieve_payment_method_from_vault_using_payment_token(
         storage::PaymentTokenData::BankDebit(bank_debit_token_data) => {
             bank_debit_token_data.payment_method_id
         }
+        storage::PaymentTokenData::WalletToken(wallet) => wallet.payment_method_id,
         storage::PaymentTokenData::TemporaryGeneric(_) => {
             Err(errors::ApiErrorResponse::NotImplemented {
                 message: errors::NotImplementedMessage::Reason(
@@ -2979,6 +3099,78 @@ pub async fn insert_cvc_using_payment_token(
         );
 
     Ok(card_token_cvc_storage)
+}
+
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
+pub async fn store_apple_pay_cryptogram(
+    state: &routes::SessionState,
+    session_token: hyperswitch_masking::Secret<&str>,
+    cryptogram: &common_types::payments::ApplePayCryptogramData,
+    fulfillment_time: i64,
+    key_store: &domain::MerchantKeyStore,
+) -> RouterResult<()> {
+    let connection = state
+        .store
+        .get_redis_conn()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to get Redis connection to store Apple Pay cryptogram")?;
+    let encrypted: Encryption = core_utils::create_encrypted_data(
+        &state.into(),
+        key_store,
+        cryptogram,
+        common_utils::type_name!(diesel_models::payment_method::PaymentMethod),
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to encrypt Apple Pay cryptogram")?
+    .into();
+    let key = format!(
+        "pm_token_{}_hyperswitch_apple_pay_cryptogram",
+        session_token.peek()
+    );
+    connection
+        .serialize_and_set_key_with_expiry(&key.into(), encrypted, fulfillment_time)
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to store Apple Pay cryptogram")
+}
+
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
+pub async fn consume_apple_pay_cryptogram(
+    state: &routes::SessionState,
+    session_token: &str,
+    key_store: &domain::MerchantKeyStore,
+) -> RouterResult<Option<common_types::payments::ApplePayCryptogramData>> {
+    let connection = state
+        .store
+        .get_redis_conn()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to get Redis connection to consume Apple Pay cryptogram")?;
+    let key = format!("pm_token_{session_token}_hyperswitch_apple_pay_cryptogram");
+    let payload = connection
+        .consume_key(&key.into())
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to consume Apple Pay cryptogram")?;
+
+    match payload {
+        Some(payload) => {
+            let encrypted: Encryption = serde_json::from_str(&payload)
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Invalid encrypted Apple Pay cryptogram")?;
+            pm_cards::decrypt_generic_data(state, Some(encrypted), key_store)
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to decrypt Apple Pay cryptogram")?
+                .get_required_value("Apple Pay cryptogram")
+                .map(Some)
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Decrypted Apple Pay cryptogram is missing")
+        }
+        None => Ok(None),
+    }
 }
 
 #[instrument(skip_all)]

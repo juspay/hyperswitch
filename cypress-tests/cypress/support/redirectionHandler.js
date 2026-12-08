@@ -3071,15 +3071,16 @@ function bankRedirectRedirection(
               case "bluecode":
                 cy.log("Handling Bluecode redirect flow");
 
+                // full TIMEOUT, not a fraction of it: Calida's hosted page has been slow to render on integ
                 cy.contains("body", /Open your Bluecode compatible App/i, {
-                  timeout: constants.TIMEOUT / 3,
+                  timeout: constants.TIMEOUT,
                 }).should("be.visible");
 
                 // Bluecode shows a QR that the shopper scans inside their wallet app.
                 cy.get(
                   "canvas:visible, img:visible, svg:visible, picture:visible",
                   {
-                    timeout: constants.TIMEOUT / 2,
+                    timeout: constants.TIMEOUT,
                   }
                 )
                   .first()
@@ -3093,7 +3094,7 @@ function bankRedirectRedirection(
                   });
 
                 cy.contains("button, a", /Cancel/i, {
-                  timeout: constants.TIMEOUT / 3,
+                  timeout: constants.TIMEOUT,
                 }).should("be.visible");
 
                 verifyUrl = false;
@@ -3763,13 +3764,6 @@ function threeDsRedirection(
             });
           break;
 
-        case "novalnet":
-          cy.get("form", { timeout: constants.WAIT_TIME })
-            .should("exist")
-            .then(() => {
-              cy.get('input[id="submit"]').click();
-            });
-          break;
         case "nuvei":
           cy.get("#btn1", { timeout: constants.WAIT_TIME })
             .should("be.visible")
@@ -3807,6 +3801,7 @@ function threeDsRedirection(
             });
           break;
 
+        case "novalnet":
         case "worldpay":
         case "worldpayxml":
           cy.get("iframe", { timeout: constants.WAIT_TIME })

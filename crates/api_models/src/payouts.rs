@@ -8,7 +8,9 @@ use common_utils::types::BrowserInformation;
 use common_utils::{
     crypto,
     errors::ValidationError,
-    id_type, link_utils, payout_method_utils,
+    id_type, link_utils,
+    new_type::MaskedValue,
+    payout_method_utils,
     pii::{self, Email},
     transformers::ForeignFrom,
     types::{UnifiedCode, UnifiedMessage},
@@ -25,13 +27,6 @@ use utoipa::ToSchema;
 use crate::{
     admin, enums as api_enums, payment_methods::RequiredFieldInfo, payments, sender::SenderDetails,
 };
-
-#[derive(Debug, Serialize, Clone, ToSchema)]
-pub enum PayoutRequest {
-    PayoutActionRequest(PayoutActionRequest),
-    PayoutCreateRequest(Box<PayoutCreateRequest>),
-    PayoutRetrieveRequest(PayoutRetrieveRequest),
-}
 
 #[derive(
     Default, Debug, Deserialize, Serialize, Clone, ToSchema, router_derive::PolymorphicSchema,
@@ -58,17 +53,17 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<String>, max_length = 255, example = "merchant_order_ref_123")]
     pub merchant_order_reference_id: Option<String>,
 
-    /// The payout amount. Amount for the payout in lowest denomination of the currency. (i.e) in cents for USD denomination, in paisa for INR denomination etc.,
+    /// The payout amount in the lowest denomination of the currency (for example, cents for USD or paisa for INR). Set during creation; it cannot be changed in update or confirm requests.
     #[schema(value_type = Option<u64>, example = 1000)]
     #[mandatory_in(PayoutsCreateRequest = u64)]
-    #[remove_in(PayoutsConfirmRequest)]
+    #[remove_in(PayoutUpdateRequest, PayoutConfirmRequest)]
     #[serde(default, deserialize_with = "payments::amount::deserialize_option")]
     pub amount: Option<payments::Amount>,
 
-    /// The currency of the payout request can be specified here
+    /// The currency of the payout.
     #[schema(value_type = Option<Currency>, example = "USD")]
     #[mandatory_in(PayoutsCreateRequest = Currency)]
-    #[remove_in(PayoutsConfirmRequest)]
+    #[remove_in(PayoutUpdateRequest, PayoutConfirmRequest)]
     pub currency: Option<api_enums::Currency>,
 
     /// Specifies routing algorithm for selecting a connector
@@ -120,11 +115,14 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<bool>, example = true, default = false)]
     pub auto_fulfill: Option<bool>,
 
-    /// Customer identifier for normal and proxy payouts; normal creates may generate it when omitted, while proxy creates require this or customer.id owning payout_method_id. _Deprecated: Use customer.id instead._
+    /// Existing customer ID used at creation.
+    /// _Deprecated: Use customer.id instead._
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
+    #[remove_in(PayoutUpdateRequest, PayoutConfirmRequest)]
     pub customer_id: Option<id_type::CustomerId>,
 
-    /// Passing this object creates a new customer or attaches an existing customer to the payout
+    /// On create, attach an existing customer using customer.id.
+    /// Other details are ignored. Update and confirm keep the stored customer.
     #[schema(value_type = Option<CustomerDetails>)]
     pub customer: Option<payments::CustomerDetails>,
 
@@ -203,19 +201,19 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<u32>, example = 900)]
     pub session_expiry: Option<u32>,
 
-    /// Customer's email. _Deprecated: Use customer object instead._
+    /// Ignored. _Deprecated: Manage customer details through the Customers API._
     #[schema(deprecated, max_length = 255, value_type = Option<String>, example = "johntest@test.com")]
     pub email: Option<Email>,
 
-    /// Customer's name. _Deprecated: Use customer object instead._
+    /// Ignored. _Deprecated: Manage customer details through the Customers API._
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "John Test")]
     pub name: Option<Secret<String>>,
 
-    /// Customer's phone. _Deprecated: Use customer object instead._
+    /// Ignored. _Deprecated: Manage customer details through the Customers API._
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "9123456789")]
     pub phone: Option<Secret<String>>,
 
-    /// Customer's phone country code. _Deprecated: Use customer object instead._
+    /// Ignored. _Deprecated: Manage customer details through the Customers API._
     #[schema(deprecated, max_length = 255, example = "+1")]
     pub phone_country_code: Option<String>,
 
@@ -272,6 +270,7 @@ pub enum PayoutMethodData {
     BankRedirect(BankRedirect),
     Passthrough(Passthrough),
     BankTransfer(BankTransfer),
+    GiftCard(GiftCardPayout),
 }
 
 impl Default for PayoutMethodData {
@@ -786,6 +785,24 @@ pub struct Passthrough {
     pub token_type: api_enums::PaymentMethodType,
 }
 
+/// The brand of gift card being paid out, mirroring the payment-side
+/// `GiftCardData` enumeration so each issuer can carry its own payout fields
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GiftCardPayout {
+    /// Paysafe card gift card
+    PaySafeCard(PaysafeCardPayout),
+}
+
+/// The consumer's details for a Paysafe card gift card
+#[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub struct PaysafeCardPayout {
+    // Paysafecard account ID, used to identify the consumer's account for payout.
+    #[schema(value_type = String, example = "1234567890")]
+    pub paysafecard_id: Option<Secret<String>>,
+}
+
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct Paypal {
     /// Email linked with paypal account
@@ -944,11 +961,11 @@ pub struct PayoutCreateResponse {
     #[schema(value_type = bool, example = true, default = false)]
     pub auto_fulfill: bool,
 
-    /// The identifier for the customer object. If not provided the customer ID will be autogenerated. _Deprecated: Use the customer object instead._
+    /// Attached customer ID, if any. _Deprecated: Use customer.id instead._
     #[schema(deprecated, value_type = String, max_length = 255, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub customer_id: Option<id_type::CustomerId>,
 
-    /// Passing this object creates a new customer or attaches an existing customer to the payout
+    /// Attached customer details, if any.
     #[schema(value_type = Option<CustomerDetailsResponse>)]
     pub customer: Option<payments::CustomerDetailsResponse>,
 
@@ -1096,6 +1113,8 @@ pub enum PayoutMethodDataResponse {
     BankRedirect(Box<payout_method_utils::BankRedirectAdditionalData>),
     #[schema(value_type = PassthroughAdditionalData)]
     Passthrough(Box<payout_method_utils::PassthroughAdditionalData>),
+    #[schema(value_type = GiftCardAdditionalData)]
+    GiftCard(Box<payout_method_utils::GiftCardAdditionalData>),
 }
 
 #[derive(
@@ -1879,6 +1898,18 @@ impl From<Passthrough> for payout_method_utils::PassthroughAdditionalData {
     }
 }
 
+impl From<GiftCardPayout> for payout_method_utils::GiftCardAdditionalData {
+    fn from(gift_card_data: GiftCardPayout) -> Self {
+        match gift_card_data {
+            GiftCardPayout::PaySafeCard(PaysafeCardPayout { paysafecard_id }) => {
+                Self::PaySafeCard(Box::new(payout_method_utils::PaySafeCardAdditionalData {
+                    paysafecard_id: paysafecard_id.map(MaskedValue::from),
+                }))
+            }
+        }
+    }
+}
+
 impl From<payout_method_utils::AdditionalPayoutMethodData> for PayoutMethodDataResponse {
     fn from(additional_data: payout_method_utils::AdditionalPayoutMethodData) -> Self {
         match additional_data {
@@ -1896,6 +1927,9 @@ impl From<payout_method_utils::AdditionalPayoutMethodData> for PayoutMethodDataR
             }
             payout_method_utils::AdditionalPayoutMethodData::Passthrough(passthrough) => {
                 Self::Passthrough(passthrough)
+            }
+            payout_method_utils::AdditionalPayoutMethodData::GiftCard(gift_card) => {
+                Self::GiftCard(gift_card)
             }
         }
     }
@@ -1999,6 +2033,9 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 BankRedirect::OpenBankingUk(_) => Self::OpenBankingUk,
             },
             PayoutMethodData::Passthrough(passthrough) => passthrough.token_type,
+            PayoutMethodData::GiftCard(gift_card) => match gift_card {
+                GiftCardPayout::PaySafeCard(_) => Self::PaySafeCard,
+            },
         }
     }
 }
