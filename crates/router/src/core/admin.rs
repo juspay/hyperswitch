@@ -2236,6 +2236,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                 field_name: "connector_account_details".into(),
                 expected_format: "auth_type and api_key".to_string(),
             })?;
+        crate::core::payments::routing::maintenance::validate_config(self.metadata.as_ref())?;
         let metadata = self.metadata.clone().or(mca.metadata.clone());
 
         let connector_name = mca.connector_name.as_ref();
@@ -2590,6 +2591,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 "{}_{}",
                 self.connector_name, business_profile.profile_name
             ));
+        crate::core::payments::routing::maintenance::validate_config(self.metadata.as_ref())?;
         let payment_methods_enabled = PaymentMethodsEnabled {
             payment_methods_enabled: &self.payment_methods_enabled,
         };

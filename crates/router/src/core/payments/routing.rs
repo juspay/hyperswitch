@@ -1,4 +1,6 @@
 use hyperswitch_domain_models::mandates;
+#[cfg(feature = "v1")]
+pub(crate) mod maintenance;
 #[cfg(all(test, feature = "v1"))]
 mod tests;
 mod transformers;
@@ -848,16 +850,13 @@ impl RoutingStage for StaticRoutingStage {
 }
 
 #[cfg(feature = "v1")]
-pub async fn perform_static_routing_locally(
+pub(super) async fn perform_static_routing_locally(
     state: &SessionState,
     business_profile: &domain::Profile,
     payment_dsl_input: &routing::PaymentsDslInput<'_>,
     backend_input: &backend::BackendInput,
     fallback_config: &[api_models::routing::RoutableConnectorChoice],
-) -> errors::RouterResult<(
-    Vec<routing_types::RoutableConnectorChoice>,
-    common_enums::RoutingApproach,
-)> {
+) -> errors::RouterResult<(ConnectorList, common_enums::RoutingApproach)> {
     let txn_type = routing::transaction_type_from_payments_dsl(payment_dsl_input);
 
     let routing_algorithm_id = business_profile
@@ -907,7 +906,12 @@ pub async fn perform_static_routing_locally(
         .await
         .unwrap_or_else(RoutingConnectorOutcome::empty);
 
-    let (static_connectors, static_approach) = outcome.resolve_or_fallback_with_approach(
+    let source = if outcome.connectors.is_empty() {
+        ConnectorListSource::ProfileDefault
+    } else {
+        ConnectorListSource::Routed
+    };
+    let (connectors, approach) = outcome.resolve_or_fallback_with_approach(
         "static-routing",
         fallback_config,
         static_stage
@@ -917,7 +921,7 @@ pub async fn perform_static_routing_locally(
         common_enums::RoutingApproach::DefaultFallback,
     );
 
-    Ok((static_connectors, static_approach))
+    Ok((ConnectorList { connectors, source }, approach))
 }
 
 pub struct SessionRoutingInput<'a> {
@@ -1176,8 +1180,55 @@ impl RoutingStage for SessionRoutingStage {
     }
 }
 
-pub struct RoutingConnectorOutcomeWithApproachAndEligibility {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConnectorListSource {
+    ProfileDefault,
+    Routed,
+}
+
+pub(super) struct ConnectorList {
     pub connectors: Vec<routing_types::RoutableConnectorChoice>,
+    pub source: ConnectorListSource,
+}
+
+impl ConnectorList {
+    pub(super) fn profile_default(connectors: Vec<routing_types::RoutableConnectorChoice>) -> Self {
+        Self {
+            connectors,
+            source: ConnectorListSource::ProfileDefault,
+        }
+    }
+
+    #[cfg(feature = "v1")]
+    pub(super) fn should_apply_maintenance(
+        &self,
+        fresh_default_routing: bool,
+        has_straight_through_routing: bool,
+    ) -> bool {
+        fresh_default_routing
+            && !has_straight_through_routing
+            && self.source == ConnectorListSource::ProfileDefault
+    }
+
+    fn with_eligibility_fallback(
+        mut self,
+        fallback: Vec<routing_types::RoutableConnectorChoice>,
+    ) -> Self {
+        if self.connectors.is_empty() && !fallback.is_empty() {
+            return Self::profile_default(fallback);
+        }
+        let additional_connectors = fallback
+            .into_iter()
+            .filter(|choice| !self.connectors.contains(choice))
+            .collect::<Vec<_>>();
+        self.connectors.extend(additional_connectors);
+        self
+    }
+}
+
+#[cfg(feature = "v1")]
+pub(super) struct RoutingConnectorOutcomeWithApproachAndEligibility {
+    pub selection: ConnectorList,
     pub routing_approach: common_enums::RoutingApproach,
     pub requires_eligibility: bool,
 }
@@ -1744,7 +1795,7 @@ fn profile_has_active_routing_algorithm(business_profile: &domain::Profile) -> b
 
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
-pub async fn perform_hybrid_routing_if_enabled(
+pub(super) async fn perform_hybrid_routing_if_enabled(
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,
     business_profile: &domain::Profile,
@@ -1752,14 +1803,11 @@ pub async fn perform_hybrid_routing_if_enabled(
     payment_dsl_input: &routing::PaymentsDslInput<'_>,
     backend_input: &backend::BackendInput,
     fallback_config: &[routing_types::RoutableConnectorChoice],
-    static_connectors: &[routing_types::RoutableConnectorChoice],
+    static_selection: ConnectorList,
     static_approach: common_enums::RoutingApproach,
     preferred_connector: Option<String>,
     active_mca_ids: &std::collections::HashSet<common_utils::id_type::MerchantConnectorAccountId>,
-) -> (
-    Vec<routing_types::RoutableConnectorChoice>,
-    common_enums::RoutingApproach,
-) {
+) -> (ConnectorList, common_enums::RoutingApproach) {
     let stage = HybridRoutingStage;
 
     let preferred_connector = match preferred_connector {
@@ -1801,7 +1849,7 @@ pub async fn perform_hybrid_routing_if_enabled(
                 payment_dsl_input,
                 backend_input,
                 fallback_config: &eligible_fallback,
-                static_connectors,
+                static_connectors: &static_selection.connectors,
                 static_approach: static_approach.clone(),
                 preferred_connector,
             };
@@ -1814,10 +1862,10 @@ pub async fn perform_hybrid_routing_if_enabled(
         })
         .unwrap_or_else(|_| RoutingConnectorOutcomeWithApproach::empty());
 
-        let selected_source = if hybrid_stage_outcome.connectors.is_empty() {
-            "hyperswitch_static"
+        let (selected_source, source) = if hybrid_stage_outcome.connectors.is_empty() {
+            ("hyperswitch_static", static_selection.source)
         } else {
-            "decision_engine"
+            ("decision_engine", ConnectorListSource::Routed)
         };
 
         logger::info!(
@@ -1826,11 +1874,12 @@ pub async fn perform_hybrid_routing_if_enabled(
             "decision_engine_euclid: selected routing source after hybrid stage"
         );
 
-        hybrid_stage_outcome.resolve_or_fallback(
+        let (connectors, approach) = hybrid_stage_outcome.resolve_or_fallback(
             "hybrid-routing",
-            static_connectors,
+            &static_selection.connectors,
             static_approach,
-        )
+        );
+        (ConnectorList { connectors, source }, approach)
     } else if !has_active_routing_algorithm {
         logger::debug!(
             business_profile_id=?business_profile.get_id(),
@@ -1842,7 +1891,7 @@ pub async fn perform_hybrid_routing_if_enabled(
             "decision_engine_euclid: selected routing source after hybrid stage"
         );
 
-        (static_connectors.to_vec(), static_approach)
+        (static_selection, static_approach)
     } else {
         logger::debug!(
             business_profile_id=?business_profile.get_id(),
@@ -1854,7 +1903,7 @@ pub async fn perform_hybrid_routing_if_enabled(
             "decision_engine_euclid: selected routing source after hybrid stage"
         );
 
-        (static_connectors.to_vec(), static_approach)
+        (static_selection, static_approach)
     }
 }
 
@@ -2826,11 +2875,18 @@ pub(super) async fn get_eligibility_fallback_config(
     get_fallback_config(state, transaction_data, business_profile)
         .await
         .map(|mut fallback| {
-            if let Some(eligible) = eligible_connectors {
-                fallback.retain(|choice| eligible.contains(&choice.connector));
-            }
+            restrict_to_allowed_connectors(&mut fallback, eligible_connectors.as_deref());
             fallback
         })
+}
+
+pub(super) fn restrict_to_allowed_connectors(
+    connectors: &mut Vec<routing_types::RoutableConnectorChoice>,
+    allowed: Option<&[api_enums::RoutableConnectors]>,
+) {
+    if let Some(allowed) = allowed {
+        connectors.retain(|choice| allowed.contains(&choice.connector));
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2845,6 +2901,34 @@ pub async fn perform_eligibility_analysis_with_fallback(
         &std::collections::HashSet<common_utils::id_type::MerchantConnectorAccountId>,
     >,
 ) -> RoutingResult<Vec<routing_types::RoutableConnectorChoice>> {
+    select_eligible_connectors_with_fallback(
+        state,
+        key_store,
+        ConnectorList {
+            connectors: chosen,
+            source: ConnectorListSource::Routed,
+        },
+        transaction_data,
+        eligible_connectors,
+        business_profile,
+        fetched_mca_ids,
+    )
+    .await
+    .map(|selection| selection.connectors)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn select_eligible_connectors_with_fallback(
+    state: &SessionState,
+    key_store: &domain::MerchantKeyStore,
+    selected: ConnectorList,
+    transaction_data: &routing::TransactionData<'_>,
+    eligible_connectors: Option<Vec<api_enums::RoutableConnectors>>,
+    business_profile: &domain::Profile,
+    fetched_mca_ids: Option<
+        &std::collections::HashSet<common_utils::id_type::MerchantConnectorAccountId>,
+    >,
+) -> RoutingResult<ConnectorList> {
     logger::debug!("euclid_routing: performing eligibility");
 
     #[cfg(feature = "v1")]
@@ -2874,17 +2958,17 @@ pub async fn perform_eligibility_analysis_with_fallback(
                     let fallback = get_fallback_config(state, transaction_data, business_profile)
                         .await
                         .map(|mut fallback_config| {
-                            if let Some(eligible) = eligible_connectors {
-                                fallback_config
-                                    .retain(|choice| eligible.contains(&choice.connector));
-                            }
-                            fallback_config
+                            restrict_to_allowed_connectors(
+                                &mut fallback_config,
+                                eligible_connectors.as_deref(),
+                            );
+                            ConnectorList::profile_default(fallback_config)
                         });
                     logger::error!(
                         error = ?err,
                         profile_id = %business_profile.get_id().get_string_repr(),
                         eligibility_bypassed = true,
-                        fallback_connectors = ?fallback.as_ref().ok().map(|connectors| routing::format_connectors_for_logging(connectors)),
+                        fallback_connectors = ?fallback.as_ref().ok().map(|selection| routing::format_connectors_for_logging(&selection.connectors)),
                         "euclid_routing: failed to fetch active merchant connector accounts; \
                          degrading to fallback config without MCA eligibility checks"
                     );
@@ -2896,10 +2980,10 @@ pub async fn perform_eligibility_analysis_with_fallback(
         }
     };
 
-    let mut final_selection = perform_eligibility_analysis(
+    let connectors = perform_eligibility_analysis(
         state,
         key_store,
-        chosen,
+        selected.connectors,
         transaction_data,
         eligible_connectors.as_ref(),
         active_mca_ids,
@@ -2916,18 +3000,14 @@ pub async fn perform_eligibility_analysis_with_fallback(
     )
     .await;
 
-    final_selection.append(
-        &mut fallback_selection
-            .unwrap_or_default()
-            .iter()
-            .filter(|&routable_connector_choice| {
-                !final_selection.contains(routable_connector_choice)
-            })
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
+    let final_selection = ConnectorList {
+        connectors,
+        source: selected.source,
+    }
+    .with_eligibility_fallback(fallback_selection.unwrap_or_default());
 
-    let final_selected_connectors = routing::format_connectors_for_logging(&final_selection);
+    let final_selected_connectors =
+        routing::format_connectors_for_logging(&final_selection.connectors);
     logger::debug!(final_selected_connectors_for_routing=?final_selected_connectors, "euclid_routing: List of final selected connectors for routing");
 
     Ok(final_selection)
