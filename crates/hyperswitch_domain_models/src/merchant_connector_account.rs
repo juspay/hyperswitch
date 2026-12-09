@@ -74,9 +74,8 @@ pub struct MerchantConnectorAccount {
 #[cfg(feature = "v1")]
 impl MerchantConnectorAccount {
     pub fn get_webhook_token(&self) -> Option<String> {
-        self.get_webhook_token_set()?
-            .active_token()
-            .map(|token| token.peek().to_owned())
+        self.get_webhook_token_set()
+            .map(|token_set| token_set.active_token().peek().to_owned())
     }
 
     pub fn get_webhook_token_set(&self) -> Option<&closed_loop_token::TokenSet> {
