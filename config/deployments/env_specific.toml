@@ -602,6 +602,9 @@ infra_key = ""                                 # Shared bearer presented to sage
 [proxy_status_mapping]
 proxy_connector_http_status_code = false    # If enabled, the http status code of the connector will be proxied in the response
 
+[health_check] # Deep health check settings
+outgoing_call_url = "https://api.stripe.com/healthcheck" # External URL called to verify outgoing connectivity
+
 [internal_services] # Internal services base urls and configs
 payments_base_url = "http://localhost:8080"
 

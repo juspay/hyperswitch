@@ -203,6 +203,8 @@ pub struct Settings<S: SecretState> {
     pub superposition: SecretStateContainer<SuperpositionClientConfig, S>,
     pub offer_engine: Option<SecretStateContainer<OfferEngineConfig, S>>,
     pub proxy_status_mapping: ProxyStatusMapping,
+    #[serde(default)]
+    pub health_check: HealthCheckConfig,
     pub trace_header: TraceHeaderConfig,
     pub internal_services: InternalServicesConfig,
     #[serde(default)]
@@ -1270,6 +1272,21 @@ pub struct DrainerSettings {
 #[serde(default)]
 pub struct MerchantIdAuthSettings {
     pub merchant_id_auth_enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct HealthCheckConfig {
+    /// External URL called by the deep health check to verify outgoing connectivity
+    pub outgoing_call_url: String,
+}
+
+impl Default for HealthCheckConfig {
+    fn default() -> Self {
+        Self {
+            outgoing_call_url: "https://api.stripe.com/healthcheck".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

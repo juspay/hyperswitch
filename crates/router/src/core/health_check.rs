@@ -161,7 +161,10 @@ impl HealthCheckInterface for app::SessionState {
     async fn health_check_outgoing(
         &self,
     ) -> CustomResult<HealthState, errors::HealthCheckOutGoing> {
-        let request = services::Request::new(services::Method::Get, consts::OUTGOING_CALL_URL);
+        let request = services::Request::new(
+            services::Method::Get,
+            &self.conf.health_check.outgoing_call_url,
+        );
         services::call_connector_api(self, request, "outgoing_health_check", None)
             .await
             .map_err(|err| errors::HealthCheckOutGoing::OutGoingFailed {

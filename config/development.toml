@@ -1786,6 +1786,10 @@ infra_key = ""            # Shared bearer presented to sage
 
 [proxy_status_mapping]
 proxy_connector_http_status_code = false    # If enabled, the http status code of the connector will be proxied in the response
+
+[health_check]
+outgoing_call_url = "https://api.stripe.com/healthcheck" # External URL called to verify outgoing connectivity
+
 [list_dispute_supported_connectors]
 connector_list = "worldpayvantiv"
 
