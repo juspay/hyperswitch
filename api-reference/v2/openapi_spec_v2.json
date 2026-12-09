@@ -32046,7 +32046,7 @@
         ],
         "properties": {
           "request_body": {
-            "description": "The request body that needs to be forwarded: JSON, or an XML document as a string with\nan XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body."
+            "description": "The request body that needs to be forwarded: JSON, or an XML document or\nform-urlencoded body as a string with its Content-Type. Other Content-Types are rejected.\nGET and DELETE send no body."
           },
           "destination_url": {
             "type": "string",

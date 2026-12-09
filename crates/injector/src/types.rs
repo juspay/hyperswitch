@@ -190,8 +190,8 @@ pub mod models {
         /// (HyperswitchVault uses a single token for all fields).
         ///
         /// Rejects a body the Hyperswitch vault proxy would reject, before the network call:
-        /// it must be JSON (also when no Content-Type is declared) or XML, per the same
-        /// [`ConnectorContentType::kind`] rule. GET and DELETE send no body.
+        /// it must be JSON (also when no Content-Type is declared), XML or form-urlencoded, per
+        /// the same [`ConnectorContentType::kind`] rule. GET and DELETE send no body.
         pub fn try_from_injector_request(
             processed_payload: &str,
             connection_config: &ConnectionConfig,
@@ -212,7 +212,8 @@ pub mod models {
                 });
             when(!supported_body, || {
                 Err(InjectorError::InvalidTemplate(
-                    "Unsupported connector Content-Type; only JSON and XML are supported".into(),
+                    "Unsupported connector Content-Type; only JSON, XML and form-urlencoded are supported"
+                        .into(),
                 ))
             })?;
 
@@ -231,7 +232,7 @@ pub mod models {
                 })?;
 
             // Parse the processed payload as JSON value.
-            // The template is JSON, or XML which is sent as a string value.
+            // The template is JSON, or XML or form-urlencoded which is sent as a string value.
             let request_body = serde_json::from_str::<Value>(processed_payload)
                 .unwrap_or_else(|_| Value::String(processed_payload.to_string()));
 
