@@ -73,6 +73,7 @@ impl TryFrom<AlertOccurrence> for api::AlertOccurrenceResponse {
                 .change_context(ObservabilityError::InternalServerError)?,
             id: occurrence.id,
             rule_id: occurrence.rule_id,
+            severity: occurrence.severity,
             created_at: occurrence.created_at,
             last_modified_at: occurrence.last_modified_at,
         })

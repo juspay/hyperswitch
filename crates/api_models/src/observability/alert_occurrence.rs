@@ -32,6 +32,7 @@ pub struct AlertOccurrenceCursor {
 pub struct AlertOccurrenceResponse {
     pub id: String,
     pub rule_id: String,
+    pub severity: common_enums::AlertOccurrenceSeverity,
     pub occurrence_data: serde_json::Value,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,

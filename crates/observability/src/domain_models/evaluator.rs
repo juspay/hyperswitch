@@ -5,7 +5,9 @@ use common_utils::errors::CustomResult;
 use external_services::metrics_provider::{MetricPoint, MetricRange};
 use serde::Deserialize;
 
-use crate::domain::notifier::chat::AlertSeverity;
+use crate::{
+    domain::notifier::chat::AlertSeverity, domain_models::alert_occurrence::AlertOccurrenceSeverity,
+};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,6 +49,19 @@ impl From<Severity> for AlertEvaluationLevel {
     }
 }
 
+impl TryFrom<AlertEvaluationLevel> for AlertOccurrenceSeverity {
+    type Error = AlertEvaluationLevel;
+
+    fn try_from(level: AlertEvaluationLevel) -> Result<Self, Self::Error> {
+        match level {
+            AlertEvaluationLevel::Critical => Ok(Self::Critical),
+            AlertEvaluationLevel::Warning => Ok(Self::Warning),
+            AlertEvaluationLevel::Info => Ok(Self::Info),
+            AlertEvaluationLevel::Normal | AlertEvaluationLevel::NoData => Err(level),
+        }
+    }
+}
+
 pub struct Notification {
     pub heading: String,
     pub destination: String,
@@ -57,6 +72,7 @@ pub struct Notification {
 }
 
 pub struct Breach {
+    pub severity: AlertOccurrenceSeverity,
     pub current: f64,
     pub threshold: f64,
     pub description: String,

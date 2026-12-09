@@ -24,7 +24,9 @@ use crate::{
         Outcome,
     },
     domain_models::{
-        alert_occurrence::{AlertOccurrence, AlertOccurrenceData, AlertOccurrenceDataV1},
+        alert_occurrence::{
+            AlertOccurrence, AlertOccurrenceData, AlertOccurrenceDataV1, AlertOccurrenceSeverity,
+        },
         alert_rules::next_run_after,
         evaluator::{
             AlertEvaluationLevel, Breach, Delivery, Evaluation, EvaluatorError, EvaluatorResult,
@@ -263,8 +265,13 @@ fn rule_run(
         }
         (None, _) => None,
     };
-    let breach = match (&evaluation.breach, evaluation.latest_point.as_ref()) {
-        (Some(threshold), Some(point)) => Some(Breach {
+    let breach = match (
+        &evaluation.breach,
+        evaluation.latest_point.as_ref(),
+        AlertOccurrenceSeverity::try_from(evaluation.level),
+    ) {
+        (Some(threshold), Some(point), Ok(severity)) => Some(Breach {
+            severity,
             current: point.value,
             threshold: threshold.threshold,
             description: threshold.description.clone(),
@@ -353,6 +360,7 @@ fn build_alert_occurrences(
             } => Some(AlertOccurrence {
                 id: generate_time_ordered_id("occ"),
                 rule_id: rule.id.clone(),
+                severity: breach.severity,
                 occurrence_data: AlertOccurrenceData::V1(AlertOccurrenceDataV1 {
                     current: breach.current,
                     threshold: breach.threshold,
