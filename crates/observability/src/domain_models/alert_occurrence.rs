@@ -1,5 +1,3 @@
-//! A recorded alert fire.
-
 use diesel_models::observability::alert_occurrence as storage;
 pub use storage::{
     AlertOccurrenceCursor, AlertOccurrenceData, AlertOccurrenceDataV1, CursorDirection,

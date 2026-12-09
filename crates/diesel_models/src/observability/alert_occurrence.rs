@@ -1,5 +1,3 @@
-//! PostgreSQL rows for recorded alert fires.
-
 use std::collections::BTreeMap;
 
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
