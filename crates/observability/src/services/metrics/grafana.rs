@@ -96,6 +96,72 @@ impl GrafanaClient {
         })?;
         Ok((status, body))
     }
+
+    /// Grafana's "Save & test" for a datasource. It needs the same `datasources:query` permission
+    /// as `/api/ds/query`, and answers `400` with a reason when the datasource is unhealthy.
+    pub async fn health_check(&self, datasource_uid: &str) -> MetricsResult<()> {
+        let base_url = self
+            .config
+            .base_url
+            .as_ref()
+            .ok_or_else(|| report!(MetricsError::MissingGrafanaBaseUrl))?;
+        let url = format!(
+            "{}/api/datasources/uid/{datasource_uid}/health",
+            base_url.as_str().trim_end_matches('/')
+        );
+        let authorization = format!("Bearer {}", self.config.api_token.peek()).into_masked();
+        let request = RequestBuilder::new()
+            .method(Method::Get)
+            .url(&url)
+            .attach_default_headers()
+            .headers(vec![(
+                reqwest::header::AUTHORIZATION.to_string(),
+                authorization,
+            )])
+            .build();
+        let response = external_services::http_client::send_request(
+            &self.proxy,
+            request,
+            Some(QUERY_TIMEOUT_SECONDS),
+        )
+        .await
+        .map_err(|error| match error.current_context() {
+            HttpClientError::RequestTimeoutReceived => {
+                error.change_context(MetricsError::RequestTimedOut)
+            }
+            _ => error.change_context(MetricsError::RequestFailed),
+        })?;
+        match response.status() {
+            status if status.is_success() => Ok(()),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                Err(report!(MetricsError::Unauthorized))
+            }
+            StatusCode::BAD_REQUEST => {
+                let reason = response
+                    .text()
+                    .await
+                    .ok()
+                    .and_then(|body| serde_json::from_str::<DatasourceHealth>(&body).ok())
+                    .and_then(|health| health.message)
+                    .unwrap_or_else(|| "Grafana gave no reason".to_owned());
+                let api_token = self.config.api_token.peek();
+                let reason = if api_token.is_empty() {
+                    reason
+                } else {
+                    reason.replace(api_token.as_str(), REDACTED)
+                };
+                Err(report!(MetricsError::Unhealthy { reason }))
+            }
+            status => Err(report!(MetricsError::HttpStatus {
+                status: status.as_u16(),
+            })),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct DatasourceHealth {
+    message: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
