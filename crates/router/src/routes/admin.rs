@@ -850,10 +850,31 @@ pub async fn connector_list_profile(
     .await
 }
 
-/// Generate the webhook token for a merchant connector account that does not have one.
+/// Builds the lock taken by the webhook token rotate/revoke handlers: both are
+/// read-modify-write operations on the account's token set, so concurrent
+/// calls must serialize to avoid clobbering a freshly minted token.
 #[cfg(feature = "v1")]
-#[instrument(skip_all, fields(flow = ?Flow::MerchantConnectorsUpdate))]
-pub async fn connector_webhook_token_generate(
+fn webhook_token_lock_action(
+    merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+) -> api_locking::LockAction {
+    api_locking::LockAction::Hold {
+        input: api_locking::LockingInput {
+            unique_locking_key: format!(
+                "webhook_token_{}",
+                merchant_connector_id.get_string_repr()
+            ),
+            api_identifier: super::lock_utils::ApiIdentifier::MerchantConnector,
+            override_lock_retries: None,
+        },
+    }
+}
+
+/// Rotate the webhook token for a merchant connector account. Mints a token if
+/// none exists; otherwise the current token keeps authenticating as a retiring
+/// token until it is revoked, and a new active token is minted.
+#[cfg(feature = "v1")]
+#[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenRotate))]
+pub async fn connector_webhook_token_rotate(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<(
@@ -862,18 +883,19 @@ pub async fn connector_webhook_token_generate(
     )>,
 ) -> HttpResponse {
     let (merchant_id, merchant_connector_id) = path.into_inner();
+    let lock_action = webhook_token_lock_action(&merchant_connector_id);
     let payload = admin::MerchantConnectorId {
         merchant_id: merchant_id.clone(),
         merchant_connector_id,
     };
 
     Box::pin(api::server_wrap(
-        Flow::MerchantConnectorsUpdate,
+        Flow::ConnectorWebhookTokenRotate,
         state,
         &req,
         payload,
         |state, auth, req, _| {
-            generate_connector_webhook_token(
+            rotate_connector_webhook_token(
                 state,
                 auth.platform.get_processor().clone(),
                 auth.profile.map(|profile| profile.get_id().clone()),
@@ -890,7 +912,54 @@ pub async fn connector_webhook_token_generate(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        lock_action,
+    ))
+    .await
+}
+
+/// Revoke the retiring webhook tokens of a merchant connector account, ending
+/// the rotation grace period. The active token is never touched.
+#[cfg(feature = "v1")]
+#[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenRevoke))]
+pub async fn connector_webhook_token_revoke(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(
+        common_utils::id_type::MerchantId,
+        common_utils::id_type::MerchantConnectorAccountId,
+    )>,
+) -> HttpResponse {
+    let (merchant_id, merchant_connector_id) = path.into_inner();
+    let lock_action = webhook_token_lock_action(&merchant_connector_id);
+    let payload = admin::MerchantConnectorId {
+        merchant_id: merchant_id.clone(),
+        merchant_connector_id,
+    };
+
+    Box::pin(api::server_wrap(
+        Flow::ConnectorWebhookTokenRevoke,
+        state,
+        &req,
+        payload,
+        |state, auth, req, _| {
+            revoke_connector_webhook_token(
+                state,
+                auth.platform.get_processor().clone(),
+                auth.profile.map(|profile| profile.get_id().clone()),
+                req.merchant_connector_id,
+            )
+        },
+        auth::auth_type(
+            &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
+            &auth::JWTAndEmbeddedAuth {
+                merchant_id_from_route: Some(merchant_id.clone()),
+                permission: Some(Permission::ProfileConnectorWrite),
+                allow_connected: true,
+                allow_platform: true,
+            },
+            req.headers(),
+        ),
+        lock_action,
     ))
     .await
 }

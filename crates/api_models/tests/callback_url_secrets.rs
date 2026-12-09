@@ -26,7 +26,7 @@ fn assert_secret_serialization<T: serde::Serialize + std::fmt::Debug>(
 }
 
 #[test]
-fn webhook_token_generation_url_is_masked_in_logs() {
+fn webhook_token_rotation_url_is_masked_in_logs() {
     let response = api_models::admin::MerchantConnectorWebhookTokenResponse {
         webhook_url: Secret::new(CALLBACK_URL.to_string()),
     };

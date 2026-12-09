@@ -23,7 +23,7 @@ fn cached_account_has_no_webhook_url_in_any_mode() {
 #[test]
 fn url_generation_respects_rollout_mode_and_available_credentials() {
     let merchant = id_type::MerchantId::wrap("merchant_1".to_string()).unwrap();
-    let token = uuid::Uuid::parse_str("12345678-1234-4234-8234-123456789abc").unwrap();
+    let token = "12345678-1234-4234-8234-123456789abc";
     let base_url = "https://example.com";
     let legacy_id_url = "https://example.com/webhooks/merchant_1/mca_1";
     let token_url =
@@ -54,9 +54,16 @@ fn url_generation_respects_rollout_mode_and_available_credentials() {
         (ConnectorWebhookTokenMode::Enforced, None, None),
     ] {
         assert_eq!(
-            ConnectorWebhookRoute::url(base_url, "stripe", &merchant, "mca_1", token, mode)
-                .as_ref()
-                .map(|url| url.peek().as_str()),
+            ConnectorWebhookRoute::url(
+                base_url,
+                "stripe",
+                &merchant,
+                "mca_1",
+                token.map(str::to_string),
+                mode
+            )
+            .as_ref()
+            .map(|url| url.peek().as_str()),
             expected,
             "mode: {mode:?}, token: {token:?}"
         );
@@ -66,7 +73,7 @@ fn url_generation_respects_rollout_mode_and_available_credentials() {
 #[actix_web::test]
 async fn generated_paths_match_registered_routes() {
     let merchant = id_type::MerchantId::wrap("merchant_1".to_string()).unwrap();
-    let token = uuid::Uuid::parse_str("12345678-1234-4234-8234-123456789abc").unwrap();
+    let token = "12345678-1234-4234-8234-123456789abc";
     let app = actix_test::init_service(
         App::new().service(
             web::scope(ConnectorWebhookRoute::SCOPE)
@@ -79,9 +86,16 @@ async fn generated_paths_match_registered_routes() {
         ConnectorWebhookTokenMode::Legacy,
         ConnectorWebhookTokenMode::Enforced,
     ] {
-        let path = ConnectorWebhookRoute::url("", "stripe", &merchant, "mca_1", Some(token), mode)
-            .unwrap()
-            .expose();
+        let path = ConnectorWebhookRoute::url(
+            "",
+            "stripe",
+            &merchant,
+            "mca_1",
+            Some(token.to_string()),
+            mode,
+        )
+        .unwrap()
+        .expose();
         for method in [Method::GET, Method::POST, Method::PUT] {
             let request = actix_test::TestRequest::default()
                 .method(method)

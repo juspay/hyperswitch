@@ -42,6 +42,7 @@ counter_metric!(
 ); // No. of incoming payout webhooks for which signature verification failed
 
 counter_metric!(WEBHOOK_INCOMING_COUNT, GLOBAL_METER);
+counter_metric!(WEBHOOK_RETIRING_TOKEN_USED_COUNT, GLOBAL_METER); // No. of incoming webhooks authenticated with a retiring (rotated-away) token
 counter_metric!(WEBHOOK_INCOMING_FILTERED_COUNT, GLOBAL_METER);
 counter_metric!(WEBHOOK_SOURCE_VERIFIED_COUNT, GLOBAL_METER);
 // No. of unverified incoming webhooks checked against the rate limits

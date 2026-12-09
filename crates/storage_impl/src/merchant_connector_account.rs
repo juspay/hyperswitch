@@ -1968,15 +1968,14 @@ impl Conversion for domain::MerchantConnectorAccount {
         let decrypted_webhook_token = decrypted_data
             .webhook_token
             .map(|token| {
-                let token_value = token
-                    .peek()
-                    .as_str()
-                    .and_then(|token| uuid::Uuid::parse_str(token).ok())
-                    .ok_or(ValidationError::InvalidValue {
-                        message: "Merchant connector account webhook token is not a valid UUID"
-                            .to_string(),
+                let token_set: common_utils::closed_loop_token::TokenSet =
+                    serde_json::from_value(token.peek().clone()).map_err(|_| {
+                        ValidationError::InvalidValue {
+                            message: "Merchant connector account webhook token could not be parsed"
+                                .to_string(),
+                        }
                     })?;
-                Ok::<_, ValidationError>(token.map(|_| Secret::new(token_value)))
+                Ok::<_, ValidationError>(token.map(|_| Secret::new(token_set)))
             })
             .transpose()?;
 

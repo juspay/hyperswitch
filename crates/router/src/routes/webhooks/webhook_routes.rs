@@ -55,7 +55,7 @@ impl ConnectorWebhookRoute {
         connector_name: &str,
         merchant_id: &id_type::MerchantId,
         connector_id: &str,
-        token: Option<uuid::Uuid>,
+        token: Option<String>,
         mode: ConnectorWebhookTokenMode,
     ) -> Option<Secret<String>> {
         let path = match (mode, token) {
@@ -65,7 +65,7 @@ impl ConnectorWebhookRoute {
             ) => Self::token_path(
                 connector_name,
                 merchant_id.get_string_repr(),
-                &token.to_string(),
+                &token,
                 connector_id,
             ),
             (ConnectorWebhookTokenMode::Enforced, None) => return None,
@@ -86,7 +86,7 @@ pub fn get_masked_webhook_url(
     base_url: &str,
     mode: ConnectorWebhookTokenMode,
 ) -> Option<Secret<String>> {
-    let token = account.get_webhook_token()?.to_string();
+    let token = account.get_webhook_token()?;
     let url = account.get_webhook_url(base_url, mode)?;
     let masked_token = format!(
         "{}****",
