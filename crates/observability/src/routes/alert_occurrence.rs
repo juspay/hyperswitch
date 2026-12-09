@@ -1,5 +1,3 @@
-//! Authenticated handlers for recorded alert fires.
-
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::observability::alert_occurrence::AlertOccurrenceListConstraints;
 

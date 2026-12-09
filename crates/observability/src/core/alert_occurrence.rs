@@ -1,5 +1,3 @@
-//! Per-request logic for recorded alert fires.
-
 use api_models::observability::alert_occurrence as api;
 use diesel_models::errors::DatabaseError;
 use error_stack::ResultExt;

@@ -1,5 +1,3 @@
-//! Request and response types for recorded alert fires.
-
 use common_utils::types::list::PageSize;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
