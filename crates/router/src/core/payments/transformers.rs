@@ -8821,6 +8821,7 @@ impl From<pm_types::TokenResponse> for domain::NetworkTokenData {
             card_type: None,
             card_issuing_country: None,
             bank_code: None,
+            card_holder_name: None,
             nick_name: None,
             eci: None,
             par: token_response
