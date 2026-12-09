@@ -250,6 +250,8 @@ pub struct AuthenticationEligibilityRequest {
     #[schema(value_type = Option<String>)]
     pub email: Option<common_utils::pii::Email>,
 
+    /// Merchant Name to be sent to ACS
+    #[schema(value_type = Option<String>)]
     pub merchant_name: Option<String>,
 }
 
