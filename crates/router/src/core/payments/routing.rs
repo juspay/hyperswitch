@@ -47,7 +47,7 @@ use hyperswitch_domain_models::{
 };
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
 use hyperswitch_interfaces::events::routing_api_logs::{ApiMethod, RoutingEngine};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use kgraph_utils::{
     mca as mca_graph,
     transformers::{IntoContext, IntoDirValue},
@@ -318,22 +318,15 @@ pub fn make_dsl_input(
             .payment_attempt
             .amount_details
             .get_net_amount(),
-        card_bin: payments_dsl_input.payment_method_data.as_ref().and_then(
-            |pm_data| match pm_data {
-                domain::PaymentMethodData::Card(card) => Some(card.card_number.get_card_isin()),
-                _ => None,
-            },
-        ),
+        card_bin: payments_dsl_input
+            .payment_method_data
+            .as_ref()
+            .and_then(|pm_data| pm_data.get_card_iin()),
         transaction_initiator: None,
         extended_card_bin: payments_dsl_input
             .payment_method_data
             .as_ref()
-            .and_then(|pm_data| match pm_data {
-                domain::PaymentMethodData::Card(card) => {
-                    Some(card.card_number.peek().chars().take(8).collect::<String>())
-                }
-                _ => None,
-            }),
+            .and_then(|pm_data| pm_data.get_card_extended_bin()),
         currency: payments_dsl_input.currency,
         authentication_type: Some(payments_dsl_input.payment_attempt.authentication_type),
         capture_method: Some(payments_dsl_input.payment_intent.capture_method),
@@ -557,44 +550,10 @@ pub fn make_dsl_input(
         dsl_inputs::PaymentInput {
             amount: payments_dsl_input.payment_attempt.get_total_amount(),
             card_bin: {
-                let card_bin = payments_dsl_input.payment_method_data.as_ref().and_then(
-                    |pm_data| match pm_data {
-                        domain::PaymentMethodData::Card(card) => {
-                            let bin = card.card_number.peek().chars().take(6).collect::<String>();
-
-                            (!bin.is_empty()).then_some(bin)
-                        }
-                        domain::PaymentMethodData::CardDetailsForNetworkTransactionId(
-                            card_details_for_ntid,
-                        ) => {
-                            let bin = card_details_for_ntid
-                                .card_number
-                                .peek()
-                                .chars()
-                                .take(6)
-                                .collect::<String>();
-
-                            (!bin.is_empty()).then_some(bin)
-                        }
-                        domain::PaymentMethodData::CardWithLimitedDetails(
-                            card_with_limited_details,
-                        ) => {
-                            let bin = card_with_limited_details
-                                .card_number
-                                .peek()
-                                .chars()
-                                .take(6)
-                                .collect::<String>();
-
-                            (!bin.is_empty()).then_some(bin)
-                        }
-                        domain::PaymentMethodData::CardWithOptionalCVC(_)
-                        | domain::PaymentMethodData::CardWithNetworkTokenDetails(_) => {
-                            pm_data.get_card_iin()
-                        }
-                        _ => None,
-                    },
-                );
+                let card_bin = payments_dsl_input
+                    .payment_method_data
+                    .as_ref()
+                    .and_then(|pm_data| pm_data.get_card_iin());
 
                 card_bin.or_else(|| {
                     payments_dsl_input
@@ -612,44 +571,10 @@ pub fn make_dsl_input(
                 _ => Some(euclid_dir::enums::TransactionInitiator::Customer),
             },
             extended_card_bin: {
-                let extended_bin = payments_dsl_input.payment_method_data.as_ref().and_then(
-                    |pm_data| match pm_data {
-                        domain::PaymentMethodData::Card(card) => {
-                            let bin = card.card_number.peek().chars().take(8).collect::<String>();
-
-                            (!bin.is_empty()).then_some(bin)
-                        }
-                        domain::PaymentMethodData::CardDetailsForNetworkTransactionId(
-                            card_details_for_ntid,
-                        ) => {
-                            let bin = card_details_for_ntid
-                                .card_number
-                                .peek()
-                                .chars()
-                                .take(8)
-                                .collect::<String>();
-
-                            (!bin.is_empty()).then_some(bin)
-                        }
-                        domain::PaymentMethodData::CardWithLimitedDetails(
-                            card_with_limited_details,
-                        ) => {
-                            let bin = card_with_limited_details
-                                .card_number
-                                .peek()
-                                .chars()
-                                .take(8)
-                                .collect::<String>();
-
-                            (!bin.is_empty()).then_some(bin)
-                        }
-                        domain::PaymentMethodData::CardWithOptionalCVC(_)
-                        | domain::PaymentMethodData::CardWithNetworkTokenDetails(_) => {
-                            pm_data.get_card_extended_bin()
-                        }
-                        _ => None,
-                    },
-                );
+                let extended_bin = payments_dsl_input
+                    .payment_method_data
+                    .as_ref()
+                    .and_then(|pm_data| pm_data.get_card_extended_bin());
 
                 extended_bin.or_else(|| {
                     payments_dsl_input
