@@ -3866,6 +3866,7 @@
             "description": "Invalid data"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -3907,6 +3908,7 @@
             "description": "Customer was not found"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -3964,6 +3966,7 @@
             "description": "Customer was not found"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4003,6 +4006,7 @@
             "description": "Customer was not found"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4103,6 +4107,7 @@
             "description": "Invalid Data"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4159,6 +4164,7 @@
             "description": "Invalid Data"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4285,6 +4291,7 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4423,6 +4430,7 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4549,6 +4557,7 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "publishable_key": []
@@ -4740,6 +4749,7 @@
             "description": "Payment Method not found for the customer"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4781,6 +4791,7 @@
             "description": "Payment Method does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4820,6 +4831,7 @@
             "description": "Payment Method does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4871,6 +4883,7 @@
             "description": "Payment Method does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6073,6 +6086,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6154,6 +6168,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6215,6 +6230,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6276,6 +6292,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6341,6 +6358,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6409,6 +6427,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6456,6 +6475,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6518,6 +6538,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6567,6 +6588,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6647,6 +6669,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6890,6 +6913,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6985,6 +7009,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -9188,7 +9213,7 @@
           "Authentication"
         ],
         "summary": "Authentication - Create",
-        "description": "Create a new authentication for accessing our APIs from your servers.\n",
+        "description": "Create a standalone payment authentication session using transaction and authentication configuration details.\n",
         "operationId": "Create an Authentication",
         "requestBody": {
           "content": {
