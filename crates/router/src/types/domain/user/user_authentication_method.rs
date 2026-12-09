@@ -16,4 +16,7 @@ pub static DEFAULT_USER_AUTH_METHOD: LazyLock<UserAuthenticationMethod> =
         created_at: common_utils::date_time::now(),
         last_modified_at: common_utils::date_time::now(),
         email_domain: String::from("hyperswitch"),
+        org_id: None,
+        config: None,
+        owner_name: None,
     });

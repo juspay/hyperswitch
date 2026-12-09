@@ -62,6 +62,7 @@ where
                         Flow::PaymentMethodsList,
                         Flow::CustomerPaymentMethodsList,
                         Flow::PaymentsSessionToken,
+                        Flow::TelephoneOrderCharge,
                     ],
                 )
                 .switch()?;

@@ -724,6 +724,9 @@ pub struct CreateOrderRequestData {
     pub router_return_url: Option<Secret<String>>,
     pub setup_mandate_details: Option<mandates::MandateData>,
     pub capture_method: Option<storage_enums::CaptureMethod>,
+    /// Store-for-later intent of the payment this order is created for.
+    /// Connectors that fix an order's reusability at creation time read it.
+    pub setup_future_usage: Option<storage_enums::FutureUsage>,
 }
 
 impl CreateOrderRequestData {
@@ -753,6 +756,7 @@ impl TryFrom<PaymentsAuthorizeData> for CreateOrderRequestData {
             router_return_url: data.router_return_url,
             setup_mandate_details: data.setup_mandate_details,
             capture_method: data.capture_method,
+            setup_future_usage: data.setup_future_usage,
         })
     }
 }
@@ -771,6 +775,26 @@ impl TryFrom<ExternalVaultProxyPaymentsData> for CreateOrderRequestData {
             router_return_url: data.router_return_url,
             setup_mandate_details: data.setup_mandate_details,
             capture_method: data.capture_method,
+            setup_future_usage: data.setup_future_usage,
+        })
+    }
+}
+
+impl TryFrom<SetupMandateRequestData> for CreateOrderRequestData {
+    type Error = error_stack::Report<ApiErrorResponse>;
+
+    fn try_from(data: SetupMandateRequestData) -> Result<Self, Self::Error> {
+        Ok(Self {
+            minor_amount: data.minor_amount,
+            currency: data.currency,
+            payment_method_data: Some(data.payment_method_data),
+            order_details: data.order_details,
+            webhook_url: data.webhook_url,
+            payment_method_type: data.payment_method_type,
+            router_return_url: data.router_return_url,
+            setup_mandate_details: data.setup_mandate_details,
+            capture_method: data.capture_method,
+            setup_future_usage: data.setup_future_usage,
         })
     }
 }
@@ -1777,6 +1801,9 @@ pub struct PayoutsData {
     /// Payout party details converted from explicit sender input or parsed from legacy
     /// vendor metadata. Never persisted; only `sender_details` is stored on the payout row.
     pub vendor_details: Option<api_models::payouts::PayoutVendorAccountDetails>,
+    /// The funding party supplied on the payout, forwarded to prism so connectors can consume
+    /// the original sender identity.
+    pub sender_details: Option<api_models::sender::SenderDetails>,
 
     // New minor amount for amount framework
     pub minor_amount: MinorUnit,
@@ -1968,6 +1995,8 @@ impl TryFrom<PaymentsAuthorizeData> for SettlementSplitRequestData {
 pub struct SetupMandateRequestData {
     pub currency: storage_enums::Currency,
     pub payment_method_data: PaymentMethodData,
+    pub order_id: Option<String>,
+    pub order_details: Option<Vec<OrderDetailsWithAmount>>,
     pub amount: i64,
     pub confirm: bool,
     pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,

@@ -42,6 +42,11 @@ pub trait UserAuthenticationMethodInterface {
         &self,
         email_domain: &str,
     ) -> CustomResult<Vec<storage::UserAuthenticationMethod>, errors::StorageError>;
+
+    async fn delete_user_authentication_method_by_id(
+        &self,
+        id: &str,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError>;
 }
 
 #[async_trait::async_trait]
@@ -124,6 +129,17 @@ impl UserAuthenticationMethodInterface for Store {
         .await
         .map_err(|error| report!(errors::StorageError::from(error)))
     }
+
+    #[instrument(skip_all)]
+    async fn delete_user_authentication_method_by_id(
+        &self,
+        id: &str,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
+        let conn = connection::pg_connection_write(self).await?;
+        storage::UserAuthenticationMethod::delete_user_authentication_method_by_id(&conn, id)
+            .await
+            .map_err(|error| report!(errors::StorageError::from(error)))
+    }
 }
 
 #[async_trait::async_trait]
@@ -152,6 +168,9 @@ impl UserAuthenticationMethodInterface for MockDb {
             created_at: user_authentication_method.created_at,
             last_modified_at: user_authentication_method.last_modified_at,
             email_domain: user_authentication_method.email_domain,
+            org_id: user_authentication_method.org_id,
+            config: user_authentication_method.config,
+            owner_name: user_authentication_method.owner_name,
         };
 
         user_authentication_methods.push(user_authentication_method.clone());
@@ -273,5 +292,20 @@ impl UserAuthenticationMethodInterface for MockDb {
             .collect();
 
         Ok(user_authentication_methods_list)
+    }
+
+    async fn delete_user_authentication_method_by_id(
+        &self,
+        id: &str,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
+        let mut user_authentication_methods = self.user_authentication_methods.lock().await;
+        let index = user_authentication_methods
+            .iter()
+            .position(|auth_method_inner| auth_method_inner.id == id)
+            .ok_or(errors::StorageError::ValueNotFound(format!(
+                "No authentication method available for the id = {id}"
+            )))?;
+
+        Ok(user_authentication_methods.remove(index))
     }
 }
