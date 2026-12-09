@@ -286,8 +286,8 @@ const payment_method_data_no_cvc = {
     card_holder_name: "Test User",
     payment_checks: {
       cvc_check: null,
-      address_line1_check: null,
-      address_postal_code_check: null,
+      address_line1_check: "pass",
+      address_postal_code_check: "pass",
     },
     authentication_data: null,
     auth_code: null,
