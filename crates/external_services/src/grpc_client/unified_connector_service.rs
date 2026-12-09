@@ -1885,7 +1885,7 @@ fn build_unified_connector_service_grpc_headers_for_authentication(
     let connector_header_key = if meta
         .connector_name
         .parse::<Connector>()
-        .is_ok_and(Connector::uses_ucs_authenticator_registry)
+        .is_ok_and(Connector::is_ucs_3ds_authentication_connector)
     {
         consts::UCS_HEADER_AUTHENTICATOR_CONNECTOR
     } else {

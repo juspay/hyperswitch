@@ -235,8 +235,8 @@ pub enum Connector {
 }
 
 impl Connector {
-    /// Whether UCS selects this connector from its authenticator registry.
-    pub fn uses_ucs_authenticator_registry(self) -> bool {
+    /// Whether this connector uses UCS for standalone 3DS authentication.
+    pub fn is_ucs_3ds_authentication_connector(self) -> bool {
         matches!(self, Self::Netcetera)
     }
 
