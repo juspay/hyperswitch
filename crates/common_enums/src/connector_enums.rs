@@ -272,14 +272,7 @@ impl Connector {
         } else if matches!(self, Self::Trustly) {
             !is_passthrough
         } else {
-            matches!(payout_method, Some(PayoutType::Bank))
-                || matches!(
-                    (self, payout_method),
-                    (
-                        Self::Paysafe,
-                        Some(PayoutType::GiftCard | PayoutType::Wallet)
-                    )
-                )
+            matches!(payout_method, Some(PayoutType::Bank)) || matches!(self, Self::Paysafe)
         }
     }
     #[cfg(feature = "payouts")]
