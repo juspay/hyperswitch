@@ -160,7 +160,7 @@ pub struct PayoutCreateRequest {
 
     /// Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.
     /// Explicit sender_details takes precedence and is never merged with that identity.
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -444,7 +444,7 @@ pub enum Bank {
 pub enum BankTransfer {
     #[schema(title = "ACH")]
     Ach(AchBankTransfer),
-    #[schema(title = "BACS")]
+    #[schema(title = "Bacs")]
     Bacs(BacsBankTransfer),
     #[schema(title = "SEPA")]
     Sepa(SepaBankTransfer),
@@ -495,7 +495,7 @@ pub struct AchBankTransfer {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
-#[schema(title = "BACS")]
+#[schema(title = "Bacs")]
 pub struct BacsBankTransfer {
     /// Bank name
     #[schema(value_type = Option<String>, example = "Deutsche Bank")]
@@ -1033,7 +1033,7 @@ pub struct PayoutCreateResponse {
     #[schema(value_type = bool, default = false)]
     pub recurring: bool,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 

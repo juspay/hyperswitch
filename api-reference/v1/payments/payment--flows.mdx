@@ -62,7 +62,11 @@ curl --request POST 'https://sandbox.hyperswitch.io/payments' \
 ```
 
 <Warning>
-If you pass a customer ID that doesn't exist, Hyperswitch creates a customer with that ID during the payment, unless implicit customer creation is blocked for your organization. When it's blocked, the payment fails with `404` `HE_02`: "Customer does not exist in our records". Creating customers first works the same way in both cases.
+If you pass a customer ID that doesn't exist, what happens depends on its format:
+- **An ID in the format Customers - Create returns**, like `0a_cus_01926c58bc6e77c09e809964e72af8c8`: the payment fails with `422` `IR_06`: `InvalidRequestData: customer_id '<id>' format is not supported`.
+- **Any other ID:** Hyperswitch creates a customer with that ID during the payment, unless implicit customer creation is blocked for your organization. When it's blocked, the payment fails with `404` `HE_02`: "Customer does not exist in our records".
+
+Creating customers first avoids both cases.
 
 Pass the `id` returned by Customers - Create, not the customer's `merchant_reference_id`. Unless your account is configured to look customers up by `merchant_reference_id`, Hyperswitch treats it as a new customer ID and creates a separate customer.
 </Warning>

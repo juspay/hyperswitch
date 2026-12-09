@@ -139,7 +139,7 @@ pub struct PaymentMethodCreate {
     #[schema(value_type = Option<PaymentMethodType>,example = "credit")]
     pub payment_method_subtype: Option<api_enums::PaymentMethodType>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -171,7 +171,7 @@ pub struct PaymentMethodCreate {
 #[cfg(feature = "v2")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 pub struct PaymentMethodIntentCreate {
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -267,7 +267,7 @@ pub struct PaymentMethodMigrate {
     /// Network token details
     pub network_token: Option<MigrateNetworkTokenDetail>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     pub metadata: Option<pii::SecretSerdeValue>,
 
     /// The unique identifier of the customer.
@@ -1587,7 +1587,7 @@ pub struct CustomerPaymentMethodUpdateResponse {
     #[schema(value_type = Option<Vec<PaymentExperience>>, example = json!(["redirect_to_url"]))]
     pub payment_experience: Option<Vec<api_enums::PaymentExperience>>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -2344,7 +2344,7 @@ pub struct CardDetailFromLocker {
     pub card_isin: Option<String>,
     /// The bank that issued the card.
     pub card_issuer: Option<String>,
-    /// The card type, for example `credit` or `debit`.
+    /// The card type, for example `CREDIT` or `DEBIT`.
     pub card_type: Option<String>,
     /// The product the card is issued under.
     pub card_subtype: Option<String>,
@@ -2399,8 +2399,8 @@ pub struct CardDetailFromLocker {
     /// The bank that issued the card.
     #[schema(value_type=Option<String>, example = "Issuer Bank")]
     pub card_issuer: Option<String>,
-    /// The card type, for example `credit` or `debit`.
-    #[schema(value_type=Option<String>, example = "Credit")]
+    /// The card type, for example `CREDIT` or `DEBIT`.
+    #[schema(value_type=Option<String>, example = "CREDIT")]
     pub card_type: Option<String>,
     /// The product the card is issued under.
     #[schema(value_type=Option<String>, example = "CLASSIC")]
@@ -4901,7 +4901,7 @@ pub struct CardNetworkTokenizeRequest {
     #[schema(value_type = Option<Address>)]
     pub billing: Option<payments::Address>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 

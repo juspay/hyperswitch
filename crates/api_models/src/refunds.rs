@@ -57,7 +57,7 @@ pub struct RefundRequest {
     #[smithy(value_type = "Option<RefundType>")]
     pub refund_type: Option<RefundType>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -217,7 +217,7 @@ pub struct RefundUpdateRequest {
     #[smithy(value_type = "Option<String>")]
     pub reason: Option<String>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -245,7 +245,7 @@ pub struct RefundMetadataUpdateRequest {
     #[schema(max_length = 255, example = "Customer returned the product")]
     pub reason: Option<String>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 }
@@ -338,7 +338,7 @@ pub struct RefundResponse {
     /// An arbitrary string attached to the object. Often useful for displaying to users and your customer support executive
     #[smithy(value_type = "Option<String>")]
     pub reason: Option<String>,
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object
+    /// Metadata is useful for storing additional, structured information on an object
     #[schema(value_type = Option<Object>)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<pii::SecretSerdeValue>,

@@ -4195,7 +4195,7 @@
           "Payment Methods"
         ],
         "summary": "PaymentMethods - Create",
-        "description": "Creates and stores a payment method against a customer.\nIn case of cards, this API should be used only by PCI compliant merchants.\n\nIf the customer has no default payment method, this payment method becomes the default.",
+        "description": "Creates and stores a payment method against a customer.\nIn case of cards, this API should be used only by PCI compliant merchants.\n\nIf the customer has no default payment method and the request sets `payment_method`, this payment method becomes the default.",
         "operationId": "Create a Payment Method",
         "requestBody": {
           "content": {
@@ -14065,7 +14065,7 @@
       },
       "BacsBankTransfer": {
         "type": "object",
-        "title": "BACS",
+        "title": "Bacs",
         "required": [
           "bank_account_number",
           "bank_sort_code"
@@ -14313,7 +14313,7 @@
           },
           {
             "type": "object",
-            "title": "BACS",
+            "title": "Bacs",
             "required": [
               "bacs"
             ],
@@ -14451,12 +14451,12 @@
                   "bank_type": {
                     "type": "string",
                     "description": "The type of bank account, for example `checking` or `savings`.",
-                    "example": "Checking"
+                    "example": "checking"
                   },
                   "bank_holder_type": {
                     "type": "string",
                     "description": "Who holds the account: `personal` or `business`.",
-                    "example": "Personal"
+                    "example": "personal"
                   }
                 }
               }
@@ -14581,7 +14581,7 @@
           },
           {
             "type": "object",
-            "title": "BACS bank debit",
+            "title": "Bacs bank debit",
             "required": [
               "bacs_bank_debit"
             ],
@@ -15639,7 +15639,7 @@
           },
           {
             "type": "object",
-            "title": "Blik",
+            "title": "BLIK",
             "required": [
               "blik"
             ],
@@ -16098,7 +16098,7 @@
           },
           {
             "type": "object",
-            "title": "Blik",
+            "title": "BLIK",
             "required": [
               "Blik"
             ],
@@ -16200,7 +16200,7 @@
                 }
               }
             ],
-            "title": "BACS"
+            "title": "Bacs"
           },
           {
             "allOf": [
@@ -16434,7 +16434,7 @@
           },
           {
             "type": "object",
-            "title": "BACS",
+            "title": "Bacs",
             "required": [
               "bacs"
             ],
@@ -16757,7 +16757,7 @@
           },
           {
             "type": "object",
-            "title": "BACS bank transfer",
+            "title": "Bacs bank transfer",
             "required": [
               "bacs_bank_transfer"
             ],
@@ -17224,7 +17224,7 @@
           },
           {
             "type": "object",
-            "title": "BACS bank instructions",
+            "title": "Bacs bank instructions",
             "required": [
               "bacs_bank_instructions"
             ],
@@ -19071,7 +19071,7 @@
           },
           "card_type": {
             "type": "string",
-            "description": "The card type, for example `credit` or `debit`.",
+            "description": "The card type, for example `CREDIT` or `DEBIT`.",
             "nullable": true
           },
           "card_subtype": {
@@ -19303,7 +19303,7 @@
               },
               "metadata": {
                 "type": "object",
-                "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+                "description": "Metadata is useful for storing additional, structured information on an object.",
                 "nullable": true
               },
               "payment_method_issuer": {
@@ -19513,7 +19513,7 @@
           },
           "card_type": {
             "type": "string",
-            "description": "The card type, for example `credit` or `debit`.",
+            "description": "The card type, for example `CREDIT` or `DEBIT`.",
             "nullable": true
           },
           "card_subtype": {
@@ -19847,7 +19847,7 @@
           },
           "card_type": {
             "type": "string",
-            "description": "The card type, for example `credit` or `debit`.",
+            "description": "The card type, for example `CREDIT` or `DEBIT`.",
             "example": "CREDIT",
             "nullable": true
           },
@@ -23287,7 +23287,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "created": {
@@ -29400,7 +29400,7 @@
           },
           {
             "type": "object",
-            "title": "BACS",
+            "title": "Bacs",
             "required": [
               "bacs"
             ],
@@ -35316,7 +35316,7 @@
           },
           {
             "type": "object",
-            "title": "Real time payment",
+            "title": "Real-time payment",
             "required": [
               "real_time_payment"
             ],
@@ -36988,7 +36988,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "connector_metadata": {
@@ -37580,7 +37580,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "connector_metadata": {
@@ -38386,7 +38386,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "connector_metadata": {
@@ -38575,7 +38575,7 @@
           },
           "frm_metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. FRM Metadata is useful for storing additional, structured information on an object related to FRM.",
+            "description": "FRM Metadata is useful for storing additional, structured information on an object related to FRM.",
             "nullable": true
           },
           "extended_authorization_applied": {
@@ -39518,7 +39518,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "connector_metadata": {
@@ -40358,7 +40358,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "connector_metadata": {
@@ -40547,7 +40547,7 @@
           },
           "frm_metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. FRM Metadata is useful for storing additional, structured information on an object related to FRM.",
+            "description": "FRM Metadata is useful for storing additional, structured information on an object related to FRM.",
             "nullable": true
           },
           "extended_authorization_applied": {
@@ -41256,7 +41256,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "connector_metadata": {
@@ -41836,7 +41836,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nYou can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nMetadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "funds_transfer_type": {
@@ -42178,7 +42178,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "funds_transfer_type": {
@@ -43107,7 +43107,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nYou can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nMetadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "funds_transfer_type": {
@@ -43395,7 +43395,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nYou can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.\nExplicit sender_details takes precedence and is never merged with that identity.\nMetadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "funds_transfer_type": {
@@ -45908,7 +45908,7 @@
           },
           "card_type": {
             "type": "string",
-            "description": "The card type, for example `credit` or `debit`.",
+            "description": "The card type, for example `CREDIT` or `DEBIT`.",
             "example": "CREDIT",
             "nullable": true
           },
@@ -46845,7 +46845,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           },
           "merchant_connector_details": {
@@ -46945,7 +46945,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object",
+            "description": "Metadata is useful for storing additional, structured information on an object",
             "nullable": true
           },
           "error_message": {
@@ -47063,7 +47063,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.",
+            "description": "Metadata is useful for storing additional, structured information on an object.",
             "nullable": true
           }
         },
@@ -53177,7 +53177,7 @@
         "oneOf": [
           {
             "type": "object",
-            "title": "AliPayHK redirect",
+            "title": "AlipayHK redirect",
             "required": [
               "ali_pay_hk_redirect"
             ],

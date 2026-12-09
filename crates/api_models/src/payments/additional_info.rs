@@ -18,7 +18,7 @@ pub enum BankDebitAdditionalData {
     #[schema(title = "ACH")]
     Ach(Box<AchBankDebitAdditionalData>),
     #[smithy(value_type = "BacsBankDebitAdditionalData")]
-    #[schema(title = "BACS")]
+    #[schema(title = "Bacs")]
     Bacs(Box<BacsBankDebitAdditionalData>),
     #[smithy(value_type = "BecsBankDebitAdditionalData")]
     #[schema(title = "BECS")]
@@ -172,7 +172,7 @@ pub enum BankRedirectDetails {
     #[schema(title = "Bancontact card")]
     BancontactCard(Box<BancontactBankRedirectAdditionalData>),
     #[smithy(value_type = "BlikBankRedirectAdditionalData")]
-    #[schema(title = "Blik")]
+    #[schema(title = "BLIK")]
     Blik(Box<BlikBankRedirectAdditionalData>),
     #[smithy(value_type = "GiropayBankRedirectAdditionalData")]
     #[schema(title = "Giropay")]
@@ -281,7 +281,7 @@ pub enum BankTransferAdditionalData {
     Sepa(Box<SepaBankTransferPaymentAdditionalData>),
     /// Paid by Bacs bank transfer. No further details are returned.
     #[smithy(nested_value_type)]
-    #[schema(title = "BACS")]
+    #[schema(title = "Bacs")]
     Bacs {},
     /// Paid by Multibanco. No further details are returned.
     #[smithy(nested_value_type)]

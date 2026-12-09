@@ -433,6 +433,7 @@ pub async fn customers_delete_v1() {}
     params (
         ("offset" = Option<u32>, Query, description = "The number of customers to skip."),
         ("limit" = Option<u16>, Query, description = "The most customers to return. Defaults to 10."),
+        ("customer_id" = Option<String>, Query, description = "Return only the customer with this `merchant_reference_id`."),
         (
             "X-Profile-Id" = String, Header,
             description = "The profile ID associated with the customer.",
@@ -459,6 +460,7 @@ pub async fn customers_list() {}
     params (
         ("offset" = Option<u32>, Query, description = "The number of customers to skip."),
         ("limit" = Option<u16>, Query, description = "The most customers to return. Defaults to 10."),
+        ("customer_id" = Option<String>, Query, description = "Return only the customer with this `merchant_reference_id`."),
         (
             "X-Profile-Id" = String, Header,
             description = "The profile ID associated with the customer.",

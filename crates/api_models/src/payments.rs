@@ -1508,7 +1508,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<RetryAction>")]
     pub retry_action: Option<api_enums::RetryAction>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<serde_json::Value>,
@@ -2898,7 +2898,7 @@ pub struct CardWithNoCVC {
     #[smithy(value_type = "Option<CardNetwork>")]
     pub card_network: Option<api_enums::CardNetwork>,
 
-    /// The card type, for example `credit` or `debit`.
+    /// The card type, for example `CREDIT` or `DEBIT`.
     #[schema(example = "CREDIT")]
     #[smithy(value_type = "Option<String>")]
     pub card_type: Option<String>,
@@ -3356,12 +3356,12 @@ pub enum BankDebitData {
         bank_name: Option<common_enums::BankNames>,
 
         /// The type of bank account, for example `checking` or `savings`.
-        #[schema(value_type = String, example = "Checking")]
+        #[schema(value_type = String, example = "checking")]
         #[smithy(value_type = "Option<BankType>")]
         bank_type: Option<common_enums::BankType>,
 
         /// Who holds the account: `personal` or `business`.
-        #[schema(value_type = String, example = "Personal")]
+        #[schema(value_type = String, example = "personal")]
         #[smithy(value_type = "Option<BankHolderType>")]
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
@@ -3419,7 +3419,7 @@ pub enum BankDebitData {
     },
     /// The UK Bacs bank account to debit.
     #[smithy(nested_value_type)]
-    #[schema(title = "BACS bank debit")]
+    #[schema(title = "Bacs bank debit")]
     BacsBankDebit {
         /// Billing details for bank debit
         #[smithy(value_type = "Option<BankDebitBilling>")]
@@ -3804,7 +3804,7 @@ pub struct ProxyCardData {
     #[schema(value_type = Option<CardNetwork>, example = "Visa")]
     pub card_network: Option<api_enums::CardNetwork>,
 
-    /// The card type, for example `credit` or `debit`.
+    /// The card type, for example `CREDIT` or `DEBIT`.
     #[schema(example = "CREDIT")]
     pub card_type: Option<String>,
 
@@ -4764,7 +4764,7 @@ pub enum BankRedirectData {
     Bizum {},
     /// Pay with a BLIK code.
     #[smithy(nested_value_type)]
-    #[schema(title = "Blik")]
+    #[schema(title = "BLIK")]
     Blik {
         /// The BLIK code the customer got from their banking app.
         #[smithy(value_type = "Option<String>")]
@@ -5380,7 +5380,7 @@ pub enum BankTransferData {
     },
     /// Pay by Bacs bank transfer.
     #[smithy(nested_value_type)]
-    #[schema(title = "BACS bank transfer")]
+    #[schema(title = "Bacs bank transfer")]
     BacsBankTransfer {
         /// The billing details for SEPA
         #[smithy(value_type = "Option<SepaAndBacsBillingDetails>")]
@@ -5721,7 +5721,7 @@ impl GetAddressFromPaymentMethodData for BankDebitBilling {
 #[allow(clippy::large_enum_variant)]
 pub enum WalletData {
     /// The wallet data for Ali Pay HK redirect
-    #[schema(title = "AliPayHK redirect")]
+    #[schema(title = "AlipayHK redirect")]
     #[smithy(value_type = "AliPayHkRedirection")]
     AliPayHkRedirect(AliPayHkRedirection),
     /// The wallet data for Ali Pay QrCode
@@ -6525,7 +6525,7 @@ pub struct CardResponse {
     /// The last four digits of the card number.
     #[smithy(value_type = "Option<String>")]
     pub last4: Option<String>,
-    /// The card type, for example `credit` or `debit`.
+    /// The card type, for example `CREDIT` or `DEBIT`.
     #[smithy(value_type = "Option<String>")]
     pub card_type: Option<String>,
     /// The product the card is issued under, e.g. `CLASSIC` or `ELECTRON`.
@@ -6818,7 +6818,7 @@ pub enum PaymentMethodDataResponse {
     #[schema(title = "Reward")]
     Reward {},
     #[smithy(value_type = "RealTimePaymentDataResponse")]
-    #[schema(title = "Real time payment")]
+    #[schema(title = "Real-time payment")]
     RealTimePayment(Box<RealTimePaymentDataResponse>),
     #[smithy(value_type = "UpiResponse")]
     #[schema(title = "UPI")]
@@ -7967,7 +7967,7 @@ pub enum BankTransferInstructions {
     SepaBankInstructions(Box<SepaBankTransferInstructions>),
     /// The instructions for BACS bank transactions
     #[smithy(value_type = "BacsBankTransferInstructions")]
-    #[schema(title = "BACS bank instructions")]
+    #[schema(title = "Bacs bank instructions")]
     BacsBankInstructions(Box<BacsBankTransferInstructions>),
     /// The instructions for Multibanco bank transactions
     #[smithy(value_type = "MultibancoTransferInstructions")]
@@ -8493,7 +8493,7 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<FrmMessage>")]
     pub frm_message: Option<FrmMessage>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<serde_json::Value>,
@@ -8631,7 +8631,7 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<ConnectorChargeResponseData>")]
     pub split_payments: Option<common_types::payments::ConnectorChargeResponseData>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. FRM Metadata is useful for storing additional, structured information on an object related to FRM.
+    /// FRM Metadata is useful for storing additional, structured information on an object related to FRM.
     #[schema(value_type = Option<Object>, example = r#"{ "fulfillment_method" : "deliver", "coverage_request" : "fraud" }"#)]
     #[smithy(value_type = "Option<Object>")]
     pub frm_metadata: Option<pii::SecretSerdeValue>,
@@ -9728,7 +9728,7 @@ pub struct PaymentsResponse {
     /// Additional data that might be required by hyperswitch based on the additional features.
     pub feature_metadata: Option<FeatureMetadata>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -15484,7 +15484,7 @@ pub struct RecoveryPaymentsCreate {
     #[schema(value_type = Option<bool>, default = false)]
     pub enable_partial_authorization: Option<primitive_wrappers::EnablePartialAuthorizationBool>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 }

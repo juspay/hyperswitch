@@ -1484,7 +1484,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK BACS payment system
-    #[schema(title = "BACS")]
+    #[schema(title = "Bacs")]
     Bacs {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -2230,7 +2230,7 @@ pub struct MerchantConnectorUpdate {
     }))]
     pub connector_webhook_details: Option<MerchantConnectorWebhookDetails>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,max_length = 255,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 

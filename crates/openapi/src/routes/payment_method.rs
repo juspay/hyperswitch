@@ -3,7 +3,7 @@
 /// Creates and stores a payment method against a customer.
 /// In case of cards, this API should be used only by PCI compliant merchants.
 ///
-/// If the customer has no default payment method, this payment method becomes the default.
+/// If the customer has no default payment method and the request sets `payment_method`, this payment method becomes the default.
 #[utoipa::path(
     post,
     path = "/payment_methods",
