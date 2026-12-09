@@ -77,7 +77,7 @@ describe("Card - Customer acceptance payment flow test", () => {
       cy.step("Create and Confirm Payment", () => {
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["SaveCardUseNo3DSAutoCapture"];
+        ]["CustomerAcceptanceOfflineNo3DSAutoCapture"];
 
         cy.createConfirmPaymentTest(
           Cypress._.cloneDeep(fixtures.createConfirmPaymentBody),
@@ -99,7 +99,7 @@ describe("Card - Customer acceptance payment flow test", () => {
         }
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["SaveCardUseNo3DSAutoCapture"];
+        ]["CustomerAcceptanceOfflineNo3DSAutoCapture"];
         cy.retrievePaymentCallTest({ globalState, data });
       });
     });
@@ -112,7 +112,7 @@ describe("Card - Customer acceptance payment flow test", () => {
       cy.step("Create and Confirm Payment", () => {
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["SaveCardOnlineAcceptanceNo3DSAutoCapture"];
+        ]["CustomerAcceptanceOnlineNo3DSAutoCapture"];
 
         cy.createConfirmPaymentTest(
           Cypress._.cloneDeep(fixtures.createConfirmPaymentBody),
@@ -134,7 +134,7 @@ describe("Card - Customer acceptance payment flow test", () => {
         }
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["SaveCardOnlineAcceptanceNo3DSAutoCapture"];
+        ]["CustomerAcceptanceOnlineNo3DSAutoCapture"];
         cy.retrievePaymentCallTest({ globalState, data });
       });
     });
@@ -204,7 +204,7 @@ describe("Card - Customer acceptance payment flow test", () => {
         }
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["ConfirmWithStoredCustomerAcceptance"];
+        ]["CustomerAcceptanceConfirmWithStoredValue"];
         cy.confirmCallTest(
           Cypress._.cloneDeep(fixtures.confirmBody),
           data,
@@ -223,7 +223,7 @@ describe("Card - Customer acceptance payment flow test", () => {
         }
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["ConfirmWithStoredCustomerAcceptance"];
+        ]["CustomerAcceptanceConfirmWithStoredValue"];
         cy.retrievePaymentCallTest({ globalState, data });
       });
     });
@@ -256,7 +256,7 @@ describe("Card - Customer acceptance payment flow test", () => {
         }
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["SaveCardOnlineAcceptanceNo3DSAutoCapture"];
+        ]["CustomerAcceptanceOnlineNo3DSAutoCapture"];
         cy.confirmCallTest(
           Cypress._.cloneDeep(fixtures.confirmBody),
           data,
@@ -275,7 +275,7 @@ describe("Card - Customer acceptance payment flow test", () => {
         }
         const data = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
-        ]["SaveCardOnlineAcceptanceNo3DSAutoCapture"];
+        ]["CustomerAcceptanceOnlineNo3DSAutoCapture"];
         cy.retrievePaymentCallTest({ globalState, data });
       });
     });
