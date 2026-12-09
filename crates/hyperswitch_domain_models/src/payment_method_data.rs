@@ -1239,6 +1239,7 @@ impl From<NetworkTokenDetailsForNetworkTransactionId> for NetworkTokenData {
             card_type: network_token_details_for_nti.card_type,
             card_issuing_country: network_token_details_for_nti.card_issuing_country,
             bank_code: network_token_details_for_nti.bank_code,
+            card_holder_name: network_token_details_for_nti.card_holder_name,
             nick_name: network_token_details_for_nti.nick_name,
             eci: network_token_details_for_nti.eci,
             par: None, // Setting Par to None as it is not required for NetworkTransactionId flows
@@ -2292,6 +2293,7 @@ pub struct NetworkTokenData {
     pub card_type: Option<String>,
     pub card_issuing_country: Option<String>,
     pub bank_code: Option<String>,
+    pub card_holder_name: Option<Secret<String>>,
     pub nick_name: Option<Secret<String>>,
     pub eci: Option<String>,
     pub par: Option<Secret<String>>,
@@ -3900,6 +3902,7 @@ impl From<api_models::payments::NetworkTokenData> for NetworkTokenData {
             card_type: network_token_data.card_type,
             card_issuing_country: network_token_data.card_issuing_country,
             bank_code: network_token_data.bank_code,
+            card_holder_name: network_token_data.card_holder_name,
             nick_name: network_token_data.nick_name,
             eci: network_token_data.eci,
             par: network_token_data.par,
