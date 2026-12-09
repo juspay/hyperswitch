@@ -2108,7 +2108,8 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                             None,
                             None,
                             None,
-                            None
+                            None,
+                            None,
                         )
                         .await?;
 
@@ -2225,7 +2226,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed to parse browser_info")?;
 
-            let email  = payment_data.payment_intent.customer_details
+            let customer_data = payment_data.payment_intent.customer_details
                 .clone()
                 .map(|customer_details_encrypted| {
                     customer_details_encrypted
@@ -2236,7 +2237,20 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .transpose()
                 .change_context(errors::StorageError::DeserializationFailed)
                 .attach_printable("Failed to parse customer data from payment intent")
-                .change_context(errors::ApiErrorResponse::InternalServerError)?.and_then(|cust| cust.email);
+                .change_context(errors::ApiErrorResponse::InternalServerError)?;
+
+            let email = customer_data.as_ref().and_then(|cust| cust.email.clone());
+
+            let customer_details = customer_data.map(|cust| api_models::payments::CustomerDetails {
+                id: payment_data.payment_intent.customer_id.clone(),
+                name: cust.name,
+                email: cust.email,
+                phone: cust.phone,
+                phone_country_code: cust.phone_country_code,
+                tax_registration_id: cust.tax_registration_id,
+                document_details: cust.customer_document_details,
+                date_of_birth: cust.date_of_birth,
+            });
 
             let authentication_acquirer_details = api_models::authentication::AcquirerDetails {
                 merchant_country_code: acquirer_details.as_ref().and_then(|details| details.acquirer_country_code.clone()),
@@ -2261,7 +2275,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         psd2_sca_exemption_type: payment_data.payment_intent.psd2_sca_exemption_type,
                         profile_acquirer_id: None,
                         acquirer_details: Some(authentication_acquirer_details),
-                        customer_details: None,
+                        customer_details,
                     };
 
                 let pm_data: api_models::payments::PaymentMethodData = match payment_data.payment_method_data.clone() {
@@ -2314,6 +2328,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                     shipping,
                     browser_information: browser_info.clone(),
                     email: email.clone(),
+                    merchant_name: auth_config.as_ref().map(|_| business_profile.profile_name.clone()),
                 };
 
                 // If micro service is enabled we do api call else do internal function call
@@ -2453,10 +2468,16 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to create auth client")?;
 
+                        let merchant_id = if auth_config.merchant_name.is_empty() {
+                            business_profile.merchant_id.get_string_repr().to_owned()
+                        } else {
+                            auth_config.merchant_name.clone()
+                        };
+
                         crate::core::authentication_client::AuthenticationSyncFlow::call(
                             state,
                             &client,
-                            (sync_req, business_profile.merchant_id.get_string_repr().to_owned()),
+                            (sync_req, merchant_id),
                         ).await
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to call authentication sync flow")?
