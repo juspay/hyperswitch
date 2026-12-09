@@ -6,7 +6,7 @@ fn json_at(value: &serde_json::Value, pointer: &str) -> serde_json::Value {
     value.pointer(pointer).cloned().unwrap_or_default()
 }
 
-fn record() -> PaymentMethodRecord {
+fn record() -> pm_api::PaymentMethodRecord {
     serde_json::from_value(serde_json::json!({
         "customer_id": "45630_source_customer", "name": "Customer Name", "email": "customer@example.com",
         "raw_card_number": "4242424242424242", "card_expiry_month": "7", "card_expiry_year": "35",
@@ -108,52 +108,82 @@ fn unsupported_fields_are_explicitly_rejected() {
     ] {
         let mut value_with_field = fixture.clone();
         *value_with_field.get_mut(field).expect("fixture field") = value;
-        let row: PaymentMethodRecord = serde_json::from_value(value_with_field).expect("record");
+        let row: pm_api::PaymentMethodRecord =
+            serde_json::from_value(value_with_field).expect("record");
         let error = MigrationCardInput::try_from(&row).expect_err("unsupported");
-        assert_eq!(error.code, "migration_card_input_unsupported");
-        assert!(error.fields.contains(&field));
+        assert_eq!(error.code.to_string(), "migration_card_input_unsupported");
+        assert_eq!(error.stage, pm_api::ModularMigrationStage::Input);
+        assert_eq!(error.fields, vec![field]);
     }
+}
+
+fn invalid_fields(row: &pm_api::PaymentMethodRecord) -> (String, Vec<String>) {
+    let error = MigrationCardInput::try_from(row).expect_err("invalid card");
+    (error.code.to_string(), error.fields)
 }
 
 #[test]
 fn raw_pan_expiry_and_card_network_are_validated() {
+    let invalid = |field: &str| {
+        (
+            "migration_card_input_invalid".to_string(),
+            vec![field.to_string()],
+        )
+    };
     let mut row = record();
     row.raw_card_number = None;
-    assert!(MigrationCardInput::try_from(&row).is_err());
+    assert_eq!(invalid_fields(&row), invalid("raw_card_number"));
     row = record();
-    row.raw_card_number = Some(Secret::new("4242424242424243".to_string()));
-    assert!(MigrationCardInput::try_from(&row).is_err());
+    row.raw_card_number = Some("4242424242424243".to_string().into());
+    assert_eq!(invalid_fields(&row), invalid("raw_card_number"));
     row = record();
-    row.card_expiry_month = Some(Secret::new("13".to_string()));
-    assert!(MigrationCardInput::try_from(&row).is_err());
+    row.card_expiry_month = Some("13".to_string().into());
+    assert_eq!(invalid_fields(&row), invalid("card_expiry"));
     row = record();
-    row.card_expiry_year = Some(Secret::new("2000".to_string()));
-    assert!(MigrationCardInput::try_from(&row).is_err());
+    row.card_expiry_month = None;
+    assert_eq!(invalid_fields(&row), invalid("card_expiry_month"));
+    row = record();
+    row.card_expiry_year = Some("2000".to_string().into());
+    assert_eq!(invalid_fields(&row), invalid("card_expiry"));
     row = record();
     row.card_scheme = Some("unsupported_network".to_string());
-    assert!(MigrationCardInput::try_from(&row).is_err());
+    assert_eq!(invalid_fields(&row), invalid("card_scheme"));
+}
+
+#[test]
+fn a_card_expiring_this_month_is_valid_and_last_month_is_not() {
+    let now = date_time::now();
+    let expiry = |date: time::PrimitiveDateTime| {
+        let mut row = record();
+        row.card_expiry_month = Some(u8::from(date.month()).to_string().into());
+        row.card_expiry_year = Some(date.year().to_string().into());
+        MigrationCardInput::try_from(&row)
+    };
+    assert!(expiry(now).is_ok());
+    let last_month = now.replace_day(1).expect("first day") - time::Duration::days(1);
+    assert!(expiry(last_month).is_err());
 }
 
 #[test]
 fn unsupported_payment_method_and_subtype_are_rejected() {
+    let unsupported = |field: &str| {
+        (
+            "migration_card_input_unsupported".to_string(),
+            vec![field.to_string()],
+        )
+    };
     let mut row = record();
     row.payment_method = Some(common_enums::PaymentMethod::BankDebit);
-    assert!(MigrationCardInput::try_from(&row)
-        .expect_err("unsupported")
-        .fields
-        .contains(&"payment_method"));
+    assert_eq!(invalid_fields(&row), unsupported("payment_method"));
     row = record();
     row.payment_method_type = Some(common_enums::PaymentMethodType::Ach);
-    assert!(MigrationCardInput::try_from(&row)
-        .expect_err("unsupported")
-        .fields
-        .contains(&"payment_method_type"));
+    assert_eq!(invalid_fields(&row), unsupported("payment_method_type"));
 }
 
 #[test]
 fn migration_transport_uses_existing_modular_path_and_json_contract() {
     use hyperswitch_interfaces::micro_service::ClientOperation;
-    assert_eq!(CreateMigrationPaymentMethod::METHOD, Method::Post);
+    assert_eq!(CreateMigrationPaymentMethod::METHOD, request::Method::Post);
     assert_eq!(
         CreateMigrationPaymentMethod::PATH_TEMPLATE,
         "/{prefix}/payment-methods"

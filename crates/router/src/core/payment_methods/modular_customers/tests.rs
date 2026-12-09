@@ -1,10 +1,24 @@
-//! Synthetic customer backends exercise validation, identity and application-level recovery.
+//! Synthetic backends exercise validation, locks, markers, ordering and recovery.
 use std::{
-    collections::VecDeque,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    ops::Deref,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
 };
 
-use super::*;
+use super::{
+    cards::tests::{stored, FakeCards},
+    *,
+};
+
+mod service;
+
+const BUDGET: Duration = Duration::from_secs(5);
+/// Short budget for the timeout tests; the delayed call takes much longer.
+const SHORT_BUDGET: Duration = Duration::from_millis(50);
+const SLOW_CALL: Duration = Duration::from_secs(60);
 
 // Preserve JSON indexing's missing-field-as-null behavior using checked access.
 fn json_at(value: &serde_json::Value, pointer: &str) -> serde_json::Value {
@@ -15,11 +29,23 @@ fn merchant(id: &str) -> id_type::MerchantId {
     id_type::MerchantId::wrap(id.to_string()).expect("test merchant")
 }
 
+fn tenant(id: &str) -> id_type::TenantId {
+    id_type::TenantId::try_from_string(id.to_string()).expect("test tenant")
+}
+
 fn profile(id: &str) -> id_type::ProfileId {
     id_type::ProfileId::try_from(std::borrow::Cow::Owned(id.to_string())).expect("test profile")
 }
 
-fn record() -> PaymentMethodRecord {
+fn reference(id: &str) -> id_type::CustomerId {
+    id_type::CustomerId::wrap(id.to_string()).expect("test reference")
+}
+
+fn mca(id: &str) -> id_type::MerchantConnectorAccountId {
+    id_type::MerchantConnectorAccountId::wrap(id.to_string()).expect("test MCA")
+}
+
+fn record() -> pm_api::PaymentMethodRecord {
     serde_json::from_value(serde_json::json!({
         "customer_id": "45630_user_one", "name": " Customer Name ",
         "email": "customer@example.com", "card_holder_name": "Different Cardholder",
@@ -29,218 +55,531 @@ fn record() -> PaymentMethodRecord {
     .expect("test record")
 }
 
-pub(super) fn input() -> PreparedInput {
+fn input() -> PreparedInput {
     PreparedInput {
-        line_number: Some(1),
+        line_number: 1,
         profile_id: profile("pro_one"),
-        customer: customer_request(&record()).expect("customer details"),
-        card: MigrationCardInput::try_from(&record()),
+        customer: customer_request(&record(), &merchant("merchant_one")).expect("customer"),
+        card: card_migration::MigrationCardInput::try_from(&record()).expect("card"),
     }
 }
 
-fn response() -> CustomerResponse {
-    serde_json::from_value(serde_json::json!({
-        "id": "0a_cus_01926c58bc6e77c09e809964e72af8c8",
-        "merchant_reference_id": "45630_user_one", "name": "Customer Name", "email": "customer@example.com"
+fn customer(id: &str, reference: &str) -> customers::CustomerResponse {
+    let response: customers::ModularCustomerResponse = serde_json::from_value(serde_json::json!({
+        "id": id, "merchant_reference_id": reference,
+        "name": "Customer Name", "email": "customer@example.com"
     }))
-    .expect("modular response")
+    .expect("modular response");
+    customers::CustomerResponse::try_from(response).expect("modular customer")
 }
 
-struct FakeBackend {
-    lists: tokio::sync::Mutex<VecDeque<Result<Vec<CustomerResponse>, CustomerError>>>,
-    create_result: Result<CustomerResponse, CustomerError>,
+fn response() -> customers::CustomerResponse {
+    customer("0a_cus_01926c58bc6e77c09e809964e72af8c8", "45630_user_one")
+}
+
+fn other_customer() -> customers::CustomerResponse {
+    customer("0a_cus_ffffffffffffffffffffffffffffffff", "45630_user_one")
+}
+
+#[derive(Default)]
+struct FakeState {
+    /// Each list call takes the next result; an unexpected call fails the test.
+    lists: Mutex<collections::VecDeque<CustomerResult<Vec<customers::CustomerResponse>>>>,
+    create_result: Mutex<Option<CustomerResult<customers::CustomerResponse>>>,
     creates: AtomicUsize,
     locked: AtomicBool,
     releases: AtomicUsize,
-    pending: tokio::sync::Mutex<Option<CustomerAttempt>>,
-    journal_failure: bool,
-    create_delay: Option<std::time::Duration>,
-    journal_fail_at: usize,
-    journal_writes: AtomicUsize,
+    unlock_fails: AtomicBool,
+    marker: Mutex<Option<CustomerAttempt>>,
+    marker_writes: AtomicUsize,
+    /// Marker write that fails, counted from 1.
+    marker_fails_at: AtomicUsize,
+    list_is_slow: AtomicBool,
+    create_is_slow: AtomicBool,
+    marker_is_slow: AtomicBool,
+}
+
+#[derive(Clone)]
+struct FakeBackend(Arc<FakeState>);
+
+impl Deref for FakeBackend {
+    type Target = FakeState;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl FakeBackend {
     fn new(
-        lists: Vec<Result<Vec<CustomerResponse>, CustomerError>>,
-        create_result: Result<CustomerResponse, CustomerError>,
+        lists: Vec<CustomerResult<Vec<customers::CustomerResponse>>>,
+        create_result: CustomerResult<customers::CustomerResponse>,
     ) -> Self {
-        Self {
-            lists: tokio::sync::Mutex::new(lists.into()),
-            create_result,
-            creates: AtomicUsize::new(0),
-            locked: AtomicBool::new(false),
-            releases: AtomicUsize::new(0),
-            pending: tokio::sync::Mutex::new(None),
-            journal_failure: false,
-            create_delay: None,
-            journal_fail_at: 0,
-            journal_writes: AtomicUsize::new(0),
-        }
+        Self(Arc::new(FakeState {
+            lists: Mutex::new(lists.into()),
+            create_result: Mutex::new(Some(create_result)),
+            ..Default::default()
+        }))
+    }
+
+    fn creates(&self) -> usize {
+        self.creates.load(Ordering::SeqCst)
+    }
+
+    fn is_locked(&self) -> bool {
+        self.locked.load(Ordering::SeqCst)
+    }
+
+    fn marker(&self) -> Option<CustomerAttempt> {
+        self.marker.lock().expect("marker").clone()
+    }
+
+    fn marked_customer(&self) -> Option<id_type::GlobalCustomerId> {
+        self.marker().and_then(|marker| marker.customer_id)
+    }
+
+    fn set_create_result(&self, result: CustomerResult<customers::CustomerResponse>) {
+        *self.create_result.lock().expect("result") = Some(result);
+    }
+
+    /// Simulates the Redis expiry of the lock and of the marker.
+    fn expire_lock(&self) {
+        self.locked.store(false, Ordering::SeqCst);
+    }
+
+    fn expire_marker(&self) {
+        *self.marker.lock().expect("marker") = None;
+    }
+
+    async fn resolve(&self) -> CustomerResult<(customers::CustomerResponse, bool)> {
+        resolve_customer(self, &input(), BUDGET).await
+    }
+
+    async fn resolve_error(&self) -> ErrorCode {
+        self.resolve().await.map(|_| ()).expect_err("unresolved")
     }
 }
 
 #[async_trait::async_trait]
 impl CustomerBackend for FakeBackend {
-    async fn attempt(&self, _: &PreparedInput) -> Result<Option<CustomerAttempt>, CustomerError> {
-        Ok(self.pending.lock().await.clone())
+    async fn attempt(&self, _: &PreparedInput) -> CustomerResult<Option<CustomerAttempt>> {
+        Ok(self.marker())
     }
-    async fn remember(
-        &self,
-        _: &PreparedInput,
-        attempt: CustomerAttempt,
-    ) -> Result<(), CustomerError> {
-        if self.journal_failure
-            || self.journal_writes.fetch_add(1, Ordering::SeqCst) + 1 == self.journal_fail_at
-        {
-            return Err(CustomerError::JournalUnavailable);
+    async fn remember(&self, _: &PreparedInput, attempt: CustomerAttempt) -> CustomerResult<()> {
+        let write = self.marker_writes.fetch_add(1, Ordering::SeqCst) + 1;
+        if write == self.marker_fails_at.load(Ordering::SeqCst) {
+            Err(ErrorCode::CustomerJournalUnavailable)
+        } else {
+            *self.marker.lock().expect("marker") = Some(attempt);
+            if self.marker_is_slow.load(Ordering::SeqCst) {
+                tokio::time::sleep(SLOW_CALL).await;
+            }
+            Ok(())
         }
-        *self.pending.lock().await = Some(attempt);
+    }
+    async fn forget(&self, _: &PreparedInput) -> CustomerResult<()> {
+        self.expire_marker();
         Ok(())
     }
-    async fn forget_rejected(&self, _: &PreparedInput) -> Result<(), CustomerError> {
-        *self.pending.lock().await = None;
-        Ok(())
-    }
-    async fn lock(&self, _: &id_type::CustomerId) -> Result<(), CustomerError> {
+    async fn lock(&self, _: &id_type::CustomerId) -> CustomerResult<()> {
         self.locked
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .map(|_| ())
-            .map_err(|_| CustomerError::LockUnavailable)
+            .map_err(|_| ErrorCode::CustomerLockUnavailable)
     }
-    async fn unlock(&self, _: &id_type::CustomerId) -> Result<(), CustomerError> {
-        self.locked.store(false, Ordering::SeqCst);
-        self.releases.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+    async fn unlock(&self, _: &id_type::CustomerId) -> CustomerResult<()> {
+        if self.unlock_fails.load(Ordering::SeqCst) {
+            Err(ErrorCode::CustomerLockUnavailable)
+        } else {
+            self.expire_lock();
+            self.releases.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
     }
-    async fn list(&self, _: &PreparedInput) -> Result<Vec<CustomerResponse>, CustomerError> {
+    async fn list(&self, _: &PreparedInput) -> CustomerResult<Vec<customers::CustomerResponse>> {
         tokio::task::yield_now().await;
+        if self.list_is_slow.load(Ordering::SeqCst) {
+            tokio::time::sleep(SLOW_CALL).await;
+        }
         self.lists
             .lock()
-            .await
+            .expect("lists")
             .pop_front()
-            .expect("expected list call")
+            .expect("unexpected list call")
     }
-    async fn create(&self, _: &PreparedInput) -> Result<CustomerResponse, CustomerError> {
+    async fn create(&self, _: &PreparedInput) -> CustomerResult<customers::CustomerResponse> {
         self.creates.fetch_add(1, Ordering::SeqCst);
-        if let Some(delay) = self.create_delay {
-            tokio::time::sleep(delay).await;
+        if self.create_is_slow.load(Ordering::SeqCst) {
+            tokio::time::sleep(SLOW_CALL).await;
         }
-        self.create_result.clone()
+        self.create_result
+            .lock()
+            .expect("result")
+            .clone()
+            .expect("create result")
+    }
+}
+
+async fn migrate<B: CustomerBackend, C: cards::CardBackend>(
+    customers: B,
+    cards: C,
+    rows: Vec<PreparedRow>,
+) -> serde_json::Value {
+    let migrator = Migrator {
+        customers,
+        cards,
+        tenant_id: &tenant("tenant"),
+        merchant_id: &merchant("merchant_one"),
+        budget: BUDGET,
+    };
+    serde_json::to_value(finish(migrator.migrate(rows).await)).expect("results")
+}
+
+// ---- Customer lock: status, release and retry for every outcome ----
+
+#[tokio::test]
+async fn busy_lock_is_retryable_and_sends_nothing() {
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    backend.locked.store(true, Ordering::SeqCst);
+    let code = backend.resolve_error().await;
+    assert_eq!(code, ErrorCode::CustomerLockUnavailable);
+    assert!(code.is_retryable() && !code.is_outcome_uncertain());
+    assert_eq!(backend.creates(), 0);
+    // The lock belongs to someone else and must not be released here.
+    assert!(backend.is_locked());
+    backend.expire_lock();
+    assert!(backend.resolve().await.is_ok());
+    assert_eq!(backend.creates(), 1);
+}
+
+#[tokio::test]
+async fn waiting_for_the_lock_does_not_use_the_budget() {
+    struct SlowLock(FakeBackend);
+    #[async_trait::async_trait]
+    impl CustomerBackend for SlowLock {
+        async fn lock(&self, reference: &id_type::CustomerId) -> CustomerResult<()> {
+            tokio::time::sleep(SHORT_BUDGET * 3).await;
+            self.0.lock(reference).await
+        }
+        async fn unlock(&self, reference: &id_type::CustomerId) -> CustomerResult<()> {
+            self.0.unlock(reference).await
+        }
+        async fn list(
+            &self,
+            input: &PreparedInput,
+        ) -> CustomerResult<Vec<customers::CustomerResponse>> {
+            self.0.list(input).await
+        }
+        async fn create(
+            &self,
+            input: &PreparedInput,
+        ) -> CustomerResult<customers::CustomerResponse> {
+            self.0.create(input).await
+        }
+        async fn attempt(&self, input: &PreparedInput) -> CustomerResult<Option<CustomerAttempt>> {
+            self.0.attempt(input).await
+        }
+        async fn remember(
+            &self,
+            input: &PreparedInput,
+            attempt: CustomerAttempt,
+        ) -> CustomerResult<()> {
+            self.0.remember(input, attempt).await
+        }
+        async fn forget(&self, input: &PreparedInput) -> CustomerResult<()> {
+            self.0.forget(input).await
+        }
+    }
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    let resolved = resolve_customer(&SlowLock(backend), &input(), SHORT_BUDGET).await;
+    assert!(resolved.is_ok());
+}
+
+#[tokio::test]
+async fn timeout_before_the_create_is_not_uncertain_and_releases_the_lock() {
+    for (slow_lookup, expected) in [
+        (true, ErrorCode::CustomerServiceUnavailable),
+        (false, ErrorCode::CustomerJournalUnavailable),
+    ] {
+        let lists = if slow_lookup {
+            vec![Ok(vec![]), Ok(vec![response()])]
+        } else {
+            vec![Ok(vec![]), Ok(vec![]), Ok(vec![response()])]
+        };
+        let backend = FakeBackend::new(lists, Ok(response()));
+        let slow_call = if slow_lookup {
+            &backend.list_is_slow
+        } else {
+            &backend.marker_is_slow
+        };
+        slow_call.store(true, Ordering::SeqCst);
+        let code = resolve_customer(&backend, &input(), SHORT_BUDGET)
+            .await
+            .map(|_| ())
+            .expect_err("timeout");
+        assert_eq!(code, expected);
+        assert!(code.is_retryable() && !code.is_outcome_uncertain());
+        assert_eq!(backend.creates(), 0);
+        assert!(!backend.is_locked(), "lock kept after {code}");
+        // A marker left behind would block every retry, although nothing was sent.
+        assert!(backend.marker().is_none(), "marker kept after {code}");
+
+        slow_call.store(false, Ordering::SeqCst);
+        assert!(backend.resolve().await.expect("retry").1);
+        assert_eq!(backend.creates(), 1);
     }
 }
 
 #[tokio::test]
-async fn uncertain_customer_post_is_not_repeated_after_lock_expiry() {
+async fn timeout_after_the_create_is_uncertain_and_keeps_lock_and_marker() {
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    backend.create_is_slow.store(true, Ordering::SeqCst);
+    let code = resolve_customer(&backend, &input(), SHORT_BUDGET)
+        .await
+        .map(|_| ())
+        .expect_err("timeout");
+    assert_eq!(code, ErrorCode::CustomerCreationUncertain);
+    assert!(code.is_retryable() && code.is_outcome_uncertain());
+    assert!(backend.is_locked() && backend.marker().is_some());
+
+    // An immediate retry cannot race the request that may still be running.
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerLockUnavailable
+    );
+    // Later the customer is found and reused, without a second create.
+    backend.expire_lock();
+    let (found, created) = backend.resolve().await.expect("reconciled");
+    assert_eq!((found.id, created), (response().id, false));
+    assert_eq!(backend.creates(), 1);
+}
+
+#[tokio::test]
+async fn unlock_failure_after_success_keeps_the_row_successful() {
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    backend.unlock_fails.store(true, Ordering::SeqCst);
+    let rows = migrate(
+        backend.clone(),
+        FakeCards::new(vec![Ok(stored())]),
+        vec![Ok(input())],
+    )
+    .await;
+    assert_eq!(json_at(&rows, "/0/migration_status"), "Success");
+    assert_eq!(json_at(&rows, "/0/customer_created"), true);
+    assert_eq!(json_at(&rows, "/0/errors"), serde_json::json!([]));
+    assert!(backend.is_locked());
+
+    // The same holds for a failed row: the real reason is reported, not the unlock failure.
+    let backend = FakeBackend::new(
+        vec![Err(ErrorCode::CustomerServiceUnavailable)],
+        Ok(response()),
+    );
+    backend.unlock_fails.store(true, Ordering::SeqCst);
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerServiceUnavailable
+    );
+}
+
+#[tokio::test]
+async fn refused_create_is_a_normal_failure_and_can_be_retried() {
     let backend = FakeBackend::new(
         vec![Ok(vec![]), Ok(vec![]), Ok(vec![]), Ok(vec![response()])],
-        Err(CustomerError::ServiceUnavailable),
+        Err(ErrorCode::CustomerInputInvalid),
     );
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
-    backend.locked.store(false, Ordering::SeqCst);
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
-    assert!(resolve_customer(&backend, &input()).await.is_ok());
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
+    let code = backend.resolve_error().await;
+    assert_eq!(code, ErrorCode::CustomerInputInvalid);
+    assert!(!code.is_retryable() && !code.is_outcome_uncertain());
+    assert!(!backend.is_locked() && backend.marker().is_none());
+    // Once the data is corrected, the same customer can be created right away.
+    backend.set_create_result(Ok(response()));
+    assert!(backend.resolve().await.expect("corrected").1);
+    assert_eq!(backend.creates(), 2);
 }
 
 #[tokio::test]
-async fn customer_journal_failure_prevents_post() {
-    let mut backend = FakeBackend::new(vec![Ok(vec![])], Ok(response()));
-    backend.journal_failure = true;
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::JournalUnavailable)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
-    assert!(!backend.locked.load(Ordering::SeqCst));
+async fn refused_create_reuses_a_customer_that_exists_after_all() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Ok(vec![response()])],
+        Err(ErrorCode::CustomerInputInvalid),
+    );
+    let (found, created) = backend.resolve().await.expect("existing customer");
+    assert_eq!((found.id, created), (response().id, false));
+    assert!(!backend.is_locked());
+    assert_eq!(backend.marked_customer(), Some(response().id));
+}
+
+#[tokio::test]
+async fn refused_create_with_a_failed_check_is_retryable_but_not_uncertain() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Err(ErrorCode::CustomerServiceUnavailable)],
+        Err(ErrorCode::CustomerInputInvalid),
+    );
+    let code = backend.resolve_error().await;
+    assert_eq!(code, ErrorCode::CustomerServiceUnavailable);
+    assert!(code.is_retryable() && !code.is_outcome_uncertain());
+    assert!(!backend.is_locked() && backend.marker().is_none());
 }
 
 #[tokio::test]
 async fn explicit_customer_auth_rejection_can_retry_after_key_replacement() {
-    let mut backend = FakeBackend::new(
+    let backend = FakeBackend::new(
         vec![Ok(vec![]), Ok(vec![]), Ok(vec![response()])],
-        Err(CustomerError::InvalidCredential),
+        Err(ErrorCode::CustomerKeyRejected),
     );
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::InvalidCredential)
-    ));
-    assert!(backend.pending.lock().await.is_none());
-    assert!(!backend.locked.load(Ordering::SeqCst));
-    backend.create_result = Ok(response());
-    assert!(resolve_customer(&backend, &input()).await.is_ok());
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 2);
+    let code = backend.resolve_error().await;
+    assert_eq!(code, ErrorCode::CustomerKeyRejected);
+    assert!(!code.is_outcome_uncertain());
+    assert!(!backend.is_locked() && backend.marker().is_none());
+    backend.set_create_result(Ok(response()));
+    assert!(backend.resolve().await.is_ok());
+    assert_eq!(backend.creates(), 2);
+}
+
+#[test]
+fn upstream_statuses_are_classified() {
+    let classify = |status: u16| {
+        customer_error(
+            micro_service::MicroserviceClientError {
+                operation: "create".to_string(),
+                kind: micro_service::MicroserviceClientErrorKind::Upstream {
+                    status,
+                    body: "must never be returned".to_string(),
+                },
+            },
+            ErrorCode::CustomerInputInvalid,
+        )
+    };
+    for status in [401, 403] {
+        assert_eq!(classify(status), ErrorCode::CustomerKeyRejected);
+    }
+    for status in [400, 404, 405, 412, 413, 422] {
+        assert_eq!(
+            classify(status),
+            ErrorCode::CustomerInputInvalid,
+            "{status}"
+        );
+    }
+    // The outcome of these is unknown: an earlier copy of the request may still be running.
+    for status in [408, 409, 425, 429, 500, 502, 503, 504] {
+        assert_eq!(
+            classify(status),
+            ErrorCode::CustomerServiceUnavailable,
+            "{status}"
+        );
+    }
+}
+
+// ---- Marker ----
+
+#[test]
+fn marker_expires_after_one_day() {
+    assert_eq!(CUSTOMER_MARKER_TTL_IN_SECONDS, 86_400);
 }
 
 #[tokio::test]
-async fn existing_customer_is_reused_as_is_even_with_different_details() {
-    // The merchant's own integration may already have created the customer by reference.
-    for field in ["name", "email"] {
-        let mut customer = response();
-        if field == "name" {
-            customer.name = Some(Secret::new("Another Customer".to_string()));
-        } else {
-            customer.email = Some(
-                serde_json::from_value(serde_json::json!("another@example.com")).expect("email"),
-            );
-        }
-        let backend = FakeBackend::new(vec![Ok(vec![customer.clone()])], Ok(response()));
-        let (reused, created) = resolve_customer(&backend, &input())
-            .await
-            .expect("existing customer is reused");
-        assert!(!created);
-        assert_eq!(reused.id, customer.id);
+async fn uncertain_retries_never_create_again_or_extend_the_marker() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]); 5],
+        Err(ErrorCode::CustomerServiceUnavailable),
+    );
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerCreationUncertain
+    );
+    let writes = backend.marker_writes.load(Ordering::SeqCst);
+    for _ in 0..3 {
+        backend.expire_lock();
         assert_eq!(
-            reused.name.as_ref().map(|name| name.peek().clone()),
-            customer.name.as_ref().map(|name| name.peek().clone())
+            backend.resolve_error().await,
+            ErrorCode::CustomerCreationUncertain
         );
-        assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
+        // Nothing was sent by this retry, so the lock is free again.
+        assert!(!backend.is_locked());
     }
+    assert_eq!(backend.creates(), 1);
+    assert_eq!(backend.marker_writes.load(Ordering::SeqCst), writes);
+}
+
+#[tokio::test]
+async fn expired_marker_checks_the_list_first_and_then_creates_normally() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Ok(vec![]), Ok(vec![]), Ok(vec![response()])],
+        Err(ErrorCode::CustomerServiceUnavailable),
+    );
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerCreationUncertain
+    );
+    backend.expire_lock();
+    backend.expire_marker();
+    backend.set_create_result(Ok(response()));
+    assert!(backend.resolve().await.expect("created").1);
+    assert_eq!(backend.creates(), 2);
+
+    // If the old create did land, the list finds it and nothing is created.
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Ok(vec![]), Ok(vec![response()])],
+        Err(ErrorCode::CustomerServiceUnavailable),
+    );
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerCreationUncertain
+    );
+    backend.expire_lock();
+    backend.expire_marker();
+    assert!(!backend.resolve().await.expect("reused").1);
+    assert_eq!(backend.creates(), 1);
+}
+
+#[tokio::test]
+async fn customer_journal_failure_prevents_post() {
+    let backend = FakeBackend::new(vec![Ok(vec![])], Ok(response()));
+    backend.marker_fails_at.store(1, Ordering::SeqCst);
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerJournalUnavailable
+    );
+    assert_eq!(backend.creates(), 0);
+    assert!(!backend.is_locked());
 }
 
 #[tokio::test]
 async fn cancelled_customer_creation_keeps_pending_marker_after_lease_expiry() {
-    let mut backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![])], Ok(response()));
-    backend.create_delay = Some(std::time::Duration::from_secs(30));
-    let backend = std::sync::Arc::new(backend);
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![])], Ok(response()));
+    backend.create_is_slow.store(true, Ordering::SeqCst);
     let cloned = backend.clone();
-    let task = tokio::spawn(async move { resolve_customer(cloned.as_ref(), &input()).await });
-    while backend.creates.load(Ordering::SeqCst) == 0 {
+    let task = tokio::spawn(async move { cloned.resolve().await });
+    while backend.creates() == 0 {
         tokio::task::yield_now().await;
     }
     task.abort();
     let _ = task.await;
-    assert!(backend.pending.lock().await.is_some());
-    backend.locked.store(false, Ordering::SeqCst);
-    assert!(matches!(
-        resolve_customer(backend.as_ref(), &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
+    assert!(backend.marker().is_some() && backend.is_locked());
+    backend.expire_lock();
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerCreationUncertain
+    );
+    assert_eq!(backend.creates(), 1);
 }
 
 #[test]
 fn customer_attempt_keys_are_stable_scoped_and_contain_no_reference_or_credentials() {
     let reference = record().customer_id;
     let mid = merchant("merchant_one");
-    let key = customer_journal_key("tenant_one", &mid, &reference, &[7; 32]);
+    let key = customer_journal_key(&tenant("tenant_one"), &mid, &reference, &[7; 32]);
     assert_eq!(
         key,
-        customer_journal_key("tenant_one", &mid, &reference, &[7; 32])
+        customer_journal_key(&tenant("tenant_one"), &mid, &reference, &[7; 32])
     );
     assert_ne!(
         key,
-        customer_journal_key("tenant_two", &mid, &reference, &[7; 32])
+        customer_journal_key(&tenant("tenant_two"), &mid, &reference, &[7; 32])
     );
     assert_ne!(
         key,
         customer_journal_key(
-            "tenant_one",
+            &tenant("tenant_one"),
             &merchant("merchant_two"),
             &reference,
             &[7; 32]
@@ -250,104 +589,662 @@ fn customer_attempt_keys_are_stable_scoped_and_contain_no_reference_or_credentia
     assert!(key.starts_with("MODULAR_CUSTOMER_MIGRATION_"));
 }
 
+// ---- Customer resolution ----
+
 #[tokio::test]
-async fn changed_customer_identity_is_rejected_before_card_creation() {
-    let mut changed = response();
-    changed.id = id_type::GlobalCustomerId::new_unchecked(
-        "0a_cus_ffffffffffffffffffffffffffffffff".to_string(),
-    );
+async fn existing_customer_is_reused_as_is_even_with_different_details() {
+    // The merchant's own integration may already have created the customer by reference.
+    let mut renamed = response();
+    renamed.name = Some("Another Customer".to_string().into());
+    let mut other_email = response();
+    other_email.email =
+        Some(serde_json::from_value(serde_json::json!("another@example.com")).expect("email"));
+    for existing in [response(), renamed, other_email] {
+        let backend = FakeBackend::new(vec![Ok(vec![existing.clone()])], Ok(response()));
+        let (reused, created) = backend.resolve().await.expect("existing customer");
+        assert!(!created);
+        assert_eq!(reused.id, existing.id);
+        assert_eq!(
+            reused.name.map(|name| name.peek().clone()),
+            existing.name.map(|name| name.peek().clone())
+        );
+        assert_eq!(backend.creates(), 0);
+        assert_eq!(backend.releases.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
+async fn new_customer_is_confirmed_after_write() {
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    let (customer, created) = backend.resolve().await.expect("new");
+    assert_eq!((customer.id, created), (response().id, true));
+    assert_eq!(backend.creates(), 1);
+    assert_eq!(backend.releases.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.marked_customer(), Some(response().id));
+}
+
+#[tokio::test]
+async fn lost_create_response_is_reconciled_without_a_second_post() {
     let backend = FakeBackend::new(
-        vec![Ok(vec![response()]), Ok(vec![changed])],
-        Ok(response()),
+        vec![Ok(vec![]), Ok(vec![response()])],
+        Err(ErrorCode::CustomerServiceUnavailable),
     );
-    assert!(resolve_customer(&backend, &input()).await.is_ok());
-    let cards = cards::tests::FakeCards::new(vec![Ok(cards::tests::stored())]);
-    let rows = resolve_batch(
-        &backend,
-        &cards,
-        vec![input()],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    let rows = serde_json::to_value(rows).expect("results");
-    assert_eq!(
-        json_at(&rows, "/0/migration_error"),
-        "migration_customer_reference_ambiguous"
-    );
-    assert_eq!(cards.creates.load(Ordering::SeqCst), 0);
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
+    assert!(!backend.resolve().await.expect("reconciled").1);
+    assert_eq!(backend.creates(), 1);
+    assert!(!backend.is_locked());
 }
 
 #[tokio::test]
 async fn customer_journal_failure_after_post_is_uncertain_and_reconciles_without_reposting() {
-    let mut backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![response()]), Ok(vec![response()])],
-        Ok(response()),
-    );
-    backend.journal_fail_at = 2;
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
-    backend.locked.store(false, Ordering::SeqCst);
-    assert!(resolve_customer(&backend, &input()).await.is_ok());
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    backend.marker_fails_at.store(2, Ordering::SeqCst);
     assert_eq!(
-        backend
-            .pending
-            .lock()
-            .await
-            .as_ref()
-            .expect("journal")
-            .customer_id
-            .as_ref(),
-        Some(&response().id)
+        backend.resolve_error().await,
+        ErrorCode::CustomerCreationUncertain
     );
+    assert!(backend.is_locked());
+    backend.expire_lock();
+    assert!(backend.resolve().await.is_ok());
+    assert_eq!(backend.creates(), 1);
+    assert_eq!(backend.marked_customer(), Some(response().id));
 }
 
 #[tokio::test]
 async fn created_customer_id_survives_delayed_confirmation_and_cannot_be_rebound() {
-    let mut changed = response();
-    changed.id = id_type::GlobalCustomerId::new_unchecked(
-        "0a_cus_ffffffffffffffffffffffffffffffff".to_string(),
-    );
     let backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![]), Ok(vec![changed])],
+        vec![Ok(vec![]), Ok(vec![]), Ok(vec![other_customer()])],
         Ok(response()),
     );
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
     assert_eq!(
-        backend
-            .pending
-            .lock()
-            .await
-            .as_ref()
-            .expect("journal")
-            .customer_id
-            .as_ref(),
-        Some(&response().id)
+        backend.resolve_error().await,
+        ErrorCode::CustomerCreationUncertain
     );
-    backend.locked.store(false, Ordering::SeqCst);
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::AmbiguousReference)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.marked_customer(), Some(response().id));
+    backend.expire_lock();
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerReferenceAmbiguous
+    );
+    assert_eq!(backend.creates(), 1);
+}
+
+#[tokio::test]
+async fn changed_customer_identity_is_rejected_before_card_creation() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![response()]), Ok(vec![other_customer()])],
+        Ok(response()),
+    );
+    assert!(backend.resolve().await.is_ok());
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let rows = migrate(backend.clone(), cards.clone(), vec![Ok(input())]).await;
+    assert_eq!(
+        json_at(&rows, "/0/migration_error"),
+        "migration_customer_reference_ambiguous"
+    );
+    assert_eq!(cards.creates(), 0);
+    assert_eq!(backend.creates(), 0);
+}
+
+#[tokio::test]
+async fn ambiguous_reference_is_rejected_without_creation() {
+    let backend = FakeBackend::new(vec![Ok(vec![response(), response()])], Ok(response()));
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerReferenceAmbiguous
+    );
+    assert_eq!(backend.creates(), 0);
+}
+
+#[tokio::test]
+async fn concurrent_resolutions_do_not_create_twice() {
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    let (first, second) = tokio::join!(backend.resolve(), backend.resolve());
+    assert!(first.is_ok());
+    assert_eq!(
+        second.map(|_| ()).expect_err("busy"),
+        ErrorCode::CustomerLockUnavailable
+    );
+    assert_eq!(backend.creates(), 1);
+}
+
+#[tokio::test]
+async fn wrong_reference_response_is_not_accepted() {
+    let wrong = customer(
+        "0a_cus_01926c58bc6e77c09e809964e72af8c8",
+        "another_customer",
+    );
+    let backend = FakeBackend::new(vec![Ok(vec![wrong.clone()])], Ok(response()));
+    assert_eq!(
+        backend.resolve_error().await,
+        ErrorCode::CustomerResponseInvalid
+    );
+    assert_eq!(backend.creates(), 0);
+    // After a create, a reply or confirmation that does not match leaves the outcome unknown.
+    for (lists, created) in [
+        (vec![Ok(vec![])], Ok(wrong.clone())),
+        (vec![Ok(vec![]), Ok(vec![wrong.clone()])], Ok(response())),
+        (vec![Ok(vec![]), Ok(vec![])], Ok(response())),
+    ] {
+        let backend = FakeBackend::new(lists, created);
+        let code = backend.resolve_error().await;
+        assert_eq!(code, ErrorCode::CustomerCreationUncertain);
+        assert!(backend.is_locked() && backend.marker().is_some());
+        assert_eq!(
+            backend.resolve_error().await,
+            ErrorCode::CustomerLockUnavailable
+        );
+        assert_eq!(backend.creates(), 1);
+    }
+}
+
+// ---- Request and row validation ----
+
+#[test]
+fn merchant_key_owner_and_expiry_are_enforced() {
+    let now = date_time::now();
+    let mid = merchant("merchant_one");
+    assert_eq!(validate_key_owner(&mid, &mid), Ok(()));
+    assert_eq!(
+        validate_key_owner(&merchant("merchant_two"), &mid),
+        Err(ErrorCode::CustomerKeyRejected)
+    );
+    assert_eq!(
+        validate_key_expiry(Some(now + time::Duration::hours(1)), now),
+        Ok(())
+    );
+    for expired in [now, now - time::Duration::seconds(1)] {
+        assert_eq!(
+            validate_key_expiry(Some(expired), now),
+            Err(ErrorCode::CustomerKeyExpired)
+        );
+    }
+    assert_eq!(
+        validate_key_expiry(None, now),
+        Err(ErrorCode::CustomerKeyRejected)
+    );
+}
+
+#[test]
+fn request_errors_contain_only_the_stable_code() {
+    let error = serde_json::to_value(request_error(ErrorCode::CustomerKeyRejected).to_string());
+    assert!(error
+        .expect("error")
+        .to_string()
+        .contains("migration_customer_key_rejected"));
+}
+
+#[test]
+fn customer_name_is_separate_from_cardholder_and_invalid_fields_are_listed() {
+    let mid = merchant("merchant_one");
+    let invalid = |row: &pm_api::PaymentMethodRecord| {
+        let error = customer_request(row, &mid).expect_err("invalid");
+        assert_eq!(error.code, ErrorCode::CustomerInputInvalid);
+        assert_eq!(error.stage, pm_api::ModularMigrationStage::Input);
+        assert!(!error.retryable && !error.outcome_uncertain);
+        error.fields
+    };
+    let mut row = record();
+    assert_eq!(
+        customer_request(&row, &mid).expect("valid").name.peek(),
+        "Customer Name"
+    );
+    row.name = None;
+    assert_eq!(invalid(&row), vec!["name"]);
+    row.name = Some("  ".to_string().into());
+    assert_eq!(invalid(&row), vec!["name"]);
+    row.name = Some("x".repeat(256).into());
+    row.email = None;
+    row.merchant_id = Some(merchant("merchant_two"));
+    assert_eq!(invalid(&row), vec!["name", "email", "merchant_id"]);
+}
+
+#[test]
+fn mcas_must_resolve_to_one_profile() {
+    let profiles = ProfilesByMca::from([
+        (mca("mca_one"), Ok(profile("pro_one"))),
+        (mca("mca_same"), Ok(profile("pro_one"))),
+        (mca("mca_other"), Ok(profile("pro_two"))),
+        (mca("mca_down"), Err(ErrorCode::CustomerServiceUnavailable)),
+    ]);
+    let single = |ids: &[&str]| {
+        let ids = ids.iter().map(|id| mca(id)).collect::<Vec<_>>();
+        single_profile(&profiles, &ids)
+    };
+    assert_eq!(single(&["mca_one", "mca_same"]), Ok(profile("pro_one")));
+    assert_eq!(
+        single(&["mca_one", "mca_other"]),
+        Err(ErrorCode::CustomerProfileInvalid)
+    );
+    assert_eq!(
+        single(&["mca_missing"]),
+        Err(ErrorCode::CustomerProfileInvalid)
+    );
+    assert_eq!(single(&[]), Err(ErrorCode::CustomerProfileInvalid));
+    // A failed lookup is not the row's fault, so it stays retryable.
+    assert_eq!(
+        single(&["mca_down"]),
+        Err(ErrorCode::CustomerServiceUnavailable)
+    );
+}
+
+#[test]
+fn row_mca_and_fallback_rules_are_explicit() {
+    let mut row = record();
+    let fallback = [mca("mca_fallback")];
+    let ids = |row: &pm_api::PaymentMethodRecord| connector_ids(Some(row), Some(&fallback));
+    assert_eq!(ids(&row), Ok(vec![mca("mca_one")]));
+    row.merchant_connector_ids = None;
+    assert_eq!(ids(&row), Ok(fallback.to_vec()));
+    assert_eq!(
+        connector_ids(Some(&row), None),
+        Err(ErrorCode::CustomerProfileInvalid)
+    );
+    // An unreadable row still resolves the profile of the form.
+    assert_eq!(connector_ids(None, Some(&fallback)), Ok(fallback.to_vec()));
+    row.merchant_connector_ids = Some(" , ".into());
+    assert_eq!(ids(&row), Err(ErrorCode::CustomerProfileInvalid));
+    row.merchant_connector_ids = Some("mca_one".into());
+    row.merchant_connector_id = Some(mca("mca_two"));
+    assert_eq!(ids(&row), Err(ErrorCode::CustomerProfileInvalid));
+}
+
+#[test]
+fn unreadable_columns_select_the_matching_error_code() {
+    for (column, code) in [
+        ("email", ErrorCode::CustomerInputInvalid),
+        ("merchant_connector_id", ErrorCode::CustomerProfileInvalid),
+        ("billing_address_country", ErrorCode::CardInputInvalid),
+    ] {
+        let error = unreadable_row(vec![column.to_string()]);
+        assert_eq!((error.code, error.fields), (code, vec![column.to_string()]));
+    }
+    let error = unreadable_row(Vec::new());
+    assert_eq!(error.code, ErrorCode::CustomerInputInvalid);
+}
+
+#[test]
+fn customer_headers_use_the_masked_merchant_key_and_the_row_profile() {
+    let key = hyperswitch_masking::StrongSecret::new("synthetic_customer_secret".to_string());
+    let headers = customer_headers(&key, &profile("pro_one"));
+    assert!(headers.iter().any(|(name, value)| name == "Authorization"
+        && matches!(value, hyperswitch_masking::Maskable::Masked(secret) if secret.peek() == "api-key=synthetic_customer_secret")));
+    assert!(headers.iter().any(|(name, value)| name == "X-Profile-Id"
+        && matches!(value, hyperswitch_masking::Maskable::Normal(value) if value == "pro_one")));
+    assert_eq!(headers.len(), 2);
+    assert!(!format!("{headers:?}").contains("synthetic_customer_secret"));
+}
+
+#[test]
+fn capability_contract_is_unchanged() {
+    assert_eq!(
+        serde_json::to_value(capabilities()).expect("capabilities"),
+        serde_json::json!({
+            "contract_version": 1, "legacy_migration": true,
+            "modular_customer_creation": true, "modular_card_storage": true
+        })
+    );
+}
+
+#[test]
+fn subtype_preflight_reuses_bin_inference_without_guessing() {
+    assert!(!is_supported_bin_type(None));
+    assert!(!is_supported_bin_type(Some("unknown".into())));
+    assert!(is_supported_bin_type(Some(" CREDIT ".into())));
+    assert!(is_supported_bin_type(Some("debit".into())));
+}
+
+// ---- Batches ----
+
+#[tokio::test]
+async fn batch_reuses_customers_and_the_service_returns_one_method_per_card() {
+    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let mut second = input();
+    second.line_number = 2;
+    second.profile_id = profile("pro_two");
+    let rows = migrate(
+        backend.clone(),
+        cards.clone(),
+        vec![Ok(input()), Ok(second)],
+    )
+    .await;
+    assert_eq!(backend.creates(), 1);
+    let row = serde_json::json!({
+        "line_number": 1, "customer_creation_flow": "modular",
+        "merchant_reference_id": "45630_user_one",
+        "customer_id": "0a_cus_01926c58bc6e77c09e809964e72af8c8",
+        "profile_id": "pro_one", "payment_method_id": stored().payment_method_id,
+        "migration_operation_id": json_at(&rows, "/0/migration_operation_id"),
+        "customer_created": true, "customer_migration_status": "Success",
+        "migration_status": "Success", "migration_error": null, "errors": [],
+        "card_migrated": true, "payment_method_migrated": true
+    });
+    assert_eq!(json_at(&rows, "/0"), row);
+    let mut expected = row;
+    for (field, value) in [
+        ("line_number", serde_json::json!(2)),
+        ("profile_id", serde_json::json!("pro_two")),
+        ("customer_created", serde_json::json!(false)),
+    ] {
+        expected
+            .as_object_mut()
+            .expect("row")
+            .insert(field.to_string(), value);
+    }
+    assert_eq!(json_at(&rows, "/1"), expected);
+    // Each row is sent; the service's fingerprint dedup returns the same payment method.
+    assert_eq!(cards.creates(), 2);
+}
+
+#[tokio::test]
+async fn second_card_waits_when_the_first_has_an_unknown_result() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Ok(vec![response()]), Ok(vec![response()])],
+        Ok(response()),
+    );
+    let cards = FakeCards::new(vec![
+        Err(ErrorCode::CardStorageUncertain),
+        Ok(stored()),
+        Ok(stored()),
+    ]);
+    let rows = || {
+        let mut second = input();
+        second.line_number = 2;
+        vec![Ok(input()), Ok(second)]
+    };
+    let first = migrate(backend.clone(), cards.clone(), rows()).await;
+    for row in ["/0", "/1"] {
+        assert_eq!(
+            json_at(&first, &format!("{row}/customer_migration_status")),
+            "Success"
+        );
+        assert_eq!(json_at(&first, &format!("{row}/card_migrated")), false);
+        assert_eq!(json_at(&first, &format!("{row}/errors/0/stage")), "card");
+        assert_eq!(json_at(&first, &format!("{row}/errors/0/retryable")), true);
+    }
+    assert_eq!(
+        json_at(&first, "/0/migration_error"),
+        "migration_card_storage_uncertain"
+    );
+    assert_eq!(json_at(&first, "/0/errors/0/outcome_uncertain"), true);
+    // The second card was never sent: it is a plain retry, not an uncertain one.
+    assert_eq!(
+        json_at(&first, "/1/migration_error"),
+        "migration_card_lock_unavailable"
+    );
+    assert_eq!(json_at(&first, "/1/errors/0/outcome_uncertain"), false);
+    assert_eq!(cards.creates(), 1);
+
+    cards.expire_lock();
+    let retry = migrate(backend.clone(), cards.clone(), rows()).await;
+    for row in ["/0", "/1"] {
+        assert_eq!(
+            json_at(&retry, &format!("{row}/migration_status")),
+            "Success"
+        );
+        assert_eq!(json_at(&retry, &format!("{row}/customer_created")), false);
+    }
+    assert_eq!(backend.creates(), 1);
+    assert_eq!(cards.creates(), 3);
+}
+
+#[tokio::test]
+async fn refused_card_does_not_block_the_next_card_of_the_customer() {
+    let backend = FakeBackend::new(vec![Ok(vec![response()])], Ok(response()));
+    let cards = FakeCards::new(vec![Err(ErrorCode::CardInputInvalid), Ok(stored())]);
+    let mut second = input();
+    second.line_number = 2;
+    let rows = migrate(backend, cards.clone(), vec![Ok(input()), Ok(second)]).await;
+    assert_eq!(
+        json_at(&rows, "/0/errors/0"),
+        serde_json::json!({
+            "stage": "card", "code": "migration_card_input_invalid",
+            "retryable": false, "outcome_uncertain": false, "fields": []
+        })
+    );
+    assert_eq!(json_at(&rows, "/1/migration_status"), "Success");
+    assert_eq!(cards.creates(), 2);
+}
+
+#[tokio::test]
+async fn refused_details_of_one_row_do_not_fail_the_next_row() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Ok(vec![]), Ok(vec![response()])],
+        Err(ErrorCode::CustomerInputInvalid),
+    );
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let mut second = input();
+    second.line_number = 2;
+    let rows = migrate(backend.clone(), cards, vec![Ok(input()), Ok(second)]).await;
+    assert_eq!(json_at(&rows, "/0/errors/0/stage"), "customer");
+    assert_eq!(
+        json_at(&rows, "/0/errors/0/code"),
+        "migration_customer_input_invalid"
+    );
+    assert_eq!(json_at(&rows, "/0/customer_id"), serde_json::Value::Null);
+    assert_eq!(json_at(&rows, "/1/migration_status"), "Success");
+}
+
+#[tokio::test]
+async fn rejected_card_key_retry_does_not_recreate_customer() {
+    let backend = FakeBackend::new(
+        vec![Ok(vec![]), Ok(vec![response()]), Ok(vec![response()])],
+        Ok(response()),
+    );
+    let cards = FakeCards::new(vec![Err(ErrorCode::CardAuthRejected), Ok(stored())]);
+    let first = migrate(backend.clone(), cards.clone(), vec![Ok(input())]).await;
+    assert_eq!(json_at(&first, "/0/customer_created"), true);
+    assert_eq!(
+        json_at(&first, "/0/errors/0/code"),
+        "migration_card_auth_rejected"
+    );
+    assert_eq!(json_at(&first, "/0/errors/0/outcome_uncertain"), false);
+    let retry = migrate(backend.clone(), cards.clone(), vec![Ok(input())]).await;
+    assert_eq!(json_at(&retry, "/0/migration_status"), "Success");
+    assert_eq!(
+        json_at(&retry, "/0/customer_id"),
+        json_at(&first, "/0/customer_id")
+    );
+    assert_eq!(backend.creates(), 1);
+    assert_eq!(cards.creates(), 2);
+}
+
+/// Modular service with state per customer. It fails the test if two calls of the same customer
+/// overlap, and records how many customers were active at the same time.
+#[derive(Default)]
+struct ServiceState {
+    customers: Mutex<collections::HashMap<id_type::CustomerId, customers::CustomerResponse>>,
+    markers: Mutex<collections::HashMap<id_type::CustomerId, CustomerAttempt>>,
+    active: Mutex<collections::HashSet<String>>,
+    max_active: AtomicUsize,
+    customer_creates: Mutex<Vec<id_type::CustomerId>>,
+    cards: Mutex<collections::HashMap<String, Vec<String>>>,
+}
+
+#[derive(Clone, Default)]
+struct FakeService(Arc<ServiceState>);
+
+fn customer_number(number: usize) -> (String, String) {
+    (
+        format!("45630_user_{number}"),
+        format!("0a_cus_{number:032x}"),
+    )
+}
+
+impl FakeService {
+    async fn call(&self, customer_id: &str) {
+        {
+            let mut active = self.0.active.lock().expect("active");
+            assert!(
+                active.insert(customer_id.to_string()),
+                "calls of {customer_id} overlap"
+            );
+            self.0.max_active.fetch_max(active.len(), Ordering::SeqCst);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        self.0.active.lock().expect("active").remove(customer_id);
+    }
+
+    fn customer_id(reference: &id_type::CustomerId) -> String {
+        reference
+            .get_string_repr()
+            .strip_prefix("45630_user_")
+            .and_then(|number| number.parse().ok())
+            .map(|number| customer_number(number).1)
+            .expect("test reference")
+    }
+}
+
+#[async_trait::async_trait]
+impl CustomerBackend for FakeService {
+    async fn lock(&self, _: &id_type::CustomerId) -> CustomerResult<()> {
+        Ok(())
+    }
+    async fn unlock(&self, _: &id_type::CustomerId) -> CustomerResult<()> {
+        Ok(())
+    }
+    async fn list(
+        &self,
+        input: &PreparedInput,
+    ) -> CustomerResult<Vec<customers::CustomerResponse>> {
+        let reference = &input.customer.merchant_reference_id;
+        self.call(&Self::customer_id(reference)).await;
+        let customers = self.0.customers.lock().expect("customers");
+        Ok(customers.get(reference).cloned().into_iter().collect())
+    }
+    async fn create(&self, input: &PreparedInput) -> CustomerResult<customers::CustomerResponse> {
+        let reference = &input.customer.merchant_reference_id;
+        let id = Self::customer_id(reference);
+        self.call(&id).await;
+        let created = customer(&id, reference.get_string_repr());
+        self.0
+            .customer_creates
+            .lock()
+            .expect("creates")
+            .push(reference.clone());
+        self.0
+            .customers
+            .lock()
+            .expect("customers")
+            .insert(reference.clone(), created.clone());
+        Ok(created)
+    }
+    async fn attempt(&self, input: &PreparedInput) -> CustomerResult<Option<CustomerAttempt>> {
+        let markers = self.0.markers.lock().expect("markers");
+        Ok(markers.get(&input.customer.merchant_reference_id).cloned())
+    }
+    async fn remember(
+        &self,
+        input: &PreparedInput,
+        attempt: CustomerAttempt,
+    ) -> CustomerResult<()> {
+        self.0
+            .markers
+            .lock()
+            .expect("markers")
+            .insert(input.customer.merchant_reference_id.clone(), attempt);
+        Ok(())
+    }
+    async fn forget(&self, input: &PreparedInput) -> CustomerResult<()> {
+        self.0
+            .markers
+            .lock()
+            .expect("markers")
+            .remove(&input.customer.merchant_reference_id);
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl cards::CardBackend for FakeService {
+    async fn lock(&self, _: &str) -> Result<(), ErrorCode> {
+        Ok(())
+    }
+    async fn unlock(&self, _: &str) -> Result<(), ErrorCode> {
+        Ok(())
+    }
+    async fn create(
+        &self,
+        _: &id_type::ProfileId,
+        customer: &id_type::GlobalCustomerId,
+        card: &card_migration::MigrationCardInput,
+    ) -> Result<cards::StoredCard, ErrorCode> {
+        self.call(customer.get_string_repr()).await;
+        let nick_name = card.card.nick_name.as_ref().map(|name| name.peek().clone());
+        self.0
+            .cards
+            .lock()
+            .expect("cards")
+            .entry(customer.get_string_repr().to_string())
+            .or_default()
+            .push(nick_name.unwrap_or_default());
+        Ok(stored())
+    }
+}
+
+#[tokio::test]
+async fn customers_run_in_parallel_and_rows_of_one_customer_in_order() {
+    const CUSTOMERS: usize = 35;
+    const CARDS: usize = 3;
+    let service = FakeService::default();
+    // Interleave the customers, so that the rows of one customer are far apart.
+    let rows = (0..CUSTOMERS * CARDS)
+        .map(|index| {
+            let mut row = input();
+            row.line_number = i64::try_from(index + 1).expect("line");
+            row.customer.merchant_reference_id = reference(&customer_number(index % CUSTOMERS).0);
+            row.card.card.nick_name = Some(format!("card {}", index / CUSTOMERS).into());
+            Ok(row)
+        })
+        .collect();
+    let results = migrate(service.clone(), service.clone(), rows).await;
+
+    let results = results.as_array().expect("rows");
+    assert_eq!(results.len(), CUSTOMERS * CARDS);
+    for (index, row) in results.iter().enumerate() {
+        let (reference, customer_id) = customer_number(index % CUSTOMERS);
+        assert_eq!(json_at(row, "/line_number"), index + 1);
+        assert_eq!(json_at(row, "/merchant_reference_id"), reference);
+        assert_eq!(json_at(row, "/customer_id"), customer_id);
+        assert_eq!(json_at(row, "/migration_status"), "Success");
+        assert_eq!(json_at(row, "/customer_created"), index < CUSTOMERS);
+    }
+    let created = service.0.customer_creates.lock().expect("creates").clone();
+    assert_eq!(created.len(), CUSTOMERS);
+    assert_eq!(
+        created.iter().collect::<collections::HashSet<_>>().len(),
+        CUSTOMERS
+    );
+    for cards in service.0.cards.lock().expect("cards").values() {
+        assert_eq!(cards, &["card 0", "card 1", "card 2"]);
+    }
+    // `call` already failed the test if two calls of one customer overlapped.
+    assert_eq!(service.0.max_active.load(Ordering::SeqCst), MAX_PARALLELISM);
+    assert_eq!(MAX_PARALLELISM, 10);
+}
+
+// ---- Contract with the migration tool ----
+
+/// Writes real results for the tool's `checked_response` when DERIVCO_CONTRACT_DIR is set.
+fn export(name: &str, value: &serde_json::Value) {
+    if let Ok(directory) = std::env::var("DERIVCO_CONTRACT_DIR") {
+        let directory = std::path::Path::new(&directory);
+        std::fs::create_dir_all(directory).expect("contract directory");
+        std::fs::write(
+            directory.join(name),
+            serde_json::to_vec_pretty(value).expect("JSON"),
+        )
+        .expect("contract fixture");
+    }
 }
 
 #[tokio::test]
 async fn synthetic_wire_contract_exports_real_rust_results_for_the_tool() {
     use actix_multipart::form::{bytes, text};
-    use payment_methods::core::migration::{CustomerMigrationOptions, PaymentMethodsMigrateForm};
     let fixture = std::env::var("DERIVCO_CONTRACT_INPUT")
         .map(|path| std::fs::read_to_string(path).expect("tool-generated synthetic CSV"))
         .unwrap_or_else(|_| include_str!("fixtures/contract_row.csv").to_string());
-    let mut form = PaymentMethodsMigrateForm {
+    let form = migration::PaymentMethodsMigrateForm {
         file: bytes::Bytes {
             data: actix_web::web::Bytes::copy_from_slice(fixture.as_bytes()),
             content_type: None,
@@ -357,657 +1254,111 @@ async fn synthetic_wire_contract_exports_real_rust_results_for_the_tool() {
         merchant_connector_id: None,
         merchant_connector_ids: Some(text::Text("mca_one".to_string())),
         use_modular_customer_creation: Some(text::Text(true)),
-        customer_api_key: Some(text::Text(StrongSecret::new(
-            "synthetic_temporary_secret".to_string(),
-        ))),
     };
-    assert!(!format!("{form:?}").contains("synthetic_temporary_secret"));
-    assert!(matches!(
-        form.take_customer_migration_options().expect("options"),
-        CustomerMigrationOptions::Modular { .. }
-    ));
-    form.validate_modular_csv_headers().expect("CSV headers");
-    let (mid, records, mcas) = form
-        .validate_and_get_payment_method_records()
-        .expect("real form/CSV validation");
-    assert_eq!(
-        mcas.expect("MCAs").first().expect("MCA").get_string_repr(),
-        "mca_one"
-    );
-    let record = records.first().expect("source record");
-    let request = customer_request(record).expect("customer");
+    let key = "synthetic_temporary_secret".to_string();
+    let (mid, batch, mcas) = form
+        .validate_and_get_payment_method_records(Some(key.into()))
+        .expect("real form validation");
+    assert!(!format!("{batch:?}").contains("synthetic_temporary_secret"));
+    let migration::MigrationBatch::Modular(batch) = batch else {
+        panic!("modular batch expected");
+    };
+    let rows = batch.parse_rows().expect("CSV");
+    let row = validate(rows, &mid, mcas.as_deref())
+        .into_iter()
+        .next()
+        .expect("row");
+    assert_eq!(row.mca_ids, Ok(vec![mca("mca_one")]));
+    let (request, card) = row.details.expect("valid row");
     let input = PreparedInput {
-        line_number: record.line_number,
+        line_number: row.line_number,
         profile_id: profile("pro_one"),
         customer: request.clone(),
-        card: MigrationCardInput::try_from(record),
+        card,
     };
-    let customer: CustomerResponse = serde_json::from_value(serde_json::json!({
-        "id": "0a_cus_01926c58bc6e77c09e809964e72af8c8", "merchant_reference_id": request.merchant_reference_id,
-        "name": request.name, "email": request.email
-    })).expect("customer response");
-    let payload = input
-        .card
-        .as_ref()
-        .expect("card")
-        .payload(customer.id.clone());
-    let backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![customer.clone()])],
-        Ok(customer.clone()),
-    );
-    let cards = cards::tests::FakeCards::new(vec![Ok(cards::tests::stored())]);
-    let success = resolve_batch(
-        &backend,
-        &cards,
-        vec![input.clone()],
-        5,
-        "contract_tenant",
-        &mid,
+    let mut created = response();
+    created.merchant_reference_id = Some(request.merchant_reference_id.clone());
+    created.name = Some(request.name.clone());
+    created.email = Some(request.email.clone());
+    let payload =
+        serde_json::to_value(input.card.payload(created.id.clone())).expect("card payload");
+
+    let success = migrate(
+        FakeBackend::new(
+            vec![Ok(vec![]), Ok(vec![created.clone()])],
+            Ok(created.clone()),
+        ),
+        FakeCards::new(vec![Ok(stored())]),
+        vec![Ok(input.clone())],
     )
     .await;
-    let backend = FakeBackend::new(
-        vec![Ok(vec![customer])],
-        Err(CustomerError::ServiceUnavailable),
-    );
-    let cards = cards::tests::FakeCards::new(vec![Err(cards::CardError::UncertainStorage)]);
-    let partial = resolve_batch(
-        &backend,
-        &cards,
-        vec![input.clone()],
-        5,
-        "contract_tenant",
-        &mid,
-    )
-    .await;
-    let backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![])],
-        Err(CustomerError::ServiceUnavailable),
-    );
-    let uncertain = resolve_batch(&backend, &cards, vec![input], 5, "contract_tenant", &mid).await;
-    let success = serde_json::to_value(success).expect("success");
     assert_eq!(
         json_at(&success, "/0/merchant_reference_id"),
         "45630_qa_contract"
     );
     assert_eq!(json_at(&success, "/0/line_number"), 1);
     assert_eq!(json_at(&success, "/0/migration_status"), "Success");
-    assert!(json_at(
-        &serde_json::to_value(&payload).expect("payload"),
-        "/payment_method_data/card/card_cvc"
-    )
-    .is_null());
+    assert!(json_at(&payload, "/payment_method_data/card/card_cvc").is_null());
+    export("success.json", &success);
     if let Ok(directory) = std::env::var("DERIVCO_CONTRACT_DIR") {
-        let directory = std::path::Path::new(&directory);
-        std::fs::create_dir_all(directory).expect("contract directory");
-        std::fs::write(directory.join("input.csv"), &fixture).expect("input fixture");
-        for (name, value) in [
-            (
-                "capabilities.json",
-                serde_json::to_value(capabilities()).expect("capabilities"),
-            ),
-            ("success.json", success),
-            (
-                "card_failed.json",
-                serde_json::to_value(partial).expect("partial"),
-            ),
-            (
-                "customer_uncertain.json",
-                serde_json::to_value(uncertain).expect("uncertain"),
-            ),
-            (
-                "card_request.json",
-                serde_json::to_value(payload).expect("card"),
-            ),
-            (
-                "customer_request.json",
-                serde_json::to_value(request).expect("customer"),
-            ),
-        ] {
-            std::fs::write(
-                directory.join(name),
-                serde_json::to_vec_pretty(&value).expect("JSON"),
-            )
-            .expect("contract fixture");
-        }
+        std::fs::write(std::path::Path::new(&directory).join("input.csv"), &fixture)
+            .expect("input fixture");
     }
-}
 
-#[test]
-fn merchant_key_owner_and_expiry_are_enforced() {
-    let now = date_time::now();
-    let mid = merchant("merchant_one");
-    assert_eq!(validate_key_owner(&mid, &mid), Ok(()));
-    assert_eq!(
-        validate_key_owner(&merchant("merchant_two"), &mid),
-        Err(CustomerError::InvalidCredential)
-    );
-    assert_eq!(
-        validate_key_expiry(Some(now + time::Duration::hours(1)), now),
-        Ok(())
-    );
-    assert_eq!(
-        validate_key_expiry(Some(now), now),
-        Err(CustomerError::ExpiredCredential)
-    );
-    assert_eq!(
-        validate_key_expiry(Some(now - time::Duration::seconds(1)), now),
-        Err(CustomerError::ExpiredCredential)
-    );
-    assert_eq!(
-        validate_key_expiry(None, now),
-        Err(CustomerError::InvalidCredential)
-    );
-}
-
-#[test]
-fn customer_name_is_separate_from_cardholder_and_required() {
-    let mut row = record();
-    assert_eq!(
-        customer_request(&row).expect("valid").name.peek(),
-        "Customer Name"
-    );
-    row.name = None;
-    assert!(matches!(
-        customer_request(&row),
-        Err(CustomerError::InvalidInput)
-    ));
-    row.name = Some(Secret::new("  ".to_string()));
-    assert!(matches!(
-        customer_request(&row),
-        Err(CustomerError::InvalidInput)
-    ));
-    row.name = Some(Secret::new("Customer Name".to_string()));
-    row.email = None;
-    assert!(matches!(
-        customer_request(&row),
-        Err(CustomerError::InvalidInput)
-    ));
-}
-
-#[test]
-fn mca_bindings_must_belong_to_one_merchant_and_profile() {
-    let mid = merchant("merchant_one");
-    let bindings = [
-        (mid.clone(), profile("pro_one")),
-        (mid.clone(), profile("pro_one")),
-    ];
-    assert_eq!(single_profile(&bindings, &mid), Ok(profile("pro_one")));
-    assert_eq!(
-        single_profile(
-            &[
-                (mid.clone(), profile("pro_one")),
-                (mid.clone(), profile("pro_two"))
-            ],
-            &mid
-        ),
-        Err(CustomerError::InvalidProfile)
-    );
-    assert_eq!(
-        single_profile(&[(merchant("merchant_two"), profile("pro_one"))], &mid),
-        Err(CustomerError::InvalidProfile)
-    );
-    assert_eq!(
-        single_profile(&[], &mid),
-        Err(CustomerError::InvalidProfile)
-    );
-}
-
-#[test]
-fn row_mca_and_fallback_rules_are_explicit() {
-    let mut row = record();
-    let fallback =
-        vec![id_type::MerchantConnectorAccountId::wrap("mca_fallback".into()).expect("MCA")];
-    assert_eq!(
-        connector_ids(&row, Some(&fallback))
-            .expect("row MCA")
-            .first()
-            .expect("row MCA entry")
-            .get_string_repr(),
-        "mca_one"
-    );
-    row.merchant_connector_ids = None;
-    assert_eq!(
-        connector_ids(&row, Some(&fallback)).expect("fallback"),
-        fallback
-    );
-    assert_eq!(
-        connector_ids(&row, None),
-        Err(CustomerError::InvalidProfile)
-    );
-    row.merchant_connector_ids = Some(" , ".into());
-    assert_eq!(
-        connector_ids(&row, Some(&fallback)),
-        Err(CustomerError::InvalidProfile)
-    );
-    row.merchant_connector_ids = Some("mca_one".into());
-    row.merchant_connector_id = Some(fallback.first().expect("fallback MCA").clone());
-    assert_eq!(
-        connector_ids(&row, None),
-        Err(CustomerError::InvalidProfile)
-    );
-}
-
-#[test]
-fn requests_use_modular_auth_profile_tenant_and_encoded_reference() {
-    let input = input();
-    let key = StrongSecret::new("synthetic_customer_secret".to_string());
-    let request = customer_http_request(
-        &url::Url::parse("http://modular.invalid").expect("URL"),
-        "v1",
-        &input.profile_id,
-        &key,
-        "test_tenant",
-        &input.customer,
-        false,
-    )
-    .expect("request");
-    assert_eq!(request.method, Method::Get);
-    assert!(request
-        .url
-        .contains("/v1/customers/list?customer_id=45630_user_one&limit=2&offset=0"));
-    assert!(request.headers.iter().any(|(name, value)| name == "Authorization" && matches!(value, Maskable::Masked(secret) if secret.peek() == "api-key=synthetic_customer_secret")));
-    assert!(request
-        .headers
-        .iter()
-        .any(|(name, value)| name == "x-profile-id"
-            && matches!(value, Maskable::Normal(value) if value == "pro_one")));
-    assert!(request
-        .headers
-        .iter()
-        .any(|(name, value)| name == "x-tenant-id"
-            && matches!(value, Maskable::Normal(value) if value == "test_tenant")));
-    assert!(!request.headers.iter().any(|(name, _)| name == "api-key"));
-    assert!(!format!("{:?}", request.headers).contains("synthetic_customer_secret"));
-    let create = customer_http_request(
-        &url::Url::parse("http://modular.invalid").expect("URL"),
-        "v1",
-        &input.profile_id,
-        &key,
-        "test_tenant",
-        &input.customer,
-        true,
-    )
-    .expect("POST");
-    assert_eq!(create.method, Method::Post);
-    assert_eq!(create.url, "http://modular.invalid/v1/customers");
-    assert!(create.body.is_some());
-}
-
-#[test]
-fn capability_advertises_customer_and_permanent_card_migration() {
-    let value = serde_json::to_value(capabilities()).expect("capabilities");
-    assert_eq!(json_at(&value, "/modular_customer_creation"), true);
-    assert_eq!(json_at(&value, "/modular_card_storage"), true);
-}
-
-#[tokio::test]
-async fn existing_customer_is_reused_without_post() {
-    let backend = FakeBackend::new(
-        vec![Ok(vec![response()])],
-        Err(CustomerError::ServiceUnavailable),
-    );
-    let (customer, created) = resolve_customer(&backend, &input())
-        .await
-        .expect("existing");
-    assert_eq!(customer.id, response().id);
-    assert!(!created);
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
-    assert_eq!(backend.releases.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn new_customer_is_confirmed_after_write() {
-    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
-    let (customer, created) = resolve_customer(&backend, &input()).await.expect("new");
-    assert_eq!(customer.id, response().id);
-    assert!(created);
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-    assert_eq!(backend.releases.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn lost_create_response_is_reconciled_without_a_second_post() {
-    let backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![response()])],
-        Err(CustomerError::ServiceUnavailable),
-    );
-    assert!(resolve_customer(&backend, &input()).await.is_ok());
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn invisible_or_uncertain_write_retains_lease_and_blocks_replay() {
-    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![])], Ok(response()));
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
-    assert_eq!(backend.releases.load(Ordering::SeqCst), 0);
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::LockUnavailable)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn ambiguous_reference_is_rejected_without_creation() {
-    let backend = FakeBackend::new(vec![Ok(vec![response(), response()])], Ok(response()));
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::AmbiguousReference)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn concurrent_resolutions_do_not_create_twice() {
-    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
-    let input = input();
-    let (first, second) = tokio::join!(
-        resolve_customer(&backend, &input),
-        resolve_customer(&backend, &input)
-    );
-    assert!(first.is_ok());
-    assert!(matches!(second, Err(CustomerError::LockUnavailable)));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn wrong_reference_response_is_not_accepted() {
-    let mut wrong = response();
-    wrong.merchant_reference_id =
-        Some(id_type::CustomerId::wrap("another_customer".into()).expect("ID"));
-    let backend = FakeBackend::new(vec![Ok(vec![wrong])], Ok(response()));
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::InvalidResponse)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-fn malformed_global_id_cannot_deserialize_as_customer_response() {
-    for id in [
-        "45630_user_one",
-        "cus_legacy_customer",
-        "0a_pm_01926c58bc6e77c09e809964e72af8c8",
-        "longcell_cus_01926c58bc6e77c09e809964e72af8c8",
-        "0a_cus_not_a_uuid",
-        "0a_cus_01926c58bc6e77c09e809964e72af8c8_extra",
+    for (name, code) in [
+        ("card_failed.json", ErrorCode::CardStorageUncertain),
+        ("card_refused.json", ErrorCode::CardInputInvalid),
+        ("card_busy.json", ErrorCode::CardLockUnavailable),
     ] {
-        assert!(
-            serde_json::from_value::<CustomerResponse>(serde_json::json!({
-                "id": id, "merchant_reference_id": "45630_user_one"
-            }))
-            .is_err(),
-            "accepted invalid ID {id}"
-        );
-    }
-    let generated =
-        id_type::GlobalCustomerId::generate(&id_type::CellId::from_string("0a").expect("cell"));
-    assert!(
-        serde_json::from_value::<CustomerResponse>(serde_json::json!({
-            "id": generated, "merchant_reference_id": "45630_user_one"
-        }))
-        .is_ok()
-    );
-}
-
-#[test]
-fn batch_details_allow_differing_customer_details_but_reject_cross_merchant_rows() {
-    let mid = merchant("merchant_one");
-    let mut second = record();
-    second.name = Some(Secret::new("Different Name".into()));
-    second.email =
-        Some(serde_json::from_value(serde_json::json!("different@example.com")).expect("email"));
-    // Details are only used if the customer must be created; an existing one is reused.
-    assert_eq!(
-        validate_customer_details(&[record(), second], &mid)
-            .expect("rows")
-            .len(),
-        2
-    );
-    let mut second = record();
-    second.merchant_id = Some(merchant("merchant_two"));
-    assert!(matches!(
-        validate_customer_details(&[second], &mid),
-        Err(CustomerError::InvalidInput)
-    ));
-}
-
-#[tokio::test]
-async fn batch_reuses_customers_and_the_service_returns_one_method_per_card() {
-    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(response()));
-    let card_backend = cards::tests::FakeCards::new(vec![Ok(cards::tests::stored())]);
-    let mut second = input();
-    second.line_number = Some(2);
-    second.profile_id = profile("pro_two");
-    let results = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![input(), second],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-    let rows = serde_json::to_value(results).expect("results");
-    assert_eq!(
-        json_at(&rows, "/0/customer_id"),
-        json_at(&rows, "/1/customer_id")
-    );
-    assert_eq!(json_at(&rows, "/0/customer_created"), true);
-    assert_eq!(json_at(&rows, "/1/customer_created"), false);
-    assert_eq!(json_at(&rows, "/1/profile_id"), "pro_two");
-    assert_eq!(json_at(&rows, "/0/merchant_reference_id"), "45630_user_one");
-    assert_eq!(json_at(&rows, "/0/customer_migration_status"), "Success");
-    assert_eq!(json_at(&rows, "/0/migration_status"), "Success");
-    assert_eq!(json_at(&rows, "/0/card_migrated"), true);
-    assert_eq!(
-        json_at(&rows, "/0/payment_method_id"),
-        json_at(&rows, "/1/payment_method_id")
-    );
-    assert_eq!(json_at(&rows, "/1/line_number"), 2);
-    assert_eq!(json_at(&rows, "/0/customer_creation_flow"), "modular");
-    assert_eq!(json_at(&rows, "/0/errors"), serde_json::json!([]));
-    assert_eq!(
-        json_at(&rows, "/0/migration_operation_id"),
-        json_at(&rows, "/1/migration_operation_id")
-    );
-    // Each row is sent; the service's fingerprint dedup returns the same payment method.
-    assert_eq!(card_backend.creates.load(Ordering::SeqCst), 2);
-}
-
-#[tokio::test]
-async fn customer_created_card_failed_retry_reuses_generated_customer() {
-    let backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![response()]), Ok(vec![response()])],
-        Ok(response()),
-    );
-    let card_backend = cards::tests::FakeCards::new(vec![
-        Err(cards::CardError::UncertainStorage),
-        Ok(cards::tests::stored()),
-    ]);
-    let first = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![input()],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    let first = serde_json::to_value(first).expect("response");
-    assert_eq!(json_at(&first, "/0/customer_created"), true);
-    assert_eq!(json_at(&first, "/0/card_migrated"), false);
-    assert_eq!(
-        json_at(&first, "/0/customer_id"),
-        response().id.get_string_repr()
-    );
-    assert_eq!(json_at(&first, "/0/errors/0/stage"), "card");
-    assert_eq!(json_at(&first, "/0/errors/0/retryable"), true);
-    assert_eq!(json_at(&first, "/0/errors/0/outcome_uncertain"), true);
-    card_backend.expire_lock();
-    let retry = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![input()],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    let retry = serde_json::to_value(retry).expect("response");
-    assert_eq!(json_at(&retry, "/0/card_migrated"), true);
-    assert_eq!(json_at(&retry, "/0/customer_created"), false);
-    assert_eq!(
-        json_at(&retry, "/0/customer_id"),
-        json_at(&first, "/0/customer_id")
-    );
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-    assert_eq!(card_backend.creates.load(Ordering::SeqCst), 2);
-}
-
-#[tokio::test]
-async fn customer_created_card_post_rejected_retry_does_not_recreate_customer() {
-    let backend = FakeBackend::new(
-        vec![Ok(vec![]), Ok(vec![response()]), Ok(vec![response()])],
-        Ok(response()),
-    );
-    let card_backend = cards::tests::FakeCards::new(vec![Err(cards::CardError::AuthRejected)]);
-    let first = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![input()],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    let first = serde_json::to_value(first).expect("response");
-    assert_eq!(json_at(&first, "/0/customer_created"), true);
-    assert_eq!(
-        json_at(&first, "/0/errors/0/code"),
-        "migration_card_auth_rejected"
-    );
-    assert_eq!(json_at(&first, "/0/errors/0/outcome_uncertain"), false);
-    card_backend
-        .set_create_result(Ok(cards::tests::stored()))
+        let rows = migrate(
+            FakeBackend::new(vec![Ok(vec![created.clone()])], Ok(created.clone())),
+            FakeCards::new(vec![Err(code)]),
+            vec![Ok(input.clone())],
+        )
         .await;
-    let retry = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![input()],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
+        export(name, &rows);
+    }
+    for (name, code) in [
+        (
+            "customer_uncertain.json",
+            ErrorCode::CustomerServiceUnavailable,
+        ),
+        ("customer_refused.json", ErrorCode::CustomerInputInvalid),
+        ("customer_key_rejected.json", ErrorCode::CustomerKeyRejected),
+    ] {
+        let rows = migrate(
+            FakeBackend::new(vec![Ok(vec![]), Ok(vec![])], Err(code)),
+            FakeCards::new(vec![Ok(stored())]),
+            vec![Ok(input.clone())],
+        )
+        .await;
+        export(name, &rows);
+    }
+    let rejected = pm_api::ModularMigrationResult::new(
+        1,
+        Some(request.merchant_reference_id.clone()),
+        Some(profile("pro_one")),
     )
-    .await;
-    let retry = serde_json::to_value(retry).expect("response");
-    assert_eq!(json_at(&retry, "/0/migration_status"), "Success");
-    assert_eq!(
-        json_at(&retry, "/0/customer_id"),
-        json_at(&first, "/0/customer_id")
+    .with_errors(vec![unreadable_row(vec![
+        "email".to_string(),
+        "billing_address_country".to_string(),
+    ])]);
+    export(
+        "row_invalid.json",
+        &migrate(
+            FakeBackend::new(vec![], Ok(created)),
+            FakeCards::new(vec![]),
+            vec![Err(Box::new(rejected))],
+        )
+        .await,
     );
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
-    assert_eq!(card_backend.creates.load(Ordering::SeqCst), 2);
-}
-
-#[tokio::test]
-async fn unsupported_card_fields_return_structured_errors_without_customer_creation() {
-    let backend = FakeBackend::new(vec![], Ok(response()));
-    let card_backend = cards::tests::FakeCards::new(vec![Ok(cards::tests::stored())]);
-    let mut row = input();
-    row.card = Err(MigrationCardInputError {
-        code: "migration_card_input_unsupported",
-        fields: vec!["original_transaction_id"],
-    });
-    let result = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![row],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    let row = serde_json::to_value(result).expect("response");
-    assert_eq!(json_at(&row, "/0/customer_id"), serde_json::Value::Null);
-    assert_eq!(
-        json_at(&row, "/0/errors/0/fields"),
-        serde_json::json!(["original_transaction_id"])
+    export(
+        "capabilities.json",
+        &serde_json::to_value(capabilities()).expect("capabilities"),
     );
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
-    assert_eq!(card_backend.creates.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-fn subtype_preflight_reuses_bin_inference_without_guessing() {
-    assert!(!supported_card_subtype(None, None));
-    assert!(!supported_card_subtype(None, Some("unknown".into())));
-    assert!(supported_card_subtype(None, Some(" CREDIT ".into())));
-    assert!(supported_card_subtype(None, Some("debit".into())));
-    assert!(supported_card_subtype(
-        Some(common_enums::PaymentMethodType::Credit),
-        None
-    ));
-}
-
-#[tokio::test]
-async fn unavailable_subtype_is_retryable_before_any_creation() {
-    let backend = FakeBackend::new(vec![], Ok(response()));
-    let card_backend = cards::tests::FakeCards::new(vec![Ok(cards::tests::stored())]);
-    let mut row = input();
-    row.card = Err(MigrationCardInputError {
-        code: "migration_card_subtype_unavailable",
-        fields: vec!["payment_method_type"],
-    });
-    let result = resolve_batch(
-        &backend,
-        &card_backend,
-        vec![row],
-        5,
-        "tenant",
-        &merchant("merchant_one"),
-    )
-    .await;
-    let result = serde_json::to_value(result).expect("response");
-    assert_eq!(json_at(&result, "/0/customer_id"), serde_json::Value::Null);
-    assert_eq!(json_at(&result, "/0/errors/0/retryable"), true);
-    assert_eq!(json_at(&result, "/0/errors/0/outcome_uncertain"), false);
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 0);
-    assert_eq!(card_backend.creates.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn mismatched_create_reply_retains_lease() {
-    let mut wrong = response();
-    wrong.merchant_reference_id =
-        Some(id_type::CustomerId::wrap("another_customer".into()).expect("ID"));
-    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![response()])], Ok(wrong));
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::UncertainCreation)
-    ));
-    assert_eq!(backend.releases.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn invalid_post_write_confirmation_retains_lease() {
-    let mut wrong = response();
-    wrong.merchant_reference_id =
-        Some(id_type::CustomerId::wrap("another_customer".into()).expect("ID"));
-    let backend = FakeBackend::new(vec![Ok(vec![]), Ok(vec![wrong])], Ok(response()));
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::InvalidResponse)
-    ));
-    assert_eq!(backend.releases.load(Ordering::SeqCst), 0);
-    assert!(matches!(
-        resolve_customer(&backend, &input()).await,
-        Err(CustomerError::LockUnavailable)
-    ));
-    assert_eq!(backend.creates.load(Ordering::SeqCst), 1);
+    export("card_request.json", &payload);
+    export(
+        "customer_request.json",
+        &serde_json::to_value(request).expect("customer"),
+    );
 }
