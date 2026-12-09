@@ -3870,7 +3870,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/customers/{customer_id}": {
@@ -3911,7 +3912,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       },
       "post": {
         "tags": [
@@ -3968,7 +3970,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       },
       "delete": {
         "tags": [
@@ -4007,7 +4010,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/v1/customers/reference/{merchant_reference_id}": {
@@ -4107,7 +4111,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/payment_methods": {
@@ -4163,7 +4168,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/account/payment_methods": {
@@ -4292,7 +4298,8 @@
           {
             "publishable_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/customers/{customer_id}/payment_methods": {
@@ -4427,7 +4434,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/customers/payment_methods": {
@@ -4553,7 +4561,8 @@
           {
             "publishable_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/payments/{payment_id}/client": {
@@ -4744,7 +4753,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/payment_methods/{method_id}": {
@@ -4785,7 +4795,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       },
       "delete": {
         "tags": [
@@ -4824,7 +4835,8 @@
           {
             "api_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/payment_methods/{method_id}/update": {
@@ -4878,7 +4890,8 @@
           {
             "publishable_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/account/{account_id}/business_profile": {
@@ -6080,7 +6093,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       },
       "get": {
         "tags": [
@@ -6161,7 +6175,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/{routing_algorithm_id}/activate": {
@@ -6222,7 +6237,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/{routing_algorithm_id}": {
@@ -6283,7 +6299,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/deactivate": {
@@ -6348,7 +6365,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/default": {
@@ -6416,7 +6434,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       },
       "get": {
         "tags": [
@@ -6463,7 +6482,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/active": {
@@ -6525,7 +6545,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/default/profile": {
@@ -6574,7 +6595,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/routing/default/profile/{profile_id}": {
@@ -6654,7 +6676,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/success_based/toggle": {
@@ -6897,7 +6920,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/elimination/create": {
@@ -6992,7 +7016,8 @@
           {
             "jwt_key": []
           }
-        ]
+        ],
+        "deprecated": true
       }
     },
     "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/contracts/toggle": {
@@ -9188,7 +9213,7 @@
           "Authentication"
         ],
         "summary": "Authentication - Create",
-        "description": "Create a new authentication for accessing our APIs from your servers.\n",
+        "description": "Create a standalone payment authentication session using transaction and authentication configuration details.\n",
         "operationId": "Create an Authentication",
         "requestBody": {
           "content": {
