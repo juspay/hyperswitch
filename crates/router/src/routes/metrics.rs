@@ -381,6 +381,30 @@ counter_metric!(
                   the three steps could not be completed",
     unit: "1",
 );
+// Once per retry time given, so its count also says which model was chosen and which source the
+// time came from; the value is how far ahead of the decision the retry was put.
+histogram_metric_f64!(
+    REVENUE_RECOVERY_RETRY_TIME_DELAY,
+    GLOBAL_METER,
+    name: "revenue_recovery.retry_time_delay",
+    description: "Seconds from a retry decision to the retry time it gives, by `retry_algorithm` \
+                  (smart, cascading), `model` (the A/B arm; unenrolled; none when no model is \
+                  consulted) and `source` (model, static, fallback, cascading_ladder, decider)",
+    unit: "s",
+    boundaries: vec![
+        3600.0, 21600.0, 43200.0, 86400.0, 172800.0, 259200.0, 432000.0, 604800.0, 1209600.0,
+        2592000.0
+    ],
+);
+counter_metric!(
+    REVENUE_RECOVERY_RETRY_MODEL_DECLINED,
+    GLOBAL_METER,
+    name: "revenue_recovery.retry_model.declined",
+    description: "Times the retry model gave no time, so the invoice fell to the ladders, by \
+                  `reason` (no_stats: no history for the card's cluster yet; declined: the model \
+                  ran and picked nothing) and `model`",
+    unit: "1",
+);
 
 counter_metric!(
     REVENUE_RECOVERY_REQUEST_RECEIVED,

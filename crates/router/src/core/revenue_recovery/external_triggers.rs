@@ -89,6 +89,7 @@ struct RetryTimeChoice {
     retry_time: PrimitiveDateTime,
     next_ladder_progress: Option<StaticLadderProgress>,
     assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    origin: revenue_recovery_workflow::RetryTimeOrigin,
 }
 
 /// Whether a recovery request carries on or ends with an outcome.
@@ -348,6 +349,7 @@ async fn schedule_next_retry(
             retry_time,
             next_ladder_progress,
             assigned_ab_algorithm,
+            origin,
         }) => {
             let next_retry = get_next_retry(
                 inputs.retry_count,
@@ -363,6 +365,13 @@ async fn schedule_next_retry(
                 grace_window_end,
                 now,
             );
+            if let Some(schedule_time) = next_retry.schedule_time {
+                revenue_recovery_workflow::record_retry_time(
+                    retry_algorithm_type,
+                    &origin,
+                    schedule_time,
+                );
+            }
             NextRetryDecision {
                 next_retry,
                 next_ladder_progress: next_ladder_progress
@@ -411,10 +420,12 @@ async fn get_retry_time(
             retry_time,
             next_static_ladder_progress,
             assigned_ab_algorithm,
+            origin,
         }) => Ok(RetryTimeChoice {
             retry_time,
             next_ladder_progress: next_static_ladder_progress,
             assigned_ab_algorithm,
+            origin,
         }),
         Ok(RetryTiming::Decider) => {
             revenue_recovery_workflow::get_schedule_time_to_retry_mit_payments(
@@ -428,6 +439,7 @@ async fn get_retry_time(
                 retry_time,
                 next_ladder_progress: None,
                 assigned_ab_algorithm: None,
+                origin: revenue_recovery_workflow::RetryTimeOrigin::decider(),
             })
             .ok_or(RecoveryNoRetryReason::RetriesExhausted)
         }
