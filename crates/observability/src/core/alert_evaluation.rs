@@ -1,8 +1,13 @@
 pub mod grafana_cloudwatch;
 pub mod grafana_loki;
 
+use std::collections::BTreeMap;
+
 use common_types::alert_rules::{AlertQuery, AlertThresholds, MetricSource};
-use common_utils::date_time::{self, convert_to_pdt};
+use common_utils::{
+    date_time::{self, convert_to_pdt},
+    generate_time_ordered_id,
+};
 use error_stack::{AttachmentKind, FrameKind, Report, ResultExt};
 use external_services::metrics_provider::{
     grafana::{cloudwatch::GrafanaCloudwatch, loki::GrafanaLoki},
@@ -19,9 +24,12 @@ use crate::{
         Outcome,
     },
     domain_models::{
+        alert_occurrence::{
+            AlertOccurrence, AlertOccurrenceData, AlertOccurrenceDataV1, AlertOccurrenceSeverity,
+        },
         alert_rules::next_run_after,
         evaluator::{
-            AlertEvaluationLevel, Delivery, Evaluation, EvaluatorError, EvaluatorResult,
+            AlertEvaluationLevel, Breach, Delivery, Evaluation, EvaluatorError, EvaluatorResult,
             Notification, RuleDefinition, RuleRun,
         },
     },
@@ -109,30 +117,27 @@ pub async fn notify(
             .map(|rule| {
                 let state = state.clone();
                 async move {
-                    join_all(
-                        evaluate_rule(&state, rule, now)
-                            .await
-                            .into_iter()
-                            .map(|run| {
-                                let state = state.clone();
-                                async move {
-                                    let notification = match &run {
-                                        RuleRun::Evaluated { notification, .. } => {
-                                            notification.as_ref()
-                                        }
-                                        RuleRun::Failed { notification, .. } => Some(notification),
-                                    };
-                                    let delivery = match notification {
-                                        Some(notification) => {
-                                            Some(deliver_notification(state, notification).await)
-                                        }
-                                        None => None,
-                                    };
-                                    AlertRuleEvaluationResponse::from((rule, run, delivery))
+                    let runs = evaluate_rule(&state, rule, now).await;
+                    let occurrences = build_alert_occurrences(rule, &runs, now);
+                    let responses = join_all(runs.into_iter().map(|run| {
+                        let state = state.clone();
+                        async move {
+                            let notification = match &run {
+                                RuleRun::Evaluated { notification, .. } => notification.as_ref(),
+                                RuleRun::Failed { notification, .. } => Some(notification),
+                            };
+                            let delivery = match notification {
+                                Some(notification) => {
+                                    Some(deliver_notification(state, notification).await)
                                 }
-                            }),
-                    )
-                    .await
+                                None => None,
+                            };
+                            AlertRuleEvaluationResponse::from((rule, run, delivery))
+                        }
+                    }))
+                    .await;
+                    record_occurrences(&state, rule, occurrences).await;
+                    responses
                 }
             }),
     )
@@ -260,9 +265,23 @@ fn rule_run(
         }
         (None, _) => None,
     };
+    let breach = match (
+        &evaluation.breach,
+        evaluation.latest_point.as_ref(),
+        AlertOccurrenceSeverity::try_from(evaluation.level),
+    ) {
+        (Some(threshold), Some(point), Ok(severity)) => Some(Breach {
+            severity,
+            current: point.value,
+            threshold: threshold.threshold,
+            description: threshold.description.clone(),
+        }),
+        _ => None,
+    };
     Ok(RuleRun::Evaluated {
         level: evaluation.level,
         labels: evaluation.labels,
+        breach,
         notification,
     })
 }
@@ -322,6 +341,52 @@ async fn evaluate_rule(
                 error,
                 notification,
             }]
+        }
+    }
+}
+
+fn build_alert_occurrences(
+    rule: &RuleDefinition,
+    runs: &[RuleRun],
+    now: PrimitiveDateTime,
+) -> Vec<AlertOccurrence> {
+    runs.iter()
+        .filter_map(|run| match run {
+            RuleRun::Evaluated {
+                level: _,
+                labels: _,
+                breach: Some(breach),
+                notification: _,
+            } => Some(AlertOccurrence {
+                id: generate_time_ordered_id("occ"),
+                rule_id: rule.id.clone(),
+                severity: breach.severity,
+                occurrence_data: AlertOccurrenceData::V1(AlertOccurrenceDataV1 {
+                    current: breach.current,
+                    threshold: breach.threshold,
+                    expected: None,
+                    volume: None,
+                    annotations: BTreeMap::from([(
+                        "description".to_owned(),
+                        breach.description.clone(),
+                    )]),
+                }),
+                created_at: now,
+                last_modified_at: now,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn record_occurrences(
+    state: &AppState,
+    rule: &RuleDefinition,
+    occurrences: Vec<AlertOccurrence>,
+) {
+    for occurrence in occurrences {
+        if let Err(error) = state.store.insert_alert_occurrence(occurrence).await {
+            logger::error!(tag = "evaluator_record_failed", rule_id = %rule.id, error = ?error, "Failed to record alert occurrence");
         }
     }
 }

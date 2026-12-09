@@ -107,6 +107,7 @@ impl From<(&RuleDefinition, RuleRun, Option<Delivery>)> for AlertRuleEvaluationR
             RuleRun::Evaluated {
                 level,
                 labels,
+                breach: _,
                 notification,
             } => Self {
                 id: rule.id.clone(),

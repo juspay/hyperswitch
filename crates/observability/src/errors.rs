@@ -114,6 +114,9 @@ pub enum ObservabilityError {
     #[error("The active blacklist rule limit has been reached")]
     BlacklistActiveRuleLimitReached,
 
+    #[error("Alert occurrence not found")]
+    AlertOccurrenceNotFound,
+
     /// The path named a destination that is not configured.
     #[error("No destination is configured under `{destination}`")]
     UnknownDestination {
@@ -181,6 +184,9 @@ impl ErrorSwitch<ApiErrorResponse> for ObservabilityError {
             ),
             // The id is already in the path the caller sent, so there is nothing to echo back, and
             // the configured ids are deliberately not listed.
+            Self::AlertOccurrenceNotFound => {
+                ApiErrorResponse::NotFound(ApiError::new("IR", 2, "Alert occurrence not found"))
+            }
             Self::UnknownDestination { .. } => {
                 ApiErrorResponse::NotFound(ApiError::new("IR", 2, "Unknown destination"))
             }
