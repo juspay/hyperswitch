@@ -8072,7 +8072,7 @@
             "description": "Missing mandatory fields or invalid request"
           },
           "404": {
-            "description": "Payout or its customer does not exist in the merchant's records"
+            "description": "Payout does not exist in the merchant's records"
           },
           "422": {
             "description": "Request contains fields that cannot be updated"
@@ -8167,9 +8167,6 @@
           },
           "400": {
             "description": "Missing Mandatory fields"
-          },
-          "404": {
-            "description": "Payout or its customer does not exist in the merchant's records"
           }
         },
         "security": [
@@ -8213,7 +8210,7 @@
             "description": "Missing mandatory fields or payout review flow is not enabled for this profile"
           },
           "404": {
-            "description": "Payout or its customer does not exist in the merchant's records"
+            "description": "Payout does not exist in the merchant's records"
           },
           "422": {
             "description": "Payout is not in requires_review status"
@@ -8439,7 +8436,7 @@
             "description": "Missing mandatory fields or invalid request"
           },
           "404": {
-            "description": "Payout or its customer does not exist in the merchant's records"
+            "description": "Payout does not exist in the merchant's records"
           },
           "422": {
             "description": "Request contains fields that cannot be updated"

@@ -74,7 +74,7 @@ pub async fn payouts_retrieve() {}
     responses(
         (status = 200, description = "Payout updated", body = PayoutCreateResponse),
         (status = 400, description = "Missing mandatory fields or invalid request"),
-        (status = 404, description = "Payout or its customer does not exist in the merchant's records"),
+        (status = 404, description = "Payout does not exist in the merchant's records"),
         (status = 422, description = "Request contains fields that cannot be updated")
     ),
     tag = "Payouts",
@@ -112,8 +112,7 @@ pub async fn payouts_cancel() {}
     ),
     responses(
         (status = 200, description = "Payout fulfilled", body = PayoutCreateResponse),
-        (status = 400, description = "Missing Mandatory fields"),
-        (status = 404, description = "Payout or its customer does not exist in the merchant's records")
+        (status = 400, description = "Missing Mandatory fields")
     ),
     tag = "Payouts",
     operation_id = "Fulfill a Payout",
@@ -136,7 +135,7 @@ pub async fn payouts_fulfill() {}
     responses(
         (status = 200, description = "Payout accepted and fulfilled", body = PayoutCreateResponse),
         (status = 400, description = "Missing mandatory fields or payout review flow is not enabled for this profile"),
-        (status = 404, description = "Payout or its customer does not exist in the merchant's records"),
+        (status = 404, description = "Payout does not exist in the merchant's records"),
         (status = 422, description = "Payout is not in requires_review status")
     ),
     tag = "Payouts",
@@ -270,7 +269,7 @@ pub async fn payouts_list_by_filter_profile() {}
     responses(
         (status = 200, description = "Payout updated", body = PayoutCreateResponse),
         (status = 400, description = "Missing mandatory fields or invalid request"),
-        (status = 404, description = "Payout or its customer does not exist in the merchant's records"),
+        (status = 404, description = "Payout does not exist in the merchant's records"),
         (status = 422, description = "Request contains fields that cannot be updated")
     ),
     tag = "Payouts",

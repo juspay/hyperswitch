@@ -3,5 +3,3 @@ openapi: post /payouts/{payout_id}/confirm
 ---
 
 Confirmation keeps the amount, currency, and customer assigned at payout creation. Requests containing `amount`, `currency`, `customer_id`, or `customer.id` are rejected. Supplied customer contact details are ignored.
-
-The payout's customer must still exist. If it is not found, this endpoint returns `CustomerNotFound` (HTTP 404). If it was deleted, or the payout was created without one, it returns HTTP 400.
