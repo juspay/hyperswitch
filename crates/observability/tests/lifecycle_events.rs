@@ -649,3 +649,57 @@ async fn postgres_repository_preserves_versions_retention_boundary_and_atomicity
         "cleanup must roll back with the failed multi-row batch"
     );
 }
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for MemoryStore {
+    async fn insert_alert_occurrence(
+        &self,
+        occurrence: observability::domain_models::alert_occurrence::AlertOccurrence,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Ok(occurrence)
+    }
+
+    async fn find_alert_occurrence(
+        &self,
+        _id: String,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_occurrences(
+        &self,
+        _rule_id: Option<String>,
+        _cursor: Option<observability::domain_models::alert_occurrence::AlertOccurrenceCursor>,
+        _direction: observability::domain_models::alert_occurrence::CursorDirection,
+        _limit: u16,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrencePage> {
+        Err(report!(DatabaseError::Others))
+    }
+}
+
+#[async_trait::async_trait]
+impl observability::db::alert_occurrence::AlertOccurrenceInterface for FailingStore {
+    async fn insert_alert_occurrence(
+        &self,
+        _occurrence: observability::domain_models::alert_occurrence::AlertOccurrence,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn find_alert_occurrence(
+        &self,
+        _id: String,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrence> {
+        Err(report!(DatabaseError::Others))
+    }
+
+    async fn list_alert_occurrences(
+        &self,
+        _rule_id: Option<String>,
+        _cursor: Option<observability::domain_models::alert_occurrence::AlertOccurrenceCursor>,
+        _direction: observability::domain_models::alert_occurrence::CursorDirection,
+        _limit: u16,
+    ) -> StorageResult<observability::domain_models::alert_occurrence::AlertOccurrencePage> {
+        Err(report!(DatabaseError::Others))
+    }
+}

@@ -5,5 +5,6 @@
 //! configuration in `diesel_observability.toml`.
 
 pub mod alert_manager;
+pub mod alert_occurrence;
 pub mod query;
 pub mod schema;
