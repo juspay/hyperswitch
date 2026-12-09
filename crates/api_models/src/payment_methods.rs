@@ -662,7 +662,9 @@ pub enum BankDebitDetailUpdate {
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodData {
+    #[schema(title = "Apple Pay")]
     ApplePay(Box<ApplePayCreateData>),
+    #[schema(title = "Apple Pay decrypted")]
     ApplePayDecrypted(Box<ApplePayDecryptedInfo>),
     #[schema(title = "Google Pay")]
     GooglePay(Box<PaymentMethodDataWalletInfo>),
@@ -692,9 +694,12 @@ pub struct ApplePayCreateData {
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodResponseData {
+    #[schema(title = "Apple Pay")]
     ApplePay(Box<PaymentMethodDataWalletInfo>),
+    #[schema(title = "Google Pay")]
     GooglePay(Box<PaymentMethodDataWalletInfo>),
     #[schema(value_type = PaypalRedirection)]
+    #[schema(title = "PayPal")]
     PayPal(Box<payments::PaypalRedirection>),
 }
 
@@ -1430,6 +1435,7 @@ pub enum PaymentMethodResponseData {
     Card(Box<CardDetailFromLocker>),
     #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetailsPaymentMethod),
+    #[schema(title = "Wallet")]
     Wallet(WalletPaymentMethodResponseData),
 }
 
@@ -1469,7 +1475,9 @@ pub enum RawPaymentMethodData {
     CardWithNT(Box<RawCardWithNTDetails>),
     #[schema(title = "Bank debit")]
     BankDebit(BankDebitDetail),
+    #[schema(title = "Wallet")]
     Wallet(RawWalletDetail),
+    #[schema(title = "Proxy card")]
     ProxyCard(RawProxyCardDataResponse),
 }
 
@@ -2047,6 +2055,7 @@ pub struct PaymentMethodDataBankCreds {
     pub connector_details: Vec<BankAccountConnectorDetails>,
 }
 
+/// Details of the card stored in the wallet.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct PaymentMethodDataWalletInfo {
     /// Last 4 digits of the card number
@@ -4076,6 +4085,7 @@ pub enum PaymentMethodListData {
     #[schema(value_type = Bank)]
     #[schema(title = "Bank")]
     Bank(payouts::Bank),
+    #[schema(title = "Wallet")]
     Wallet(WalletPaymentMethodResponseData),
 }
 

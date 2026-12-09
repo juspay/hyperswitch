@@ -26,6 +26,47 @@ graph TD
     E --> E2["Execute (MIT)"]
 ```
 
+## Create the Customer First
+
+Saving a payment method, paying with a saved payment method, and recurring payments all need a customer. Create the customer with the Customers API before you create the payment, then pass the customer's `id` in the payment request. A one-time payment that doesn't save the payment method doesn't need a customer.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Hyperswitch
+
+    Client->>Hyperswitch: POST /v1/customers<br/>{name, email}
+    Hyperswitch-->>Client: id
+    Client->>Hyperswitch: POST /payments<br/>{customer: {id}}
+    Hyperswitch-->>Client: payment_id + client_secret
+```
+
+**Steps:**
+1. **Create the customer:** call [Customers - Create](/v2/customers/customers--create-v1). This API uses a different header format from the Payments API: send `Authorization: api-key=<your_api_key>` and your profile ID in the `X-Profile-Id` header.
+2. **Store the `id`** from the response, for example `0a_cus_01926c58bc6e77c09e809964e72af8c8`.
+3. **Pass it as `customer.id`** when you create the payment. The top-level `customer_id` field still works but is deprecated.
+
+```bash
+curl --request POST 'https://sandbox.hyperswitch.io/v1/customers' \
+  --header 'Authorization: api-key=<your_api_key>' \
+  --header 'X-Profile-Id: <your_profile_id>' \
+  --header 'Content-Type: application/json' \
+  --data '{"name": "John Doe", "email": "guest@example.com"}'
+```
+
+```bash
+curl --request POST 'https://sandbox.hyperswitch.io/payments' \
+  --header 'api-key: <your_api_key>' \
+  --header 'Content-Type: application/json' \
+  --data '{"amount": 6540, "currency": "USD", "customer": {"id": "0a_cus_01926c58bc6e77c09e809964e72af8c8"}}'
+```
+
+<Warning>
+If you pass a customer ID that doesn't exist, Hyperswitch creates a customer with that ID during the payment, unless implicit customer creation is blocked for your organization. When it's blocked, the payment fails with `404` `HE_02`: "Customer does not exist in our records". Creating customers first works the same way in both cases.
+
+Pass the `id` returned by Customers - Create, not the customer's `merchant_reference_id`. Unless your account is configured to look customers up by `merchant_reference_id`, Hyperswitch treats it as a new customer ID and creates a separate customer.
+</Warning>
+
 ## One-Time Payment Patterns
 
 ### 1. Instant Payment (Automatic Capture)
@@ -155,7 +196,7 @@ graph LR
 
 **During Payment Creation:**
 - Add `setup_future_usage: "off_session"` or `"on_session"`
-- Include `customer_id`
+- Include `customer.id`, the ID of a customer you [created first](#create-the-customer-first)
 - **Result:** `payment_method_id` returned on success
 
 **Understanding `setup_future_usage`:**
@@ -169,7 +210,7 @@ sequenceDiagram
     participant Client
     participant Hyperswitch
     
-    Client->>Hyperswitch: POST /payments/create<br/>{customer_id}
+    Client->>Hyperswitch: POST /payments<br/>{customer: {id}}
     Hyperswitch-->>Client: client_secret
     
     Client->>Hyperswitch: GET /customers/payment_methods<br/>{client_secret, publishable_key}
@@ -180,7 +221,7 @@ sequenceDiagram
 ```
 
 **Steps:**
-1. **Initiate:** Create payment with `customer_id`
+1. **Initiate:** Create payment with `customer.id`
 2. **List:** Get saved cards via `GET /customers/payment_methods`
 3. **Confirm:** Use selected `payment_token` in confirm call
 
@@ -230,6 +271,8 @@ sequenceDiagram
 - `recurring_details: {
         "type": "payment_method_id",
         "data": "<from_setup>"}`
+
+Send the same `customer.id` that you used for the CIT setup.
 
 **Use Case:** Subscription charges, scheduled billing without customer interaction
 

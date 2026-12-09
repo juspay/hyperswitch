@@ -40239,6 +40239,7 @@
         "oneOf": [
           {
             "type": "object",
+            "title": "Apple Pay",
             "required": [
               "apple_pay"
             ],
@@ -40250,6 +40251,7 @@
           },
           {
             "type": "object",
+            "title": "Google Pay",
             "required": [
               "google_pay"
             ],
@@ -40261,6 +40263,7 @@
           },
           {
             "type": "object",
+            "title": "PayPal",
             "required": [
               "pay_pal"
             ],

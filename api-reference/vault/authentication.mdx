@@ -1,0 +1,48 @@
+---
+title: "Vault & Tokenization Authentication"
+sidebarTitle: "Authentication"
+description: "The headers that the Vault & Tokenization APIs and the Customers API expect."
+icon: "key"
+iconType: "solid"
+---
+
+The Vault & Tokenization APIs, and the Customers API they depend on, send credentials in the `Authorization` header. This is different from the Payments API, which uses the `api-key` header.
+
+Every request also needs the `X-Profile-Id` header, set to the ID of the profile the request is for, for example `pro_abcdefghijklmnop`.
+
+## From Your Server
+
+Send your API key in the `Authorization` header as `api-key=<your_api_key>`:
+
+```bash
+curl --request GET 'https://sandbox.hyperswitch.io/v1/customers/list' \
+  --header 'Authorization: api-key=<your_api_key>' \
+  --header 'X-Profile-Id: <your_profile_id>'
+```
+
+Use this for the Customers, Payment Methods and Forward Proxy APIs, and to create and retrieve payment method sessions.
+
+<Warning>
+Never expose your API key in a website or mobile app.
+</Warning>
+
+## From Your Client
+
+The client-side payment method session APIs take your publishable key and the session's client secret, separated by a comma:
+
+```http
+Authorization: publishable-key=<your_publishable_key>,client-secret=<client_secret>
+X-Profile-Id: <your_profile_id>
+```
+
+Use this to list payment methods, update or delete a saved payment method, and confirm a session. The `client_secret` is in the response of [Payment Method Session - Create](/v2/payment-method-session/payment-method-session--create-v1), and it stops working after the session's `expires_at` time.
+
+## Errors
+
+| Status | Code | Message | Cause |
+| --- | --- | --- | --- |
+| `400` | `IR_04` | Missing required param: Authorization | The key was sent in the `api-key` header instead of `Authorization`. |
+| `422` | `IR_06` | Missing header key: \`X-Profile-Id\` | The `X-Profile-Id` header is missing. |
+| `401` | `IR_01` | API key not provided or invalid API key used | The key is invalid, or the profile ID isn't valid for this key. |
+
+For the other key types, see [API Authentication & Credentials](/essentials/authentication).

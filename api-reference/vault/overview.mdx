@@ -1,0 +1,65 @@
+---
+title: "Vault & Tokenization Overview"
+sidebarTitle: "Overview"
+description: "Store a customer's payment methods in the Hyperswitch vault and use them later."
+icon: "vault"
+iconType: "solid"
+---
+
+The Vault & Tokenization APIs store a customer's payment methods in the Hyperswitch vault. You can then use a saved payment method later without sending the payment details again.
+
+## What You Can Do
+
+| API | Use it to | Called from |
+| --- | --- | --- |
+| [Payment Methods](/v2/payment-methods/payment-method--create-v1) | Create, retrieve, update and delete a customer's payment methods, list a customer's saved payment methods, and find the payment method ID behind a payment method token. | Your server |
+| [Payment Method Sessions](/v2/payment-method-session/payment-method-session--create-v1) | Let a customer list, add, update and delete their saved payment methods from your client. | Your server creates the session. Your client uses it. |
+| [Forward Proxy](/v2/proxy/proxy-v1) | Send a request to a payment processor or other destination, with the stored payment details filled in from the vault. You can also encrypt fields and sign the request before it's sent. | Your server |
+
+## Environments
+
+| Environment | Base URL |
+| ----------- | ------------------------------ |
+| Sandbox | https://sandbox.hyperswitch.io |
+| Production | https://api.hyperswitch.io |
+
+These APIs use a different header format from the Payments API. See [Authentication](/vault/authentication).
+
+## Create the Customer First
+
+Every payment method belongs to a customer. Before you save a payment method or create a payment method session, create the customer with [Customers - Create](/v2/customers/customers--create-v1). Pass the `id` from the response as `customer_id`.
+
+## Save a Payment Method from Your Server
+
+<Steps>
+  <Step title="Create the customer">
+    Call [Customers - Create](/v2/customers/customers--create-v1) and store the `id` from the response.
+  </Step>
+  <Step title="Create the payment method">
+    Call [Payment Method - Create](/v2/payment-methods/payment-method--create-v1) with the `customer_id` and the payment method details.
+  </Step>
+  <Step title="Store the payment method ID">
+    Use the returned `id` to retrieve, update or delete the payment method, or to forward it with the [Forward Proxy](/v2/proxy/proxy-v1).
+  </Step>
+</Steps>
+
+<Note>
+For cards, only PCI-compliant merchants should call Payment Method - Create, because the request contains the full card details. If you aren't PCI compliant, use a payment method session so that card details go straight from your client to Hyperswitch.
+</Note>
+
+## Let the Customer Manage Payment Methods from Your Client
+
+<Steps>
+  <Step title="Create the customer">
+    Call [Customers - Create](/v2/customers/customers--create-v1) and store the `id` from the response.
+  </Step>
+  <Step title="Create a session on your server">
+    Call [Payment Method Session - Create](/v2/payment-method-session/payment-method-session--create-v1) with the `customer_id`. The response contains the session `id` and a `client_secret`.
+  </Step>
+  <Step title="Pass the session to your client">
+    Send the session `id` and `client_secret` to your client. Never send your API key.
+  </Step>
+  <Step title="Call the session APIs from your client">
+    Authenticate with your publishable key and the `client_secret` to list, add, update or delete the customer's payment methods. The session stops working after the time in `expires_at`.
+  </Step>
+</Steps>

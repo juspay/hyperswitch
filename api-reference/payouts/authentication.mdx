@@ -1,0 +1,31 @@
+---
+title: "Payouts Authentication"
+sidebarTitle: "Authentication"
+description: "The header that the Payouts API expects."
+icon: "key"
+iconType: "solid"
+---
+
+The Payouts API takes your API key in the `api-key` header. Send payout requests only from your server.
+
+```bash
+curl --request GET 'https://sandbox.hyperswitch.io/payouts/list' \
+  --header 'api-key: <your_api_key>'
+```
+
+<Warning>
+Never expose your API key in a website or mobile app.
+</Warning>
+
+## The Customers API Uses Different Headers
+
+Every payout needs a customer, created with [Customers - Create](/v2/customers/customers--create-v1). The Customers API takes the key in the `Authorization` header instead, and also needs your profile ID:
+
+```http
+Authorization: api-key=<your_api_key>
+X-Profile-Id: <your_profile_id>
+```
+
+See [Vault & Tokenization Authentication](/vault/authentication) for the details and errors.
+
+For the other key types, see [API Authentication & Credentials](/essentials/authentication).
