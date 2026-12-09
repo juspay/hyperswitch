@@ -4082,7 +4082,7 @@ where
 pub fn payments_to_payments_response<Op, F: Clone, D>(
     payment_data: D,
     captures: Option<Vec<storage::Capture>>,
-    _auth_flow: services::AuthFlow,
+    auth_flow: services::AuthFlow,
     base_url: &str,
     callback_mode: PaymentCallbackMode,
     operation: &Op,
@@ -4848,6 +4848,11 @@ where
             sender_payment_instrument_id: payment_attempt.sender_payment_instrument_id.clone(),
             enable_avs_check: payment_intent.enable_avs_check,
             enable_account_name_verification: payment_intent.enable_account_name_verification,
+        };
+
+        let payments_response = match auth_flow {
+            services::AuthFlow::Client => payments_response.filter_client_payments_response(),
+            services::AuthFlow::Merchant => payments_response,
         };
 
         services::ApplicationResponse::JsonWithHeaders((payments_response, headers))
