@@ -2252,8 +2252,10 @@ where
                 state,
                 req_state.clone(),
                 platform.get_processor(),
+                &connector_data.connector_data,
                 &operation,
                 &mut payment_data,
+                &call_connector_action,
                 header_payload.clone(),
                 #[cfg(feature = "frm")]
                 None,
@@ -3832,8 +3834,8 @@ where
 }
 
 /// Decide and perform the external vault proxy connector call (v1): pick the execution path
-/// (UCS vs direct), update trackers, and invoke the connector. Mirrors the v2
-/// `call_unified_connector_service_for_external_proxy`.
+/// (UCS vs direct), update trackers, add the access token, and invoke the connector. Mirrors
+/// the v2 `call_unified_connector_service_for_external_proxy`.
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
 pub async fn decide_unified_connector_service_call_for_external_vault_proxy_v1<F, Req, FData, D>(
@@ -3874,16 +3876,18 @@ where
     )
     .await?;
 
-    let lineage_ids = grpc_client::LineageIds::new(
-        business_profile.merchant_id.clone(),
-        business_profile.get_id().clone(),
+    let gateway_context = gateway_context::RouterGatewayContext::from_rollout(
+        platform.get_processor().clone(),
+        header_payload.clone(),
+        grpc_client::LineageIds::new(
+            business_profile.merchant_id.clone(),
+            business_profile.get_id().clone(),
+        ),
+        merchant_connector_account.clone(),
+        payment_data.get_creds_identifier().map(|id| id.to_string()),
+        execution_path,
+        rollout_result,
     );
-
-    let execution_mode = match execution_path {
-        ExecutionPath::UnifiedConnectorService => ExecutionMode::Primary,
-        ExecutionPath::ShadowUnifiedConnectorService => ExecutionMode::Shadow,
-        ExecutionPath::Direct => ExecutionMode::NotApplicable,
-    };
 
     update_gateway_system_in_feature_metadata(
         payment_data,
@@ -3909,73 +3913,40 @@ where
         )
         .await?;
 
+    let add_access_token_result = router_data
+        .add_access_token(
+            &updated_state,
+            connector,
+            platform.get_processor(),
+            payment_data.get_creds_identifier(),
+            &gateway_context,
+        )
+        .await?;
+    let should_continue_further = access_token::update_router_data_with_access_token_result(
+        &add_access_token_result,
+        &mut router_data,
+        &call_connector_action,
+    );
+
     let router_data = match execution_path {
         ExecutionPath::UnifiedConnectorService => {
-            router_data
-                .call_unified_connector_service_with_external_vault_proxy_v1(
-                    &updated_state,
-                    &header_payload,
-                    lineage_ids,
-                    &merchant_connector_account,
-                    &external_vault_merchant_connector_account,
-                    platform.get_processor(),
-                    crate::core::unified_connector_service::kill_switch::RolloutSettings {
-                        execution_mode,
-                        kill_switch_enabled: rollout_result.kill_switch_enabled,
-                        kill_switch_threshold: rollout_result.kill_switch_threshold,
-                        connector_decline_threshold: rollout_result.connector_decline_threshold,
-                        rollout_scope: rollout_result.rollout_scope.clone(),
-                    },
-                )
-                .await?;
+            if should_continue_further {
+                router_data
+                    .call_unified_connector_service_with_external_vault_proxy_v1(
+                        &updated_state,
+                        &header_payload,
+                        gateway_context.lineage_ids.clone(),
+                        &merchant_connector_account,
+                        &external_vault_merchant_connector_account,
+                        platform.get_processor(),
+                        gateway_context.rollout_settings(),
+                    )
+                    .await?;
+            }
             router_data
         }
         ExecutionPath::Direct | ExecutionPath::ShadowUnifiedConnectorService => {
             // Fallback: direct connector call via decide_flows
-            let add_access_token_result = router_data
-                .add_access_token(
-                    &updated_state,
-                    connector,
-                    platform.get_processor(),
-                    payment_data.get_creds_identifier(),
-                    &gateway_context::RouterGatewayContext {
-                        creds_identifier: payment_data
-                            .get_creds_identifier()
-                            .map(|id| id.to_string()),
-                        processor: platform.get_processor().clone(),
-                        header_payload: header_payload.clone(),
-                        lineage_ids: lineage_ids.clone(),
-                        merchant_connector_account: merchant_connector_account.clone(),
-                        execution_path,
-                        kill_switch_enabled: rollout_result.kill_switch_enabled,
-                        kill_switch_threshold: rollout_result.kill_switch_threshold,
-                        connector_decline_threshold: rollout_result.connector_decline_threshold,
-                        rollout_scope: rollout_result.rollout_scope.clone(),
-                        execution_mode,
-                    },
-                )
-                .await?;
-
-            let should_continue_further = access_token::update_router_data_with_access_token_result(
-                &add_access_token_result,
-                &mut router_data,
-                &call_connector_action,
-            );
-
-            let gateway_ctx = gateway_context::RouterGatewayContext {
-                creds_identifier: payment_data.get_creds_identifier().map(|id| id.to_string()),
-                processor: platform.get_processor().clone(),
-                header_payload: header_payload.clone(),
-                lineage_ids,
-                merchant_connector_account: merchant_connector_account.clone(),
-                execution_path,
-                kill_switch_enabled: rollout_result.kill_switch_enabled,
-                kill_switch_threshold: rollout_result.kill_switch_threshold,
-                connector_decline_threshold: rollout_result.connector_decline_threshold,
-                rollout_scope: rollout_result.rollout_scope.clone(),
-                execution_mode,
-            };
-
             let (connector_request, should_continue) = if should_continue_further {
                 router_data
                     .build_flow_specific_connector_request(
@@ -3999,7 +3970,7 @@ where
                         business_profile,
                         header_payload.clone(),
                         return_raw_connector_response,
-                        gateway_ctx,
+                        gateway_context,
                     )
                     .await?
             } else {
@@ -8020,8 +7991,10 @@ pub async fn call_unified_connector_service_for_external_proxy<F, RouterDReq, Ap
     state: &SessionState,
     req_state: ReqState,
     processor: &domain::Processor,
+    connector: &api::ConnectorData,
     operation: &BoxedOperation<'_, F, ApiRequest, D>,
     payment_data: &mut D,
+    call_connector_action: &CallConnectorAction,
     header_payload: HeaderPayload,
     frm_suggestion: Option<storage_enums::FrmSuggestion>,
     business_profile: &domain::Profile,
@@ -8043,6 +8016,36 @@ where
         services::api::ConnectorIntegration<F, RouterDReq, router_types::PaymentsResponseData>,
 {
     record_time_taken_with(|| async {
+        // No rollout gate runs on the external-vault proxy path, so there is no gate result
+        // to carry.
+        let gateway_context = gateway_context::RouterGatewayContext::from_rollout(
+            processor.clone(),
+            header_payload.clone(),
+            grpc_client::LineageIds::new(
+                business_profile.merchant_id.clone(),
+                business_profile.get_id().clone(),
+            ),
+            merchant_connector_account_type_details.clone(),
+            payment_data.get_creds_identifier().map(|id| id.to_string()),
+            ExecutionPath::UnifiedConnectorService,
+            helpers::RolloutExecutionResult::default(),
+        );
+
+        let add_access_token_result = router_data
+            .add_access_token(
+                state,
+                connector,
+                processor,
+                payment_data.get_creds_identifier(),
+                &gateway_context,
+            )
+            .await?;
+        let should_continue_further = access_token::update_router_data_with_access_token_result(
+            &add_access_token_result,
+            &mut router_data,
+            call_connector_action,
+        );
+
         (_, *payment_data) = operation
             .to_update_tracker()?
             .update_trackers(
@@ -8055,25 +8058,20 @@ where
                 dimensions,
             )
             .await?;
-        let lineage_ids = grpc_client::LineageIds::new(
-            business_profile.merchant_id.clone(),
-            business_profile.get_id().clone(),
-        );
 
-        router_data
-            .call_unified_connector_service_with_external_vault_proxy(
-                state,
-                &header_payload,
-                lineage_ids,
-                merchant_connector_account_type_details.clone(),
-                external_vault_merchant_connector_account_type_details.clone(),
-                processor,
-                // No rollout config governs the external-vault proxy path, so nothing can divert it.
-                crate::core::unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
-                    ExecutionMode::Primary,
-                ),
-            )
-            .await?;
+        if should_continue_further {
+            router_data
+                .call_unified_connector_service_with_external_vault_proxy(
+                    state,
+                    &header_payload,
+                    gateway_context.lineage_ids.clone(),
+                    merchant_connector_account_type_details.clone(),
+                    external_vault_merchant_connector_account_type_details.clone(),
+                    processor,
+                    gateway_context.rollout_settings(),
+                )
+                .await?;
+        }
 
         Ok(router_data)
     })
