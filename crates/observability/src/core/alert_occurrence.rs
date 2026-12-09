@@ -4,7 +4,7 @@ use error_stack::ResultExt;
 
 use crate::{
     domain_models::alert_occurrence::{
-        AlertOccurrence, AlertOccurrenceCursor, AlertOccurrencePage, CursorDirection,
+        AlertOccurrenceCursor, AlertOccurrencePage, CursorDirection,
     },
     errors::{ObservabilityApiResult, ObservabilityError},
     state::AppState,
@@ -26,7 +26,7 @@ pub async fn retrieve_alert_occurrence(
                 ObservabilityError::InternalServerError
             })
         })?;
-    build_alert_occurrence_response(occurrence)
+    api::AlertOccurrenceResponse::try_from(occurrence)
 }
 
 pub async fn list_alert_occurrences(
@@ -58,8 +58,8 @@ pub async fn list_alert_occurrences(
         .change_context(ObservabilityError::InternalServerError)
         .attach_printable("Failed to list alert occurrences")?;
 
-    let first = occurrences.first().map(build_alert_occurrence_cursor);
-    let last = occurrences.last().map(build_alert_occurrence_cursor);
+    let first = occurrences.first().map(api::AlertOccurrenceCursor::from);
+    let last = occurrences.last().map(api::AlertOccurrenceCursor::from);
     let (next_cursor, prev_cursor) = match direction {
         CursorDirection::Next => (
             has_more.then_some(last).flatten(),
@@ -74,29 +74,9 @@ pub async fn list_alert_occurrences(
     Ok(api::AlertOccurrenceListResponse {
         items: occurrences
             .into_iter()
-            .map(build_alert_occurrence_response)
+            .map(api::AlertOccurrenceResponse::try_from)
             .collect::<ObservabilityApiResult<_>>()?,
         next_cursor,
         prev_cursor,
-    })
-}
-
-fn build_alert_occurrence_cursor(occurrence: &AlertOccurrence) -> api::AlertOccurrenceCursor {
-    api::AlertOccurrenceCursor {
-        created_at: occurrence.created_at,
-        id: occurrence.id.clone(),
-    }
-}
-
-fn build_alert_occurrence_response(
-    occurrence: AlertOccurrence,
-) -> ObservabilityApiResult<api::AlertOccurrenceResponse> {
-    Ok(api::AlertOccurrenceResponse {
-        occurrence_data: serde_json::to_value(&occurrence.occurrence_data)
-            .change_context(ObservabilityError::InternalServerError)?,
-        id: occurrence.id,
-        rule_id: occurrence.rule_id,
-        created_at: occurrence.created_at,
-        last_modified_at: occurrence.last_modified_at,
     })
 }

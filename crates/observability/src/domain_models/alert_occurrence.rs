@@ -1,8 +1,12 @@
+use api_models::observability::alert_occurrence as api;
 use diesel_models::observability::alert_occurrence as storage;
+use error_stack::{Report, ResultExt};
 pub use storage::{
     AlertOccurrenceCursor, AlertOccurrenceData, AlertOccurrenceDataV1, CursorDirection,
 };
 use time::PrimitiveDateTime;
+
+use crate::errors::ObservabilityError;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -52,6 +56,30 @@ impl From<storage::AlertOccurrencePage> for AlertOccurrencePage {
                 .map(AlertOccurrence::from)
                 .collect(),
             has_more: page.has_more,
+        }
+    }
+}
+
+impl TryFrom<AlertOccurrence> for api::AlertOccurrenceResponse {
+    type Error = Report<ObservabilityError>;
+
+    fn try_from(occurrence: AlertOccurrence) -> Result<Self, Self::Error> {
+        Ok(Self {
+            occurrence_data: serde_json::to_value(&occurrence.occurrence_data)
+                .change_context(ObservabilityError::InternalServerError)?,
+            id: occurrence.id,
+            rule_id: occurrence.rule_id,
+            created_at: occurrence.created_at,
+            last_modified_at: occurrence.last_modified_at,
+        })
+    }
+}
+
+impl From<&AlertOccurrence> for api::AlertOccurrenceCursor {
+    fn from(occurrence: &AlertOccurrence) -> Self {
+        Self {
+            created_at: occurrence.created_at,
+            id: occurrence.id.clone(),
         }
     }
 }
