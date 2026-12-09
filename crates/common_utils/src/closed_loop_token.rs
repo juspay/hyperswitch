@@ -120,6 +120,10 @@ pub struct TokenSet {
 impl TokenSet {
     /// Creates a set holding a single active token minted at `now`. Private:
     /// public creation goes through [`rotate_token_set`].
+    // The transition methods are only reachable through the `async_ext`-gated
+    // orchestration functions (and the tests), so an `async_ext`-less build
+    // sees them as dead code.
+    #[allow(dead_code)]
     fn mint(token: ClosedLoopToken, now: PrimitiveDateTime) -> Self {
         Self {
             active: TokenRecord {
@@ -140,6 +144,7 @@ impl TokenSet {
     /// of `now + grace` (an active record is always unbounded, so nothing is
     /// overwritten); records demoted by earlier rotations keep the deadlines
     /// they were stamped with.
+    #[allow(dead_code)]
     fn rotate(
         self,
         new_token: ClosedLoopToken,
@@ -168,6 +173,7 @@ impl TokenSet {
 
     /// Drops every retiring record, ending the grace period. The active token
     /// is never touched. Idempotent.
+    #[allow(dead_code)]
     fn revoke_retiring(self) -> Self {
         Self {
             retiring: Vec::new(),
