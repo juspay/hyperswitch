@@ -8421,10 +8421,6 @@ payment_method_type = "trustly"
 merchant_secret="Trustly's public key(Base64 encoded)"
 
 [paysafe_payout]
-[[paysafe_payout.wallet]]
-payment_method_type="skrill"
-[[paysafe_payout.wallet]]
-payment_method_type="neteller"
 [paysafe_payout.connector_auth.BodyKey]
 api_key = "Username"
 key1 = "Password"
@@ -8432,6 +8428,10 @@ key1 = "Password"
 merchant_secret = "Source verification key"
 [[paysafe_payout.gift_card]]
 payment_method_type = "pay_safe_card"
+[[paysafe_payout.wallet]]
+payment_method_type="skrill"
+[[paysafe_payout.wallet]]
+payment_method_type="neteller"
 [[paysafe_payout.metadata.account_id.pay_safe_card.USD]]
 name="USD"
 label="USD"
