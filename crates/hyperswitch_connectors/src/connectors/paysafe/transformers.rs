@@ -87,9 +87,35 @@ pub struct ApplePayAccountDetails {
     decrypt: Option<Secret<String>>,
 }
 
+/// Accepts payment metadata with a `three_ds` field and payout metadata
+/// containing the account ID directly. Both serialize with `three_ds`.
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(from = "RedirectAccountIdCompat")]
 pub struct RedirectAccountId {
     three_ds: Option<Secret<String>>,
+}
+
+/// Helper enum accepting both MCA metadata shapes of [`RedirectAccountId`].
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RedirectAccountIdCompat {
+    /// Payout shape: `account_id.<method>.<currency> = "account-id"`.
+    AccountId(Secret<String>),
+    /// Payment shape: `account_id.<method>.<currency> = { three_ds: "account-id" }`.
+    ThreeDs { three_ds: Option<Secret<String>> },
+}
+
+impl From<RedirectAccountIdCompat> for RedirectAccountId {
+    fn from(compat: RedirectAccountIdCompat) -> Self {
+        match compat {
+            // Payout form has no `three_ds` slot; the request builders read the
+            // account id from `three_ds`, so lift it there.
+            RedirectAccountIdCompat::AccountId(account_id) => Self {
+                three_ds: Some(account_id),
+            },
+            RedirectAccountIdCompat::ThreeDs { three_ds } => Self { three_ds },
+        }
+    }
 }
 
 impl TryFrom<&Option<SecretSerdeValue>> for PaysafeConnectorMetadataObject {

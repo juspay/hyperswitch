@@ -155,6 +155,9 @@ pub struct AccountIdPaymentSupportedMethods {
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct AccountIdPayoutSupportedMethods {
     pay_safe_card: Option<HashMap<String, AccountIdConfigForPayout>>,
+    skrill: Option<HashMap<String, AccountIdConfigForPayout>>,
+    skrill_one_tap: Option<HashMap<String, AccountIdConfigForPayout>>,
+    neteller: Option<HashMap<String, AccountIdConfigForPayout>>,
 }
 
 /// Merchant ID inputs: a single ID or IDs keyed by settlement currency.

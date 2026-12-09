@@ -3354,6 +3354,13 @@ impl TryFrom<&PaypalRouterData<&PayoutsRouterData<PoFulfill>>> for PaypalPayoutI
                     message: "GooglePayDecrypt PayoutMethodType is not supported".to_string(),
                     connector: "Paypal".into(),
                 })?,
+                WalletPayout::Skrill(_)
+                | WalletPayout::SkrillOneTap(_)
+                | WalletPayout::Neteller(_) => Err(errors::ConnectorError::NotSupported {
+                    message: "Skrill, Skrill 1-Tap, and Neteller payouts are not supported"
+                        .to_string(),
+                    connector: "Paypal".into(),
+                })?,
                 WalletPayout::Mifinity(_) => Err(errors::ConnectorError::NotSupported {
                     message: "MiFinity PayoutMethodType is not supported".to_string(),
                     connector: "Paypal".into(),

@@ -21191,6 +21191,33 @@
           }
         }
       },
+      "Neteller": {
+        "type": "object",
+        "description": "Neteller wallet receiving the payout.",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Recipient's Neteller account email.",
+            "example": "recipient@example.com"
+          }
+        }
+      },
+      "NetellerAdditionalData": {
+        "type": "object",
+        "description": "Masked recipient identifier for Neteller payouts.",
+        "required": [
+          "neteller_email"
+        ],
+        "properties": {
+          "neteller_email": {
+            "type": "string",
+            "description": "Masked recipient identifier."
+          }
+        }
+      },
       "NetellerData": {
         "type": "object"
       },
@@ -36185,8 +36212,62 @@
           "contain"
         ]
       },
+      "Skrill": {
+        "type": "object",
+        "description": "Skrill wallet receiving the payout.",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Recipient's Skrill account email.",
+            "example": "recipient@example.com"
+          }
+        }
+      },
+      "SkrillAdditionalData": {
+        "type": "object",
+        "description": "Masked recipient identifier for Skrill payouts.",
+        "required": [
+          "skrill_email"
+        ],
+        "properties": {
+          "skrill_email": {
+            "type": "string",
+            "description": "Masked recipient identifier."
+          }
+        }
+      },
       "SkrillData": {
         "type": "object"
+      },
+      "SkrillOneTap": {
+        "type": "object",
+        "description": "Existing Skrill 1-Tap subscription receiving the payout.",
+        "required": [
+          "consumer_id"
+        ],
+        "properties": {
+          "consumer_id": {
+            "type": "string",
+            "description": "Exact identifier used when establishing the subscription; not necessarily email.",
+            "example": "subscription-user-123"
+          }
+        }
+      },
+      "SkrillOneTapAdditionalData": {
+        "type": "object",
+        "description": "Masked recipient identifier for SkrillOneTap payouts.",
+        "required": [
+          "consumer_id"
+        ],
+        "properties": {
+          "consumer_id": {
+            "type": "string",
+            "description": "Masked recipient identifier."
+          }
+        }
       },
       "SortBy": {
         "type": "string",
@@ -38450,6 +38531,39 @@
           {
             "type": "object",
             "required": [
+              "skrill"
+            ],
+            "properties": {
+              "skrill": {
+                "$ref": "#/components/schemas/Skrill"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "skrill_one_tap"
+            ],
+            "properties": {
+              "skrill_one_tap": {
+                "$ref": "#/components/schemas/SkrillOneTap"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "neteller"
+            ],
+            "properties": {
+              "neteller": {
+                "$ref": "#/components/schemas/Neteller"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "paypal"
             ],
             "properties": {
@@ -38481,6 +38595,15 @@
           },
           {
             "$ref": "#/components/schemas/MifinityAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/SkrillAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/SkrillOneTapAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/NetellerAdditionalData"
           },
           {
             "$ref": "#/components/schemas/PaypalAdditionalData"

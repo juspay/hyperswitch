@@ -6403,6 +6403,12 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
                         message: "Google Pay Decrypt Wallet is not supported".to_string(),
                         connector: "Adyen".into(),
                     })?,
+                    payouts::Wallet::Skrill(_)
+                    | payouts::Wallet::SkrillOneTap(_)
+                    | payouts::Wallet::Neteller(_) => Err(errors::ConnectorError::NotSupported {
+                        message: "Skrill, Skrill 1-Tap, and Neteller payouts are not supported".to_string(),
+                        connector: "Adyen".into(),
+                    })?,
                     payouts::Wallet::Mifinity(_) => Err(errors::ConnectorError::NotSupported {
                         message: "MiFinity Wallet is not supported".to_string(),
                         connector: "Adyen".into(),

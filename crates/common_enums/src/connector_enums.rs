@@ -255,7 +255,10 @@ impl Connector {
                 | (Self::Itaubank, Some(PayoutType::Bank))
                 | (Self::Deutschebank, Some(PayoutType::Bank))
                 | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
-                | (Self::Paysafe, Some(PayoutType::GiftCard))
+                | (
+                    Self::Paysafe,
+                    Some(PayoutType::GiftCard | PayoutType::Wallet)
+                )
         )
     }
     #[cfg(feature = "payouts")]
@@ -272,7 +275,10 @@ impl Connector {
             matches!(payout_method, Some(PayoutType::Bank))
                 || matches!(
                     (self, payout_method),
-                    (Self::Paysafe, Some(PayoutType::GiftCard))
+                    (
+                        Self::Paysafe,
+                        Some(PayoutType::GiftCard | PayoutType::Wallet)
+                    )
                 )
         }
     }

@@ -197,6 +197,9 @@ pub struct PaysafePaymentMethodDetails {
     /// Neteller wallet account IDs by currency
     #[serde(default)]
     pub neteller: HashMap<Currency, PaysafeRedirectAccountId>,
+    /// Skrill 1-Tap processing accounts; distinct from ordinary Skrill.
+    #[serde(default)]
+    pub skrill_one_tap: HashMap<Currency, PaysafeRedirectAccountId>,
 }
 
 /// Paysafe card account ID configuration for a specific currency
@@ -230,15 +233,37 @@ pub struct PaysafeApplePayAccountId {
     pub decrypt: Option<Secret<String>>,
 }
 
-/// Paysafe redirect-APM processing account (Interac, Skrill, paysafecard)
-/// for a specific currency. Mirrors the native hyperswitch Paysafe connector's
-/// `RedirectAccountId` (metadata key `three_ds`) so the same MCA metadata is
-/// portable between the native and UCS paths.
+/// Accepts nested payment account metadata and flat payout account metadata.
+/// Serializes both as `{ three_ds: ... }` for the UCS account-ID schema.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(from = "PaysafeRedirectAccountIdCompat")]
 pub struct PaysafeRedirectAccountId {
     /// Processing account ID (native metadata key: `three_ds`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub three_ds: Option<Secret<String>>,
+}
+
+/// Helper enum accepting both MCA metadata shapes of [`PaysafeRedirectAccountId`].
+#[derive(Debug, serde::Deserialize)]
+#[serde(untagged)]
+enum PaysafeRedirectAccountIdCompat {
+    /// Payout shape: `account_id.<method>.<currency> = "account-id"`.
+    AccountId(Secret<String>),
+    /// Payment shape: `account_id.<method>.<currency> = { three_ds: "account-id" }`.
+    ThreeDs { three_ds: Option<Secret<String>> },
+}
+
+impl From<PaysafeRedirectAccountIdCompat> for PaysafeRedirectAccountId {
+    fn from(compat: PaysafeRedirectAccountIdCompat) -> Self {
+        match compat {
+            // Payout form has no `three_ds` slot; UCS reads the account id from
+            // `three_ds` for every redirect-APM slot, so lift it there.
+            PaysafeRedirectAccountIdCompat::AccountId(account_id) => Self {
+                three_ds: Some(account_id),
+            },
+            PaysafeRedirectAccountIdCompat::ThreeDs { three_ds } => Self { three_ds },
+        }
+    }
 }
 
 #[derive(Debug, serde::Deserialize)]
