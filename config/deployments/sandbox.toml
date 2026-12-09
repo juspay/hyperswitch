@@ -271,8 +271,9 @@ signup_contact_email = "signup@example.com"
 accept_password_on_signup_with_merchant_id = false
 internal_merchant_id = "juspay000"
 
-[user.default_magic_link_config]
-restrictions = []
+[user.default_magic_link_config.restrictions]
+email_domain = { allowlist = [], blocklist = [] }
+role = { allowlist = [], blocklist = [] }
 
 [debit_routing_config]
 supported_currencies = "USD"

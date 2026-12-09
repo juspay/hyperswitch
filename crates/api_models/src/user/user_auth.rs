@@ -1,5 +1,5 @@
 use common_enums::{AuthType, SsoAuthType};
-use common_types::user::user_auth::{OwnerName, Restriction};
+use common_types::user::user_auth::{OwnerName, Restrictions};
 use common_utils::id_type;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
@@ -24,12 +24,12 @@ pub struct SsoConfig {
     pub client_id: Secret<String>,
     pub client_secret: Secret<String>,
     pub private_key: Option<Secret<String>>,
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Option<Restrictions>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct MagicLinkConfig {
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Option<Restrictions>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

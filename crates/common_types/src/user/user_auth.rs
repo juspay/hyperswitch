@@ -65,7 +65,7 @@ pub struct SsoConfigV1 {
     /// The private key used with the identity provider
     pub private_key: Option<Secret<String>>,
     /// The restrictions applied to this authentication method
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Option<Restrictions>,
 }
 
 /// Versioned magic link config
@@ -80,35 +80,31 @@ pub enum MagicLinkConfig {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct MagicLinkConfigV1 {
     /// The restrictions applied to this authentication method
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Option<Restrictions>,
 }
 
-/// Restriction applied to an authentication method
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Restriction {
-    /// Restriction based on the email of the user
-    Email(EmailRestriction),
-    /// Restriction based on the role of the user
-    Role(RoleRestriction),
+/// Restrictions applied to an authentication method
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Restrictions {
+    /// Restriction on the email domain of the user
+    #[serde(default)]
+    pub email_domain: Rule,
+    /// Restriction on the roles of the user
+    #[serde(default)]
+    pub role: Rule,
 }
 
-/// Restriction based on the email of the user
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EmailRestriction {
-    /// The domain of the email must be the given value
-    Contains(String),
-    /// The domain of the email must not be the given value
-    NotContains(String),
-}
-
-/// Restriction based on the role of the user
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoleRestriction {
-    /// The user must not have the given role_id
-    NotHasRole(String),
+/// Allow and block lists for one attribute of the user
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    /// When not empty, only users matching one of these are allowed
+    #[serde(default)]
+    pub allowlist: Vec<String>,
+    /// Users matching one of these are blocked
+    #[serde(default)]
+    pub blocklist: Vec<String>,
 }
 
 impl AuthMethod {
@@ -125,34 +121,22 @@ impl AuthMethod {
     }
 }
 
-impl Restriction {
-    /// Whether this restriction blocks a user with the given email domain and role ids
+impl Restrictions {
+    /// Whether a user with the given email domain and role ids is restricted
     pub fn is_restricted(&self, email_domain: &str, role_ids: &[String]) -> bool {
-        match self {
-            Self::Email(restriction) => restriction.is_restricted(email_domain),
-            Self::Role(restriction) => restriction.is_restricted(role_ids),
-        }
+        let is_email_domain_restricted = self.email_domain.is_restricted(|domain| {
+            email_domain.eq_ignore_ascii_case(domain.trim_start_matches('@'))
+        });
+        let is_role_restricted = self.role.is_restricted(|role| role_ids.contains(role));
+
+        is_email_domain_restricted || is_role_restricted
     }
 }
 
-impl EmailRestriction {
-    /// Whether this restriction blocks the given email domain
-    pub fn is_restricted(&self, email_domain: &str) -> bool {
-        let is_domain =
-            |value: &str| email_domain.eq_ignore_ascii_case(value.trim_start_matches('@'));
-        match self {
-            Self::Contains(value) => !is_domain(value),
-            Self::NotContains(value) => is_domain(value),
-        }
-    }
-}
-
-impl RoleRestriction {
-    /// Whether this restriction blocks a user with the given role ids
-    pub fn is_restricted(&self, role_ids: &[String]) -> bool {
-        match self {
-            Self::NotHasRole(role_id) => role_ids.contains(role_id),
-        }
+impl Rule {
+    fn is_restricted(&self, matches: impl Fn(&String) -> bool) -> bool {
+        (!self.allowlist.is_empty() && !self.allowlist.iter().any(&matches))
+            || self.blocklist.iter().any(&matches)
     }
 }
 

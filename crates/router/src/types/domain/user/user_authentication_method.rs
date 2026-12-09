@@ -110,11 +110,11 @@ fn ensure_unrestricted(
     let user_email = UserEmail::from_pii_email(email.clone())?;
     let email_domain = user_email.extract_domain()?;
 
-    restrictions
-        .iter()
-        .all(|restriction| !restriction.is_restricted(email_domain, role_ids))
-        .then_some(())
-        .ok_or(UserErrors::InvalidUserAuthMethodOperation.into())
+    (!restrictions
+        .as_ref()
+        .is_some_and(|restrictions| restrictions.is_restricted(email_domain, role_ids)))
+    .then_some(())
+    .ok_or(UserErrors::InvalidUserAuthMethodOperation.into())
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
