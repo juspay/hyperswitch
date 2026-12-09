@@ -399,6 +399,17 @@ pub struct UserAuthenticationMethodResponse {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetUserAuthenticationMethodResponse {
+    pub id: String,
+    pub auth_id: String,
+    pub owner_id: String,
+    pub owner_type: common_enums::Owner,
+    pub auth_method: AuthConfig,
+    pub allow_signup: bool,
+    pub email_domain: String,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct AuthMethodDetails {
     #[serde(rename = "type")]
     pub auth_type: common_enums::UserAuthType,

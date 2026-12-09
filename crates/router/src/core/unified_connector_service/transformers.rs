@@ -1184,6 +1184,7 @@ impl
         )?;
 
         Ok(Self {
+            merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
             split_payments: router_data
@@ -1388,6 +1389,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -1420,6 +1422,7 @@ impl
             unified_connector_service::reconstruct_payment_method_data_for_redirect_completion(
                 router_data.request.payment_method_type,
                 router_data.request.email.clone(),
+                router_data.request.additional_payment_method_data.as_ref(),
             )
         });
 
@@ -1519,6 +1522,7 @@ impl
         )?;
 
         Ok(Self {
+            merchant_details: None,
             mit_category: None,
             surcharge_amount: None,
             amount: Some(payments_grpc::Money {
@@ -1695,6 +1699,7 @@ impl
             risk_assessment_data: None,
             split_payments: None,
             split_settlement: None,
+            payment_expiry: None,
         })
     }
 }
@@ -1732,6 +1737,12 @@ impl
             }),
             metadata: None,
             webhook_url: None,
+            return_url: router_data
+                .request
+                .router_return_url
+                .clone()
+                .map(ExposeInterface::expose),
+            description: router_data.description.clone(),
             connector_feature_data: None,
             state,
             test_mode: router_data.test_mode,
@@ -1747,7 +1758,10 @@ impl
                 salutation: None,
                 name: None,
                 email: None,
-                id: None,
+                id: router_data
+                    .customer_id
+                    .as_ref()
+                    .map(|id| id.get_string_repr().to_string()),
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
                 phone_country_code: None,
@@ -1758,7 +1772,12 @@ impl
                     .map(format_date_of_birth)
                     .transpose()?,
             }),
-            setup_future_usage: None,
+            setup_future_usage: router_data
+                .request
+                .setup_future_usage
+                .map(payments_grpc::FutureUsage::foreign_try_from)
+                .transpose()?
+                .map(|usage| usage.into()),
         })
     }
 }
@@ -2130,6 +2149,14 @@ impl
             .transpose()?;
 
         Ok(Self {
+            merchant_details: None,
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             merchant_order_id: Some(router_data.connector_request_reference_id.clone()),
             amount: router_data
                 .request
@@ -2260,6 +2287,14 @@ impl
             .transpose()?;
 
         Ok(Self {
+            merchant_details: None,
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             merchant_order_id: Some(router_data.connector_request_reference_id.clone()),
             amount: router_data
                 .request
@@ -2990,6 +3025,7 @@ impl
         )?;
 
         Ok(Self {
+            merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
             split_payments: None,
@@ -3127,6 +3163,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -3207,6 +3244,7 @@ impl
         )?;
 
         Ok(Self {
+            merchant_details: None,
             risk_assessment_data: None,
             split_settlement: None,
             split_payments: router_data
@@ -3379,6 +3417,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -3444,6 +3483,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            merchant_details: None,
             risk_assessment_data: None,
             is_account_funding_transaction: None,
             sender_details: None,
@@ -3581,29 +3621,9 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
-}
-
-/// Connectors whose connector-service SetupMandate builder accepts raw card data.
-///
-/// `build_unified_connector_service_payment_method` substitutes the connector token for
-/// *any* payment method, so a card SetupMandate reaches the connector service as a token
-/// and the card itself is lost -- the gRPC `PaymentMethod.payment_method` oneof is card
-/// XOR token, so it cannot carry both. Our own connectors do not behave that way: Stripe's
-/// SetupMandate builder consumes `payment_method_token` on the wallet arm and ignores it
-/// for cards, re-sending the card. Shadow validation sees the difference as UCS sending
-/// `payment_method=<pm_id>` where the direct call sends `payment_method_data[card][*]`,
-/// `payment_method_data[type]`, `payment_method_options[card][network]`,
-/// `[request_three_d_secure]` and `payment_method_types[0]`.
-///
-/// An allow-list rather than a deny-list on purpose: some connectors genuinely require a
-/// token on this flow and reject raw cards (billwerk's `source` must be a `ct_`/`ca_`
-/// token; stax resolves a mandate token or errors), so an unverified connector keeps
-/// today's behaviour. Extend one connector at a time, after confirming its
-/// connector-service SetupMandate builder handles `PaymentMethodData::Card`.
-fn setup_mandate_accepts_raw_card(connector: &str) -> bool {
-    matches!(connector, "stripe")
 }
 
 impl
@@ -3617,23 +3637,11 @@ impl
         router_data: &RouterData<SetupMandate, SetupMandateRequestData, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
         let currency = payments_grpc::Currency::foreign_try_from(router_data.request.currency)?;
-        // Drop the token ONLY for a raw card on an allow-listed connector. Everything else
-        // -- wallets, mandate payments, bank debits, anything the helper below has no arm
-        // for -- keeps today's behaviour, because the helper answers NotImplemented for
-        // variants it cannot build and the token short-circuit is what rescues them today.
-        let payment_method_token = match router_data.request.payment_method_data {
-            hyperswitch_domain_models::payment_method_data::PaymentMethodData::Card(_)
-                if setup_mandate_accepts_raw_card(router_data.connector.as_str()) =>
-            {
-                None
-            }
-            _ => router_data.payment_method_token.as_ref(),
-        };
         let payment_method =
             unified_connector_service::build_unified_connector_service_payment_method(
                 router_data.request.payment_method_data.clone(),
                 router_data.request.payment_method_type,
-                payment_method_token,
+                router_data.payment_method_token.as_ref(),
                 router_data.connector_meta_data.as_ref(),
             )?;
 
@@ -3781,7 +3789,7 @@ impl
             browser_info,
             payment_experience: None,
             state,
-            order_id: None,
+            order_id: router_data.request.order_id.clone(),
             connector_feature_data: None,
             enable_partial_authorization: router_data
                 .request
@@ -5777,6 +5785,9 @@ impl
             card_type: token_nti_data.card_type.clone(),
             card_issuing_country: token_nti_data.card_issuing_country.clone(),
             bank_code: token_nti_data.bank_code.clone(),
+            card_holder_name: token_nti_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: token_nti_data.nick_name.map(|n| n.expose().into()),
             eci: token_nti_data.eci,
         })
@@ -5816,6 +5827,9 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
             card_type: network_token_data.card_type.clone(),
             card_issuing_country: network_token_data.card_issuing_country.clone(),
             bank_code: network_token_data.bank_code.clone(),
+            card_holder_name: network_token_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
@@ -5845,6 +5859,9 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
                 .card_issuing_country
                 .map(|cic| cic.to_string()),
             bank_code: network_token_data.bank_code.clone(),
+            card_holder_name: network_token_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
@@ -7451,6 +7468,11 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
                 .authentication_type
                 .map(payments_grpc::DecoupledAuthenticationType::foreign_from)
                 .map(i32::from),
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7486,6 +7508,11 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
             challenge_code_reason: None,
             message_extension: None,
             authentication_type: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7676,6 +7703,11 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             network_params: _,
             created_at: _,
             authentication_type: _,
+            acs_signed_content: _,
+            acs_reference_number: _,
+            directory_server_id: _,
+            scheme_id: _,
+            authentication_stage: _,
         } = response;
         let message_extension = message_extension
             .map(|value| {
@@ -10801,6 +10833,13 @@ impl
             })
             .transpose()?;
 
+        let sender_details = router_data
+            .request
+            .sender_details
+            .as_ref()
+            .map(payments_grpc::SenderDetails::foreign_try_from)
+            .transpose()?;
+
         Ok(Self {
             merchant_payout_id: router_data.payout_id.clone(),
             address,
@@ -10814,6 +10853,7 @@ impl
                 ),
             ),
             vendor_account_details,
+            sender_details,
             merchant_request_id: Some(router_data.connector_request_reference_id.clone()),
         })
     }
@@ -11345,6 +11385,21 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                     payments_grpc::Passthrough::foreign_try_from(passthrough)?,
                 )
             }
+            api_models::payouts::PayoutMethodData::GiftCard(gift_card) => match gift_card {
+                api_models::payouts::GiftCardPayout::PaySafeCard(paysafe_card) => {
+                    payments_grpc::payout_method::PayoutMethodData::GiftCard(
+                        payments_grpc::GiftCardPayoutData {
+                            gift_card_type: Some(
+                                payments_grpc::gift_card_payout_data::GiftCardType::PaysafeCard(
+                                    payments_grpc::PaysafeCardData {
+                                        paysafecard_account_id: paysafe_card.paysafecard_id.clone(),
+                                    },
+                                ),
+                            ),
+                        },
+                    )
+                }
+            },
         };
 
         Ok(Self {
@@ -12435,6 +12490,8 @@ impl
         let merchant_details = Some(payments_grpc::MerchantDetails {
             merchant_id: Some(router_data.merchant_id.get_string_repr().to_owned()),
             merchant_category_code: None,
+            merchant_country_code: None,
+            merchant_name: None,
         });
 
         // Same converter the payments flows use, so the provider gets the full

@@ -163,6 +163,8 @@ pub struct MerchantAccountSetter {
     pub product_type: Option<common_enums::MerchantProductType>,
     pub merchant_account_type: common_enums::MerchantAccountType,
     pub fingerprint_secret: Option<Secret<String>>,
+    pub apple_pay_certificates: Option<serde_json::Value>,
+    pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
 }
@@ -186,6 +188,8 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             product_type,
             merchant_account_type,
             fingerprint_secret,
+            apple_pay_certificates,
+            apple_pay_certificates_encrypted,
             google_pay_decryption_config,
             google_pay_decryption_config_encrypted,
         } = item;
@@ -205,6 +209,8 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             product_type,
             merchant_account_type,
             fingerprint_secret,
+            apple_pay_certificates,
+            apple_pay_certificates_encrypted,
             google_pay_decryption_config,
             google_pay_decryption_config_encrypted,
         }
@@ -229,6 +235,8 @@ pub struct MerchantAccount {
     pub product_type: Option<common_enums::MerchantProductType>,
     pub merchant_account_type: common_enums::MerchantAccountType,
     pub fingerprint_secret: Option<Secret<String>>,
+    pub apple_pay_certificates: Option<serde_json::Value>,
+    pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
 }
