@@ -69,6 +69,10 @@ impl ProcessTrackerWorkflow<SessionState> for AttachPayoutAccountWorkflow {
         ))
         .await?;
 
+        // The payout is loaded as a retrieve, which allows a missing or deleted customer. This
+        // workflow resumes the payout, so the customer must exist.
+        payouts::helpers::validate_payout_customer(&payout_data)?;
+
         payouts::payouts_core(
             state,
             &platform,

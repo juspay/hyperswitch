@@ -15,6 +15,8 @@ use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperati
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_env::logger;
 
+#[cfg(feature = "v1")]
+use super::PayoutRequest;
 use super::{
     validator::{self, PayoutExecutionKindValidation},
     PayoutData,
@@ -946,6 +948,100 @@ pub(super) async fn get_existing_customer_details(
         .await
         .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?
         .ok_or_else(|| report!(errors::ApiErrorResponse::CustomerNotFound))
+}
+
+/// Fetch the customer of an existing payout, as required by the requested operation.
+#[cfg(feature = "v1")]
+pub(super) async fn get_customer_details_for_payout(
+    state: &SessionState,
+    platform: &domain::Platform,
+    req: &PayoutRequest,
+    payouts: &storage::Payouts,
+) -> RouterResult<Option<domain::Customer>> {
+    let processor = platform.get_processor();
+
+    match req {
+        // `Create` is an update or a confirm here. Like fulfill, both need an existing customer
+        // that was not deleted.
+        PayoutRequest::Create(_) | PayoutRequest::Fulfill(_, _) => {
+            let customer_id = payouts
+                .customer_id
+                .as_ref()
+                .get_required_value("customer_id")?;
+
+            state
+                .store
+                .find_customer_by_customer_id_merchant_id(
+                    customer_id,
+                    processor.get_account().get_id(),
+                    processor.get_key_store(),
+                    processor.get_account().storage_scheme,
+                    // The payout stores the resolved customer ID, not the merchant's reference ID.
+                    false,
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)
+                .attach_printable_lazy(|| {
+                    format!(
+                        "Failed while fetching customer [id - {customer_id:?}] for payout [id - {}]",
+                        payouts.payout_id.get_string_repr()
+                    )
+                })
+                .map(Some)
+        }
+        // These must keep working for payouts without a customer, and for deleted customers, whose
+        // details are returned as redacted.
+        PayoutRequest::Retrieve(_) | PayoutRequest::Cancel(_, _) | PayoutRequest::Webhook(_) => {
+            payouts
+                .customer_id
+                .as_ref()
+                .async_map(|customer_id| async move {
+                    state
+                        .store
+                        .find_customer_optional_with_redacted_customer_details_by_customer_id_merchant_id(
+                            customer_id,
+                            processor.get_account().get_id(),
+                            processor.get_key_store(),
+                            processor.get_account().storage_scheme,
+                            // The payout stores the resolved customer ID, not the merchant's reference ID.
+                            false,
+                        )
+                        .await
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable_lazy(|| {
+                            format!(
+                                "Failed while fetching optional customer [id - {customer_id:?}] for payout [id - {}]",
+                                payouts.payout_id.get_string_repr()
+                            )
+                        })
+                })
+                .await
+                .transpose()
+                .map(Option::flatten)
+        }
+    }
+}
+
+/// Check that the customer already loaded into `payout_data` exists and was not deleted, without
+/// fetching it again. Use it before sending a payout that was loaded with the lenient lookup.
+pub fn validate_payout_customer(payout_data: &PayoutData) -> RouterResult<()> {
+    let customer = payout_data.customer_details.as_ref().ok_or_else(|| {
+        match payout_data.payouts.customer_id {
+            None => report!(errors::ApiErrorResponse::MissingRequiredField {
+                field_name: "customer_id".into(),
+            }),
+            Some(_) => report!(errors::ApiErrorResponse::CustomerNotFound),
+        }
+    })?;
+
+    // Deleting a customer redacts its details instead of removing the record.
+    fp_utils::when(
+        customer
+            .name
+            .as_ref()
+            .is_some_and(|name| name.peek() == pii::REDACTED),
+        || Err(report!(errors::ApiErrorResponse::CustomerRedacted)),
+    )
 }
 
 #[cfg(all(feature = "payouts", feature = "v1"))]

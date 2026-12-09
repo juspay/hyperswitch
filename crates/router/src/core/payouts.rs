@@ -4066,28 +4066,8 @@ pub(crate) async fn make_payout_data(
     .await?
     .map(|addr| domain_models::address::Address::from(&addr));
 
-    let payout_id = &payouts.payout_id;
-
-    let customer_details = customer_id
-        .async_map(|customer_id| async move {
-            db.find_customer_optional_by_customer_id_merchant_id(
-                customer_id,
-                merchant_id,
-                platform.get_processor().get_key_store(),
-                platform.get_processor().get_account().storage_scheme,
-                false,
-            )
-            .await
-            .map_err(|err| err.change_context(errors::ApiErrorResponse::InternalServerError))
-            .attach_printable_lazy(|| {
-                format!(
-                    "Failed while fetching optional customer [id - {customer_id:?}] for payout [id - {}]", payout_id.get_string_repr()
-                )
-            })
-        })
-        .await
-        .transpose()?
-        .and_then(|c| c);
+    let customer_details =
+        helpers::get_customer_details_for_payout(state, platform, req, &payouts).await?;
     let payout_method_data_req = match req {
         PayoutRequest::Create(create_request) => create_request.payout_method_data.to_owned(),
         PayoutRequest::Fulfill(_, _) | PayoutRequest::Cancel(_, _) | PayoutRequest::Webhook(_) => {
