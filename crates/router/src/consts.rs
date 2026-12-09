@@ -705,6 +705,12 @@ pub mod superposition {
     /// Key prefixes merchants may update via the Superposition proxy
     pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 2] =
         ["dynamic_fields.billing", "dynamic_fields.email"];
+    /// Whether the dashboard password flow (sign in, sign up, change, rotate, forgot and reset
+    /// password) is disabled.
+    pub const PASSWORD_FLOW_DISABLED: &str = "user.password_flow_disabled";
+    /// Whether 2FA recovery codes are disabled. When `true`, the recovery code generate and
+    /// verify APIs respond with 404.
+    pub const RECOVERY_CODES_DISABLED: &str = "user.recovery_codes_disabled";
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.
