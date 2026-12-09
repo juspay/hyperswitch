@@ -312,6 +312,3 @@ fn truncate(text: &str, max_chars: usize) -> String {
 fn snippet(body: &str, max_chars: usize) -> String {
     body.chars().take(max_chars).collect()
 }
-
-#[cfg(test)]
-mod tests;

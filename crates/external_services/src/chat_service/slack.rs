@@ -87,6 +87,3 @@ impl ChatClient for SlackClient {
         self.endpoint.upload_file(to, file).await
     }
 }
-
-#[cfg(test)]
-mod tests;

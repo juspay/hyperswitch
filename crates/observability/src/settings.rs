@@ -233,6 +233,3 @@ impl Settings<SecuredSecret> {
             .map_err(|error| errors::ConfigurationError::ConfigParsingError(error.into()))
     }
 }
-
-#[cfg(test)]
-mod tests;

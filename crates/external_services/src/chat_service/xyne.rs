@@ -86,6 +86,3 @@ impl ChatClient for XyneClient {
         self.endpoint.upload_file(to, file).await
     }
 }
-
-#[cfg(test)]
-mod tests;

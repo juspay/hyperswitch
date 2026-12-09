@@ -3646,7 +3646,6 @@ dependencies = [
  "typed-builder 0.21.2",
  "url",
  "vaultrs",
- "wiremock",
 ]
 
 [[package]]
@@ -6329,7 +6328,6 @@ dependencies = [
  "external_services",
  "hyperswitch_interfaces",
  "hyperswitch_masking",
- "reqwest 0.13.5",
  "router_env",
  "serde",
  "serde_json",
@@ -6337,7 +6335,6 @@ dependencies = [
  "thiserror 1.0.69",
  "time",
  "tracing",
- "wiremock",
 ]
 
 [[package]]

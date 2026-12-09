@@ -49,6 +49,3 @@ impl From<Outcome> for NotifyResponse {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

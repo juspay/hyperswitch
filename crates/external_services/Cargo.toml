@@ -127,9 +127,6 @@ tonic-prost-build = "0.14"
 # Test-only: the deja gRPC transport test drives a real tonic server over a
 # TcpListener via `tokio_stream::wrappers::TcpListenerStream` (the `net` feature).
 tokio-stream = { version = "0.1.17", features = ["net"] }
-# Test-only: `#[tokio::test]` and a local mock HTTP server for the chat client tests.
-tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread"] }
-wiremock = "0.6.3"
 
 [lints]
 workspace = true

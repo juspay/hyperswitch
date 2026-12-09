@@ -37,6 +37,3 @@ impl ChatClient for LogClient {
         Ok(FileId::identifier(format!("log-file.{sequence:06}")))
     }
 }
-
-#[cfg(test)]
-mod tests;

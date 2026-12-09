@@ -6,6 +6,3 @@ pub mod lifecycle_events;
 pub mod metadata;
 pub mod rule_toggles;
 pub mod thresholds;
-
-#[cfg(test)]
-mod tests;

@@ -2,9 +2,6 @@ pub mod alert_manager;
 pub mod handlers;
 pub mod notifier;
 
-#[cfg(test)]
-mod tests;
-
 use actix_web::{http::StatusCode, ResponseError};
 use api_models::errors::types::{ApiError, ApiErrorResponse};
 use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom};

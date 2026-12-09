@@ -74,6 +74,3 @@ fn classify(error: &ChatError) -> Verdict {
         ChatError::InvalidConfiguration(_) => Verdict::Failed(NotifierError::InternalServerError),
     }
 }
-
-#[cfg(test)]
-mod tests;

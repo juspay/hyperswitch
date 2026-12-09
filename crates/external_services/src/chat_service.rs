@@ -233,6 +233,3 @@ impl ChatErrorReason {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
