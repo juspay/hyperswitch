@@ -390,6 +390,12 @@ impl ApiEventMetric for PaymentMethodMigrateResponse {
 
 impl ApiEventMetric for payment_methods::ModularPaymentMethodMigrationResponse {}
 
+impl ApiEventMetric for payment_methods::PaymentMethodsMigrateResponse {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Miscellaneous)
+    }
+}
+
 impl ApiEventMetric for PaymentMethodUpdate {}
 
 #[cfg(feature = "v1")]

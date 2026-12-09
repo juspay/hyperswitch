@@ -168,6 +168,7 @@ pub mod headers {
     pub const X_FINGERPRINT_ID: &str = "x-fingerprint-id";
     pub const X_CLIENT_SECRET: &str = "X-Client-Secret";
     pub const X_CUSTOMER_ID: &str = "X-Customer-Id";
+    pub const X_CUSTOMER_API_KEY: &str = "X-Customer-Api-Key";
     pub const X_CONNECTED_MERCHANT_ID: &str = "x-connected-merchant-id";
     // Header value for X_CONNECTOR_HTTP_STATUS_CODE differs by version.
     // Constant name is kept the same for consistency across versions.

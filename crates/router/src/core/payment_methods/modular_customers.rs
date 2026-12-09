@@ -2,197 +2,41 @@
 //! The legacy pipeline is independent.
 //! Customer lists go to the OLTP-enabled modular service (primary-backed reads), not OLAP.
 
-use std::collections::HashMap;
+use std::collections;
 
-use api_models::payment_methods::{MigrationStatus, PaymentMethodRecord};
-use common_utils::{
-    date_time, id_type,
-    request::{Headers, Method, Request, RequestContent},
-};
+use api_models::{payment_methods as pm_api, payments};
+use common_utils::{consts, date_time, events, fp_utils, id_type, pii, request};
 use error_stack::ResultExt;
-use hyperswitch_interfaces::api_client::ApiClientWrapper;
-use hyperswitch_masking::{Maskable, PeekInterface, Secret, StrongSecret};
-use payment_methods::client::migration::{MigrationCardInput, MigrationCardInputError};
-use serde::{Deserialize, Serialize};
+use futures::{stream, StreamExt};
+use hyperswitch_interfaces::micro_service;
+use hyperswitch_masking::PeekInterface;
+use payment_methods::{
+    client::{self, customers, migration as card_migration},
+    core::migration,
+};
+use router_env::logger;
+use tokio::time as tokio_time;
 
 mod cards;
 
 use crate::{
-    core::{
-        api_keys,
-        api_locking::{LockAction, LockingInput},
-        errors::{self, RouterResult, StorageErrorExt},
-    },
-    routes::{lock_utils::ApiIdentifier, SessionState},
+    core::{api_keys, api_locking, errors},
+    headers,
+    routes::{self, lock_utils},
     types::{domain, transformers::ForeignFrom},
 };
 
-// Use the same credit/debit inference as ordinary payment flows.
-fn supported_card_subtype(
-    explicit: Option<common_enums::PaymentMethodType>,
-    bin_card_type: Option<String>,
-) -> bool {
-    let details = bin_card_type.map(|card_type| {
-        api_models::payments::AdditionalPaymentData::Card(Box::new(
-            api_models::payments::AdditionalCardInfo {
-                card_type: Some(card_type),
-                ..Default::default()
-            },
-        ))
-    });
-    matches!(
-        Option::<common_enums::PaymentMethodType>::foreign_from((
-            explicit,
-            details.as_ref(),
-            Some(common_enums::PaymentMethod::Card),
-        )),
-        Some(common_enums::PaymentMethodType::Credit | common_enums::PaymentMethodType::Debit)
-    )
-}
+type ErrorCode = pm_api::ModularMigrationErrorCode;
+type CustomerResult<T> = Result<T, ErrorCode>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CustomerError {
-    InvalidInput,
-    InvalidCredential,
-    ExpiredCredential,
-    InvalidProfile,
-    AmbiguousReference,
-    InvalidResponse,
-    ServiceUnavailable,
-    UncertainCreation,
-    LockUnavailable,
-    JournalUnavailable,
-}
+/// Customers migrated (and rows prepared) at the same time in one request.
+const MAX_PARALLELISM: usize = 10;
+/// A busy lock is reported as retryable after this wait, well before callers time out.
+const MAX_LOCK_WAIT_MILLISECONDS: u32 = 15_000;
+/// Long enough to outlive any create still in flight, so a stuck customer recovers on its own.
+const CUSTOMER_MARKER_TTL_IN_SECONDS: i64 = 24 * 60 * 60;
 
-impl CustomerError {
-    fn code(self) -> &'static str {
-        match self {
-            Self::InvalidInput => "migration_customer_input_invalid",
-            Self::InvalidCredential => "migration_customer_key_rejected",
-            Self::ExpiredCredential => "migration_customer_key_expired",
-            Self::InvalidProfile => "migration_customer_profile_invalid",
-            Self::AmbiguousReference => "migration_customer_reference_ambiguous",
-            Self::InvalidResponse => "migration_customer_response_invalid",
-            Self::ServiceUnavailable => "migration_customer_service_unavailable",
-            Self::UncertainCreation => "migration_customer_creation_uncertain",
-            Self::LockUnavailable => "migration_customer_lock_unavailable",
-            Self::JournalUnavailable => "migration_customer_journal_unavailable",
-        }
-    }
-
-    fn api_error(self) -> errors::ApiErrorResponse {
-        errors::ApiErrorResponse::InvalidRequestData {
-            message: self.code().to_string(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct CustomerRequest {
-    merchant_reference_id: id_type::CustomerId,
-    name: Secret<String>,
-    email: common_utils::pii::Email,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct CustomerResponse {
-    #[serde(deserialize_with = "deserialize_modular_customer_id")]
-    id: id_type::GlobalCustomerId,
-    merchant_reference_id: Option<id_type::CustomerId>,
-    name: Option<Secret<String>>,
-    email: Option<common_utils::pii::Email>,
-}
-
-fn deserialize_modular_customer_id<'de, D>(
-    deserializer: D,
-) -> Result<id_type::GlobalCustomerId, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    // The shared type deliberately accepts legacy IDs during v1/v2 coexistence.
-    // This boundary requires the generated modular ID, not the merchant reference.
-    let value = String::deserialize(deserializer)?;
-    if !is_modular_id(&value, "cus") {
-        return Err(serde::de::Error::custom("Invalid modular customer ID"));
-    }
-    Ok(id_type::GlobalCustomerId::new_unchecked(value))
-}
-
-fn is_modular_id(value: &str, entity: &str) -> bool {
-    let mut parts = value.split('_');
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(cell), Some(prefix), Some(identifier), None) if prefix == entity => {
-            id_type::CellId::from_string(cell).is_ok()
-                && identifier.len() == 32
-                && identifier.bytes().all(|byte| byte.is_ascii_hexdigit())
-        }
-        _ => false,
-    }
-}
-
-#[derive(Clone, Debug)]
-struct PreparedInput {
-    line_number: Option<i64>,
-    profile_id: id_type::ProfileId,
-    customer: CustomerRequest,
-    card: Result<MigrationCardInput, MigrationCardInputError>,
-}
-
-/// Modular responses are separate from the existing legacy response contract.
-#[derive(Debug, Serialize)]
-pub struct ModularMigrationResult {
-    line_number: Option<i64>,
-    customer_creation_flow: &'static str,
-    merchant_reference_id: id_type::CustomerId,
-    customer_id: Option<id_type::GlobalCustomerId>,
-    profile_id: id_type::ProfileId,
-    payment_method_id: Option<String>,
-    migration_operation_id: Option<String>,
-    customer_created: bool,
-    customer_migration_status: MigrationStatus,
-    migration_status: MigrationStatus,
-    migration_error: Option<&'static str>,
-    errors: Vec<MigrationError>,
-    card_migrated: bool,
-    payment_method_migrated: bool,
-}
-
-#[derive(Debug, Serialize)]
-// Stable codes and retry hints let the tool report partial failures without sensitive values.
-struct MigrationError {
-    stage: &'static str,
-    code: &'static str,
-    retryable: bool,
-    outcome_uncertain: bool,
-    fields: Vec<&'static str>,
-}
-
-impl ModularMigrationResult {
-    fn initial(input: &PreparedInput) -> Self {
-        Self {
-            line_number: input.line_number,
-            customer_creation_flow: "modular",
-            merchant_reference_id: input.customer.merchant_reference_id.clone(),
-            customer_id: None,
-            profile_id: input.profile_id.clone(),
-            payment_method_id: None,
-            migration_operation_id: None,
-            customer_created: false,
-            customer_migration_status: MigrationStatus::Failed,
-            migration_status: MigrationStatus::Failed,
-            migration_error: None,
-            errors: Vec::new(),
-            card_migrated: false,
-            payment_method_migrated: false,
-        }
-    }
-    fn fail(&mut self, error: MigrationError) {
-        self.migration_error = Some(error.code);
-        self.errors.push(error);
-    }
-}
-
-#[derive(Debug, Serialize)]
+#[derive(Debug, serde::Serialize)]
 pub struct MigrationCapabilities {
     contract_version: u8,
     legacy_migration: bool,
@@ -200,7 +44,7 @@ pub struct MigrationCapabilities {
     modular_card_storage: bool,
 }
 
-impl common_utils::events::ApiEventMetric for MigrationCapabilities {}
+impl events::ApiEventMetric for MigrationCapabilities {}
 
 // Advertise the compiled contract, not upstream service health or merchant readiness.
 pub fn capabilities() -> MigrationCapabilities {
@@ -212,313 +56,823 @@ pub fn capabilities() -> MigrationCapabilities {
     }
 }
 
+/// Runs the batch in steps. Only `init` can fail the request; later problems fail their own row.
+pub async fn migrate_batch(
+    state: &routes::SessionState,
+    platform: &domain::Platform,
+    batch: migration::ModularMigrationBatch,
+    fallback_mcas: Option<Vec<id_type::MerchantConnectorAccountId>>,
+) -> errors::RouterResult<Vec<pm_api::ModularMigrationResult>> {
+    let merchant_id = platform.get_provider().get_account().get_id();
+    let (customers, budget, rows) = init(state, merchant_id, &batch).await?;
+    let validated = validate(rows, merchant_id, fallback_mcas.as_deref());
+    let prepared = prepare(state, platform, validated).await;
+    let migrator = Migrator {
+        customers,
+        cards: cards::ServiceCardBackend { state, merchant_id },
+        tenant_id: &state.tenant.tenant_id,
+        merchant_id,
+        budget,
+    };
+    Ok(finish(migrator.migrate(prepared).await))
+}
+
+// Step 0: check the request itself: the customer key, the lock configuration and the CSV shape.
+async fn init<'a>(
+    state: &'a routes::SessionState,
+    merchant_id: &'a id_type::MerchantId,
+    batch: &'a migration::ModularMigrationBatch,
+) -> errors::RouterResult<(
+    ServiceBackend<'a>,
+    tokio_time::Duration,
+    Vec<migration::ModularMigrationRow>,
+)> {
+    // Verify the supplied key locally before sending customer requests to another service.
+    let hash_key = state.conf.api_keys.get_inner().get_hash_key()?.peek();
+    let hashed_key = api_keys::PlaintextApiKey::from(batch.customer_api_key.peek().as_str())
+        .keyed_hash(hash_key);
+    let stored_key = state
+        .store
+        .find_api_key_by_hash_optional(hashed_key.into())
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)?
+        .ok_or_else(|| request_error(ErrorCode::CustomerKeyRejected))?;
+    validate_key_owner(&stored_key.merchant_id, merchant_id)
+        .and_then(|()| validate_key_expiry(stored_key.expires_at, date_time::now()))
+        .map_err(request_error)?;
+
+    // Three customer calls plus some slack. The lock must outlive this work.
+    let budget_seconds = consts::REQUEST_TIME_OUT * 3 + 5;
+    fp_utils::when(
+        u64::from(state.conf.lock_settings.redis_lock_expiry_seconds) <= budget_seconds,
+        || Err(request_error(ErrorCode::CustomerLockUnavailable)),
+    )?;
+
+    Ok((
+        ServiceBackend {
+            state,
+            merchant_id,
+            api_key: &batch.customer_api_key,
+            expires_at: stored_key.expires_at,
+            hash_key,
+        },
+        tokio_time::Duration::from_secs(budget_seconds),
+        batch.parse_rows()?,
+    ))
+}
+
+fn request_error(code: ErrorCode) -> errors::ApiErrorResponse {
+    errors::ApiErrorResponse::InvalidRequestData {
+        message: code.to_string(),
+    }
+}
+
 // The temporary customer key must belong to the batch merchant. Checked once per batch.
 fn validate_key_owner(
-    key_merchant: &id_type::MerchantId,
+    key_merchant_id: &id_type::MerchantId,
     merchant_id: &id_type::MerchantId,
-) -> Result<(), CustomerError> {
-    if key_merchant != merchant_id {
-        return Err(CustomerError::InvalidCredential);
-    }
-    Ok(())
-}
-
-// The key must be expiring and still live. Re-checked before each customer call,
-// because a long batch can outlive it.
-fn validate_key_expiry(
-    expires_at: Option<time::PrimitiveDateTime>,
-    now: time::PrimitiveDateTime,
-) -> Result<(), CustomerError> {
-    match expires_at {
-        Some(expiry) if expiry > now => Ok(()),
-        Some(_) => Err(CustomerError::ExpiredCredential),
-        None => Err(CustomerError::InvalidCredential),
-    }
-}
-
-fn customer_request(record: &PaymentMethodRecord) -> Result<CustomerRequest, CustomerError> {
-    let name = record
-        .name
-        .as_ref()
-        .map(|name| name.peek().trim())
-        .filter(|name| !name.is_empty() && name.chars().count() <= 255)
-        .ok_or(CustomerError::InvalidInput)?;
-    let email = record.email.clone().ok_or(CustomerError::InvalidInput)?;
-    if record.customer_id.get_string_repr().trim().is_empty() {
-        return Err(CustomerError::InvalidInput);
-    }
-    // The CSV customer_id remains the merchant reference; the service generates the real ID.
-    Ok(CustomerRequest {
-        merchant_reference_id: record.customer_id.clone(),
-        name: Secret::new(name.to_string()),
-        email,
+) -> CustomerResult<()> {
+    fp_utils::when(key_merchant_id != merchant_id, || {
+        Err(ErrorCode::CustomerKeyRejected)
     })
 }
 
-fn validate_customer_details(
-    records: &[PaymentMethodRecord],
+// The key must be expiring and still live. Re-checked for each customer, because a long batch
+// can outlive it.
+fn validate_key_expiry(
+    expires_at: Option<time::PrimitiveDateTime>,
+    now: time::PrimitiveDateTime,
+) -> CustomerResult<()> {
+    match expires_at {
+        Some(expiry) if expiry > now => Ok(()),
+        Some(_) => Err(ErrorCode::CustomerKeyExpired),
+        None => Err(ErrorCode::CustomerKeyRejected),
+    }
+}
+
+type RowDetails = (
+    customers::ModularCustomerCreateRequest,
+    card_migration::MigrationCardInput,
+);
+
+/// A checked row. The profile is resolved even for an invalid row, so that its result carries it.
+struct ValidatedRow {
+    line_number: i64,
+    merchant_reference_id: Option<id_type::CustomerId>,
+    mca_ids: CustomerResult<Vec<id_type::MerchantConnectorAccountId>>,
+    mca_column: &'static str,
+    details: Result<RowDetails, Vec<pm_api::ModularMigrationError>>,
+}
+
+// Step 1: check every row on its own, without any I/O.
+fn validate(
+    rows: Vec<migration::ModularMigrationRow>,
     merchant_id: &id_type::MerchantId,
-) -> Result<Vec<CustomerRequest>, CustomerError> {
-    // Validate every row before any writes. Rows for the same reference may carry different
-    // name/email: details are only used if the customer has to be created, and an existing
-    // customer is reused as-is (see `resolve_customer`).
-    records
-        .iter()
-        .map(|record| {
-            if record
-                .merchant_id
+    fallback_mcas: Option<&[id_type::MerchantConnectorAccountId]>,
+) -> Vec<ValidatedRow> {
+    rows.into_iter()
+        .map(|row| ValidatedRow {
+            line_number: row.line_number,
+            merchant_reference_id: row.record.as_ref().map(|record| record.customer_id.clone()),
+            mca_ids: connector_ids(row.record.as_ref(), fallback_mcas),
+            mca_column: row
+                .record
                 .as_ref()
-                .is_some_and(|id| id != merchant_id)
-            {
-                return Err(CustomerError::InvalidInput);
-            }
-            customer_request(record)
+                .and_then(|record| record.merchant_connector_id.as_ref())
+                .map_or("merchant_connector_ids", |_| "merchant_connector_id"),
+            details: row_details(&row, merchant_id),
         })
         .collect()
 }
 
 fn connector_ids(
-    record: &PaymentMethodRecord,
-    fallback: Option<&Vec<id_type::MerchantConnectorAccountId>>,
-) -> Result<Vec<id_type::MerchantConnectorAccountId>, CustomerError> {
-    match (
-        &record.merchant_connector_id,
-        &record.merchant_connector_ids,
-    ) {
-        (Some(_), Some(_)) => Err(CustomerError::InvalidProfile),
-        (Some(id), None) => Ok(vec![id.clone()]),
+    record: Option<&pm_api::PaymentMethodRecord>,
+    fallback: Option<&[id_type::MerchantConnectorAccountId]>,
+) -> CustomerResult<Vec<id_type::MerchantConnectorAccountId>> {
+    let single = record.and_then(|record| record.merchant_connector_id.clone());
+    let multiple = record.and_then(|record| record.merchant_connector_ids.as_ref());
+    match (single, multiple) {
+        (Some(_), Some(_)) => None,
+        (Some(id), None) => Some(vec![id]),
         (None, Some(ids)) => {
-            payment_methods::core::migration::MerchantConnectorValidator::parse_comma_separated_ids(
-                ids,
-            )
-            .map_err(|_| CustomerError::InvalidProfile)
+            migration::MerchantConnectorValidator::parse_comma_separated_ids(ids).ok()
         }
-        (None, None) => fallback.cloned().ok_or(CustomerError::InvalidProfile),
+        (None, None) => fallback.map(<[_]>::to_vec),
     }
-    .and_then(|ids| {
-        if ids.is_empty() {
-            Err(CustomerError::InvalidProfile)
+    .filter(|ids| !ids.is_empty())
+    .ok_or(ErrorCode::CustomerProfileInvalid)
+}
+
+fn row_details(
+    row: &migration::ModularMigrationRow,
+    merchant_id: &id_type::MerchantId,
+) -> Result<RowDetails, Vec<pm_api::ModularMigrationError>> {
+    match (&row.record, &row.invalid_columns) {
+        (Some(record), Some(columns)) if columns.is_empty() => {
+            let customer = customer_request(record, merchant_id);
+            let card = card_migration::MigrationCardInput::try_from(record);
+            match (customer, card) {
+                (Ok(customer), Ok(card)) => Ok((customer, card)),
+                (customer, card) => Err(customer.err().into_iter().chain(card.err()).collect()),
+            }
+        }
+        (_, columns) => Err(vec![unreadable_row(columns.clone().unwrap_or_default())]),
+    }
+}
+
+fn unreadable_row(columns: Vec<String>) -> pm_api::ModularMigrationError {
+    let code = match columns.first().map(String::as_str) {
+        Some("merchant_connector_id" | "merchant_connector_ids") => {
+            ErrorCode::CustomerProfileInvalid
+        }
+        Some("customer_id" | "name" | "email" | "merchant_id") | None => {
+            ErrorCode::CustomerInputInvalid
+        }
+        Some(_) => ErrorCode::CardInputInvalid,
+    };
+    pm_api::ModularMigrationError::input(code, columns)
+}
+
+// Rows of the same customer may carry different names or emails: they are only used if the
+// customer has to be created, and an existing customer is reused as-is.
+fn customer_request(
+    record: &pm_api::PaymentMethodRecord,
+    merchant_id: &id_type::MerchantId,
+) -> Result<customers::ModularCustomerCreateRequest, pm_api::ModularMigrationError> {
+    let name = record
+        .name
+        .as_ref()
+        .map(|name| name.peek().trim())
+        .filter(|name| !name.is_empty() && name.chars().count() <= 255);
+    let invalid = [
+        (
+            "customer_id",
+            record.customer_id.get_string_repr().trim().is_empty(),
+        ),
+        ("name", name.is_none()),
+        ("email", record.email.is_none()),
+        (
+            "merchant_id",
+            record
+                .merchant_id
+                .as_ref()
+                .is_some_and(|id| id != merchant_id),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(field, invalid)| invalid.then_some(field))
+    .collect::<Vec<_>>();
+    match (name, &record.email) {
+        // The CSV customer_id remains the merchant reference; the service generates the real ID.
+        (Some(name), Some(email)) if invalid.is_empty() => {
+            Ok(customers::ModularCustomerCreateRequest {
+                merchant_reference_id: record.customer_id.clone(),
+                name: hyperswitch_masking::Secret::new(name.to_string()),
+                email: email.clone(),
+            })
+        }
+        _ => Err(pm_api::ModularMigrationError::input(
+            ErrorCode::CustomerInputInvalid,
+            invalid,
+        )),
+    }
+}
+
+#[derive(Clone, Debug)]
+struct PreparedInput {
+    line_number: i64,
+    profile_id: id_type::ProfileId,
+    customer: customers::ModularCustomerCreateRequest,
+    card: card_migration::MigrationCardInput,
+}
+
+type PreparedRow = Result<PreparedInput, Box<pm_api::ModularMigrationResult>>;
+type ProfilesByMca =
+    collections::HashMap<id_type::MerchantConnectorAccountId, CustomerResult<id_type::ProfileId>>;
+
+// Step 2: look up the profile and card subtype of every row. Nothing is created yet.
+async fn prepare(
+    state: &routes::SessionState,
+    platform: &domain::Platform,
+    rows: Vec<ValidatedRow>,
+) -> Vec<PreparedRow> {
+    let mca_ids = rows
+        .iter()
+        .filter_map(|row| row.mca_ids.as_ref().ok())
+        .flatten()
+        .cloned()
+        .collect::<collections::HashSet<_>>();
+    let profiles = stream::iter(mca_ids)
+        .map(|mca_id| async move {
+            let profile_id = find_profile(state, platform, &mca_id).await;
+            (mca_id, profile_id)
+        })
+        .buffer_unordered(MAX_PARALLELISM)
+        .collect::<ProfilesByMca>()
+        .await;
+    stream::iter(rows)
+        .map(|row| prepare_row(state, &profiles, row))
+        .buffered(MAX_PARALLELISM)
+        .collect()
+        .await
+}
+
+async fn prepare_row(
+    state: &routes::SessionState,
+    profiles: &ProfilesByMca,
+    row: ValidatedRow,
+) -> PreparedRow {
+    let profile = row
+        .mca_ids
+        .and_then(|mca_ids| single_profile(profiles, &mca_ids))
+        .map_err(|code| pm_api::ModularMigrationError::input(code, [row.mca_column]));
+    let details = match row.details {
+        Ok((customer, card)) => match has_supported_subtype(state, &card).await {
+            true => Ok((customer, card)),
+            false => Err(vec![pm_api::ModularMigrationError::input(
+                ErrorCode::CardSubtypeUnavailable,
+                ["payment_method_type"],
+            )]),
+        },
+        Err(errors) => Err(errors),
+    };
+    match (profile, details) {
+        (Ok(profile_id), Ok((customer, card))) => Ok(PreparedInput {
+            line_number: row.line_number,
+            profile_id,
+            customer,
+            card,
+        }),
+        (profile, details) => {
+            let errors = details.err().into_iter().flatten();
+            Err(Box::new(
+                pm_api::ModularMigrationResult::new(
+                    row.line_number,
+                    row.merchant_reference_id,
+                    profile.as_ref().ok().cloned(),
+                )
+                .with_errors(errors.chain(profile.err()).collect()),
+            ))
+        }
+    }
+}
+
+// MCAs select the profile and enforce ownership; they are not stored as card tokens.
+async fn find_profile(
+    state: &routes::SessionState,
+    platform: &domain::Platform,
+    mca_id: &id_type::MerchantConnectorAccountId,
+) -> CustomerResult<id_type::ProfileId> {
+    let provider = platform.get_provider();
+    let merchant_id = provider.get_account().get_id();
+    let lookup = async {
+        let mca = state
+            .accounts_store
+            .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
+                merchant_id,
+                mca_id,
+                provider.get_key_store(),
+            )
+            .await?;
+        state
+            .accounts_store
+            .find_business_profile_by_merchant_id_profile_id(
+                provider.get_key_store(),
+                merchant_id,
+                &mca.profile_id,
+            )
+            .await?;
+        Ok::<_, error_stack::Report<errors::StorageError>>(mca.profile_id)
+    };
+    lookup.await.map_err(|error| {
+        if error.current_context().is_db_not_found() {
+            ErrorCode::CustomerProfileInvalid
         } else {
-            Ok(ids)
+            logger::error!(?error, "Modular migration could not look up the profile");
+            ErrorCode::CustomerServiceUnavailable
         }
     })
 }
 
+// Every MCA on a row must resolve to the same profile.
 fn single_profile(
-    bindings: &[(id_type::MerchantId, id_type::ProfileId)],
-    merchant_id: &id_type::MerchantId,
-) -> Result<id_type::ProfileId, CustomerError> {
-    // Every mapped MCA on a row must belong to this merchant and resolve to one profile.
-    let first = bindings.first().ok_or(CustomerError::InvalidProfile)?;
-    if bindings
+    profiles: &ProfilesByMca,
+    mca_ids: &[id_type::MerchantConnectorAccountId],
+) -> CustomerResult<id_type::ProfileId> {
+    let mut profile_ids = mca_ids
         .iter()
-        .any(|(merchant, profile)| merchant != merchant_id || profile != &first.1)
-    {
-        return Err(CustomerError::InvalidProfile);
+        .map(|mca_id| {
+            profiles
+                .get(mca_id)
+                .cloned()
+                .unwrap_or(Err(ErrorCode::CustomerProfileInvalid))
+        })
+        .collect::<CustomerResult<collections::HashSet<_>>>()?
+        .into_iter();
+    match (profile_ids.next(), profile_ids.next()) {
+        (Some(profile_id), None) => Ok(profile_id),
+        _ => Err(ErrorCode::CustomerProfileInvalid),
     }
-    Ok(first.1.clone())
 }
 
-fn validate_customer(
-    response: CustomerResponse,
-    reference: &id_type::CustomerId,
-) -> Result<CustomerResponse, CustomerError> {
-    if response.merchant_reference_id.as_ref() != Some(reference)
-        || response
-            .name
-            .as_ref()
-            .is_some_and(|name| name.peek() == common_utils::pii::REDACTED)
-    {
-        return Err(CustomerError::InvalidResponse);
+// The modular list/payment contract requires a known subtype. Reuse the BIN inference of
+// ordinary payment flows rather than guessing credit or creating an unlistable card.
+async fn has_supported_subtype(
+    state: &routes::SessionState,
+    card: &card_migration::MigrationCardInput,
+) -> bool {
+    match card.subtype {
+        Some(_) => true,
+        None => {
+            let bin_card_type = state
+                .store
+                .get_card_info(&card.card.card_number.get_card_isin())
+                .await
+                .ok()
+                .flatten()
+                .and_then(|info| info.card_type);
+            is_supported_bin_type(bin_card_type)
+        }
     }
-    Ok(response)
 }
 
-fn unique_customer(
-    mut customers: Vec<CustomerResponse>,
-    reference: &id_type::CustomerId,
-) -> Result<Option<CustomerResponse>, CustomerError> {
-    // Duplicate references are ambiguous; never choose an arbitrary generated customer ID.
-    match customers.len() {
-        0 => Ok(None),
-        1 => customers
-            .pop()
-            .map(|customer| validate_customer(customer, reference))
-            .transpose(),
-        _ => Err(CustomerError::AmbiguousReference),
+fn is_supported_bin_type(bin_card_type: Option<String>) -> bool {
+    let details = bin_card_type.map(|card_type| {
+        payments::AdditionalPaymentData::Card(Box::new(payments::AdditionalCardInfo {
+            card_type: Some(card_type),
+            ..Default::default()
+        }))
+    });
+    matches!(
+        Option::<common_enums::PaymentMethodType>::foreign_from((
+            None,
+            details.as_ref(),
+            Some(common_enums::PaymentMethod::Card),
+        )),
+        Some(common_enums::PaymentMethodType::Credit | common_enums::PaymentMethodType::Debit)
+    )
+}
+
+struct Migrator<'a, B, C> {
+    customers: B,
+    cards: C,
+    tenant_id: &'a id_type::TenantId,
+    merchant_id: &'a id_type::MerchantId,
+    /// Time allowed for the work done while a lock is held. Waiting for the lock is not included.
+    budget: tokio_time::Duration,
+}
+
+impl<B: CustomerBackend, C: cards::CardBackend> Migrator<'_, B, C> {
+    // Step 3: migrate customers in parallel. Locks are owned by the request, not by the row, so
+    // rows of the same customer must never run at the same time.
+    async fn migrate(&self, rows: Vec<PreparedRow>) -> Vec<pm_api::ModularMigrationResult> {
+        let mut results = Vec::with_capacity(rows.len());
+        let mut rows_by_customer: collections::HashMap<id_type::CustomerId, Vec<PreparedInput>> =
+            collections::HashMap::new();
+        for row in rows {
+            match row {
+                Ok(input) => rows_by_customer
+                    .entry(input.customer.merchant_reference_id.clone())
+                    .or_default()
+                    .push(input),
+                Err(result) => results.push(*result),
+            }
+        }
+        let migrated = stream::iter(rows_by_customer.into_values())
+            .map(|rows| self.migrate_customer(rows))
+            .buffer_unordered(MAX_PARALLELISM)
+            .collect::<Vec<_>>()
+            .await;
+        results.extend(migrated.into_iter().flatten());
+        results
     }
+
+    async fn migrate_customer(
+        &self,
+        rows: Vec<PreparedInput>,
+    ) -> Vec<pm_api::ModularMigrationResult> {
+        let mut resolved = None;
+        let mut results = Vec::with_capacity(rows.len());
+        for input in rows {
+            let customer = match resolved {
+                // Only the row that resolved the customer can report it as created.
+                Some(Ok((customer, _created))) => Ok((customer, false)),
+                // The details of the previous row were refused; this row may carry valid ones.
+                None | Some(Err(ErrorCode::CustomerInputInvalid)) => {
+                    resolve_customer(&self.customers, &input, self.budget).await
+                }
+                Some(Err(code)) => Err(code),
+            };
+            results.push(self.migrate_row(input, customer.clone()).await);
+            resolved = Some(customer);
+        }
+        results
+    }
+
+    async fn migrate_row(
+        &self,
+        input: PreparedInput,
+        customer: CustomerResult<(customers::CustomerResponse, bool)>,
+    ) -> pm_api::ModularMigrationResult {
+        let result = pm_api::ModularMigrationResult::new(
+            input.line_number,
+            Some(input.customer.merchant_reference_id),
+            Some(input.profile_id.clone()),
+        );
+        match customer {
+            Err(code) => result.with_errors(vec![pm_api::ModularMigrationError::new(
+                pm_api::ModularMigrationStage::Customer,
+                code,
+            )]),
+            Ok((customer, customer_created)) => {
+                let stored = cards::store(
+                    &self.cards,
+                    &cards::lock_key(self.tenant_id, self.merchant_id, &customer.id),
+                    &input.profile_id,
+                    &customer.id,
+                    &input.card,
+                    self.budget,
+                )
+                .await;
+                let migration_operation_id = stored.as_ref().ok().map(|card| {
+                    cards::operation_id(
+                        self.tenant_id,
+                        self.merchant_id,
+                        &customer.id,
+                        &card.payment_method_id,
+                    )
+                });
+                // Keep the customer success even if the card failed, for reports and resume.
+                let result = pm_api::ModularMigrationResult {
+                    customer_id: Some(customer.id),
+                    customer_created,
+                    customer_migration_status: pm_api::MigrationStatus::Success,
+                    migration_operation_id,
+                    ..result
+                };
+                match stored {
+                    Ok(card) => pm_api::ModularMigrationResult {
+                        payment_method_id: Some(card.payment_method_id),
+                        migration_status: pm_api::MigrationStatus::Success,
+                        card_migrated: true,
+                        payment_method_migrated: true,
+                        ..result
+                    },
+                    Err(code) => result.with_errors(vec![pm_api::ModularMigrationError::new(
+                        pm_api::ModularMigrationStage::Card,
+                        code,
+                    )]),
+                }
+            }
+        }
+    }
+}
+
+// Step 4: return the results in input order.
+fn finish(mut results: Vec<pm_api::ModularMigrationResult>) -> Vec<pm_api::ModularMigrationResult> {
+    results.sort_by_key(|result| result.line_number);
+    logger::info!(
+        total_rows = results.len(),
+        failed_rows = results
+            .iter()
+            .filter(|result| !result.errors.is_empty())
+            .count(),
+        "Modular migration batch finished"
+    );
+    results
 }
 
 #[async_trait::async_trait]
 trait CustomerBackend: Sync {
-    async fn lock(&self, reference: &id_type::CustomerId) -> Result<(), CustomerError>;
-    async fn unlock(&self, reference: &id_type::CustomerId) -> Result<(), CustomerError>;
-    async fn list(&self, input: &PreparedInput) -> Result<Vec<CustomerResponse>, CustomerError>;
-    async fn create(&self, input: &PreparedInput) -> Result<CustomerResponse, CustomerError>;
-    async fn attempt(
-        &self,
-        input: &PreparedInput,
-    ) -> Result<Option<CustomerAttempt>, CustomerError>;
-    async fn remember(
-        &self,
-        input: &PreparedInput,
-        attempt: CustomerAttempt,
-    ) -> Result<(), CustomerError>;
-    async fn forget_rejected(&self, input: &PreparedInput) -> Result<(), CustomerError>;
+    async fn lock(&self, reference: &id_type::CustomerId) -> CustomerResult<()>;
+    async fn unlock(&self, reference: &id_type::CustomerId) -> CustomerResult<()>;
+    async fn list(&self, input: &PreparedInput)
+        -> CustomerResult<Vec<customers::CustomerResponse>>;
+    async fn create(&self, input: &PreparedInput) -> CustomerResult<customers::CustomerResponse>;
+    async fn attempt(&self, input: &PreparedInput) -> CustomerResult<Option<CustomerAttempt>>;
+    async fn remember(&self, input: &PreparedInput, attempt: CustomerAttempt)
+        -> CustomerResult<()>;
+    async fn forget(&self, input: &PreparedInput) -> CustomerResult<()>;
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+/// Marker written before a customer is created. The ID is added once it is known.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct CustomerAttempt {
     customer_id: Option<id_type::GlobalCustomerId>,
 }
 
-// A customer this migration created must carry exactly what was sent. Customers that already
-// existed are reused as-is: their stored name/email are never compared or overwritten.
-fn created_as_requested(customer: &CustomerResponse, input: &PreparedInput) -> bool {
-    customer.name.as_ref().map(|name| name.peek()) == Some(input.customer.name.peek())
-        && customer.email.as_ref() == Some(&input.customer.email)
+/// Why a customer could not be resolved.
+struct Unresolved {
+    code: ErrorCode,
+    /// The create may still be running upstream, so the lock must be kept until it expires.
+    create_in_flight: bool,
+}
+
+impl From<ErrorCode> for Unresolved {
+    fn from(code: ErrorCode) -> Self {
+        Self {
+            code,
+            create_in_flight: false,
+        }
+    }
+}
+
+impl Unresolved {
+    // Once the create was sent, any failure to confirm it leaves the outcome unknown.
+    fn after_create(code: ErrorCode) -> Self {
+        Self {
+            code: match code {
+                ErrorCode::CustomerReferenceAmbiguous => code,
+                _ => ErrorCode::CustomerCreationUncertain,
+            },
+            create_in_flight: true,
+        }
+    }
+}
+
+async fn within<T>(
+    deadline: tokio_time::Instant,
+    on_timeout: ErrorCode,
+    step: impl std::future::Future<Output = CustomerResult<T>>,
+) -> CustomerResult<T> {
+    tokio_time::timeout_at(deadline, step)
+        .await
+        .unwrap_or(Err(on_timeout))
 }
 
 async fn resolve_customer<B: CustomerBackend>(
     backend: &B,
     input: &PreparedInput,
-) -> Result<(CustomerResponse, bool), CustomerError> {
+    budget: tokio_time::Duration,
+) -> CustomerResult<(customers::CustomerResponse, bool)> {
     let reference = &input.customer.merchant_reference_id;
     backend.lock(reference).await?;
-    let mut creation_attempted = false;
-    let outcome = async {
-        let attempt = backend.attempt(input).await?;
-        // Reuse an existing customer as-is before considering a new create, including resumed
-        // rows and customers the merchant created through its own integration.
-        if let Some(customer) = unique_customer(backend.list(input).await?, reference)? {
-            if attempt
-                .as_ref()
-                .and_then(|attempt| attempt.customer_id.as_ref())
-                .is_some_and(|id| id != &customer.id)
-            {
-                return Err(CustomerError::AmbiguousReference);
-            }
-            backend
-                .remember(
-                    input,
-                    CustomerAttempt {
-                        customer_id: Some(customer.id.clone()),
-                    },
-                )
-                .await?;
-            return Ok((customer, false));
-        }
-        if attempt.is_some() {
-            // A missing primary-backed read does not prove an older POST failed.
-            return Err(CustomerError::UncertainCreation);
-        }
-        backend
-            .remember(input, CustomerAttempt { customer_id: None })
-            .await?;
-        // Reconcile the create result with a primary-backed list, including lost responses.
-        // The shared HTTP client retains its normal connection-close retry behavior.
-        creation_attempted = true;
-        let created = backend.create(input).await;
-        if matches!(
-            created,
-            Err(CustomerError::InvalidCredential | CustomerError::ExpiredCredential)
-        ) {
-            // Customer route authentication rejects these before its create handler.
-            backend.forget_rejected(input).await?;
-            creation_attempted = false;
-            return created.map(|customer| (customer, false));
-        }
-        if let Ok(created) = &created {
-            // Preserve the generated ID even if the confirmation list is delayed (for example,
-            // a KV write waiting for the drainer). A later lookup must resolve that same ID.
-            validate_customer(created.clone(), reference)
-                .map_err(|_| CustomerError::UncertainCreation)?;
-            if !created_as_requested(created, input) {
-                return Err(CustomerError::UncertainCreation);
-            }
-            backend
-                .remember(
-                    input,
-                    CustomerAttempt {
-                        customer_id: Some(created.id.clone()),
-                    },
-                )
-                .await?;
-        }
-        let confirmed = unique_customer(
-            backend
-                .list(input)
-                .await
-                .map_err(|_| CustomerError::UncertainCreation)?,
-            reference,
-        )?;
-        match (created, confirmed) {
-            (Ok(created), Some(confirmed)) => {
-                let created = validate_customer(created, reference)
-                    .map_err(|_| CustomerError::UncertainCreation)?;
-                if created.id != confirmed.id {
-                    return Err(CustomerError::UncertainCreation);
-                }
-                backend
-                    .remember(
-                        input,
-                        CustomerAttempt {
-                            customer_id: Some(confirmed.id.clone()),
-                        },
-                    )
-                    .await?;
-                Ok((confirmed, true))
-            }
-            // The create failed or its response was lost, but the reference now exists (our
-            // write committed, or the merchant created it meanwhile): reuse it as-is.
-            (Err(_), Some(confirmed)) => {
-                backend
-                    .remember(
-                        input,
-                        CustomerAttempt {
-                            customer_id: Some(confirmed.id.clone()),
-                        },
-                    )
-                    .await?;
-                Ok((confirmed, false))
-            }
-            _ => Err(CustomerError::UncertainCreation),
-        }
+    // The budget starts here: a busy lock is never reported as an uncertain create.
+    let outcome = find_or_create(backend, input, tokio_time::Instant::now() + budget).await;
+    let keep_lock = matches!(&outcome, Err(unresolved) if unresolved.create_in_flight);
+    if !keep_lock && backend.unlock(reference).await.is_err() {
+        logger::warn!("Modular customer migration lock was not released; it will expire");
     }
+    outcome.map_err(|unresolved| unresolved.code)
+}
+
+async fn find_or_create<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+    deadline: tokio_time::Instant,
+) -> Result<(customers::CustomerResponse, bool), Unresolved> {
+    let existing = within(
+        deadline,
+        ErrorCode::CustomerServiceUnavailable,
+        find_existing(backend, input),
+    )
+    .await?;
+    match existing {
+        Some(customer) => Ok((customer, false)),
+        None => create_customer(backend, input, deadline).await,
+    }
+}
+
+// Reuse an existing customer as-is before considering a new create, including resumed rows and
+// customers the merchant created through its own integration.
+async fn find_existing<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+) -> CustomerResult<Option<customers::CustomerResponse>> {
+    let attempt = backend.attempt(input).await?;
+    let customer = find_by_reference(backend, input).await?;
+    match (customer, attempt) {
+        (Some(customer), attempt) => {
+            let is_other_customer = attempt
+                .and_then(|attempt| attempt.customer_id)
+                .is_some_and(|id| id != customer.id);
+            fp_utils::when(is_other_customer, || {
+                Err(ErrorCode::CustomerReferenceAmbiguous)
+            })?;
+            remember_customer(backend, input, &customer).await?;
+            Ok(Some(customer))
+        }
+        // A missing primary-backed read does not prove that an older POST failed. The marker is
+        // not written again here, so retries cannot extend its expiry.
+        (None, Some(_)) => Err(ErrorCode::CustomerCreationUncertain),
+        (None, None) => Ok(None),
+    }
+}
+
+async fn create_customer<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+    deadline: tokio_time::Instant,
+) -> Result<(customers::CustomerResponse, bool), Unresolved> {
+    let marked = within(
+        deadline,
+        ErrorCode::CustomerJournalUnavailable,
+        backend.remember(input, CustomerAttempt { customer_id: None }),
+    )
     .await;
-    let outcome = outcome.map_err(|error| {
-        if creation_attempted && error == CustomerError::JournalUnavailable {
-            CustomerError::UncertainCreation
-        } else {
-            error
+    match marked {
+        Ok(()) => send_create(backend, input, deadline).await,
+        // Nothing was sent, but the marker may have been written and would block every retry.
+        Err(code) => {
+            backend.forget(input).await?;
+            Err(code.into())
         }
-    });
-    // Failed post-write confirmation keeps the lease: the upstream may still commit.
-    // Cancellation likewise leaves the Redis lease in place, preventing immediate replay.
-    if outcome.is_ok() || !creation_attempted {
-        backend.unlock(reference).await?;
     }
-    outcome
+}
+
+async fn send_create<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+    deadline: tokio_time::Instant,
+) -> Result<(customers::CustomerResponse, bool), Unresolved> {
+    // The shared HTTP client retains its normal connection-close retry behavior.
+    let created = within(
+        deadline,
+        ErrorCode::CustomerCreationUncertain,
+        backend.create(input),
+    )
+    .await;
+    match created {
+        Ok(created) => within(
+            deadline,
+            ErrorCode::CustomerCreationUncertain,
+            confirm_created(backend, input, created),
+        )
+        .await
+        .map(|customer| (customer, true))
+        .map_err(Unresolved::after_create),
+        // Customer route authentication rejects these before its create handler.
+        Err(code @ ErrorCode::CustomerKeyRejected) => {
+            backend.forget(input).await?;
+            Err(code.into())
+        }
+        Err(code) => {
+            let existing = within(
+                deadline,
+                ErrorCode::CustomerServiceUnavailable,
+                find_by_reference(backend, input),
+            )
+            .await;
+            match (code, existing) {
+                // Our write committed, or the merchant created it meanwhile: reuse it as-is.
+                (_, Ok(Some(customer))) => {
+                    remember_customer(backend, input, &customer).await?;
+                    Ok((customer, false))
+                }
+                // The service refused the create, so there is nothing left to wait for.
+                (ErrorCode::CustomerInputInvalid, existing) => {
+                    backend.forget(input).await?;
+                    Err(existing.err().unwrap_or(code).into())
+                }
+                (_, existing) => Err(Unresolved::after_create(existing.err().unwrap_or(code))),
+            }
+        }
+    }
+}
+
+async fn confirm_created<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+    created: customers::CustomerResponse,
+) -> CustomerResult<customers::CustomerResponse> {
+    let created = validate_customer(created, &input.customer.merchant_reference_id)?;
+    // A customer this migration created must carry exactly what was sent.
+    fp_utils::when(
+        created.name.as_ref().map(|name| name.peek()) != Some(input.customer.name.peek())
+            || created.email.as_ref() != Some(&input.customer.email),
+        || Err(ErrorCode::CustomerCreationUncertain),
+    )?;
+    // Preserve the generated ID even if the confirmation list is delayed (for example, a KV
+    // write waiting for the drainer). A later lookup must resolve that same ID.
+    remember_customer(backend, input, &created).await?;
+    find_by_reference(backend, input)
+        .await?
+        .filter(|confirmed| confirmed.id == created.id)
+        .ok_or(ErrorCode::CustomerCreationUncertain)
+}
+
+async fn remember_customer<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+    customer: &customers::CustomerResponse,
+) -> CustomerResult<()> {
+    let customer_id = Some(customer.id.clone());
+    backend
+        .remember(input, CustomerAttempt { customer_id })
+        .await
+}
+
+async fn find_by_reference<B: CustomerBackend>(
+    backend: &B,
+    input: &PreparedInput,
+) -> CustomerResult<Option<customers::CustomerResponse>> {
+    let mut found = backend.list(input).await?.into_iter();
+    match (found.next(), found.next()) {
+        (None, _) => Ok(None),
+        (Some(customer), None) => {
+            validate_customer(customer, &input.customer.merchant_reference_id).map(Some)
+        }
+        // Duplicate references are ambiguous; never choose an arbitrary generated customer ID.
+        (Some(_), Some(_)) => Err(ErrorCode::CustomerReferenceAmbiguous),
+    }
+}
+
+fn validate_customer(
+    customer: customers::CustomerResponse,
+    reference: &id_type::CustomerId,
+) -> CustomerResult<customers::CustomerResponse> {
+    let is_redacted = customer
+        .name
+        .as_ref()
+        .is_some_and(|name| name.peek() == pii::REDACTED);
+    (customer.merchant_reference_id.as_ref() == Some(reference) && !is_redacted)
+        .then_some(customer)
+        .ok_or(ErrorCode::CustomerResponseInvalid)
+}
+
+/// The service refused the request before doing any work. Other 4xx responses can be returned
+/// while an earlier copy of the request is still running.
+fn is_rejection(status: u16) -> bool {
+    (400..500).contains(&status) && !matches!(status, 408 | 409 | 425 | 429)
+}
+
+fn lock_action(
+    state: &routes::SessionState,
+    unique_locking_key: String,
+) -> api_locking::LockAction {
+    let delay = state
+        .conf
+        .lock_settings
+        .delay_between_retries_in_milliseconds
+        .max(1);
+    api_locking::LockAction::Hold {
+        input: api_locking::LockingInput {
+            unique_locking_key,
+            api_identifier: lock_utils::ApiIdentifier::Customers,
+            override_lock_retries: Some((MAX_LOCK_WAIT_MILLISECONDS / delay).max(1)),
+        },
+    }
 }
 
 struct ServiceBackend<'a> {
-    state: &'a SessionState,
+    state: &'a routes::SessionState,
     merchant_id: &'a id_type::MerchantId,
-    api_key: &'a StrongSecret<String>,
+    api_key: &'a hyperswitch_masking::StrongSecret<String>,
     expires_at: Option<time::PrimitiveDateTime>,
     hash_key: &'a [u8; 32],
 }
 
 fn customer_journal_key(
-    tenant: &str,
-    merchant: &id_type::MerchantId,
+    tenant_id: &id_type::TenantId,
+    merchant_id: &id_type::MerchantId,
     reference: &id_type::CustomerId,
     hash_key: &[u8; 32],
 ) -> String {
     // Persist only a keyed reference digest and generated ID, never customer details or keys.
     let identity = format!(
-        "customer-migration-v1\0{tenant}\0{}\0{}",
-        merchant.get_string_repr(),
+        "customer-migration-v1\0{}\0{}\0{}",
+        tenant_id.get_string_repr(),
+        merchant_id.get_string_repr(),
         reference.get_string_repr()
     );
     format!(
@@ -527,458 +881,193 @@ fn customer_journal_key(
     )
 }
 
+// Customer calls keep merchant-key authentication, with the profile of the row.
+fn customer_headers(
+    api_key: &hyperswitch_masking::StrongSecret<String>,
+    profile_id: &id_type::ProfileId,
+) -> request::Headers {
+    [
+        (
+            headers::AUTHORIZATION.to_string(),
+            hyperswitch_masking::Maskable::new_masked(format!("api-key={}", api_key.peek()).into()),
+        ),
+        (
+            headers::X_PROFILE_ID.to_string(),
+            hyperswitch_masking::Maskable::new_normal(profile_id.get_string_repr().to_string()),
+        ),
+    ]
+    .into_iter()
+    .collect()
+}
+
+fn customer_error(
+    error: micro_service::MicroserviceClientError,
+    on_rejection: ErrorCode,
+) -> ErrorCode {
+    match error.kind {
+        micro_service::MicroserviceClientErrorKind::Upstream {
+            status: 401 | 403, ..
+        } => ErrorCode::CustomerKeyRejected,
+        micro_service::MicroserviceClientErrorKind::Upstream { status, .. }
+            if is_rejection(status) =>
+        {
+            on_rejection
+        }
+        micro_service::MicroserviceClientErrorKind::Deserialize(_)
+        | micro_service::MicroserviceClientErrorKind::ResponseTransform(_) => {
+            ErrorCode::CustomerResponseInvalid
+        }
+        _ => ErrorCode::CustomerServiceUnavailable,
+    }
+}
+
 impl ServiceBackend<'_> {
-    fn journal_key(&self, reference: &id_type::CustomerId) -> String {
+    fn journal_key(&self, input: &PreparedInput) -> redis_interface::RedisKey {
         customer_journal_key(
-            self.state.tenant.tenant_id.get_string_repr(),
+            &self.state.tenant.tenant_id,
             self.merchant_id,
-            reference,
+            &input.customer.merchant_reference_id,
             self.hash_key,
         )
+        .into()
     }
-    fn lock_action(&self, reference: &id_type::CustomerId) -> LockAction {
+
+    fn redis(&self) -> CustomerResult<redis_interface::RedisConnectionWithContext> {
+        self.state
+            .store
+            .get_redis_conn()
+            .map_err(|_| ErrorCode::CustomerJournalUnavailable)
+    }
+
+    fn lock_action(&self, reference: &id_type::CustomerId) -> api_locking::LockAction {
         let identity = format!(
             "{}\0{}\0{}",
             self.state.tenant.tenant_id.get_string_repr(),
             self.merchant_id.get_string_repr(),
             reference.get_string_repr()
         );
-        LockAction::Hold {
-            input: LockingInput {
-                unique_locking_key: format!(
-                    "modular_migration_{}",
-                    blake3::hash(identity.as_bytes()).to_hex()
-                ),
-                api_identifier: ApiIdentifier::Customers,
-                override_lock_retries: None,
-            },
-        }
+        lock_action(
+            self.state,
+            format!(
+                "modular_migration_{}",
+                blake3::hash(identity.as_bytes()).to_hex()
+            ),
+        )
     }
 
-    async fn call<T: serde::de::DeserializeOwned>(
-        &self,
-        input: &PreparedInput,
-        create: bool,
-    ) -> Result<T, CustomerError> {
-        let request = customer_http_request(
-            self.state
-                .conf
-                .micro_services
-                .payment_methods_base_url
-                .as_ref(),
-            &self.state.conf.micro_services.payment_methods_prefix.0,
-            &input.profile_id,
-            self.api_key,
-            self.state.tenant.tenant_id.get_string_repr(),
-            &input.customer,
-            create,
-        )?;
-        let mut request = request;
-        if let Some(request_id) = ApiClientWrapper::get_request_id(self.state) {
-            request.headers.insert((
-                self.state.conf.trace_header.header_name.clone(),
-                Maskable::Normal(request_id.to_string()),
-            ));
-        }
-        let response = self
-            .state
-            .get_api_client()
-            .send_request(
-                self.state,
-                request,
-                Some(common_utils::consts::REQUEST_TIME_OUT),
-                false,
-            )
-            .await
-            .map_err(|_| CustomerError::ServiceUnavailable)?;
-        if matches!(response.status().as_u16(), 401 | 403) {
-            return Err(CustomerError::InvalidCredential);
-        }
-        if !response.status().is_success() {
-            return Err(CustomerError::ServiceUnavailable);
-        }
-        response
-            .json()
-            .await
-            .map_err(|_| CustomerError::InvalidResponse)
+    fn service_prefix(&self) -> String {
+        self.state
+            .conf
+            .micro_services
+            .payment_methods_prefix
+            .0
+            .clone()
     }
-}
-
-fn customer_http_request(
-    base_url: &url::Url,
-    prefix: &str,
-    profile: &id_type::ProfileId,
-    api_key: &StrongSecret<String>,
-    tenant: &str,
-    customer: &CustomerRequest,
-    create: bool,
-) -> Result<Request, CustomerError> {
-    let path = if create {
-        format!("/{}/customers", prefix.trim_matches('/'))
-    } else {
-        format!("/{}/customers/list", prefix.trim_matches('/'))
-    };
-    let mut url = base_url
-        .join(&path)
-        .map_err(|_| CustomerError::ServiceUnavailable)?;
-    if !create {
-        // Read at most two matching references so duplicate customers can be detected.
-        url.query_pairs_mut()
-            .append_pair(
-                "customer_id",
-                customer.merchant_reference_id.get_string_repr(),
-            )
-            .append_pair("limit", "2")
-            .append_pair("offset", "0");
-    }
-    let mut request = Request::new(
-        if create { Method::Post } else { Method::Get },
-        url.as_str(),
-    );
-    // Keep customer API merchant-key authentication, with the row profile and current tenant.
-    let mut headers = Headers::new();
-    headers.insert((
-        "Authorization".to_string(),
-        Maskable::Masked(Secret::new(format!("api-key={}", api_key.peek()))),
-    ));
-    headers.insert((
-        "x-profile-id".to_string(),
-        Maskable::Normal(profile.get_string_repr().to_string()),
-    ));
-    headers.insert((
-        "x-tenant-id".to_string(),
-        Maskable::Normal(tenant.to_string()),
-    ));
-    headers.insert((
-        "Content-Type".to_string(),
-        Maskable::Normal("application/json".to_string()),
-    ));
-    request.headers = headers;
-    if create {
-        request.set_body(RequestContent::Json(Box::new(customer.clone())));
-    }
-    Ok(request)
 }
 
 #[async_trait::async_trait]
 impl CustomerBackend for ServiceBackend<'_> {
-    async fn attempt(
-        &self,
-        input: &PreparedInput,
-    ) -> Result<Option<CustomerAttempt>, CustomerError> {
-        let redis = self
-            .state
-            .store
-            .get_redis_conn()
-            .map_err(|_| CustomerError::JournalUnavailable)?;
-        let value: Option<String> = redis
-            .get_key(&redis_interface::RedisKey::from(
-                self.journal_key(&input.customer.merchant_reference_id),
-            ))
+    async fn attempt(&self, input: &PreparedInput) -> CustomerResult<Option<CustomerAttempt>> {
+        let value: Option<String> = self
+            .redis()?
+            .get_key(&self.journal_key(input))
             .await
-            .map_err(|_| CustomerError::JournalUnavailable)?;
+            .map_err(|_| ErrorCode::CustomerJournalUnavailable)?;
         value
             .map(|value| {
-                let attempt: CustomerAttempt =
-                    serde_json::from_str(&value).map_err(|_| CustomerError::JournalUnavailable)?;
-                if attempt
-                    .customer_id
-                    .as_ref()
-                    .is_some_and(|id| !is_modular_id(id.get_string_repr(), "cus"))
-                {
-                    return Err(CustomerError::JournalUnavailable);
-                }
-                Ok(attempt)
+                serde_json::from_str::<CustomerAttempt>(&value)
+                    .ok()
+                    .filter(|attempt| {
+                        attempt.customer_id.as_ref().is_none_or(|id| {
+                            card_migration::is_modular_id(id.get_string_repr(), "cus")
+                        })
+                    })
+                    .ok_or(ErrorCode::CustomerJournalUnavailable)
             })
             .transpose()
     }
+
     async fn remember(
         &self,
         input: &PreparedInput,
         attempt: CustomerAttempt,
-    ) -> Result<(), CustomerError> {
-        let redis = self
-            .state
-            .store
-            .get_redis_conn()
-            .map_err(|_| CustomerError::JournalUnavailable)?;
+    ) -> CustomerResult<()> {
         let value =
-            serde_json::to_string(&attempt).map_err(|_| CustomerError::JournalUnavailable)?;
-        // Keep pending IDs across lock expiry so resumes reconcile older create attempts.
-        redis
-            .set_key_without_modifying_ttl(
-                &redis_interface::RedisKey::from(
-                    self.journal_key(&input.customer.merchant_reference_id),
-                ),
+            serde_json::to_string(&attempt).map_err(|_| ErrorCode::CustomerJournalUnavailable)?;
+        // Outlives the lock, so that resumes reconcile older create attempts.
+        self.redis()?
+            .set_key_with_expiry(
+                &self.journal_key(input),
                 value,
+                CUSTOMER_MARKER_TTL_IN_SECONDS,
             )
             .await
-            .map_err(|_| CustomerError::JournalUnavailable)
+            .map_err(|_| ErrorCode::CustomerJournalUnavailable)
     }
-    async fn forget_rejected(&self, input: &PreparedInput) -> Result<(), CustomerError> {
-        let redis = self
-            .state
-            .store
-            .get_redis_conn()
-            .map_err(|_| CustomerError::JournalUnavailable)?;
-        match redis
-            .delete_key(&redis_interface::RedisKey::from(
-                self.journal_key(&input.customer.merchant_reference_id),
-            ))
+
+    async fn forget(&self, input: &PreparedInput) -> CustomerResult<()> {
+        self.redis()?
+            .delete_key(&self.journal_key(input))
             .await
-            .map_err(|_| CustomerError::JournalUnavailable)?
-        {
-            redis_interface::types::DelReply::KeyDeleted => Ok(()),
-            redis_interface::types::DelReply::KeyNotDeleted => {
-                Err(CustomerError::JournalUnavailable)
-            }
-        }
+            .map(|_| ())
+            .map_err(|_| ErrorCode::CustomerJournalUnavailable)
     }
-    async fn lock(&self, reference: &id_type::CustomerId) -> Result<(), CustomerError> {
-        // Ownership was verified in `prepare`; only expiry can change during the batch.
+
+    async fn lock(&self, reference: &id_type::CustomerId) -> CustomerResult<()> {
+        // Ownership was verified in `init`; only expiry can change during the batch.
         validate_key_expiry(self.expires_at, date_time::now())?;
         self.lock_action(reference)
             .perform_locking_action(self.state, self.merchant_id.clone())
             .await
-            .map_err(|_| CustomerError::LockUnavailable)
+            .map_err(|_| ErrorCode::CustomerLockUnavailable)
     }
-    async fn unlock(&self, reference: &id_type::CustomerId) -> Result<(), CustomerError> {
+
+    async fn unlock(&self, reference: &id_type::CustomerId) -> CustomerResult<()> {
         self.lock_action(reference)
             .free_lock_action(self.state, self.merchant_id.clone())
             .await
-            .map_err(|_| CustomerError::LockUnavailable)
+            .map_err(|_| ErrorCode::CustomerLockUnavailable)
     }
-    async fn list(&self, input: &PreparedInput) -> Result<Vec<CustomerResponse>, CustomerError> {
-        self.call(input, false).await
-    }
-    async fn create(&self, input: &PreparedInput) -> Result<CustomerResponse, CustomerError> {
-        self.call(input, true).await
-    }
-}
 
-pub async fn prepare(
-    state: &SessionState,
-    platform: &domain::Platform,
-    records: Vec<PaymentMethodRecord>,
-    fallback_mcas: Option<Vec<id_type::MerchantConnectorAccountId>>,
-    api_key: StrongSecret<String>,
-) -> RouterResult<Vec<ModularMigrationResult>> {
-    let merchant = platform.get_provider().get_account().get_id();
-    // Verify the supplied key locally before sending customer requests to another service.
-    let hash_key = state.conf.api_keys.get_inner().get_hash_key()?;
-    let hashed =
-        api_keys::PlaintextApiKey::from(api_key.peek().as_str()).keyed_hash(hash_key.peek());
-    let stored_key = state
-        .store
-        .find_api_key_by_hash_optional(hashed.into())
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)?
-        .ok_or_else(|| CustomerError::InvalidCredential.api_error())?;
-    validate_key_owner(&stored_key.merchant_id, merchant)
-        .and_then(|()| validate_key_expiry(stored_key.expires_at, date_time::now()))
-        .map_err(CustomerError::api_error)?;
-
-    // Bound the whole resolution below the lease lifetime; late/uncertain POSTs keep the lease.
-    let lease = u64::from(state.conf.lock_settings.redis_lock_expiry_seconds);
-    let minimum_budget = common_utils::consts::REQUEST_TIME_OUT * 3 + 5;
-    if lease <= minimum_budget {
-        return Err(error_stack::report!(
-            CustomerError::LockUnavailable.api_error()
-        ));
-    }
-    let mut profiles = HashMap::new();
-    let mut inputs = Vec::with_capacity(records.len());
-    // Validate the entire batch before the first customer POST.
-    let customers =
-        validate_customer_details(&records, merchant).map_err(CustomerError::api_error)?;
-    for (record, customer) in records.into_iter().zip(customers) {
-        // MCAs select the profile and enforce ownership; they are not stored as card tokens.
-        let mut bindings = Vec::new();
-        for mca_id in
-            connector_ids(&record, fallback_mcas.as_ref()).map_err(CustomerError::api_error)?
-        {
-            let binding = if let Some(binding) = profiles.get(&mca_id) {
-                binding
-            } else {
-                let mca = state
-                    .accounts_store
-                    .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
-                        merchant,
-                        &mca_id,
-                        platform.get_provider().get_key_store(),
-                    )
-                    .await
-                    .to_not_found_response(
-                        errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
-                            id: mca_id.get_string_repr().to_string(),
-                        },
-                    )?;
-                profiles
-                    .entry(mca_id)
-                    .or_insert((mca.merchant_id, mca.profile_id))
-            };
-            bindings.push(binding.clone());
-        }
-        let profile_id = single_profile(&bindings, merchant).map_err(CustomerError::api_error)?;
-        state
-            .accounts_store
-            .find_business_profile_by_merchant_id_profile_id(
-                platform.get_provider().get_key_store(),
-                merchant,
-                &profile_id,
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
-                id: profile_id.get_string_repr().to_string(),
-            })?;
-        let mut card = MigrationCardInput::try_from(&record);
-        if let Ok(input) = &card {
-            if input.subtype.is_none() {
-                // The modular list/payment contract requires a known subtype. Reuse its
-                // BIN inference rather than guessing credit or creating an unlistable card.
-                let bin_type = state
-                    .store
-                    .get_card_info(&input.card.card_number.get_card_isin())
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|info| info.card_type);
-                if !supported_card_subtype(None, bin_type) {
-                    card = Err(MigrationCardInputError {
-                        code: "migration_card_subtype_unavailable",
-                        fields: vec!["payment_method_type"],
-                    });
-                }
-            }
-        }
-        inputs.push(PreparedInput {
-            line_number: record.line_number,
-            profile_id,
-            customer,
-            card,
-        });
-    }
-    let backend = ServiceBackend {
-        state,
-        merchant_id: merchant,
-        api_key: &api_key,
-        expires_at: stored_key.expires_at,
-        hash_key: hash_key.peek(),
-    };
-    let card_backend = cards::ServiceCardBackend { state, merchant };
-    Ok(resolve_batch(
-        &backend,
-        &card_backend,
-        inputs,
-        minimum_budget,
-        state.tenant.tenant_id.get_string_repr(),
-        merchant,
-    )
-    .await)
-}
-
-async fn resolve_batch<B: CustomerBackend, C: cards::CardBackend>(
-    backend: &B,
-    card_backend: &C,
-    inputs: Vec<PreparedInput>,
-    budget_seconds: u64,
-    tenant: &str,
-    merchant: &id_type::MerchantId,
-) -> Vec<ModularMigrationResult> {
-    // Reuse customer outcomes within this batch while returning every source row. Repeated
-    // cards need no local cache: the service deduplicates them by fingerprint.
-    let mut resolved: HashMap<
-        id_type::CustomerId,
-        Result<(CustomerResponse, bool), CustomerError>,
-    > = HashMap::new();
-    let mut results = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        let mut row = ModularMigrationResult::initial(&input);
-        let card = match &input.card {
-            Ok(card) => card,
-            Err(error) => {
-                row.fail(MigrationError {
-                    stage: "input",
-                    code: error.code,
-                    retryable: error.code == "migration_card_subtype_unavailable",
-                    outcome_uncertain: false,
-                    fields: error.fields.clone(),
-                });
-                results.push(row);
-                continue;
-            }
-        };
-        let reference = input.customer.merchant_reference_id.clone();
-        let customer_result = if let Some(previous) = resolved.get(&reference) {
-            previous.clone().map(|(customer, _)| (customer, false))
-        } else {
-            let result = tokio::time::timeout(
-                std::time::Duration::from_secs(budget_seconds),
-                resolve_customer(backend, &input),
-            )
-            .await
-            .unwrap_or(Err(CustomerError::UncertainCreation));
-            resolved.insert(reference.clone(), result.clone());
-            result
-        };
-        let (customer, created) = match customer_result {
-            Ok(result) => result,
-            Err(error) => {
-                row.fail(MigrationError {
-                    stage: "customer",
-                    code: error.code(),
-                    retryable: matches!(
-                        error,
-                        CustomerError::ServiceUnavailable
-                            | CustomerError::UncertainCreation
-                            | CustomerError::LockUnavailable
-                            | CustomerError::JournalUnavailable
-                    ),
-                    outcome_uncertain: error == CustomerError::UncertainCreation,
-                    fields: Vec::new(),
-                });
-                results.push(row);
-                continue;
-            }
-        };
-        // Preserve customer success even when card storage later fails, for reports and resume.
-        row.customer_id = Some(customer.id.clone());
-        row.customer_created = created;
-        row.customer_migration_status = MigrationStatus::Success;
-        let card_result = tokio::time::timeout(
-            std::time::Duration::from_secs(budget_seconds),
-            cards::store(
-                card_backend,
-                &cards::lock_key(tenant, merchant, &customer.id),
-                &input.profile_id,
-                &customer.id,
-                card,
+    async fn list(
+        &self,
+        input: &PreparedInput,
+    ) -> CustomerResult<Vec<customers::CustomerResponse>> {
+        let headers = customer_headers(self.api_key, &input.profile_id);
+        customers::ListCustomers::call(
+            self.state,
+            &client::PaymentMethodClient::new(
+                &self.state.conf.micro_services.payment_methods_base_url,
+                &headers,
+                &self.state.conf.trace_header.header_name,
             ),
+            customers::ListCustomersV1Request {
+                merchant_reference_id: input.customer.merchant_reference_id.clone(),
+                // Two are enough to detect duplicate references.
+                limit: 2,
+                modular_service_prefix: self.service_prefix(),
+            },
         )
         .await
-        .unwrap_or(Err(cards::CardError::UncertainStorage));
-        match card_result {
-            Ok(card) => {
-                row.migration_operation_id = Some(cards::operation_id(
-                    tenant,
-                    merchant,
-                    &customer.id,
-                    &card.payment_method_id,
-                ));
-                row.payment_method_id = Some(card.payment_method_id);
-                row.card_migrated = true;
-                row.payment_method_migrated = true;
-                row.migration_status = MigrationStatus::Success;
-            }
-            Err(error) => row.fail(MigrationError {
-                stage: "card",
-                code: error.code(),
-                retryable: error.retryable(),
-                outcome_uncertain: error.uncertain(),
-                fields: Vec::new(),
-            }),
-        }
-        results.push(row);
+        .map(|customers::ListCustomersResponse(customers)| customers)
+        .map_err(|error| customer_error(error, ErrorCode::CustomerServiceUnavailable))
     }
-    results
+
+    async fn create(&self, input: &PreparedInput) -> CustomerResult<customers::CustomerResponse> {
+        let headers = customer_headers(self.api_key, &input.profile_id);
+        customers::CreateCustomer::call(
+            self.state,
+            &client::PaymentMethodClient::new(
+                &self.state.conf.micro_services.payment_methods_base_url,
+                &headers,
+                &self.state.conf.trace_header.header_name,
+            ),
+            customers::CreateCustomerV1Request {
+                customer: input.customer.clone(),
+                modular_service_prefix: self.service_prefix(),
+            },
+        )
+        .await
+        .map_err(|error| customer_error(error, ErrorCode::CustomerInputInvalid))
+    }
 }

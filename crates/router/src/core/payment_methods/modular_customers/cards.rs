@@ -5,49 +5,16 @@
 //! second one. Migration therefore only creates; it never reads raw card data back and keeps
 //! no card-derived state.
 
-use common_utils::request::Headers;
-use hyperswitch_masking::Maskable;
-use payment_methods::client::{
-    migration::{
-        CreateMigrationPaymentMethod, CreateMigrationPaymentMethodRequest, MigrationCardInput,
-    },
-    PaymentMethodClient,
-};
+use common_utils::{id_type, request};
+use hyperswitch_interfaces::micro_service;
+use payment_methods::client::{self, migration as card_migration};
 use router_env::logger;
+use tokio::time as tokio_time;
 
-use super::{id_type, is_modular_id, ApiIdentifier, LockAction, LockingInput, SessionState};
+use crate::{core::payment_methods::modular_customers, headers, routes};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CardError {
-    InvalidResponse,
-    UncertainStorage,
-    LockUnavailable,
-    AuthRejected,
-}
-
-impl CardError {
-    pub(super) fn code(self) -> &'static str {
-        match self {
-            Self::InvalidResponse => "migration_card_response_invalid",
-            Self::UncertainStorage => "migration_card_storage_uncertain",
-            Self::LockUnavailable => "migration_card_lock_unavailable",
-            Self::AuthRejected => "migration_card_auth_rejected",
-        }
-    }
-
-    // Re-sending is safe after these: the create is rejected before any work, or the
-    // service's fingerprint check returns the card if an earlier attempt stored it.
-    pub(super) fn retryable(self) -> bool {
-        matches!(
-            self,
-            Self::UncertainStorage | Self::LockUnavailable | Self::AuthRejected
-        )
-    }
-
-    pub(super) fn uncertain(self) -> bool {
-        matches!(self, Self::UncertainStorage | Self::InvalidResponse)
-    }
-}
+type ErrorCode = api_models::payment_methods::ModularMigrationErrorCode;
+type CardResult<T> = Result<T, ErrorCode>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StoredCard {
@@ -57,35 +24,36 @@ pub(super) struct StoredCard {
 #[async_trait::async_trait]
 // Keep the storage decision separate from the service and Redis adapters.
 pub(super) trait CardBackend: Sync {
-    async fn lock(&self, key: &str) -> Result<(), CardError>;
-    async fn unlock(&self, key: &str) -> Result<(), CardError>;
+    async fn lock(&self, key: &str) -> CardResult<()>;
+    async fn unlock(&self, key: &str) -> CardResult<()>;
     async fn create(
         &self,
         profile: &id_type::ProfileId,
         customer: &id_type::GlobalCustomerId,
-        card: &MigrationCardInput,
-    ) -> Result<StoredCard, CardError>;
+        card: &card_migration::MigrationCardInput,
+    ) -> CardResult<StoredCard>;
 }
 
 fn customer_scope(
-    tenant: &str,
-    merchant: &id_type::MerchantId,
+    tenant_id: &id_type::TenantId,
+    merchant_id: &id_type::MerchantId,
     customer: &id_type::GlobalCustomerId,
 ) -> String {
     format!(
-        "{tenant}\0{}\0{}",
-        merchant.get_string_repr(),
+        "{}\0{}\0{}",
+        tenant_id.get_string_repr(),
+        merchant_id.get_string_repr(),
         customer.get_string_repr()
     )
 }
 
 /// Lock key for card creation, scoped to the customer (never to card data).
 pub(super) fn lock_key(
-    tenant: &str,
-    merchant: &id_type::MerchantId,
+    tenant_id: &id_type::TenantId,
+    merchant_id: &id_type::MerchantId,
     customer: &id_type::GlobalCustomerId,
 ) -> String {
-    let scope = customer_scope(tenant, merchant, customer);
+    let scope = customer_scope(tenant_id, merchant_id, customer);
     format!(
         "modular_migration_card_{}",
         blake3::hash(scope.as_bytes()).to_hex()
@@ -95,14 +63,14 @@ pub(super) fn lock_key(
 /// Stable, non-sensitive ID of a stored migration card, derived from the customer and the
 /// payment method ID. Callers use it to check that one result always maps to one card.
 pub(super) fn operation_id(
-    tenant: &str,
-    merchant: &id_type::MerchantId,
+    tenant_id: &id_type::TenantId,
+    merchant_id: &id_type::MerchantId,
     customer: &id_type::GlobalCustomerId,
     payment_method_id: &str,
 ) -> String {
     let scope = format!(
         "card-migration-v2\0{}\0{payment_method_id}",
-        customer_scope(tenant, merchant, customer)
+        customer_scope(tenant_id, merchant_id, customer)
     );
     format!(
         "MODULAR_CARD_MIGRATION_{}",
@@ -115,99 +83,105 @@ pub(super) async fn store<B: CardBackend>(
     lock_key: &str,
     profile: &id_type::ProfileId,
     customer: &id_type::GlobalCustomerId,
-    card: &MigrationCardInput,
-) -> Result<StoredCard, CardError> {
+    card: &card_migration::MigrationCardInput,
+    budget: tokio_time::Duration,
+) -> CardResult<StoredCard> {
     // The service's fingerprint lookup and insert are not one atomic step, so two concurrent
     // requests for the same customer could both miss the lookup. Serialize them per customer.
     backend.lock(lock_key).await?;
-    let created = backend.create(profile, customer, card).await;
-    // When the outcome is unknown the create may still be running upstream: keep the lease
+    let created = tokio_time::timeout(budget, backend.create(profile, customer, card))
+        .await
+        .unwrap_or(Err(ErrorCode::CardStorageUncertain));
+    // When the outcome is unknown the create may still be running upstream: keep the lock
     // until it expires so an immediate retry cannot race it. A later retry is deduplicated.
-    if matches!(created, Ok(_) | Err(CardError::AuthRejected))
-        && backend.unlock(lock_key).await.is_err()
-    {
+    let keep_lock = matches!(&created, Err(code) if code.is_outcome_uncertain());
+    if !keep_lock && backend.unlock(lock_key).await.is_err() {
         logger::warn!("Modular card migration lock was not released; it will expire");
     }
     created
 }
 
 pub(super) struct ServiceCardBackend<'a> {
-    pub state: &'a SessionState,
-    pub merchant: &'a id_type::MerchantId,
+    pub state: &'a routes::SessionState,
+    pub merchant_id: &'a id_type::MerchantId,
 }
 
-fn headers(
-    state: &SessionState,
-    merchant: &id_type::MerchantId,
+// Card calls reuse internal merchant/profile auth; customer calls use the temporary key.
+// PaymentMethodClient forwards the configured tenant and trace ID through the existing pipeline.
+fn card_headers(
+    state: &routes::SessionState,
+    merchant_id: &id_type::MerchantId,
     profile: &id_type::ProfileId,
-) -> Headers {
-    // Card calls reuse internal merchant/profile auth; customer calls use the temporary key.
-    let mut headers = Headers::new();
-    headers.insert((
-        crate::headers::X_MERCHANT_ID.to_string(),
-        Maskable::Normal(merchant.get_string_repr().to_string()),
-    ));
-    headers.insert((
-        crate::headers::X_PROFILE_ID.to_string(),
-        Maskable::Normal(profile.get_string_repr().to_string()),
-    ));
-    headers.insert((
-        crate::headers::X_INTERNAL_API_KEY.to_string(),
-        Maskable::Masked(
-            state
-                .conf
-                .internal_merchant_id_profile_id_auth
-                .outbound_api_key()
-                .clone(),
+) -> request::Headers {
+    [
+        (
+            headers::X_MERCHANT_ID.to_string(),
+            hyperswitch_masking::Maskable::new_normal(merchant_id.get_string_repr().to_string()),
         ),
-    ));
-    // PaymentMethodClient forwards the configured tenant and trace ID through the existing pipeline.
-    headers
+        (
+            headers::X_PROFILE_ID.to_string(),
+            hyperswitch_masking::Maskable::new_normal(profile.get_string_repr().to_string()),
+        ),
+        (
+            headers::X_INTERNAL_API_KEY.to_string(),
+            hyperswitch_masking::Maskable::new_masked(
+                state
+                    .conf
+                    .internal_merchant_id_profile_id_auth
+                    .outbound_api_key()
+                    .clone(),
+            ),
+        ),
+    ]
+    .into_iter()
+    .collect()
 }
 
-impl ServiceCardBackend<'_> {
-    fn lock_action(&self, key: &str) -> LockAction {
-        LockAction::Hold {
-            input: LockingInput {
-                unique_locking_key: key.to_string(),
-                api_identifier: ApiIdentifier::Customers,
-                override_lock_retries: None,
-            },
+fn card_error(error: micro_service::MicroserviceClientError) -> ErrorCode {
+    match error.kind {
+        // The modular route's authentication middleware rejects these before its handler.
+        micro_service::MicroserviceClientErrorKind::Upstream {
+            status: 401 | 403, ..
+        } => ErrorCode::CardAuthRejected,
+        micro_service::MicroserviceClientErrorKind::Upstream { status, .. }
+            if modular_customers::is_rejection(status) =>
+        {
+            ErrorCode::CardInputInvalid
         }
+        _ => ErrorCode::CardStorageUncertain,
     }
 }
 
 #[async_trait::async_trait]
 impl CardBackend for ServiceCardBackend<'_> {
-    async fn lock(&self, key: &str) -> Result<(), CardError> {
-        self.lock_action(key)
-            .perform_locking_action(self.state, self.merchant.clone())
+    async fn lock(&self, key: &str) -> CardResult<()> {
+        modular_customers::lock_action(self.state, key.to_string())
+            .perform_locking_action(self.state, self.merchant_id.clone())
             .await
-            .map_err(|_| CardError::LockUnavailable)
+            .map_err(|_| ErrorCode::CardLockUnavailable)
     }
-    async fn unlock(&self, key: &str) -> Result<(), CardError> {
-        self.lock_action(key)
-            .free_lock_action(self.state, self.merchant.clone())
+    async fn unlock(&self, key: &str) -> CardResult<()> {
+        modular_customers::lock_action(self.state, key.to_string())
+            .free_lock_action(self.state, self.merchant_id.clone())
             .await
-            .map_err(|_| CardError::LockUnavailable)
+            .map_err(|_| ErrorCode::CardLockUnavailable)
     }
     async fn create(
         &self,
         profile: &id_type::ProfileId,
         customer: &id_type::GlobalCustomerId,
-        card: &MigrationCardInput,
-    ) -> Result<StoredCard, CardError> {
-        let headers = headers(self.state, self.merchant, profile);
-        let client = PaymentMethodClient::new(
-            &self.state.conf.micro_services.payment_methods_base_url,
-            &headers,
-            &self.state.conf.trace_header.header_name,
-        );
+        card: &card_migration::MigrationCardInput,
+    ) -> CardResult<StoredCard> {
+        let headers = card_headers(self.state, self.merchant_id, profile);
         // Reuse the migration converter and ordinary modular create transport.
-        let created = CreateMigrationPaymentMethod::call(
+        let created = card_migration::CreateMigrationPaymentMethod::call(
             self.state,
-            &client,
-            CreateMigrationPaymentMethodRequest {
+            &client::PaymentMethodClient::new(
+                &self.state.conf.micro_services.payment_methods_base_url,
+                &headers,
+                &self.state.conf.trace_header.header_name,
+            ),
+            card_migration::CreateMigrationPaymentMethodRequest {
                 card: card.clone(),
                 customer_id: customer.clone(),
                 modular_service_prefix: self
@@ -220,25 +194,17 @@ impl CardBackend for ServiceCardBackend<'_> {
             },
         )
         .await
-        .map_err(|error| match error.kind {
-            // The modular route's authentication middleware rejects these before its handler.
-            hyperswitch_interfaces::micro_service::MicroserviceClientErrorKind::Upstream {
-                status: 401 | 403,
-                ..
-            } => CardError::AuthRejected,
-            _ => CardError::UncertainStorage,
-        })?;
-        if !is_modular_id(&created.payment_method_id, "pm")
-            || created.merchant_id != *self.merchant
-            || created.customer_id.as_ref().map(|id| id.get_string_repr())
-                != Some(customer.get_string_repr())
-            || created.payment_method != Some(common_enums::PaymentMethod::Card)
-            || created.storage_type != Some(common_enums::StorageType::Persistent)
-        {
-            return Err(CardError::InvalidResponse);
-        }
-        Ok(StoredCard {
-            payment_method_id: created.payment_method_id,
-        })
+        .map_err(card_error)?;
+        let is_expected = card_migration::is_modular_id(&created.payment_method_id, "pm")
+            && created.merchant_id == *self.merchant_id
+            && created.customer_id.as_ref().map(|id| id.get_string_repr())
+                == Some(customer.get_string_repr())
+            && created.payment_method == Some(common_enums::PaymentMethod::Card)
+            && created.storage_type == Some(common_enums::StorageType::Persistent);
+        is_expected
+            .then_some(StoredCard {
+                payment_method_id: created.payment_method_id,
+            })
+            .ok_or(ErrorCode::CardResponseInvalid)
     }
 }
