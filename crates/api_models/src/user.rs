@@ -16,7 +16,7 @@ pub mod theme;
 pub struct SignUpWithMerchantIdRequest {
     pub name: Secret<String>,
     pub email: pii::Email,
-    pub password: Secret<String>,
+    pub password: Option<Secret<String>>,
     pub company_name: String,
     pub organization_type: Option<common_enums::OrganizationType>,
 }
@@ -139,7 +139,6 @@ pub struct CloneConnectorRequest {
 pub struct CreateInternalUserRequest {
     pub name: Secret<String>,
     pub email: pii::Email,
-    pub password: Secret<String>,
     pub role_id: String,
 }
 
@@ -397,6 +396,17 @@ pub struct UserAuthenticationMethodResponse {
     pub auth_id: String,
     pub auth_method: AuthMethodDetails,
     pub allow_signup: bool,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetUserAuthenticationMethodResponse {
+    pub id: String,
+    pub auth_id: String,
+    pub owner_id: String,
+    pub owner_type: common_enums::Owner,
+    pub auth_method: AuthConfig,
+    pub allow_signup: bool,
+    pub email_domain: String,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]

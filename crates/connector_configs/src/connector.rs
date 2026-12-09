@@ -132,14 +132,29 @@ pub struct AccountIdConfigForApplePay {
     pub decrypt: Option<Vec<InputData>>,
 }
 
+pub type AccountIdConfigForPayout = Vec<InputData>;
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(untagged)]
+pub enum AccountIDSupportedMethods {
+    Payment(AccountIdPaymentSupportedMethods),
+    Payout(AccountIdPayoutSupportedMethods),
+}
+
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct AccountIDSupportedMethods {
-    apple_pay: HashMap<String, AccountIdConfigForApplePay>,
-    card: HashMap<String, AccountIdConfigForCard>,
-    interac: HashMap<String, AccountIdConfigForRedirect>,
-    pay_safe_card: HashMap<String, AccountIdConfigForRedirect>,
-    skrill: HashMap<String, AccountIdConfigForRedirect>,
+pub struct AccountIdPaymentSupportedMethods {
+    apple_pay: Option<HashMap<String, AccountIdConfigForApplePay>>,
+    card: Option<HashMap<String, AccountIdConfigForCard>>,
+    interac: Option<HashMap<String, AccountIdConfigForRedirect>>,
+    pay_safe_card: Option<HashMap<String, AccountIdConfigForRedirect>>,
+    skrill: Option<HashMap<String, AccountIdConfigForRedirect>>,
+}
+
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct AccountIdPayoutSupportedMethods {
+    pay_safe_card: Option<HashMap<String, AccountIdConfigForPayout>>,
 }
 
 /// Merchant ID inputs: a single ID or IDs keyed by settlement currency.
@@ -148,6 +163,13 @@ pub struct AccountIDSupportedMethods {
 pub enum MerchantIdConfig {
     Single(InputData),
     ByCurrency(HashMap<api_models::enums::Currency, InputData>),
+}
+
+/// Rapid Connect: Merchant ID and Datawire ID inputs for a payment channel
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct PaymentChannelMerchantDetailsConfig {
+    pub merchant_id: InputData,
+    pub datawire_id: InputData,
 }
 
 #[serde_with::skip_serializing_none]
@@ -176,6 +198,9 @@ pub struct ConfigMetadata {
     pub connector_currency_account_id: Option<InputData>,
     pub workspace_id: Option<InputData>,
     pub merchant_id: Option<MerchantIdConfig>,
+    /// Rapid Connect: Merchant ID and Datawire ID keyed by payment channel
+    pub merchant_details:
+        Option<HashMap<api_models::enums::PaymentChannel, PaymentChannelMerchantDetailsConfig>>,
     pub endpoint_prefix: Option<InputData>,
     pub mcc: Option<InputData>,
     pub merchant_country_code: Option<InputData>,
@@ -411,6 +436,7 @@ pub struct ConnectorConfig {
     pub hyperwallet: Option<ConnectorTomlConfig>,
     pub inespay: Option<ConnectorTomlConfig>,
     pub interpayments: Option<ConnectorTomlConfig>,
+    pub ipay: Option<ConnectorTomlConfig>,
     pub jpmorgan: Option<ConnectorTomlConfig>,
     pub klarna: Option<ConnectorTomlConfig>,
     pub loonio: Option<ConnectorTomlConfig>,
@@ -447,6 +473,8 @@ pub struct ConnectorConfig {
     pub paypal: Option<ConnectorTomlConfig>,
     pub paysafe: Option<ConnectorTomlConfig>,
     #[cfg(feature = "payouts")]
+    pub paysafe_payout: Option<ConnectorTomlConfig>,
+    #[cfg(feature = "payouts")]
     pub paypal_payout: Option<ConnectorTomlConfig>,
     pub paystack: Option<ConnectorTomlConfig>,
     pub paytm: Option<ConnectorTomlConfig>,
@@ -459,6 +487,7 @@ pub struct ConnectorConfig {
     pub plaid: Option<ConnectorTomlConfig>,
     pub powertranz: Option<ConnectorTomlConfig>,
     pub prophetpay: Option<ConnectorTomlConfig>,
+    pub rapidconnect: Option<ConnectorTomlConfig>,
     pub razorpay: Option<ConnectorTomlConfig>,
     pub recurly: Option<ConnectorTomlConfig>,
     pub riskified: Option<ConnectorTomlConfig>,
@@ -569,6 +598,7 @@ impl ConnectorConfig {
             PayoutConnectors::Santander => Ok(connector_data.santander_payout),
             PayoutConnectors::GotymeSanlam => Ok(connector_data.gotyme_sanlam_payout),
             PayoutConnectors::Mifinity => Ok(connector_data.mifinity_payout),
+            PayoutConnectors::Paysafe => Ok(connector_data.paysafe_payout),
         }
     }
 
@@ -709,6 +739,7 @@ impl ConnectorConfig {
             Connector::Hyperpg => Ok(connector_data.hyperpg),
             Connector::Helcim => Ok(connector_data.helcim),
             Connector::Inespay => Ok(connector_data.inespay),
+            Connector::Ipay => Ok(connector_data.ipay),
             Connector::Jpmorgan => Ok(connector_data.jpmorgan),
             Connector::Juspay => Err("Configured through application config".to_string()),
             Connector::Juspaythreedsserver => Ok(connector_data.juspaythreedsserver),

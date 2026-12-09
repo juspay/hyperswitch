@@ -1,15 +1,26 @@
-use common_enums::{CardNetwork, CardType, StandardisedCode};
+use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
 use hyperswitch_domain_models::{
+    gsm::GatewayStatusMap,
     payments::payment_attempt::PaymentAttempt,
     revenue_recovery::{
-        retry_stats_cluster_key::{Dim, RetryStatsClusterKey},
+        retry_stats_cluster_key::RetryStatsClusterKey,
         retry_stats_document::{EventSlots, StatsDelta},
     },
 };
 use router_env::logger;
 use time::PrimitiveDateTime;
 
-use crate::{consts, core::payments::helpers, routes::SessionState};
+use crate::{
+    consts,
+    core::{
+        payments::helpers,
+        revenue_recovery::types::{
+            get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
+        },
+    },
+    routes::SessionState,
+    types::storage::revenue_recovery_redis_operation::RedisTokenManager,
+};
 
 pub struct RetryOutcomeEvent {
     pub key: RetryStatsClusterKey,
@@ -18,56 +29,102 @@ pub struct RetryOutcomeEvent {
 }
 
 impl RetryOutcomeEvent {
-    /// Method-agnostic core: build an event from already-resolved dimensions.
-    fn build(
-        error_code_dim: Dim<StandardisedCode>,
-        card_type_dim: Dim<CardType>,
-        issuer_dim: Dim<String>,
+    /// Build an event from the retry's freshly resolved attempt, its invoice's billing country and
+    /// customer at the billing connector, and the previous attempt's standardised error code,
+    /// resolved once at ingestion time (see [`resolve_standardised_error_code`]) and carried on the
+    /// workflow tracking data, so the recorder never re-reads the previous attempt from the
+    /// payments store. A `None` code maps to the `Unknown` error-code dimension. The card is the
+    /// one the retry was made with.
+    pub async fn from_attempt(
+        state: &SessionState,
+        payment_attempt: &PaymentAttempt,
+        billing_country: Option<CountryAlpha2>,
+        connector_customer_id: Option<&str>,
+        standardised_error_code: Option<StandardisedCode>,
         success: bool,
-        created_at: PrimitiveDateTime,
     ) -> Self {
-        let slots = EventSlots::from_utc(created_at);
-        let delta = StatsDelta::for_event(slots, success);
+        let payment_processor_token =
+            get_payment_processor_token_id_from_payment_attempt(payment_attempt);
+        let key = get_cluster_key_for_card(
+            state,
+            standardised_error_code,
+            billing_country,
+            connector_customer_id,
+            payment_processor_token.as_deref(),
+        )
+        .await;
+        Self::from_retry_outcome(payment_attempt.created_at, key, success)
+    }
 
+    /// Build an event from when a transaction ran, the cluster key of the card it was made with
+    /// and whether it succeeded.
+    pub fn from_retry_outcome(
+        created_at: PrimitiveDateTime,
+        key: RetryStatsClusterKey,
+        success: bool,
+    ) -> Self {
+        Self::build(key, created_at, success)
+    }
+
+    fn build(key: RetryStatsClusterKey, created_at: PrimitiveDateTime, success: bool) -> Self {
         Self {
-            key: RetryStatsClusterKey::leaf(error_code_dim, card_type_dim, issuer_dim),
-            delta,
+            key,
+            delta: StatsDelta::for_event(EventSlots::from_utc(created_at), success),
             success,
         }
     }
 
-    /// Build an event from the retry's freshly resolved attempt and the previous
-    /// attempt's standardised error code, resolved once at ingestion time (see
-    /// [`resolve_standardised_error_code`]) and carried on the workflow tracking data, so
-    /// the recorder never re-reads the previous attempt from the payments store. A `None`
-    /// code maps to the `Unknown` error-code dimension.
-    pub fn from_attempt(
-        payment_attempt: &PaymentAttempt,
-        standardised_error_code: Option<StandardisedCode>,
-        success: bool,
-    ) -> Self {
-        Self::from_retry_outcome(payment_attempt.created_at, standardised_error_code, success)
+    /// The same outcome under the error code alone, or `None` when it is already recorded there.
+    pub fn to_error_code_event(&self) -> Option<Self> {
+        let key = self.key.to_error_code_key();
+        (key != self.key).then(|| Self {
+            key,
+            delta: self.delta.clone(),
+            success: self.success,
+        })
     }
+}
 
-    /// Build an event from when a retry ran, the previous attempt's standardised error code and
-    /// whether the retry succeeded. A `None` code maps to the `Unknown` error-code dimension.
-    pub fn from_retry_outcome(
-        created_at: PrimitiveDateTime,
-        standardised_error_code: Option<StandardisedCode>,
-        success: bool,
-    ) -> Self {
-        let error_code_dim = match standardised_error_code {
-            Some(code) => Dim::Val(code),
-            None => Dim::Unknown,
-        };
-        Self::build(
-            error_code_dim,
-            Dim::Unknown,
-            Dim::Unknown,
-            success,
-            created_at,
-        )
-    }
+/// The cluster key of a card, with its funding type and issuer read from its record in redis,
+/// stored under the customer at the billing connector. A card without a record there has both as
+/// `Unknown`.
+pub async fn get_cluster_key_for_card(
+    state: &SessionState,
+    standardised_error_code: Option<StandardisedCode>,
+    billing_country: Option<CountryAlpha2>,
+    connector_customer_id: Option<&str>,
+    payment_processor_token: Option<&str>,
+) -> RetryStatsClusterKey {
+    let card = match (connector_customer_id, payment_processor_token) {
+        (Some(connector_customer_id), Some(payment_processor_token)) => {
+            RedisTokenManager::get_payment_processor_token_using_token_id(
+                state,
+                connector_customer_id,
+                payment_processor_token,
+            )
+            .await
+            .map_err(|error| {
+                logger::warn!(
+                    ?error,
+                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+                     recording issuer and card type as Unknown"
+                );
+            })
+            .ok()
+            .flatten()
+        }
+        _ => None,
+    };
+    let card_details = card
+        .as_ref()
+        .map(|card| &card.payment_processor_token_details);
+
+    RetryStatsClusterKey::for_card(
+        standardised_error_code,
+        billing_country,
+        card_details.and_then(|details| details.card_type.as_deref()),
+        card_details.and_then(|details| details.card_issuer.as_deref()),
+    )
 }
 
 /// Resolve the standardised error code from an attempt
@@ -98,8 +155,8 @@ pub async fn resolve_standardised_error_code_from_attempt(
 
 /// Resolve the standardised error code from an attempt's connector + error fields.
 ///
-/// The code is resolved from the GSM table using the connector + error code, keyed on
-/// the Payment/Authorize flow. Returns `None` when no GSM record matches or the
+/// The code is read from the revenue recovery GSM row of the connector + error code, the row
+/// that also says whether the decline is hard. Returns `None` when no GSM record matches or the
 /// connector/error code is absent; the recorder maps that to the `Unknown` dimension.
 ///
 /// Called at ingestion time (the revenue-recovery webhook) where these fields are in
@@ -118,24 +175,15 @@ pub async fn resolve_standardised_error_code(
             let gsm_record = helpers::get_gsm_record(
                 state,
                 connector,
-                consts::PAYMENT_FLOW_STR,
-                consts::AUTHORIZE_FLOW_STR,
+                REVENUE_RECOVERY,
+                consts::DEFAULT_SUBFLOW_STR,
                 Some(error_code.clone()),
                 error_message,
                 network_decline_code,
                 card_network,
             )
             .await;
-
-            let standardised_code = gsm_record.and_then(|record| record.standardised_code);
-            if standardised_code.is_none() {
-                logger::warn!(
-                    connector_error_code = error_code,
-                    "revenue_recovery_retry_stats: no standardised code resolved from GSM for \
-                     the attempt's error; recording error_code dimension as Unknown"
-                );
-            }
-            standardised_code
+            get_standardised_code(gsm_record.as_ref(), &error_code)
         }
         (error_code, connector) => {
             logger::warn!(
@@ -147,4 +195,20 @@ pub async fn resolve_standardised_error_code(
             None
         }
     }
+}
+
+/// The standardised error code on the revenue recovery GSM row of an error, if the row has one.
+pub fn get_standardised_code(
+    gsm_record: Option<&GatewayStatusMap>,
+    error_code: &str,
+) -> Option<StandardisedCode> {
+    let standardised_code = gsm_record.and_then(|record| record.standardised_code);
+    if standardised_code.is_none() {
+        logger::warn!(
+            connector_error_code = error_code,
+            "revenue_recovery_retry_stats: no standardised code resolved from GSM for \
+             the attempt's error; recording error_code dimension as Unknown"
+        );
+    }
+    standardised_code
 }

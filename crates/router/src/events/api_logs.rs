@@ -187,6 +187,7 @@ impl ApiEventMetric for WebhookRequestPayload {
             connector: self.connector.clone(),
             payment_id: None,
             refund_id: None,
+            payout_id: None,
         })
     }
 }
@@ -204,6 +205,7 @@ impl ApiEventMetric for WebhookRequestPayload {
             connector: self.connector.clone(),
             payment_id: None,
             refund_id: None,
+            payout_id: None,
         })
     }
 }
