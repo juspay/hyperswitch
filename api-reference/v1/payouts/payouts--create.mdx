@@ -10,8 +10,6 @@ Create the customer with `POST /customers`, then pass its ID as `customer.id` or
 
 The customer association is fixed at creation. Update and confirm use the stored ID and reject `customer_id` or `customer.id` in the request. Supplied customer contact details are ignored.
 
-Update, confirm, and fulfill require that customer to exist. They return `CustomerNotFound` (HTTP 404) if it is not found, and HTTP 400 if it was deleted or the payout was created without one. Payouts created without a customer can still be retrieved and cancelled. If the customer was deleted, payout responses show the customer's details as `Redacted`.
-
 Payout links require the top-level `customer_id`.
 
 ## External-vault card payouts
