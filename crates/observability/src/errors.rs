@@ -1,7 +1,10 @@
 pub mod alert_manager;
+pub mod alert_occurrence;
+pub mod alert_rules;
 pub mod handlers;
 pub mod metrics;
 pub mod notifier;
+pub mod utils;
 
 use actix_web::{http::StatusCode, ResponseError};
 use api_models::errors::types::{ApiError, ApiErrorResponse};

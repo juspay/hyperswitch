@@ -11,7 +11,7 @@ use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 
 use crate::errors::metrics::{MetricsError, MetricsResult};
 
-const MAX_END_OFFSET_SECONDS: u32 = 3600;
+pub const MAX_END_OFFSET_SECONDS: u32 = 3600;
 
 const NO_DATA_DESCRIPTION: &str = "The metric returned no data for the judged period.";
 

@@ -31,6 +31,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    alert_label (occurrence_id, key) {
+        #[max_length = 64]
+        occurrence_id -> Varchar,
+        #[max_length = 64]
+        rule_id -> Varchar,
+        #[max_length = 64]
+        key -> Varchar,
+        value -> Text,
+        created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     alert_lifecycle_events (alert_key) {
         #[max_length = 32]
         alert_key -> Varchar,
@@ -61,6 +74,35 @@ diesel::table! {
         snooze -> Text,
         updated_by -> Text,
         last_updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    alert_occurrence (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        rule_id -> Varchar,
+        #[max_length = 32]
+        severity -> Varchar,
+        occurrence_data -> Jsonb,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    alert_rule (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 255]
+        name -> Varchar,
+        #[max_length = 32]
+        status -> Varchar,
+        alerts_configuration -> Jsonb,
+        next_run_at -> Timestamp,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
     }
 }
 
@@ -375,8 +417,11 @@ diesel::allow_tables_to_appear_in_same_query!(
     alert_blacklist,
     alert_blacklist_write_lock,
     alert_dictionary,
+    alert_label,
     alert_lifecycle_events,
     alert_metadata,
+    alert_occurrence,
+    alert_rule,
     alert_rule_toggles,
     alerts_dicts,
     alerts_info,

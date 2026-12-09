@@ -6,8 +6,11 @@ use time::PrimitiveDateTime;
 
 use super::AlertQueryExt;
 use crate::{
-    domain::metrics::{EvaluationWindow, Reading, Readings},
-    errors::metrics::MetricsError,
+    domain::metrics::{EvaluationWindow, Reading, Readings, MAX_END_OFFSET_SECONDS},
+    errors::{
+        alert_rules::{AlertRulesError, AlertRulesResult},
+        metrics::MetricsError,
+    },
     services::metrics::MetricsSources,
 };
 
@@ -38,5 +41,15 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
             .iter()
             .map(|instance| window.read(instance))
             .collect())
+    }
+
+    fn validate(&self) -> AlertRulesResult<()> {
+        if self.period == 0 {
+            return Err(report!(AlertRulesError::InvalidPeriod));
+        }
+        if self.end_offset_seconds > MAX_END_OFFSET_SECONDS {
+            return Err(report!(AlertRulesError::EndOffsetTooLarge));
+        }
+        Ok(())
     }
 }

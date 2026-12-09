@@ -1,13 +1,20 @@
 use common_types::observability::alert_rules::{AlertRuleConfig, NoDataState};
+use error_stack::report;
 
-use super::thresholds::AlertThresholdsExt;
+use super::{query::AlertQueryExt, thresholds::AlertThresholdsExt};
 use crate::{
     domain::metrics::{Breach, Readings, Verdict},
-    errors::metrics::MetricsResult,
+    errors::{
+        alert_rules::{AlertRulesError, AlertRulesResult},
+        metrics::MetricsResult,
+    },
+    settings::metrics::MetricsSettings,
 };
 
 pub trait AlertRuleConfigExt {
     fn judge(&self, readings: Readings) -> Vec<MetricsResult<Verdict>>;
+
+    fn validate(&self, settings: &MetricsSettings) -> AlertRulesResult<()>;
 }
 
 impl AlertRuleConfigExt for AlertRuleConfig {
@@ -41,5 +48,16 @@ impl AlertRuleConfigExt for AlertRuleConfig {
                 verdict.map(Ok)
             })
             .collect()
+    }
+
+    fn validate(&self, settings: &MetricsSettings) -> AlertRulesResult<()> {
+        let metric_source = self.query.metric_source();
+        if !settings.datasources.contains_key(&metric_source) {
+            return Err(report!(AlertRulesError::DatasourceNotConfigured {
+                metric_source
+            }));
+        }
+        self.query.validate()?;
+        self.thresholds.validate()
     }
 }

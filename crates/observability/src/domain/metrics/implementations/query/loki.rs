@@ -1,11 +1,15 @@
 use std::collections::BTreeMap;
 
 use common_types::observability::alert_rules::GrafanaLokiQuery;
+use error_stack::report;
 use time::PrimitiveDateTime;
 
 use super::AlertQueryExt;
 use crate::{
-    domain::metrics::{EvaluationWindow, MetricPoint, MetricSeries, Reading, Readings},
+    domain::metrics::{
+        EvaluationWindow, MetricPoint, MetricSeries, Reading, Readings, MAX_END_OFFSET_SECONDS,
+    },
+    errors::alert_rules::{AlertRulesError, AlertRulesResult},
     services::metrics::MetricsSources,
 };
 
@@ -33,5 +37,15 @@ impl AlertQueryExt for GrafanaLokiQuery {
             .iter()
             .map(|instance| window.read(instance))
             .collect())
+    }
+
+    fn validate(&self) -> AlertRulesResult<()> {
+        if self.period == 0 {
+            return Err(report!(AlertRulesError::InvalidPeriod));
+        }
+        if self.end_offset_seconds > MAX_END_OFFSET_SECONDS {
+            return Err(report!(AlertRulesError::EndOffsetTooLarge));
+        }
+        Ok(())
     }
 }

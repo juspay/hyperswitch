@@ -5,8 +5,8 @@ use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use router_env::logger;
 
 use super::{
-    alerts_info, blacklist, dictionary, health, lifecycle_events, metadata, metrics, notify,
-    rule_toggles, thresholds,
+    alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, health, lifecycle_events,
+    metadata, metrics, notify, rule_toggles, thresholds,
 };
 use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
 
@@ -56,6 +56,37 @@ impl Alerts {
             .service(web::resource("/rule_toggles").route(web::get().to(rule_toggles::list)))
             .service(
                 web::resource("/rule_toggles/{rule_id}").route(web::put().to(rule_toggles::set)),
+            )
+            .service(
+                web::scope("/rules")
+                    .service(
+                        web::resource("").route(web::post().to(alert_rules::create_alert_rule)),
+                    )
+                    .service(
+                        web::resource("/list").route(web::get().to(alert_rules::list_alert_rules)),
+                    )
+                    .service(
+                        web::resource("/{id}")
+                            .route(web::get().to(alert_rules::get_alert_rule_by_id))
+                            .route(web::put().to(alert_rules::update_alert_rule)),
+                    ),
+            )
+            .service(
+                web::scope("/occurrences")
+                    .service(
+                        web::resource("/list")
+                            .route(web::post().to(alert_occurrence::list_alert_occurrences)),
+                    )
+                    .service(
+                        web::resource("/{id}")
+                            .route(web::get().to(alert_occurrence::get_alert_occurrence_by_id)),
+                    ),
+            )
+            .service(
+                web::scope("/labels")
+                    .service(web::resource("/list").route(
+                        web::get().to(alert_occurrence::list_alert_labels_by_occurrence_id),
+                    )),
             )
             .service(
                 web::resource("/thresholds")

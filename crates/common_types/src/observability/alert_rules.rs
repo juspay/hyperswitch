@@ -16,6 +16,16 @@ fn default_loki_end_offset_seconds() -> u32 {
     DEFAULT_LOKI_END_OFFSET_SECONDS
 }
 
+/// An alert rule's configuration as stored, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "diesel", derive(diesel::AsExpression, diesel::FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = diesel::sql_types::Jsonb))]
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum AlertConfiguration {
+    /// The first shape.
+    V1(AlertRuleConfig),
+}
+
 /// What an alert rule asks, how often, and the limits its answer is held to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,6 +137,7 @@ pub struct SeverityThreshold {
     pub comparison_operator: ComparisonOperator,
     /// What a breach of this limit means.
     pub description: String,
-    /// Notification destination for a breach of this limit.
-    pub destination: String,
 }
+
+#[cfg(feature = "diesel")]
+common_utils::impl_to_sql_from_sql_json!(AlertConfiguration);

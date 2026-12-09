@@ -1,3 +1,4 @@
+pub mod alert_occurrence;
 pub mod notifier;
 
 pub trait ForeignFrom<F> {
