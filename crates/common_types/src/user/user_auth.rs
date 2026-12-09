@@ -1,5 +1,6 @@
 //! Types related to user authentication configs
 
+use common_enums::{AuthType, SsoAuthType};
 use common_utils::errors::ValidationError;
 #[cfg(feature = "diesel")]
 use diesel::{sql_types::Text, AsExpression, FromSqlRow};
@@ -30,18 +31,6 @@ pub enum AuthMethod {
     V1(AuthMethodV1),
 }
 
-/// Type of an authentication method
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AuthType {
-    /// Magic link authentication
-    MagicLink,
-    /// Okta SSO authentication
-    Okta,
-    /// Google SSO authentication
-    Google,
-}
-
 /// Version 1 of the authentication method
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +41,8 @@ pub enum AuthMethodV1 {
     Okta(SsoConfig),
     /// Google SSO authentication
     Google(SsoConfig),
+    /// Microsoft Entra ID SSO authentication
+    MicrosoftEntraId(SsoConfig),
 }
 
 /// Versioned SSO config
@@ -74,7 +65,7 @@ pub struct SsoConfigV1 {
     /// The private key used with the identity provider
     pub private_key: Option<Secret<String>>,
     /// The restrictions applied to this authentication method
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Option<Restrictions>,
 }
 
 /// Versioned magic link config
@@ -86,38 +77,43 @@ pub enum MagicLinkConfig {
 }
 
 /// Version 1 of the magic link config
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct MagicLinkConfigV1 {
     /// The restrictions applied to this authentication method
-    pub restrictions: Vec<Restriction>,
+    pub restrictions: Option<Restrictions>,
 }
 
-/// Restriction applied to an authentication method
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Restriction {
-    /// Restriction based on the email of the user
-    Email(EmailRestriction),
-    /// Restriction based on the role of the user
-    Role(RoleRestriction),
+/// Restrictions applied to an authentication method
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Restrictions {
+    /// Restriction on the email domain of the user
+    #[serde(default)]
+    pub email_domain: EmailDomainRule,
+    /// Restriction on the roles of the user
+    #[serde(default)]
+    pub role: RoleRule,
 }
 
-/// Restriction based on the email of the user
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EmailRestriction {
-    /// The email must contain the given value
-    Contains(String),
-    /// The email must not contain the given value
-    NotContains(String),
+/// Allow and block lists for the email domain of the user
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmailDomainRule {
+    /// When not empty, only users whose email domain is one of these are allowed
+    #[serde(default)]
+    pub allowlist: Vec<String>,
+    /// Users whose email domain is one of these are blocked
+    #[serde(default)]
+    pub blocklist: Vec<String>,
 }
 
-/// Restriction based on the role of the user
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoleRestriction {
-    /// The user must not have the given role_id
-    NotHasRole(String),
+/// Block list for the roles of the user
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleRule {
+    /// Users having one of these roles are blocked
+    #[serde(default)]
+    pub blocklist: Vec<String>,
 }
 
 impl AuthMethod {
@@ -125,9 +121,37 @@ impl AuthMethod {
     pub fn auth_type(&self) -> AuthType {
         match self {
             Self::V1(AuthMethodV1::MagicLink(_)) => AuthType::MagicLink,
-            Self::V1(AuthMethodV1::Okta(_)) => AuthType::Okta,
-            Self::V1(AuthMethodV1::Google(_)) => AuthType::Google,
+            Self::V1(AuthMethodV1::Okta(_)) => AuthType::Sso(SsoAuthType::Okta),
+            Self::V1(AuthMethodV1::Google(_)) => AuthType::Sso(SsoAuthType::Google),
+            Self::V1(AuthMethodV1::MicrosoftEntraId(_)) => {
+                AuthType::Sso(SsoAuthType::MicrosoftEntraId)
+            }
         }
+    }
+}
+
+impl Restrictions {
+    /// Whether a user with the given email domain and role ids is restricted
+    pub fn is_restricted(&self, email_domain: &str, role_ids: &[String]) -> bool {
+        self.email_domain.is_restricted(email_domain) || self.role.is_restricted(role_ids)
+    }
+}
+
+impl EmailDomainRule {
+    fn is_restricted(&self, email_domain: &str) -> bool {
+        let is_listed = |domains: &[String]| {
+            domains
+                .iter()
+                .any(|domain| email_domain.eq_ignore_ascii_case(domain.trim_start_matches('@')))
+        };
+
+        (!self.allowlist.is_empty() && !is_listed(&self.allowlist)) || is_listed(&self.blocklist)
+    }
+}
+
+impl RoleRule {
+    fn is_restricted(&self, role_ids: &[String]) -> bool {
+        self.blocklist.iter().any(|role| role_ids.contains(role))
     }
 }
 
