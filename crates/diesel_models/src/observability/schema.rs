@@ -70,6 +70,8 @@ diesel::table! {
         id -> Varchar,
         #[max_length = 64]
         rule_id -> Varchar,
+        #[max_length = 32]
+        severity -> Varchar,
         occurrence_data -> Jsonb,
         created_at -> Timestamp,
         last_modified_at -> Timestamp,
