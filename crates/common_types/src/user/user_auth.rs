@@ -1,11 +1,11 @@
 //! Types related to user authentication configs
 
 use common_enums::{AuthType, SsoAuthType};
-use common_utils::{errors::ValidationError, pii};
+use common_utils::errors::ValidationError;
 #[cfg(feature = "diesel")]
 use diesel::{sql_types::Text, AsExpression, FromSqlRow};
 use error_stack::report;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 /// Versioned authentication config of an owner
@@ -97,9 +97,9 @@ pub enum Restriction {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EmailRestriction {
-    /// The email must contain the given value
+    /// The domain of the email must be the given value
     Contains(String),
-    /// The email must not contain the given value
+    /// The domain of the email must not be the given value
     NotContains(String),
 }
 
@@ -126,22 +126,23 @@ impl AuthMethod {
 }
 
 impl Restriction {
-    /// Whether this restriction blocks a user with the given email and role ids
-    pub fn is_restricted(&self, email: &pii::Email, role_ids: &[String]) -> bool {
+    /// Whether this restriction blocks a user with the given email domain and role ids
+    pub fn is_restricted(&self, email_domain: &str, role_ids: &[String]) -> bool {
         match self {
-            Self::Email(restriction) => restriction.is_restricted(email),
+            Self::Email(restriction) => restriction.is_restricted(email_domain),
             Self::Role(restriction) => restriction.is_restricted(role_ids),
         }
     }
 }
 
 impl EmailRestriction {
-    /// Whether this restriction blocks the given email
-    pub fn is_restricted(&self, email: &pii::Email) -> bool {
-        let email = email.peek().to_lowercase();
+    /// Whether this restriction blocks the given email domain
+    pub fn is_restricted(&self, email_domain: &str) -> bool {
+        let is_domain =
+            |value: &str| email_domain.eq_ignore_ascii_case(value.trim_start_matches('@'));
         match self {
-            Self::Contains(value) => !email.contains(&value.to_lowercase()),
-            Self::NotContains(value) => email.contains(&value.to_lowercase()),
+            Self::Contains(value) => !is_domain(value),
+            Self::NotContains(value) => is_domain(value),
         }
     }
 }

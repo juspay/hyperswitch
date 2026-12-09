@@ -11,7 +11,7 @@ use error_stack::report;
 use crate::{
     core::errors::{UserErrors, UserResult},
     routes::SessionState,
-    types::domain::UserFromStorage,
+    types::domain::{UserEmail, UserFromStorage},
     utils,
 };
 
@@ -107,9 +107,12 @@ fn ensure_unrestricted(
         ) => &config.restrictions,
     };
 
+    let user_email = UserEmail::from_pii_email(email.clone())?;
+    let email_domain = user_email.extract_domain()?;
+
     restrictions
         .iter()
-        .all(|restriction| !restriction.is_restricted(email, role_ids))
+        .all(|restriction| !restriction.is_restricted(email_domain, role_ids))
         .then_some(())
         .ok_or(UserErrors::InvalidUserAuthMethodOperation.into())
 }
