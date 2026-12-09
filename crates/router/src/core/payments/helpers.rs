@@ -3744,6 +3744,7 @@ pub async fn fetch_network_token_details_from_locker(
         token_exp_month: token_data.card_exp_month,
         token_exp_year: token_data.card_exp_year,
         nick_name: token_data.nick_name.map(hyperswitch_masking::Secret::new),
+        card_holder_name: token_data.name_on_card,
         card_issuer: None,
         card_network,
         card_type: None,
@@ -5770,6 +5771,7 @@ impl AttemptType {
             save_to_locker: old_payment_attempt.save_to_locker,
 
             connector: None,
+            account_information: None,
 
             error_message: None,
             offer_amount: old_payment_attempt.offer_amount,
@@ -7384,6 +7386,22 @@ impl ApplePayData {
             "Apple Pay".to_string(),
         )?;
         Ok(json_wallet_data)
+    }
+
+    #[cfg(feature = "v2")]
+    pub(crate) fn from_encoded_token(
+        payment_data: &hyperswitch_masking::Secret<String>,
+    ) -> CustomResult<Self, errors::ConnectorError> {
+        let decoded = BASE64_ENGINE.decode(payment_data.peek()).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })?;
+        serde_json::from_slice(&decoded).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })
     }
 
     pub async fn decrypt(

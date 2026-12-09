@@ -4795,6 +4795,15 @@ impl UserAuthenticationMethodInterface for KafkaStore {
             .list_user_authentication_methods_for_email_domain(email_domain)
             .await
     }
+
+    async fn delete_user_authentication_method_by_id(
+        &self,
+        id: &str,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
+        self.diesel_store
+            .delete_user_authentication_method_by_id(id)
+            .await
+    }
 }
 
 #[async_trait::async_trait]

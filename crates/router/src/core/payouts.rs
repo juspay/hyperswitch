@@ -73,7 +73,7 @@ use crate::{
         },
         payments::{self, customers, helpers as payment_helpers, HeaderPayload},
         payouts::gateway::context as gateway_context,
-        unified_connector_service::should_call_unified_connector_service,
+        unified_connector_service::{self, should_call_unified_connector_service},
         utils as core_utils,
     },
     db::StorageInterface,
@@ -1924,6 +1924,14 @@ pub async fn create_recipient(
                     let status = recipient_create_data
                         .status
                         .unwrap_or(api_enums::PayoutStatus::RequiresVendorAccountCreation);
+                    let (error_code, error_message) = if status.is_payout_failure() {
+                        (
+                            recipient_create_data.error_code.clone(),
+                            recipient_create_data.error_message.clone(),
+                        )
+                    } else {
+                        (None, None)
+                    };
                     let updated_payout_attempt = storage::PayoutAttemptUpdate::StatusUpdate {
                         connector_eligibility_reference_id: None,
                         connector_payout_id: payout_data
@@ -1931,8 +1939,8 @@ pub async fn create_recipient(
                             .connector_payout_id
                             .to_owned(),
                         status,
-                        error_code: None,
-                        error_message: None,
+                        error_code,
+                        error_message,
                         is_eligible: recipient_create_data.payout_eligible,
                         unified_code: None,
                         unified_message: None,
@@ -1974,8 +1982,8 @@ pub async fn create_recipient(
                             .connector_payout_id
                             .to_owned(),
                         status,
-                        error_code: None,
-                        error_message: None,
+                        error_code: recipient_create_data.error_code.clone(),
+                        error_message: recipient_create_data.error_message.clone(),
                         is_eligible: recipient_create_data.payout_eligible,
                         unified_code: None,
                         unified_message: None,
@@ -3958,6 +3966,7 @@ pub(crate) async fn make_payout_data(
                 .is_some_and(|request_profile_id| request_profile_id != &payouts.profile_id),
             "Payout profile does not match the existing payout",
         )?;
+        validator::validate_payout_method_source(request, payouts.payout_method_id.as_deref())?;
     }
 
     let payout_attempt_id =
@@ -4815,6 +4824,17 @@ async fn decide_normal_payout_gateway<F: Clone>(
         processor: platform.get_processor().clone(),
         header_payload: header_payload.clone(),
         lineage_ids,
+        connector_account_identifiers: payout_data
+            .payout_attempt
+            .merchant_connector_id
+            .as_ref()
+            .map(|merchant_connector_id| {
+                unified_connector_service::connector_config::ConnectorAccountIdentifiers {
+                    merchant_id: payout_data.payouts.merchant_id.clone(),
+                    profile_id: payout_data.profile_id.clone(),
+                    merchant_connector_id: merchant_connector_id.clone(),
+                }
+            }),
         merchant_connector_account,
         execution_path,
         kill_switch_enabled: rollout_result.kill_switch_enabled,

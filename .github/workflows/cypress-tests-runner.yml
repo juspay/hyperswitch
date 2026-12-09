@@ -36,16 +36,19 @@ env:
   RUN_TESTS: ${{ ((github.event_name == 'pull_request') && (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name)) || (github.event_name == 'merge_group')}}
   DEBUG: cypress:cli
   RUST_MIN_STACK: 16777216
-  CONNECTOR_CREDS_S3_SOURCE_FILE_NAME: "6a449639-a00f-4fa2-bca2-86ebbe550e81.json.gpg"
+  CONNECTOR_CREDS_S3_SOURCE_FILE_NAME: "93632716-b0f1-46a4-944e-ade55f16d0d0.json.gpg"
 
 jobs:
   formatter:
     name: Run formatter on Cypress tests and address lints
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: hypersage-runners
+    env:
+      # Allow bot pushes for PRs from same repository not created by Dependabot (user ID 49699333)
+      BOT_PUSH_ALLOWED: ${{ (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name) && (github.event.pull_request.user.id != 49699333) }}
     steps:
       - name: Generate a token
-        if: ${{ github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         id: generate_token
         uses: actions/create-github-app-token@v3.4.0
         env:
@@ -57,7 +60,7 @@ jobs:
           permission-contents: write
 
       - name: Checkout repository with token
-        if: ${{ github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -66,13 +69,13 @@ jobs:
           persist-credentials: false
 
       - name: Checkout repository for fork
-        if: ${{ github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Node.js
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -81,14 +84,14 @@ jobs:
           npm ci --prefix ./cypress-tests
 
       - name: Check formatting for forked pull requests
-        if: ${{ github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
         shell: bash
         run: |
           npm run format:check --prefix cypress-tests
           npm run lint --prefix cypress-tests
 
       - name: Check formatting
-        if: ${{ github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         shell: bash
         env:
           PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
@@ -201,7 +204,7 @@ jobs:
 
       - name: Install sccache
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: sccache
           checksum: true
@@ -385,20 +388,20 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
 
       - name: Install Node.js
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -665,18 +668,18 @@ jobs:
           echo "CYPRESS_ADMINAPIKEY=${LOCAL_ADMIN_API_KEY}" >> $GITHUB_ENV
 
       - name: Install Diesel CLI
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
 
       - name: Install Node.js
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -951,20 +954,20 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
 
       - name: Install Node.js
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -1087,7 +1090,7 @@ jobs:
 
       - name: Install uv
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: astral-sh/setup-uv@v8.3.2
+        uses: astral-sh/setup-uv@v10.4.1
 
       - name: Install mitmproxy dependencies
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -1385,18 +1388,18 @@ jobs:
           echo "CYPRESS_ADMINAPIKEY=${LOCAL_ADMIN_API_KEY}" >> $GITHUB_ENV
 
       - name: Install Diesel CLI
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
 
       - name: Install Node.js
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -1570,20 +1573,20 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
 
       - name: Install Node.js
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -1825,7 +1828,7 @@ jobs:
 
       - name: Install sccache
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: sccache
           checksum: true
@@ -1838,27 +1841,27 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install grcov
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: grcov
           checksum: true
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
 
       - name: Install Node.js
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: actions/setup-node@v6.5.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "24"
 
@@ -1979,7 +1982,7 @@ jobs:
         run: grcov . --source-dir . --output-types lcov --output-path ${{ env.CODECOV_FILE }} --binary-path ./target/debug --keep-only "crates/*"
 
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v6.0.2
+        uses: codecov/codecov-action@v7.1.1
         if: ${{ env.RUN_TESTS == 'true' && github.event_name != 'merge_group' && (success() || failure()) }}
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

@@ -98,13 +98,13 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cargo-hack
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: cargo-hack
           checksum: true
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
@@ -118,7 +118,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: sccache
           checksum: true
@@ -205,7 +205,7 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
@@ -219,7 +219,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: sccache
           checksum: true
@@ -276,7 +276,7 @@ jobs:
           persist-credentials: false
 
       - name: Spell check specific directories
-        uses: crate-ci/typos@v1.48.0
+        uses: crate-ci/typos@v1.53.0
         with:
           files: |
             api-reference/
@@ -326,7 +326,7 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: just
           checksum: true
@@ -340,7 +340,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: sccache
           checksum: true

@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use ::payment_methods::controller::PaymentMethodsController;
 use common_enums::{ConnectorMandateStatus, PaymentMethod, WalletDecryptedToken};
 use common_types::{self, callback_mapper::CallbackMapperData};
+#[cfg(feature = "v1")]
+use common_utils::types::MinorUnit;
 use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, Encode, ValueExt},
@@ -2003,6 +2005,22 @@ pub fn add_connector_mandate_details_in_payment_method(
         })
     } else {
         None
+    }
+}
+
+#[cfg(feature = "v1")]
+pub(crate) fn original_authorization_details_for_mandate_update(
+    existing_connector_mandate_status: Option<ConnectorMandateStatus>,
+    authorized_amount: MinorUnit,
+    authorized_currency: Option<storage_enums::Currency>,
+) -> (Option<i64>, Option<storage_enums::Currency>) {
+    if existing_connector_mandate_status == Some(ConnectorMandateStatus::Active) {
+        (None, None)
+    } else {
+        (
+            Some(authorized_amount.get_amount_as_i64()),
+            authorized_currency,
+        )
     }
 }
 
