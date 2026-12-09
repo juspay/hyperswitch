@@ -11,6 +11,7 @@ pub mod dashboard_metadata;
 pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
+pub mod user_auth;
 
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct SignUpWithMerchantIdRequest {

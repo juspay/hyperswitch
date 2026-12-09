@@ -1010,6 +1010,66 @@ pub async fn list_user_authentication_methods(
     .await
 }
 
+pub async fn get_auth_config_by_owner_name(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    query: web::Query<user_api::user_auth::GetAuthConfigByOwnerNameRequest>,
+) -> HttpResponse {
+    let flow = Flow::GetAuthConfigByOwnerName;
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        query.into_inner(),
+        |state, _: (), request, _| user_core::get_auth_config_by_owner_name(state, request),
+        &auth::NoAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn get_auth_config(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::GetAuthConfig;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        id,
+        |state, _: (), id, _| user_core::get_auth_config(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn update_auth_config(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+    json_payload: web::Json<user_api::user_auth::UpdateAuthConfigRequest>,
+) -> HttpResponse {
+    let flow = Flow::UpdateAuthConfig;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        json_payload.into_inner(),
+        |state, _: (), req_body, _| user_core::update_auth_config(state, id.clone(), req_body),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn terminate_auth_select(
     state: web::Data<AppState>,
     req: HttpRequest,
