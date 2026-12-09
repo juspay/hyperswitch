@@ -52,9 +52,9 @@ test('scenario deletion removes the profile and its saved versions',()=>{
  assert.deepEqual(deleted,{id:profile.id,deleted:true});assert.throws(()=>profiles.getProfile(profile.id),/not found/i);
  assert.equal(state.controlDb().prepare('SELECT COUNT(*) count FROM profile_versions WHERE profile_id=?').get(profile.id).count,0);
 });
-test('deleting custom scenarios preserves the five immutable defaults',()=>{
+test('deleting custom scenarios preserves the three immutable defaults',()=>{
  for(const profile of profiles.listProfiles({includeArchived:true}).filter(p=>!p.isDefault))profiles.deleteProfile(profile.id);
- assert.equal(profiles.listProfiles().length,5);
+ assert.equal(profiles.listProfiles().length,3);
  assert.ok(profiles.listProfiles().every(p=>p.isDefault));
 });
 test('environment presets round trip without discarding edited values',()=>{
@@ -84,22 +84,18 @@ test('default scenarios reject edit, deletion and archival through the server',(
 test('default load definitions and provider-specific faults remain distinct',async()=>{
  const {defaultScenarios}=await import('../server/default-scenarios.mjs');
  const local=defaultScenarios('local',[{id:'actual-vault',serviceType:'card-vault',environment:'local',adapter:'local-vault',actions:['outage']}]);
- assert.deepEqual(local.map(p=>p.name),['Card vault outage','DB failover','Steady load','Ramped load','Tenancy steady load']);
+ assert.deepEqual(local.map(p=>p.name),['Steady load','Ramped load','DB failover']);
  assert.ok(local.every(p=>p.durationSeconds===300));
- assert.equal(local[0].load.stages[1].duration_seconds,30);
- assert.equal(local[2].totalRps,5);assert.equal(local[2].durationSeconds,300);
- const tenancy=profiles.getProfile('default:tenancy-steady-load');
- assert.equal(tenancy.mode,'tenancy');assert.equal(tenancy.merchantCount,100);
- assert.equal(tenancy.totalRps,5);assert.equal(tenancy.durationSeconds,300);assert.equal(tenancy.loadShape,'flat');
- assert.deepEqual(tenancy.load,local[2].load);assert.deepEqual(tenancy.scenarios,local[2].scenarios);assert.deepEqual(tenancy.acceptance,local[2].acceptance);
- assert.equal(local[3].totalRps,10);assert.equal(local[3].version,3);assert.equal(profiles.getProfile('default:ramped-load',3).totalRps,10);assert.equal(local[3].durationSeconds,300);
- assert.equal(local[0].load.stages[1].fault.targetId,'actual-vault');assert.equal(local[0].unavailableReason,null);
- assert.match(local[1].unavailableReason,/GCP/);assert.equal(local[1].load.stages[1].fault.action,'failover');
+ assert.equal(local[0].totalRps,5);assert.equal(local[0].loadShape,'flat');assert.equal(local[0].mode,'single');assert.equal(local[0].merchantCount,1);
+ assert.equal(local[1].totalRps,10);assert.equal(local[1].version,3);assert.equal(profiles.getProfile('default:ramped-load',3).totalRps,10);
+ assert.deepEqual(local[1].scenarios,local[0].scenarios);assert.deepEqual(local[1].acceptance,local[0].acceptance);
+ assert.match(local[2].unavailableReason,/GCP/);assert.equal(local[2].load.stages[1].fault.action,'failover');assert.equal(local[2].load.stages[1].duration_seconds,30);
  const cloud=defaultScenarios('gcp',[{id:'ha-primary',serviceType:'postgres',environment:'gcp',adapter:'gcp-alloydb',actions:['failover']}]);
- assert.equal(cloud[1].unavailableReason,null);assert.equal(cloud[1].load.stages[1].fault.targetId,'ha-primary');
- assert.ok(cloud[0].unavailableReason);assert.ok(defaultScenarios('aws').every(p=>p.unavailableReason));
- assert.ok(defaultScenarios('local',[{id:'fake',serviceType:'card-vault',environment:'local',adapter:'simulated',actions:['outage']}])[0].unavailableReason);
- local[2].scenarios[0].weight=0;assert.equal(defaultScenarios('local')[2].scenarios[0].weight,50);
+ assert.equal(cloud[2].unavailableReason,null);assert.equal(cloud[2].load.stages[1].fault.targetId,'ha-primary');
+ assert.equal(defaultScenarios('aws')[0].unavailableReason,null);assert.match(defaultScenarios('aws')[2].unavailableReason,/Configure a PostgreSQL failover/);
+ assert.equal(defaultScenarios('aws',[{id:'rds',serviceType:'postgres',environment:'aws',adapter:'command',actions:['failover']}])[2].unavailableReason,null);
+ assert.throws(()=>profiles.getProfile('default:card-vault-outage'));assert.throws(()=>profiles.getProfile('default:tenancy-steady-load'));
+ local[0].scenarios[0].weight=0;assert.equal(defaultScenarios('local')[0].scenarios[0].weight,50);
 });
 
 
@@ -111,7 +107,7 @@ test('custom scenarios sort by creation time ahead of defaults, and edits retain
  assert.equal(updated.createdAt,100);
  const list=profiles.listProfiles(),custom=list.filter(p=>!p.isDefault);
  assert.ok(custom.findIndex(p=>p.id===second.id)<custom.findIndex(p=>p.id===first.id));
- assert.ok(list.slice(-5).every(p=>p.isDefault));assert.ok(list.slice(0,-5).every(p=>!p.isDefault));
+ assert.ok(list.slice(-3).every(p=>p.isDefault));assert.ok(list.slice(0,-3).every(p=>!p.isDefault));
 });
 test('saving an edited default creates an independent scenario and keeps the built-in intact',()=>{
  const original=profiles.getProfile('default:steady-load');
@@ -136,6 +132,13 @@ test('fixture list exposes created/imported sources and excludes unverified impo
  const list=profiles.listFixtureSets();
  assert.deepEqual(list.filter(row=>row.id.startsWith('import-list-')).map(row=>row.id),['import-list-ready']);
  assert.equal(list.find(row=>row.id==='import-list-ready').source,'imported');
+ // A created set names the scenario it was made for, taken from the job that created it.
+ assert.equal(list.find(row=>row.id==='created-list').scenario,null,'sets without a recorded scenario show none');
+ const jobConfig=path.join(temporary,'named-job-config.json');await writeFile(jobConfig,JSON.stringify({profile:{id:'p1',version:4,name:'Checkout peak'},fixtures:{}}));
+ db.prepare('INSERT INTO jobs(id,kind,mode,status,started_at,config_path) VALUES(?,?,?,?,?,?)').run('named-job','fixtures','single','complete',1,jobConfig);
+ const named=path.join(temporary,'created-named');await mkdir(named);
+ db.prepare('INSERT INTO fixture_sets VALUES(?,?,?,?,?,?,?,?)').run('created-named','single',1,'signature',named,'ready','named-job',2);
+ assert.deepEqual(profiles.listFixtureSets().find(row=>row.id==='created-named').scenario,{name:'Checkout peak',version:4});
  assert.equal(list.find(row=>row.id==='created-list').source,'created');
  // Failed import evidence remains available to its inline attempt, not the fixture catalogue.
  assert.equal(profiles.getFixtureSet('import-list-failed').status,'failed');
