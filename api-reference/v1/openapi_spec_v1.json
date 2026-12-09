@@ -3866,12 +3866,12 @@
             "description": "Invalid data"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/customers/{customer_id}": {
@@ -3908,12 +3908,12 @@
             "description": "Customer was not found"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       },
       "post": {
         "tags": [
@@ -3966,12 +3966,12 @@
             "description": "Customer was not found"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       },
       "delete": {
         "tags": [
@@ -4006,12 +4006,12 @@
             "description": "Customer was not found"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/v1/customers/reference/{merchant_reference_id}": {
@@ -4107,12 +4107,12 @@
             "description": "Invalid Data"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/payment_methods": {
@@ -4164,12 +4164,12 @@
             "description": "Invalid Data"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/account/payment_methods": {
@@ -4291,6 +4291,7 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4298,8 +4299,7 @@
           {
             "publishable_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/customers/{customer_id}/payment_methods": {
@@ -4430,12 +4430,12 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/customers/payment_methods": {
@@ -4557,12 +4557,12 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "publishable_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/payments/{payment_id}/client": {
@@ -4749,12 +4749,12 @@
             "description": "Payment Method not found for the customer"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/payment_methods/{method_id}": {
@@ -4791,12 +4791,12 @@
             "description": "Payment Method does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       },
       "delete": {
         "tags": [
@@ -4831,12 +4831,12 @@
             "description": "Payment Method does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/payment_methods/{method_id}/update": {
@@ -4883,6 +4883,7 @@
             "description": "Payment Method does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4890,8 +4891,7 @@
           {
             "publishable_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/account/{account_id}/business_profile": {
@@ -6086,6 +6086,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6093,8 +6094,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       },
       "get": {
         "tags": [
@@ -6168,6 +6168,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6175,8 +6176,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/{routing_algorithm_id}/activate": {
@@ -6230,6 +6230,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6237,8 +6238,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/{routing_algorithm_id}": {
@@ -6292,6 +6292,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6299,8 +6300,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/deactivate": {
@@ -6358,6 +6358,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6365,8 +6366,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/default": {
@@ -6427,6 +6427,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6434,8 +6435,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       },
       "get": {
         "tags": [
@@ -6475,6 +6475,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6482,8 +6483,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/active": {
@@ -6538,6 +6538,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6545,8 +6546,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/default/profile": {
@@ -6588,6 +6588,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6595,8 +6596,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/routing/default/profile/{profile_id}": {
@@ -6669,6 +6669,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6676,8 +6677,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/success_based/toggle": {
@@ -6913,6 +6913,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6920,8 +6921,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/elimination/create": {
@@ -7009,6 +7009,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -7016,8 +7017,7 @@
           {
             "jwt_key": []
           }
-        ],
-        "deprecated": true
+        ]
       }
     },
     "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/contracts/toggle": {
