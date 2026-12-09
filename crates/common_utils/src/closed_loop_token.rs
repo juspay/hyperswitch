@@ -3,29 +3,27 @@
 //!
 //! The framework is a pure state machine over a serializable [`TokenSet`] — it
 //! performs no I/O, holds no clock, and generates no randomness. Each use case
-//! (purpose) supplies its own token generator, passes `now` into every
-//! transition, and persists the set wherever it likes (typically as an
-//! encrypted JSON column next to the owning entity).
+//! (purpose) implements [`TokenSetStore`], which supplies the token generator
+//! and persistence (typically an encrypted JSON column next to the owning
+//! entity); the orchestration functions read the clock themselves, while
+//! verification takes `now` from the caller.
 //!
-//! Lifecycle: a set holds at most one [`TokenStatus::Active`] token and a
-//! bounded number of [`TokenStatus::Retiring`] tokens. [`TokenSet::rotate`]
-//! demotes the active token to retiring (it keeps verifying — the grace
-//! period) and mints a new active one; [`TokenSet::revoke_retiring`] drops the
-//! retiring tokens once the counterparty has switched over.
+//! Lifecycle: a set holds exactly one active token and a bounded number of
+//! retiring tokens. [`rotate_token_set`] demotes the active token to retiring
+//! (it keeps verifying — the grace period, optionally time-bounded by
+//! [`TokenSetStore::RETIRING_GRACE_PERIOD`]) and mints a new active one;
+//! [`revoke_retiring_token_set`] drops the retiring tokens once the
+//! counterparty has switched over.
 
 use hyperswitch_masking::{PeekInterface, Secret};
 use subtle::ConstantTimeEq;
-use time::PrimitiveDateTime;
-
-/// Maximum number of retiring tokens kept in a set; rotating beyond this bound
-/// evicts the oldest retiring token, which stops verifying immediately.
-pub const MAX_RETIRING_TOKENS: usize = 2;
+use time::{Duration, PrimitiveDateTime};
 
 /// An opaque closed-loop token value.
 ///
-/// The framework never generates token values; each purpose supplies its own
-/// generator (e.g. the connector webhook purpose uses
-/// [`crate::generate_uuid_v4`]).
+/// The state machine never generates token values; values come from
+/// [`TokenSetStore::generate_token`], which defaults to a UUIDv4 and can be
+/// overridden per purpose.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct ClosedLoopToken(Secret<String>);
@@ -51,28 +49,14 @@ impl ClosedLoopToken {
     }
 }
 
-/// Lifecycle status of a single token within a [`TokenSet`].
-///
-/// Forward-compatibility hazard: readers deserialize the whole set strictly,
-/// so an unknown status written by a newer binary makes older binaries fail to
-/// load the owning entity entirely. Do not add variants without a rollout plan
-/// that deploys readers before writers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TokenStatus {
-    /// The current token: the one advertised to the counterparty.
-    Active,
-    /// A previous token still accepted during the rotation grace period.
-    Retiring,
-}
-
 /// One token together with its lifecycle metadata.
+///
+/// A record carries no status field: whether a token is active or retiring is
+/// positional — it depends on which field of the owning [`TokenSet`] holds it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TokenRecord {
     /// The token value.
     pub token: ClosedLoopToken,
-    /// Lifecycle status of this token.
-    pub status: TokenStatus,
     /// When this token was minted.
     #[serde(with = "crate::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,
@@ -115,62 +99,79 @@ impl VerifyOutcome {
 
 /// A set of closed-loop tokens for one owner and purpose.
 ///
-/// Invariants (maintained by the transition methods): at most one
-/// [`TokenStatus::Active`] record and at most [`MAX_RETIRING_TOKENS`]
-/// [`TokenStatus::Retiring`] records.
+/// The shape encodes the invariants: a set always holds exactly one active
+/// record, and the transition methods keep `retiring` within the bound passed
+/// to the last rotation. A payload with no active token (or more than one)
+/// cannot even be deserialized.
+///
+/// Sets are created and transitioned exclusively through the [`TokenSetStore`]
+/// orchestration functions ([`rotate_token_set`],
+/// [`revoke_retiring_token_set`]), which supply the storage implementation's
+/// [`TokenSetStore::MAX_RETIRING_TOKENS`] as the bound; the constructor and
+/// the transition methods are private to this module.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TokenSet {
-    records: Vec<TokenRecord>,
+    /// The current token: the one advertised to the counterparty.
+    active: TokenRecord,
+    /// Previous tokens still accepted during the rotation grace period.
+    retiring: Vec<TokenRecord>,
 }
 
 impl TokenSet {
-    /// Creates a set holding a single active token minted at `now`.
-    pub fn new(token: ClosedLoopToken, now: PrimitiveDateTime) -> Self {
+    /// Creates a set holding a single active token minted at `now`. Private:
+    /// public creation goes through [`rotate_token_set`].
+    fn mint(token: ClosedLoopToken, now: PrimitiveDateTime) -> Self {
         Self {
-            records: vec![TokenRecord {
+            active: TokenRecord {
                 token,
-                status: TokenStatus::Active,
                 created_at: now,
                 expires_at: None,
-            }],
+            },
+            retiring: Vec::new(),
         }
     }
 
-    /// Rotates the set: every existing record is demoted to
-    /// [`TokenStatus::Retiring`] (and keeps verifying — the grace period), and
-    /// `new_token` becomes the active token. Retiring records beyond
-    /// [`MAX_RETIRING_TOKENS`] are evicted oldest-first and stop verifying
-    /// immediately.
-    pub fn rotate(self, new_token: ClosedLoopToken, now: PrimitiveDateTime) -> Self {
+    /// Rotates the set: the active record is demoted to retiring (it keeps
+    /// verifying — the grace period), and `new_token` becomes the active
+    /// token. Retiring records beyond `max_retiring_tokens` are evicted
+    /// oldest-first and stop verifying immediately.
+    ///
+    /// With a `retiring_grace_period`, the demoted record is given an expiry
+    /// of `now + grace` (an active record is always unbounded, so nothing is
+    /// overwritten); records demoted by earlier rotations keep the deadlines
+    /// they were stamped with.
+    fn rotate(
+        self,
+        new_token: ClosedLoopToken,
+        now: PrimitiveDateTime,
+        max_retiring_tokens: usize,
+        retiring_grace_period: Option<Duration>,
+    ) -> Self {
+        let mut demoted = self.active;
+        demoted.expires_at = retiring_grace_period.map(|grace| now + grace);
         let mut retiring = self
-            .records
+            .retiring
             .into_iter()
-            .map(|mut record| {
-                record.status = TokenStatus::Retiring;
-                record
-            })
+            .chain(std::iter::once(demoted))
             .collect::<Vec<_>>();
         retiring.sort_by_key(|record| record.created_at);
-        let keep_from = retiring.len().saturating_sub(MAX_RETIRING_TOKENS);
-        let mut records = retiring.split_off(keep_from);
-        records.push(TokenRecord {
-            token: new_token,
-            status: TokenStatus::Active,
-            created_at: now,
-            expires_at: None,
-        });
-        Self { records }
+        let keep_from = retiring.len().saturating_sub(max_retiring_tokens);
+        Self {
+            active: TokenRecord {
+                token: new_token,
+                created_at: now,
+                expires_at: None,
+            },
+            retiring: retiring.split_off(keep_from),
+        }
     }
 
     /// Drops every retiring record, ending the grace period. The active token
     /// is never touched. Idempotent.
-    pub fn revoke_retiring(self) -> Self {
+    fn revoke_retiring(self) -> Self {
         Self {
-            records: self
-                .records
-                .into_iter()
-                .filter(|record| matches!(record.status, TokenStatus::Active))
-                .collect(),
+            retiring: Vec::new(),
+            ..self
         }
     }
 
@@ -180,14 +181,10 @@ impl TokenSet {
     /// response time does not reveal which record (if any) matched. An active
     /// match takes precedence over a retiring one.
     pub fn verify(&self, presented: &str, now: PrimitiveDateTime) -> VerifyOutcome {
-        let mut matched_active = false;
+        let matched_active = self.active.token.ct_matches(presented) && self.active.is_live(now);
         let mut matched_retiring = false;
-        for record in &self.records {
-            let matched = record.token.ct_matches(presented) && record.is_live(now);
-            match record.status {
-                TokenStatus::Active => matched_active |= matched,
-                TokenStatus::Retiring => matched_retiring |= matched,
-            }
+        for record in &self.retiring {
+            matched_retiring |= record.token.ct_matches(presented) && record.is_live(now);
         }
         if matched_active {
             VerifyOutcome::MatchedActive
@@ -199,19 +196,13 @@ impl TokenSet {
     }
 
     /// Returns the active token, the one to advertise to the counterparty.
-    pub fn active_token(&self) -> Option<&ClosedLoopToken> {
-        self.records
-            .iter()
-            .find(|record| matches!(record.status, TokenStatus::Active))
-            .map(|record| &record.token)
+    pub fn active_token(&self) -> &ClosedLoopToken {
+        &self.active.token
     }
 
     /// Number of retiring records currently held.
     pub fn retiring_count(&self) -> usize {
-        self.records
-            .iter()
-            .filter(|record| matches!(record.status, TokenStatus::Retiring))
-            .count()
+        self.retiring.len()
     }
 }
 
@@ -230,6 +221,22 @@ pub trait TokenSetStore {
     /// The storage error type.
     type Error;
 
+    /// Maximum number of retiring tokens this store keeps in a set; rotating
+    /// beyond this bound evicts the oldest retiring token, which stops
+    /// verifying immediately.
+    const MAX_RETIRING_TOKENS: usize;
+
+    /// How long a demoted token keeps verifying after the rotation that
+    /// demoted it. `None` (the default) means retiring tokens only die by
+    /// revocation or eviction.
+    const RETIRING_GRACE_PERIOD: Option<Duration> = None;
+
+    /// Mints a fresh token value for this purpose: a UUIDv4 by default.
+    /// Override to change the format, length, or entropy source.
+    fn generate_token(&self) -> ClosedLoopToken {
+        ClosedLoopToken::new(crate::generate_uuid_v4().to_string())
+    }
+
     /// Reads the owner's current token set, if one is configured.
     fn token_set(&self, owner: &Self::Owner) -> Option<TokenSet>;
 
@@ -241,24 +248,46 @@ pub trait TokenSetStore {
     ) -> Result<Self::Owner, Self::Error>;
 }
 
-/// Rotates the owner's token set and persists it: mints a fresh set when none
-/// is configured, otherwise demotes the active token to retiring and activates
-/// `new_token`. Returns the updated owner.
+/// The result of [`rotate_token_set`].
+#[cfg(feature = "async_ext")]
+#[derive(Debug)]
+pub struct RotateOutcome<Owner> {
+    /// The updated owner.
+    pub owner: Owner,
+    /// The freshly minted active token, ready to advertise to the
+    /// counterparty.
+    pub active_token: ClosedLoopToken,
+}
+
+/// Rotates the owner's token set and persists it: generates a token via
+/// [`TokenSetStore::generate_token`], mints a fresh set around it when none is
+/// configured, and otherwise demotes the active token to retiring and
+/// activates it. Returns the updated owner together with the new active token.
 #[cfg(feature = "async_ext")]
 pub async fn rotate_token_set<S>(
     store: &S,
     owner: S::Owner,
-    new_token: ClosedLoopToken,
-    now: PrimitiveDateTime,
-) -> Result<S::Owner, S::Error>
+) -> Result<RotateOutcome<S::Owner>, S::Error>
 where
     S: TokenSetStore + Sync,
 {
+    let now = crate::date_time::now();
+    let new_token = store.generate_token();
+    let active_token = new_token.clone();
     let token_set = match store.token_set(&owner) {
-        Some(existing) => existing.rotate(new_token, now),
-        None => TokenSet::new(new_token, now),
+        Some(existing) => existing.rotate(
+            new_token,
+            now,
+            S::MAX_RETIRING_TOKENS,
+            S::RETIRING_GRACE_PERIOD,
+        ),
+        None => TokenSet::mint(new_token, now),
     };
-    store.store_token_set(owner, token_set).await
+    let owner = store.store_token_set(owner, token_set).await?;
+    Ok(RotateOutcome {
+        owner,
+        active_token,
+    })
 }
 
 /// The result of [`revoke_retiring_token_set`].
