@@ -32,6 +32,8 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::ReconTransactionsView
             | Self::ReconExceptionsView
             | Self::ReconRulesView
+            | Self::ReconLinkingView
+            | Self::ReconFlowsView
             | Self::ReconApiKeyView
             | Self::ReconAccountsView
             | Self::ReconAuditView
@@ -53,6 +55,8 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::ReconExceptionsManage
             | Self::ReconTransactionsManage
             | Self::ReconRulesManage
+            | Self::ReconLinkingManage
+            | Self::ReconFlowsManage
             | Self::ReconApiKeyManage
             | Self::ReconAccountsManage
             | Self::OffersManage
@@ -81,6 +85,8 @@ impl PermissionGroupExt for PermissionGroup {
                 ParentGroup::ReconTransactions
             }
             Self::ReconRulesView | Self::ReconRulesManage => ParentGroup::ReconRules,
+            Self::ReconLinkingView | Self::ReconLinkingManage => ParentGroup::ReconLinking,
+            Self::ReconFlowsView | Self::ReconFlowsManage => ParentGroup::ReconFlows,
             Self::ReconApiKeyView | Self::ReconApiKeyManage => ParentGroup::ReconApiKey,
             Self::ReconAccountsView | Self::ReconAccountsManage => ParentGroup::ReconAccounts,
             Self::ReconAuditView => ParentGroup::ReconAudit,
@@ -180,6 +186,32 @@ impl PermissionGroupExt for PermissionGroup {
                 Self::ReconTransactionsView,
             ],
 
+            Self::ReconLinkingView => vec![
+                Self::ReconLinkingView,
+                Self::ReconRulesView,
+                Self::ReconTransactionsView,
+            ],
+            Self::ReconLinkingManage => vec![
+                Self::ReconLinkingManage,
+                Self::ReconLinkingView,
+                Self::ReconRulesView,
+                Self::ReconTransactionsView,
+            ],
+            // Flows read link configs and expose a combined linking/flow status indicator.
+            Self::ReconFlowsView => vec![
+                Self::ReconFlowsView,
+                Self::ReconLinkingView,
+                Self::ReconRulesView,
+                Self::ReconTransactionsView,
+            ],
+            Self::ReconFlowsManage => vec![
+                Self::ReconFlowsManage,
+                Self::ReconFlowsView,
+                Self::ReconLinkingView,
+                Self::ReconRulesView,
+                Self::ReconTransactionsView,
+            ],
+
             Self::ReconApiKeyView => vec![Self::ReconApiKeyView],
             Self::ReconApiKeyManage => vec![Self::ReconApiKeyView, Self::ReconApiKeyManage],
 
@@ -240,6 +272,10 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::ReconApiKeyManage
             | Self::ReconAccountsView
             | Self::ReconAccountsManage
+            | Self::ReconLinkingView
+            | Self::ReconLinkingManage
+            | Self::ReconFlowsView
+            | Self::ReconFlowsManage
             | Self::ReconAuditView => RoleProductCategory::Recon,
         }
     }
@@ -283,6 +319,10 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::ReconAccountsView
             | Self::ReconAccountsManage
             | Self::ReconAuditView
+            | Self::ReconLinkingView
+            | Self::ReconLinkingManage
+            | Self::ReconFlowsView
+            | Self::ReconFlowsManage
             | Self::OffersView
             | Self::OffersManage => false,
         }
@@ -316,6 +356,8 @@ impl ParentGroupExt for ParentGroup {
             Self::ReconExceptions => RECON_EXCEPTIONS.to_vec(),
             Self::ReconTransactions => RECON_TRANSACTIONS.to_vec(),
             Self::ReconRules => RECON_RULES.to_vec(),
+            Self::ReconLinking => RECON_LINKING.to_vec(),
+            Self::ReconFlows => RECON_FLOWS.to_vec(),
             Self::ReconApiKey => RECON_API_KEY.to_vec(),
             Self::ReconAccounts => RECON_ACCOUNTS.to_vec(),
             Self::ReconAudit => RECON_AUDIT.to_vec(),
@@ -414,6 +456,10 @@ pub static RECON_TRANSACTIONS: [Resource; 3] = [
 ];
 
 pub static RECON_RULES: [Resource; 2] = [Resource::ReconRule, Resource::Account];
+
+pub static RECON_LINKING: [Resource; 1] = [Resource::ReconLinking];
+
+pub static RECON_FLOWS: [Resource; 1] = [Resource::ReconFlow];
 
 pub static RECON_API_KEY: [Resource; 1] = [Resource::ReconApiKey];
 
