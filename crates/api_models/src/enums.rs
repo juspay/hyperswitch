@@ -48,6 +48,7 @@ pub enum RoutingAlgorithm {
 pub enum PayoutConnectors {
     Adyen,
     Adyenplatform,
+    Checkout,
     Cybersource,
     Deutschebank,
     Ebanx,
@@ -59,6 +60,7 @@ pub enum PayoutConnectors {
     Nuvei,
     Payone,
     Paypal,
+    Paysafe,
     Stripe,
     Truelayer,
     Trustly,
@@ -99,6 +101,7 @@ impl From<PayoutConnectors> for RoutableConnectors {
         match value {
             PayoutConnectors::Adyen => Self::Adyen,
             PayoutConnectors::Adyenplatform => Self::Adyenplatform,
+            PayoutConnectors::Checkout => Self::Checkout,
             PayoutConnectors::Cybersource => Self::Cybersource,
             PayoutConnectors::Deutschebank => Self::Deutschebank,
             PayoutConnectors::Ebanx => Self::Ebanx,
@@ -110,6 +113,7 @@ impl From<PayoutConnectors> for RoutableConnectors {
             PayoutConnectors::Nuvei => Self::Nuvei,
             PayoutConnectors::Payone => Self::Payone,
             PayoutConnectors::Paypal => Self::Paypal,
+            PayoutConnectors::Paysafe => Self::Paysafe,
             PayoutConnectors::Stripe => Self::Stripe,
             PayoutConnectors::Truelayer => Self::Truelayer,
             PayoutConnectors::Trustly => Self::Trustly,
@@ -129,6 +133,7 @@ impl From<PayoutConnectors> for Connector {
         match value {
             PayoutConnectors::Adyen => Self::Adyen,
             PayoutConnectors::Adyenplatform => Self::Adyenplatform,
+            PayoutConnectors::Checkout => Self::Checkout,
             PayoutConnectors::Cybersource => Self::Cybersource,
             PayoutConnectors::Deutschebank => Self::Deutschebank,
             PayoutConnectors::Ebanx => Self::Ebanx,
@@ -140,6 +145,7 @@ impl From<PayoutConnectors> for Connector {
             PayoutConnectors::Nuvei => Self::Nuvei,
             PayoutConnectors::Payone => Self::Payone,
             PayoutConnectors::Paypal => Self::Paypal,
+            PayoutConnectors::Paysafe => Self::Paysafe,
             PayoutConnectors::Stripe => Self::Stripe,
             PayoutConnectors::Truelayer => Self::Truelayer,
             PayoutConnectors::Trustly => Self::Trustly,
@@ -160,6 +166,7 @@ impl TryFrom<Connector> for PayoutConnectors {
         match value {
             Connector::Adyen => Ok(Self::Adyen),
             Connector::Adyenplatform => Ok(Self::Adyenplatform),
+            Connector::Checkout => Ok(Self::Checkout),
             Connector::Cybersource => Ok(Self::Cybersource),
             Connector::Deutschebank => Ok(Self::Deutschebank),
             Connector::Ebanx => Ok(Self::Ebanx),
@@ -171,6 +178,7 @@ impl TryFrom<Connector> for PayoutConnectors {
             Connector::Nomupay => Ok(Self::Nomupay),
             Connector::Payone => Ok(Self::Payone),
             Connector::Paypal => Ok(Self::Paypal),
+            Connector::Paysafe => Ok(Self::Paysafe),
             Connector::Stripe => Ok(Self::Stripe),
             Connector::Truelayer => Ok(Self::Truelayer),
             Connector::Trustly => Ok(Self::Trustly),

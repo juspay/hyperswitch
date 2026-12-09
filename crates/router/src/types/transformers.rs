@@ -755,9 +755,12 @@ impl ForeignTryFrom<api_models::webhooks::IncomingWebhookEvent> for storage_enum
     }
 }
 
-impl ForeignFrom<storage::Dispute> for api_models::disputes::DisputeResponse {
-    fn foreign_from(dispute: storage::Dispute) -> Self {
+impl ForeignFrom<(storage::Dispute, Option<String>)> for api_models::disputes::DisputeResponse {
+    fn foreign_from(
+        (dispute, merchant_order_reference_id): (storage::Dispute, Option<String>),
+    ) -> Self {
         Self {
+            merchant_order_reference_id,
             dispute_id: dispute.dispute_id,
             payment_id: dispute.payment_id,
             attempt_id: dispute.attempt_id,
@@ -1544,6 +1547,9 @@ impl ForeignFrom<&api_models::payouts::PayoutMethodData> for api_enums::PaymentM
             api_models::payouts::PayoutMethodData::Passthrough(passthrough) => {
                 passthrough.token_type
             }
+            api_models::payouts::PayoutMethodData::GiftCard(gift_card) => match gift_card {
+                api_models::payouts::GiftCardPayout::PaySafeCard(_) => Self::PaySafeCard,
+            },
         }
     }
 }
@@ -1619,6 +1625,7 @@ impl ForeignFrom<&api_models::payouts::PayoutMethodData> for api_enums::PaymentM
             api_models::payouts::PayoutMethodData::Passthrough(passthrough) => {
                 Self::from(passthrough.token_type)
             }
+            api_models::payouts::PayoutMethodData::GiftCard(_) => Self::GiftCard,
         }
     }
 }
@@ -1638,6 +1645,7 @@ impl ForeignTryFrom<&api_models::payouts::PayoutMethodData> for api_models::enum
             api_models::payouts::PayoutMethodData::Passthrough(passthrough) => {
                 Self::foreign_try_from(api_enums::PaymentMethod::from(passthrough.token_type))
             }
+            api_models::payouts::PayoutMethodData::GiftCard(_) => Ok(Self::GiftCard),
         }
     }
 }
@@ -1650,6 +1658,7 @@ impl ForeignFrom<api_models::enums::PayoutType> for api_enums::PaymentMethod {
             api_models::enums::PayoutType::Card => Self::Card,
             api_models::enums::PayoutType::Wallet => Self::Wallet,
             api_models::enums::PayoutType::BankRedirect => Self::BankRedirect,
+            api_models::enums::PayoutType::GiftCard => Self::GiftCard,
         }
     }
 }
@@ -1664,6 +1673,7 @@ impl ForeignTryFrom<api_enums::PaymentMethod> for api_models::enums::PayoutType 
             api_enums::PaymentMethod::BankTransfer => Ok(Self::Bank),
             api_enums::PaymentMethod::Wallet => Ok(Self::Wallet),
             api_enums::PaymentMethod::BankRedirect => Ok(Self::BankRedirect),
+            api_enums::PaymentMethod::GiftCard => Ok(Self::GiftCard),
             _ => Err(errors::ApiErrorResponse::InvalidRequestData {
                 message: format!("PaymentMethod {value:?} is not supported for payouts"),
             })
@@ -2462,6 +2472,38 @@ impl ForeignFrom<diesel_models::business_profile::SurchargeConnectorDetails>
     fn foreign_from(item: diesel_models::business_profile::SurchargeConnectorDetails) -> Self {
         Self {
             surcharge_connector_id: item.surcharge_connector_id,
+        }
+    }
+}
+
+#[cfg(feature = "v2")]
+impl ForeignFrom<api_models::admin::RevenueRecoveryConfig>
+    for diesel_models::business_profile::RevenueRecoveryConfig
+{
+    fn foreign_from(item: api_models::admin::RevenueRecoveryConfig) -> Self {
+        Self {
+            max_retry_count: item.max_retry_count,
+            billing_connector_retry_threshold: item.billing_connector_retry_threshold,
+            max_hybrid_cascading_retry_count: item.max_hybrid_cascading_retry_count,
+            grace_period_days: item.grace_period_days,
+            enable_partial_authorization: item.enable_partial_authorization,
+            max_hard_decline_retries: item.max_hard_decline_retries,
+        }
+    }
+}
+
+#[cfg(feature = "v2")]
+impl ForeignFrom<diesel_models::business_profile::RevenueRecoveryConfig>
+    for api_models::admin::RevenueRecoveryConfig
+{
+    fn foreign_from(item: diesel_models::business_profile::RevenueRecoveryConfig) -> Self {
+        Self {
+            max_retry_count: item.max_retry_count,
+            billing_connector_retry_threshold: item.billing_connector_retry_threshold,
+            max_hybrid_cascading_retry_count: item.max_hybrid_cascading_retry_count,
+            grace_period_days: item.grace_period_days,
+            enable_partial_authorization: item.enable_partial_authorization,
+            max_hard_decline_retries: item.max_hard_decline_retries,
         }
     }
 }

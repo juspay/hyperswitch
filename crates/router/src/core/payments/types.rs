@@ -12,7 +12,7 @@ pub use hyperswitch_domain_models::router_request_types::{
     self, AuthenticationData, SplitRefundsRequest, StripeSplitRefund, SurchargeDetails,
 };
 use redis_interface::errors::RedisError;
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 
 use crate::{
     consts as router_consts,
@@ -443,6 +443,29 @@ impl ForeignTryFrom<&router_request_types::authentication::AuthenticationStore>
         } else {
             Err(errors::ApiErrorResponse::PaymentAuthenticationFailed { data: None }.into())
         }
+    }
+}
+
+impl
+    ForeignTryFrom<(
+        Option<&router_request_types::authentication::AuthenticationStore>,
+        Option<&api_models::payments::ExternalThreeDsData>,
+    )> for Option<AuthenticationData>
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn foreign_try_from(
+        (authentication, external_authentication): (
+            Option<&router_request_types::authentication::AuthenticationStore>,
+            Option<&api_models::payments::ExternalThreeDsData>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        Ok(authentication
+            .map(AuthenticationData::foreign_try_from)
+            .transpose()?
+            .or(external_authentication
+                .map(AuthenticationData::foreign_try_from)
+                .transpose()?))
     }
 }
 

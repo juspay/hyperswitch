@@ -103,7 +103,7 @@ export const successfulNo3DSCardDetails = {
   card_cvc: "999",
 };
 
-// Card the Offer Engine saved-card flow (54-OfferEngine.cy.js) saves and
+// Card the Offer Engine saved-card flow (53-OfferEngine.cy.js) saves and
 // quotes. Kept apart from successfulNo3DSCardDetails, which the plain-card
 // offer flow already uses.
 export const offerEngineSavedCardDetails = {
@@ -1126,6 +1126,42 @@ export const refundStatusFilterMap = {
   failed: "failure",
   pending: "pending",
   review: "manual_review",
+};
+
+// The InterPayments sandbox returns 3% on the test card. The percentage comes
+// from the live connector, so it moves with the account's pricing.
+const externalSurchargePercentage = 3;
+
+const externalSurchargeResponse = {
+  status: 200,
+  body: {
+    surcharge_details: {
+      surcharge_percentage: externalSurchargePercentage,
+    },
+  },
+};
+
+const succeededResponse = {
+  status: 200,
+  body: {
+    status: "succeeded",
+  },
+};
+
+const requiresCaptureResponse = {
+  status: 200,
+  body: {
+    status: "requires_capture",
+  },
+};
+
+const externalSurchargeConfirm = {
+  ExpectSurcharge: { surcharge_percentage: externalSurchargePercentage },
+  Request: {
+    payment_method: "card",
+    payment_method_data: { card: successfulNo3DSCardDetails },
+  },
+  Response: succeededResponse,
 };
 
 export const connectorDetails = {
@@ -2373,6 +2409,56 @@ export const connectorDetails = {
     }),
   },
   card_pm: {
+    ExternalSurchargeConfirm: externalSurchargeConfirm,
+    ExternalSurchargeManualConfirm: {
+      ...externalSurchargeConfirm,
+      Response: requiresCaptureResponse,
+    },
+    ExternalSurchargePaymentIntent: {
+      Request: {
+        currency: "USD",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    // InterPayments (surcharge_processor) computes the surcharge on this card at
+    // eligibility time. The percentage is pinned to externalSurchargePercentage.
+    ExternalSurchargeEligibility: {
+      Request: {
+        payment_method_type: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: {
+            address: {
+              line1: "1467",
+              line2: "Harrison Street",
+              line3: "Harrison Street",
+              city: "San Fransico",
+              state: "California",
+              zip: "94122",
+              country: "US",
+              first_name: "John",
+              last_name: "Doe",
+            },
+          },
+        },
+      },
+      Response: externalSurchargeResponse,
+    },
+    // Capturing with no amount captures the whole charged total, surcharge included.
+    ExternalSurchargeManualCapture: {
+      Request: {
+        amount_to_capture: undefined,
+      },
+      Response: succeededResponse,
+    },
+    ExternalSurchargeRetrieve: {
+      Response: externalSurchargeResponse,
+    },
     PaymentIntent: getCustomExchange({
       Request: {
         currency: "USD",
@@ -3798,21 +3884,9 @@ export const connectorDetails = {
         },
       },
       DDCConfig: {
-        completeUrlPath: "/redirect/complete/default",
         collectionReferenceParam: "collectionReference",
         firstSubmissionValue: "",
         secondSubmissionValue: "race_condition_test_ddc_123",
-        expectedError: {
-          status: 400,
-          body: {
-            error: {
-              code: "IR_07",
-              type: "invalid_request",
-              message:
-                "Invalid value provided: collection_reference not allowed in AuthenticationPending state",
-            },
-          },
-        },
       },
     }),
     DDCRaceConditionClientSide: getCustomExchange({
@@ -3833,7 +3907,6 @@ export const connectorDetails = {
         },
       },
       DDCConfig: {
-        redirectUrlPath: "/payments/redirect",
         collectionReferenceParam: "collectionReference",
         delayBeforeSubmission: 2000,
         raceConditionScript: `
@@ -4694,6 +4767,9 @@ export const connectorDetails = {
       Request: {
         currency: "USD",
         amount: 6500,
+        // 15 min: the spec reuses this intent across several Superposition
+        // updates, longer than the 60s profile expiry left by earlier specs.
+        session_expiry: 900,
       },
       Response: {
         status: 200,
@@ -6013,6 +6089,16 @@ export const connectorDetails = {
       Response: {
         status: 200,
         body: {},
+      },
+    }),
+    ThreeDSAuthenticationFrictionless: getCustomExchange({
+      Request: {
+        device_channel: "BRW",
+        threeds_method_comp_ind: "Y",
+      },
+      Response: {
+        status: 200,
+        body: { trans_status: "Y" },
       },
     }),
     ThreeDSAuthenticationUnconfirmed: getCustomExchange({

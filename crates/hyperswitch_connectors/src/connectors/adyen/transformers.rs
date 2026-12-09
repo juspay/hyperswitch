@@ -354,7 +354,7 @@ pub struct AdyenPaymentRequest<'a> {
     payment_method: PaymentMethod<'a>,
     mpi_data: Option<AdyenMpiData>,
     reference: String,
-    return_url: String,
+    return_url: Secret<String>,
     browser_info: Option<AdyenBrowserInfo>,
     shopper_interaction: AdyenShopperInteraction,
     recurring_processing_model: Option<AdyenRecurringModel>,
@@ -4641,9 +4641,12 @@ pub fn get_redirection_response(
             )
         });
         RedirectForm::Form {
-            endpoint: url.to_string(),
+            endpoint: url.to_string().into(),
             method: response.action.method.unwrap_or(Method::Get),
-            form_fields,
+            form_fields: (form_fields)
+                .into_iter()
+                .map(|(key, value)| (key, value.into()))
+                .collect(),
         }
     });
 
@@ -6443,6 +6446,10 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
                 message: "Passthrough payout creation is not supported".to_string(),
                 connector: "Adyen".into(),
             })?,
+            PayoutMethodData::GiftCard(_) => Err(errors::ConnectorError::NotSupported {
+                message: "Gift card payout creation is not supported".to_string(),
+                connector: "Adyen".into(),
+            })?,
             PayoutMethodData::Bank(_) => Err(errors::ConnectorError::GenericError {
                 error_message: "Payout method 'Bank' should have been normalized to 'BankTransfer'. This is an unexpected state.".to_string(),
                 error_object: serde_json::Value::Null,
@@ -6495,6 +6502,10 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutFulfillR
                     entity_type: Some(item.router_data.request.entity_type),
                 })))
             }
+            storage_enums::PayoutType::GiftCard => Err(errors::ConnectorError::NotSupported {
+                message: "Gift card payout fulfillment is not supported".to_string(),
+                connector: "Adyen".into(),
+            })?,
         }
     }
 }

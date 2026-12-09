@@ -5,6 +5,7 @@ use api_models::payouts::PayoutVendorAccountDetails;
 use api_models::{
     payments,
     payments::{additional_info::WalletAdditionalDataForCard, ApplepayPaymentMethod},
+    sender::{IndividualSenderDetails, SenderDetails},
 };
 use base64::Engine;
 use cards::NetworkToken;
@@ -1245,9 +1246,7 @@ static CARD_ISIN_REGEX: LazyLock<Vec<(CardIssuer, Result<Regex, regex::Error>)>>
             (CardIssuer::CarteBlanche, Regex::new(r"^389[0-9]{3}")),
             (
                 CardIssuer::Discover,
-                Regex::new(
-                    r"^(?:6011[0-9]{2}|64[4-9][0-9]{3}|65[0-9]{4}|622(?:12[6-9]|1[3-9][0-9]|[2-8][0-9]{2}|9[01][0-9]|92[0-5]))",
-                ),
+                Regex::new(r"^(?:6011[0-9]{2}|64[4-9][0-9]{3}|65[0-9]{4})"),
             ),
             (CardIssuer::AmericanExpress, Regex::new(r"^3[47][0-9]{4}")),
             (
@@ -1262,13 +1261,13 @@ static CARD_ISIN_REGEX: LazyLock<Vec<(CardIssuer, Result<Regex, regex::Error>)>>
             ),
             (
                 CardIssuer::DinersClub,
-                Regex::new(r"^3(?:0[0-5]|[68][0-9])[0-9]{3}"),
+                Regex::new(r"^(?:30[0-5][0-9]{3}|3095[0-9]{2}|3[689][0-9]{4})"),
             ),
             (
                 CardIssuer::JCB,
                 Regex::new(r"^3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))[0-9]{2}"),
             ),
-            (CardIssuer::UnionPay, Regex::new(r"^62[0-9]{4}")),
+            (CardIssuer::UnionPay, Regex::new(r"^(?:62|81)[0-9]{4}")),
             (CardIssuer::Visa, Regex::new(r"^4[0-9]{5}")),
             // Cartes Bancaires is co-badged and has no unique ISIN range.
         ]
@@ -1834,7 +1833,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
 }
 
 #[track_caller]
-fn get_card_issuer(card_number: &str) -> Result<CardIssuer, Error> {
+pub fn get_card_issuer(card_number: &str) -> Result<CardIssuer, Error> {
     for (k, v) in CARD_REGEX.iter() {
         let regex: Regex = v
             .clone()
@@ -1848,32 +1847,40 @@ fn get_card_issuer(card_number: &str) -> Result<CardIssuer, Error> {
     ))
 }
 
-static CARD_REGEX: LazyLock<HashMap<CardIssuer, Result<Regex, regex::Error>>> = LazyLock::new(
-    || {
-        let mut map = HashMap::new();
-        // Reference: https://gist.github.com/michaelkeevildown/9096cd3aac9029c4e6e05588448a8841
-        // [#379]: Determine card issuer from card BIN number
-        map.insert(CardIssuer::Master, Regex::new(r"^5[1-5][0-9]{14}$"));
-        map.insert(CardIssuer::AmericanExpress, Regex::new(r"^3[47][0-9]{13}$"));
-        map.insert(CardIssuer::Visa, Regex::new(r"^4[0-9]{12}(?:[0-9]{3})?$"));
-        map.insert(CardIssuer::Discover, Regex::new(r"^65[0-9]{14}|64[4-9][0-9]{13}|6011[0-9]{12}|(622(?:12[6-9]|1[3-9][0-9]|[2-8][0-9][0-9]|9[01][0-9]|92[0-5])[0-9]{10})$"));
-        map.insert(
+static CARD_REGEX: LazyLock<Vec<(CardIssuer, Result<Regex, regex::Error>)>> = LazyLock::new(|| {
+    vec![
+        (CardIssuer::Master, Regex::new(r"\A5[1-5][0-9]{14}\z")),
+        (
+            CardIssuer::AmericanExpress,
+            Regex::new(r"\A3[47][0-9]{13}\z"),
+        ),
+        (
+            CardIssuer::Visa,
+            Regex::new(r"\A4[0-9]{12}(?:[0-9]{3}){0,2}\z"),
+        ),
+        (
+            CardIssuer::Discover,
+            Regex::new(r"\A(?:65[0-9]{14,17}|64[4-9][0-9]{13,16}|6011[0-9]{12,15})\z"),
+        ),
+        (
             CardIssuer::Maestro,
-            Regex::new(r"^(5018|5020|5038|5893|6304|6759|6761|6762|6763)[0-9]{8,15}$"),
-        );
-        map.insert(
+            Regex::new(r"\A(?:5018|5020|5038|5893|6304|6759|676[1-3])[0-9]{8,15}\z"),
+        ),
+        (CardIssuer::CarteBlanche, Regex::new(r"\A389[0-9]{11}\z")),
+        (
             CardIssuer::DinersClub,
-            Regex::new(r"^3(?:0[0-5][0-9]{11}|[68][0-9][0-9]{11,13})$"),
-        );
-        map.insert(
+            Regex::new(r"\A(?:30[0-5][0-9]{11,16}|3095[0-9]{10,15}|3[689][0-9]{12,17})\z"),
+        ),
+        (
             CardIssuer::JCB,
-            Regex::new(r"^(3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))\d{12})$"),
-        );
-        map.insert(CardIssuer::CarteBlanche, Regex::new(r"^389[0-9]{11}$"));
-        map.insert(CardIssuer::UnionPay, Regex::new(r"^(62[0-9]{14,17})$"));
-        map
-    },
-);
+            Regex::new(r"\A3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))[0-9]{12,15}\z"),
+        ),
+        (
+            CardIssuer::UnionPay,
+            Regex::new(r"\A(?:62|81)[0-9]{14,17}\z"),
+        ),
+    ]
+});
 
 pub trait CardWithLimitedData {
     fn get_card_expiry_year_2_digit(
@@ -2490,14 +2497,14 @@ pub trait PaymentsAuthorizeRequestData {
     fn is_customer_initiated_mandate_payment(&self) -> bool;
     fn get_webhook_url(&self) -> Result<String, Error>;
     fn get_optional_webhook_url(&self) -> Option<String>;
-    fn get_router_return_url(&self) -> Result<String, Error>;
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_wallet(&self) -> bool;
     fn is_card(&self) -> bool;
     fn is_mit_payment(&self) -> bool;
     fn get_payment_method_type(&self) -> Result<enums::PaymentMethodType, Error>;
     fn get_connector_mandate_id(&self) -> Result<String, Error>;
     fn get_connector_mandate_data(&self) -> Option<mandates::ConnectorMandateReferenceId>;
-    fn get_complete_authorize_url(&self) -> Result<String, Error>;
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error>;
     fn get_ip_address_as_optional(&self) -> Option<Secret<String, IpAddress>>;
     fn get_ip_address(&self) -> Result<Secret<String, IpAddress>, Error>;
     fn get_optional_user_agent(&self) -> Option<String>;
@@ -2565,7 +2572,7 @@ impl PaymentsAuthorizeRequestData for PaymentsAuthorizeData {
         }
     }
 
-    fn get_complete_authorize_url(&self) -> Result<String, Error> {
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error> {
         self.complete_authorize_url
             .clone()
             .ok_or_else(missing_field_err("complete_authorize_url"))
@@ -2601,7 +2608,7 @@ impl PaymentsAuthorizeRequestData for PaymentsAuthorizeData {
     fn get_optional_webhook_url(&self) -> Option<String> {
         self.webhook_url.clone()
     }
-    fn get_router_return_url(&self) -> Result<String, Error> {
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error> {
         self.router_return_url
             .clone()
             .ok_or_else(missing_field_err("return_url"))
@@ -2872,7 +2879,7 @@ pub trait PaymentMethodPredicates {
 
 impl PaymentMethodPredicates for PaymentMethodData {
     fn is_card_payment(&self) -> bool {
-        matches!(self, Self::Card(_))
+        matches!(self, Self::Card(_) | Self::CardWithOptionalCVC(_))
     }
 }
 
@@ -3054,12 +3061,12 @@ impl RefundsRequestData for RefundsData {
 pub trait PaymentsSetupMandateRequestData {
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_email(&self) -> Result<Email, Error>;
-    fn get_router_return_url(&self) -> Result<String, Error>;
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_card(&self) -> bool;
-    fn get_return_url(&self) -> Result<String, Error>;
+    fn get_return_url(&self) -> Result<Secret<String>, Error>;
     fn get_webhook_url(&self) -> Result<String, Error>;
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
-    fn get_complete_authorize_url(&self) -> Result<String, Error>;
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error>;
     fn is_auto_capture(&self) -> Result<bool, Error>;
     fn is_customer_initiated_mandate_payment(&self) -> bool;
 }
@@ -3073,7 +3080,7 @@ impl PaymentsSetupMandateRequestData for SetupMandateRequestData {
     fn get_email(&self) -> Result<Email, Error> {
         self.email.clone().ok_or_else(missing_field_err("email"))
     }
-    fn get_router_return_url(&self) -> Result<String, Error> {
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error> {
         self.router_return_url
             .clone()
             .ok_or_else(missing_field_err("router_return_url"))
@@ -3081,7 +3088,7 @@ impl PaymentsSetupMandateRequestData for SetupMandateRequestData {
     fn is_card(&self) -> bool {
         matches!(self.payment_method_data, PaymentMethodData::Card(_))
     }
-    fn get_return_url(&self) -> Result<String, Error> {
+    fn get_return_url(&self) -> Result<Secret<String>, Error> {
         self.router_return_url
             .clone()
             .ok_or_else(missing_field_err("return_url"))
@@ -3096,7 +3103,7 @@ impl PaymentsSetupMandateRequestData for SetupMandateRequestData {
             .clone()
             .and_then(|browser_info| browser_info.language)
     }
-    fn get_complete_authorize_url(&self) -> Result<String, Error> {
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error> {
         self.complete_authorize_url
             .clone()
             .ok_or_else(missing_field_err("complete_authorize_url"))
@@ -3120,7 +3127,7 @@ pub trait PaymentMethodTokenizationRequestData {
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_optional_ip_address(&self) -> Option<Secret<String, IpAddress>>;
     fn get_optional_user_agent(&self) -> Option<String>;
-    fn get_router_return_url(&self) -> Result<String, Error>;
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_mandate_payment(&self) -> bool;
     fn is_customer_initiated_mandate_payment(&self) -> bool;
     fn is_stripe_split_payment(&self) -> bool;
@@ -3146,7 +3153,7 @@ impl PaymentMethodTokenizationRequestData for PaymentMethodTokenizationData {
             .and_then(|browser_info| browser_info.user_agent.clone())
     }
 
-    fn get_router_return_url(&self) -> Result<String, Error> {
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error> {
         self.router_return_url
             .clone()
             .ok_or_else(missing_field_err("router_return_url"))
@@ -3176,14 +3183,14 @@ pub trait PaymentsCompleteAuthorizeRequestData {
     fn is_auto_capture(&self) -> Result<bool, Error>;
     fn get_email(&self) -> Result<Email, Error>;
     fn get_redirect_response_payload(&self) -> Result<pii::SecretSerdeValue, Error>;
-    fn get_complete_authorize_url(&self) -> Result<String, Error>;
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error>;
     fn is_mandate_payment(&self) -> bool;
     fn get_connector_mandate_request_reference_id(&self) -> Result<String, Error>;
     fn is_cit_mandate_payment(&self) -> bool;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_threeds_method_comp_ind(&self) -> Result<payments::ThreeDsCompletionIndicator, Error>;
     fn get_connector_mandate_id(&self) -> Option<String>;
-    fn get_router_return_url(&self) -> Result<String, Error>;
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
 }
 
 impl PaymentsCompleteAuthorizeRequestData for CompleteAuthorizeData {
@@ -3196,7 +3203,7 @@ impl PaymentsCompleteAuthorizeRequestData for CompleteAuthorizeData {
             Some(_) => Err(errors::ConnectorError::CaptureMethodNotSupported.into()),
         }
     }
-    fn get_router_return_url(&self) -> Result<String, Error> {
+    fn get_router_return_url(&self) -> Result<Secret<String>, Error> {
         self.router_return_url
             .clone()
             .ok_or_else(missing_field_err("router_return_url"))
@@ -3215,7 +3222,7 @@ impl PaymentsCompleteAuthorizeRequestData for CompleteAuthorizeData {
                 .into(),
             )
     }
-    fn get_complete_authorize_url(&self) -> Result<String, Error> {
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error> {
         self.complete_authorize_url
             .clone()
             .ok_or_else(missing_field_err("complete_authorize_url"))
@@ -3350,7 +3357,7 @@ impl PaymentsPreAuthenticateRequestData for PaymentsPreAuthenticateData {
 pub trait PaymentsAuthenticateRequestData {
     fn is_auto_capture(&self) -> Result<bool, Error>;
     fn get_payment_method_data(&self) -> Result<PaymentMethodData, Error>;
-    fn get_complete_authorize_url(&self) -> Result<String, Error>;
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
 }
 
@@ -3373,7 +3380,7 @@ impl PaymentsAuthenticateRequestData for PaymentsAuthenticateData {
             .ok_or_else(missing_field_err("payment_method_data"))
     }
 
-    fn get_complete_authorize_url(&self) -> Result<String, Error> {
+    fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error> {
         self.complete_authorize_url
             .clone()
             .ok_or_else(missing_field_err("complete_authorize_url"))
@@ -3383,6 +3390,80 @@ impl PaymentsAuthenticateRequestData for PaymentsAuthenticateData {
         self.browser_info
             .clone()
             .ok_or_else(missing_field_err("browser_info"))
+    }
+}
+
+pub trait SenderDetailsData {
+    fn get_sender_address(&self) -> Result<&payments::AddressDetails, Error>;
+    fn get_optional_sender_phone_number(&self) -> Option<Secret<String>>;
+}
+
+impl SenderDetailsData for SenderDetails {
+    fn get_sender_address(&self) -> Result<&payments::AddressDetails, Error> {
+        self.get_address()
+            .ok_or_else(missing_field_err("sender_details.address"))
+    }
+    fn get_optional_sender_phone_number(&self) -> Option<Secret<String>> {
+        let phone = match self {
+            Self::Individual(individual) => individual.phone.as_ref(),
+            Self::Corporate(corporate) => corporate.phone.as_ref(),
+        };
+        phone.and_then(|phone| phone.number.clone())
+    }
+}
+
+pub trait IndividualSenderDetailsData {
+    fn get_sender_first_name(&self) -> Result<Secret<String>, Error>;
+    fn get_sender_last_name(&self) -> Result<Secret<String>, Error>;
+}
+
+impl IndividualSenderDetailsData for IndividualSenderDetails {
+    fn get_sender_first_name(&self) -> Result<Secret<String>, Error> {
+        self.first_name
+            .clone()
+            .ok_or_else(missing_field_err("sender_details.first_name"))
+    }
+    fn get_sender_last_name(&self) -> Result<Secret<String>, Error> {
+        self.last_name
+            .clone()
+            .ok_or_else(missing_field_err("sender_details.last_name"))
+    }
+}
+
+/// Getters for the address of an account funded transaction sender, with errors naming the
+/// `sender_details.address` fields.
+pub trait SenderAddressDetailsData {
+    fn get_sender_country(&self) -> Result<enums::CountryAlpha2, Error>;
+    fn get_sender_line1(&self) -> Result<Secret<String>, Error>;
+    fn get_sender_city(&self) -> Result<String, Error>;
+    fn get_sender_zip(&self) -> Result<Secret<String>, Error>;
+    fn get_sender_state(&self) -> Result<Secret<String>, Error>;
+}
+
+impl SenderAddressDetailsData for payments::AddressDetails {
+    fn get_sender_country(&self) -> Result<enums::CountryAlpha2, Error> {
+        self.country
+            .ok_or_else(missing_field_err("sender_details.address.country"))
+    }
+    fn get_sender_line1(&self) -> Result<Secret<String>, Error> {
+        self.line1
+            .clone()
+            .ok_or_else(missing_field_err("sender_details.address.line1"))
+    }
+    fn get_sender_city(&self) -> Result<String, Error> {
+        self.city
+            .clone()
+            .ok_or_else(missing_field_err("sender_details.address.city"))
+    }
+    fn get_sender_zip(&self) -> Result<Secret<String>, Error> {
+        self.zip
+            .clone()
+            .ok_or_else(missing_field_err("sender_details.address.zip"))
+    }
+    fn get_sender_state(&self) -> Result<Secret<String>, Error> {
+        self.state
+            .clone()
+            .ok_or_else(missing_field_err("sender_details.address.state"))
     }
 }
 
@@ -6743,14 +6824,7 @@ impl QrImage {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::utils;
-    #[test]
-    fn test_image_data_source_url() {
-        let qr_image_data_source_url = utils::QrImage::new_from_data("Hyperswitch".to_string());
-        assert!(qr_image_data_source_url.is_ok());
-    }
-}
+mod tests;
 
 pub fn get_mandate_details(
     setup_mandate_details: Option<mandates::MandateData>,
@@ -7718,6 +7792,7 @@ pub(crate) fn convert_setup_mandate_router_data_to_authorize_router_data(
         setup_future_usage: data.request.setup_future_usage,
         off_session: data.request.off_session,
         setup_mandate_details: data.request.setup_mandate_details.clone(),
+        router_notification_url: None,
         router_return_url: data.request.router_return_url.clone(),
         email: data.request.email.clone(),
         customer_name: data.request.customer_name.clone(),
@@ -7770,9 +7845,11 @@ pub(crate) fn convert_setup_mandate_router_data_to_authorize_router_data(
         installment_details: None,
         is_account_funded_transaction: data.request.is_account_funded_transaction,
         recipient_details: data.request.recipient_details.clone(),
+        sender_details: data.request.sender_details.clone(),
         business_country: data.request.business_country,
         connector_intent_metadata: data.request.connector_intent_metadata.clone(),
         enable_avs_check: data.request.enable_avs_check,
+        enable_account_name_verification: None,
     }
 }
 
@@ -8439,4 +8516,16 @@ impl ExtendedAuthorizationData for PaymentsCancelData {
     ) -> Option<primitive_wrappers::RequestExtendedAuthorizationBool> {
         None
     }
+}
+
+/// Append a connector query parameter without replacing callback credentials.
+pub fn append_url_query_param(
+    value: &Secret<String>,
+    key: &str,
+    parameter: &str,
+) -> CustomResult<Secret<String>, errors::ConnectorError> {
+    let mut url = url::Url::parse(value.peek())
+        .change_context(errors::ConnectorError::RequestEncodingFailed)?;
+    url.query_pairs_mut().append_pair(key, parameter);
+    Ok(Secret::new(url.to_string()))
 }

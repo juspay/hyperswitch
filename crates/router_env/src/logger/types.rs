@@ -134,10 +134,10 @@ pub enum Flow {
     CustomersGetMandates,
     /// Customers global id migration flow.
     CustomersGlobalIdMigration,
-    /// Create an Ephemeral Key.
-    EphemeralKeyCreate,
-    /// Delete an Ephemeral Key.
-    EphemeralKeyDelete,
+    /// Create a v2 client secret.
+    ClientSecretCreate,
+    /// Delete a v2 client secret.
+    ClientSecretDelete,
     /// Mandates retrieve flow.
     MandatesRetrieve,
     /// Mandates revoke flow.
@@ -178,6 +178,8 @@ pub enum Flow {
     PaymentMethodsRetrieveOlap,
     /// Payment methods update flow.
     PaymentMethodsUpdate,
+    /// Payment methods connector mandate revoke flow.
+    PaymentMethodsConnectorMandateRevoke,
     /// Payment methods delete flow.
     PaymentMethodsDelete,
     /// Network token status check flow.
@@ -253,6 +255,12 @@ pub enum Flow {
     #[cfg(feature = "payouts")]
     /// Payouts fulfill flow.
     PayoutsFulfill,
+    #[cfg(feature = "payouts")]
+    /// Payouts accept flow.
+    PayoutsAccept,
+    #[cfg(feature = "payouts")]
+    /// Payouts reject flow.
+    PayoutsReject,
     #[cfg(feature = "payouts")]
     /// Payouts list flow.
     PayoutsList,
@@ -609,6 +617,10 @@ pub enum Flow {
     UpdateUserAuthenticationMethod,
     /// List user authentication methods
     ListUserAuthenticationMethods,
+    /// Get user authentication method
+    GetUserAuthenticationMethod,
+    /// Delete user authentication method
+    DeleteUserAuthenticationMethod,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO

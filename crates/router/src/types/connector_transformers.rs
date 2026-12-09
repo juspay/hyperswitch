@@ -102,6 +102,7 @@ impl ForeignTryFrom<api_enums::Connector> for euclid::enums::RoutableConnectors 
             api_enums::Connector::Imerchantsolutions => Self::Imerchantsolutions,
             api_enums::Connector::Inespay => Self::Inespay,
             api_enums::Connector::Interpayments => Self::Interpayments,
+            api_enums::Connector::Ipay => Self::Ipay,
             api_enums::Connector::Itaubank => Self::Itaubank,
             api_enums::Connector::Jpmorgan => Self::Jpmorgan,
             api_enums::Connector::Juspay => {
@@ -138,6 +139,7 @@ impl ForeignTryFrom<api_enums::Connector> for euclid::enums::RoutableConnectors 
             api_enums::Connector::Opennode => Self::Opennode,
             api_enums::Connector::Paybox => Self::Paybox,
             api_enums::Connector::Paydotcom => Self::Paydotcom,
+            api_enums::Connector::Payhound => Self::Payhound,
             api_enums::Connector::Payjustnow => Self::Payjustnow,
             api_enums::Connector::Payjustnowinstore => Self::Payjustnowinstore,
             api_enums::Connector::Payload => Self::Payload,
@@ -159,6 +161,7 @@ impl ForeignTryFrom<api_enums::Connector> for euclid::enums::RoutableConnectors 
             api_enums::Connector::Redsys => Self::Redsys,
             api_enums::Connector::Revolv3 => Self::Revolv3,
             api_enums::Connector::Saferpay => Self::Saferpay,
+            api_enums::Connector::Betterpayment => Self::Betterpayment,
             api_enums::Connector::Santander => Self::Santander,
             api_enums::Connector::Shift4 => Self::Shift4,
             api_enums::Connector::Zift => Self::Zift,

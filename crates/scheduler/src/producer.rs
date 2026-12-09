@@ -3,10 +3,7 @@ use std::sync::Arc;
 use common_utils::{errors::CustomResult, id_type};
 use diesel_models::enums::ProcessTrackerStatus;
 use error_stack::{report, ResultExt};
-use router_env::{
-    instrument,
-    tracing::{self, Instrument},
-};
+use router_env::{instrument, tracing::Instrument};
 use time::Duration;
 use tokio::sync::mpsc;
 
@@ -139,6 +136,7 @@ pub async fn fetch_producer_tasks(
 ) -> CustomResult<Vec<storage::ProcessTracker>, errors::ProcessTrackerError> {
     let upper = conf.producer.upper_fetch_limit;
     let lower = conf.producer.lower_fetch_limit;
+    let fetch_limit = conf.producer.fetch_limit;
     let now = common_utils::date_time::now();
     // Add these to validations
     let time_upper_limit = now.checked_add(Duration::seconds(upper)).ok_or_else(|| {
@@ -155,7 +153,7 @@ pub async fn fetch_producer_tasks(
             time_lower_limit,
             time_upper_limit,
             ProcessTrackerStatus::New,
-            None,
+            fetch_limit,
         )
         .await
         .change_context(errors::ProcessTrackerError::ProcessFetchingFailed)?;
@@ -164,7 +162,7 @@ pub async fn fetch_producer_tasks(
             time_lower_limit,
             time_upper_limit,
             ProcessTrackerStatus::Pending,
-            None,
+            fetch_limit,
         )
         .await
         .change_context(errors::ProcessTrackerError::ProcessFetchingFailed)?;

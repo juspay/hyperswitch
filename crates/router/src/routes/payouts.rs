@@ -11,19 +11,17 @@ use hyperswitch_domain_models::payments::HeaderPayload;
 use router_env::{instrument, tracing, Flow};
 
 use super::app::AppState;
+#[cfg(any(feature = "olap", feature = "v1"))]
+use crate::services::authorization::permissions::Permission;
 use crate::{
     core::{
         api_locking::{self, GetLockingInput},
-        errors::{self, RouterResult},
+        errors::RouterResult,
         payouts::*,
     },
     logger,
     routes::lock_utils,
-    services::{
-        api,
-        authentication::{self as auth},
-        authorization::permissions::Permission,
-    },
+    services::{api, authentication as auth},
     types::{api::payouts as payout_types, transformers::ForeignTryFrom},
 };
 
@@ -98,6 +96,7 @@ pub async fn payouts_retrieve(
         expand_attempts: query_params.expand_attempts.to_owned(),
     };
     let flow = Flow::PayoutsRetrieve;
+    let locking_action = payout_retrieve_request.get_locking_input(flow.clone());
 
     let header_payload = match HeaderPayload::foreign_try_from(req.headers()) {
         Ok(headers) => headers,
@@ -131,7 +130,7 @@ pub async fn payouts_retrieve(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        locking_action,
     ))
     .await
 }
@@ -197,30 +196,6 @@ pub async fn payouts_confirm(
     tracing::Span::current().record("payout_id", payout_id.get_string_repr());
     payload.payout_id = Some(payout_id);
     payload.confirm = Some(true);
-    let api_auth = auth::ApiKeyAuth::default();
-
-    let (auth_type, auth_flow) = {
-        #[cfg(feature = "v1")]
-        {
-            match auth::check_sdk_auth_and_get_auth(req.headers(), &payload, api_auth) {
-                Ok(auth) => auth,
-                Err(e) => return api::log_and_return_error_response(e),
-            }
-        }
-        #[cfg(feature = "v2")]
-        {
-            match auth::check_client_secret_and_get_auth(req.headers(), &payload, api_auth) {
-                Ok(auth) => auth,
-                Err(e) => return api::log_and_return_error_response(e),
-            }
-        }
-    };
-
-    if auth_flow == api::AuthFlow::Client {
-        if let Err(err) = validate_client_payout_confirm_request(&payload) {
-            return api::log_and_return_error_response(err);
-        }
-    }
 
     let header_payload = match HeaderPayload::foreign_try_from(req.headers()) {
         Ok(headers) => headers,
@@ -235,14 +210,8 @@ pub async fn payouts_confirm(
         state,
         &req,
         payload,
-        |state, auth, mut req, _| {
+        |state, auth: auth::AuthenticationData, req, _| {
             let profile_id = get_authenticated_profile_id(&auth);
-
-            #[cfg(feature = "v1")]
-            if let Some(client_secret) = auth.client_secret {
-                req.client_secret = Some(client_secret);
-            }
-
             payouts_confirm_core(
                 state,
                 auth.platform,
@@ -251,37 +220,13 @@ pub async fn payouts_confirm(
                 header_payload.clone(),
             )
         },
-        &*auth_type,
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: false,
+            allow_platform_self_operation: false,
+        }),
         locking_action,
     ))
     .await
-}
-
-fn validate_client_payout_confirm_request(
-    payload: &payout_types::PayoutCreateRequest,
-) -> RouterResult<()> {
-    let merchant_owned_fields = [
-        payload.amount.is_some().then_some("amount"),
-        payload.auto_fulfill.is_some().then_some("auto_fulfill"),
-        payload.currency.is_some().then_some("currency"),
-        payload.connector.is_some().then_some("connector"),
-        payload.routing.is_some().then_some("routing"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
-
-    if merchant_owned_fields.is_empty() {
-        Ok(())
-    } else {
-        Err(errors::ApiErrorResponse::InvalidRequestData {
-            message: format!(
-                "The following fields cannot be provided for client-authenticated payout confirmation: {}",
-                merchant_owned_fields.join(", ")
-            ),
-        }
-        .into())
-    }
 }
 
 /// Payouts - Cancel
@@ -314,6 +259,7 @@ pub async fn payouts_cancel(
                 profile_id,
                 header_payload.clone(),
                 req,
+                PayoutActionType::Standard,
             )
         },
         &auth::HeaderAuth(auth::ApiKeyAuth {
@@ -355,6 +301,93 @@ pub async fn payouts_fulfill(
                 profile_id,
                 header_payload.clone(),
                 req,
+                PayoutActionType::Standard,
+            )
+        },
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: false,
+            allow_platform_self_operation: false,
+        }),
+        locking_action,
+    ))
+    .await
+}
+
+/// Payouts - Accept
+#[instrument(skip_all, fields(flow = ?Flow::PayoutsAccept))]
+pub async fn payouts_accept(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<id_type::PayoutId>,
+) -> HttpResponse {
+    let flow = Flow::PayoutsAccept;
+    let payload = payout_types::PayoutActionRequest {
+        payout_id: path.into_inner(),
+    };
+    let locking_action = payload.get_locking_input(flow.clone());
+
+    let header_payload = match HeaderPayload::foreign_try_from(req.headers()) {
+        Ok(headers) => headers,
+        Err(err) => return api::log_and_return_error_response(err),
+    };
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        payload,
+        |state, auth: auth::AuthenticationData, req, _| {
+            let profile_id = get_authenticated_profile_id(&auth);
+            payouts_fulfill_core(
+                state,
+                auth.platform,
+                profile_id,
+                header_payload.clone(),
+                req,
+                PayoutActionType::Review,
+            )
+        },
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: false,
+            allow_platform_self_operation: false,
+        }),
+        locking_action,
+    ))
+    .await
+}
+
+/// Payouts - Reject
+#[instrument(skip_all, fields(flow = ?Flow::PayoutsReject))]
+pub async fn payouts_reject(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<id_type::PayoutId>,
+) -> HttpResponse {
+    let flow = Flow::PayoutsReject;
+    let payload = payout_types::PayoutActionRequest {
+        payout_id: path.into_inner(),
+    };
+    let locking_action = payload.get_locking_input(flow.clone());
+
+    let header_payload = match HeaderPayload::foreign_try_from(req.headers()) {
+        Ok(headers) => headers,
+        Err(err) => return api::log_and_return_error_response(err),
+    };
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        payload,
+        |state, auth: auth::AuthenticationData, req, _| {
+            let profile_id = get_authenticated_profile_id(&auth);
+            payouts_cancel_core(
+                state,
+                auth.platform,
+                profile_id,
+                header_payload.clone(),
+                req,
+                PayoutActionType::Review,
             )
         },
         &auth::HeaderAuth(auth::ApiKeyAuth {
@@ -373,6 +406,19 @@ impl GetLockingInput for payout_types::PayoutActionRequest {
         lock_utils::ApiIdentifier: From<F>,
     {
         get_payout_locking_action(&self.payout_id, flow)
+    }
+}
+
+impl GetLockingInput for payout_types::PayoutRetrieveRequest {
+    fn get_locking_input<F>(&self, flow: F) -> api_locking::LockAction
+    where
+        F: router_env::types::FlowMetric,
+        lock_utils::ApiIdentifier: From<F>,
+    {
+        match self.force_sync {
+            Some(true) => get_payout_locking_action(&self.payout_id, flow),
+            Some(false) | None => api_locking::LockAction::NotApplicable,
+        }
     }
 }
 

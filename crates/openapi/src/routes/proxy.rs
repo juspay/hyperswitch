@@ -53,7 +53,7 @@
 
 pub async fn proxy_core() {}
 #[cfg(feature = "v2")]
-///Proxy
+/// Forward a PSP request with stored payment details
 ///
 /// Create a proxy request
 #[utoipa::path(

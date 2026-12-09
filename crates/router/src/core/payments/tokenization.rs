@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use ::payment_methods::controller::PaymentMethodsController;
 use common_enums::{ConnectorMandateStatus, PaymentMethod, WalletDecryptedToken};
 use common_types::{self, callback_mapper::CallbackMapperData};
+#[cfg(feature = "v1")]
+use common_utils::types::MinorUnit;
 use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, Encode, ValueExt},
@@ -24,7 +26,7 @@ use hyperswitch_domain_models::{
     transformers::ForeignFrom as _,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use router_env::{instrument, tracing};
+use router_env::instrument;
 
 use super::helpers;
 #[cfg(feature = "v1")]
@@ -1608,7 +1610,7 @@ pub async fn save_in_locker_external(
         let external_vault_mca_id = external_vault_connector_details.vault_connector_id.clone();
 
         let merchant_connector_account_details = state
-            .store
+            .accounts_store
             .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                 provider.get_account().get_id(),
                 &external_vault_mca_id,
@@ -2006,6 +2008,22 @@ pub fn add_connector_mandate_details_in_payment_method(
     }
 }
 
+#[cfg(feature = "v1")]
+pub(crate) fn original_authorization_details_for_mandate_update(
+    existing_connector_mandate_status: Option<ConnectorMandateStatus>,
+    authorized_amount: MinorUnit,
+    authorized_currency: Option<storage_enums::Currency>,
+) -> (Option<i64>, Option<storage_enums::Currency>) {
+    if existing_connector_mandate_status == Some(ConnectorMandateStatus::Active) {
+        (None, None)
+    } else {
+        (
+            Some(authorized_amount.get_amount_as_i64()),
+            authorized_currency,
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
 pub fn update_connector_mandate_details(
@@ -2102,7 +2120,7 @@ pub fn update_connector_mandate_details_status(
                     connector_mandate_request_reference_id: pm
                         .connector_mandate_request_reference_id
                         .clone(),
-                    connector_customer_id: None,
+                    connector_customer_id: pm.connector_customer_id.clone(),
                 };
                 *pm = update_rec
             });

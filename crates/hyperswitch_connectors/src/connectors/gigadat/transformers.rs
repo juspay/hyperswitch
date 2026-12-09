@@ -315,7 +315,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, GigadatPaymentResponse, T, PaymentsResp
         );
 
         let redirection_data = Some(RedirectForm::Form {
-            endpoint: redirect_url,
+            endpoint: redirect_url.into(),
             method: Method::Get,
             form_fields: Default::default(),
         });
@@ -534,7 +534,8 @@ impl TryFrom<&GigadatRouterData<&PayoutsRouterData<PoQuote>>> for GigadatPayoutQ
             | PayoutMethodData::Bank(_)
             | PayoutMethodData::BankTransfer(_)
             | PayoutMethodData::Wallet(_)
-            | PayoutMethodData::Passthrough(_) => Err(errors::ConnectorError::NotSupported {
+            | PayoutMethodData::Passthrough(_)
+            | PayoutMethodData::GiftCard(_) => Err(errors::ConnectorError::NotSupported {
                 message: "Payment Method Not Supported".to_string(),
                 connector: "Gigadat".into(),
             })?,

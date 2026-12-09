@@ -78,7 +78,7 @@ use hyperswitch_interfaces::{
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
 use hyperswitch_masking::{Mask as _, Maskable, PeekInterface};
-use router_env::{instrument, tracing};
+use router_env::instrument;
 use stripe::auth_headers;
 
 use self::transformers as stripe;
@@ -490,24 +490,15 @@ impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, Pay
         req: &TokenizationRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, ConnectorError> {
-        if matches!(
-            (
-                req.request.split_payments.as_ref(),
-                req.request.payment_method_data.clone()
-            ),
-            (
-                Some(common_types::payments::SplitPaymentsRequest::StripeSplitPayment(_)),
-                PaymentMethodData::Card(_)
-                    | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-            )
+        let path = if stripe::is_payment_methods_api_tokenization(
+            req.request.split_payments.as_ref(),
+            &req.request.payment_method_data,
         ) {
-            return Ok(format!(
-                "{}{}",
-                self.base_url(connectors),
-                "v1/payment_methods"
-            ));
-        }
-        Ok(format!("{}{}", self.base_url(connectors), "v1/tokens"))
+            "v1/payment_methods"
+        } else {
+            "v1/tokens"
+        };
+        Ok(format!("{}{}", self.base_url(connectors), path))
     }
 
     fn get_request_body(
@@ -911,8 +902,19 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Str
     where
         PaymentsResponseData: Clone,
     {
-        let id = data.request.connector_transaction_id.clone();
-        match id.get_connector_transaction_id() {
+        let id = data
+            .request
+            .connector_transaction_id
+            .get_connector_transaction_id()
+            // An incoming webhook can arrive for an attempt whose authorize response was lost,
+            // so no connector transaction id is stored yet; take Stripe's id from the event object
+            .or_else(|err| {
+                res.response
+                    .parse_struct::<stripe::WebhookEventObjectData>("WebhookEventObjectData")
+                    .map(|event_object| event_object.id)
+                    .map_err(|_| err)
+            });
+        match id {
             Ok(x) if x.starts_with("set") => {
                 let response: stripe::SetupIntentResponse = res
                     .response
@@ -3547,7 +3549,7 @@ static STRIPE_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
         common_enums::PaymentMethod::PayLater,
         PaymentMethodType::Klarna,
         PaymentMethodDetails {
-            mandates: common_enums::FeatureStatus::NotSupported,
+            mandates: common_enums::FeatureStatus::Supported,
             refunds: common_enums::FeatureStatus::Supported,
             supported_capture_methods: default_capture_methods.clone(),
             specific_features: None,
@@ -3864,5 +3866,87 @@ impl ConnectorSpecifications for Stripe {
         _payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
     ) -> api::ConnectorCustomerAction {
         api::ConnectorCustomerAction::CallConnectorCustomer
+    }
+
+    fn get_single_use_token_support(
+        &self,
+        payment_method_data: &PaymentMethodData,
+        payment_method_token: Option<&hyperswitch_domain_models::router_data::PaymentMethodToken>,
+    ) -> Option<api::SingleUseTokenSupport> {
+        match (payment_method_data, payment_method_token) {
+            // Pre-decrypted token can be sent either via a single-use token or directly as a network token
+            (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(_),
+                ),
+                Some(hyperswitch_domain_models::router_data::PaymentMethodToken::ApplePayDecrypt(
+                    _,
+                )),
+            )
+            | (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(_),
+                ),
+                Some(hyperswitch_domain_models::router_data::PaymentMethodToken::GooglePayDecrypt(
+                    _,
+                )),
+            ) => Some(api::SingleUseTokenSupport::Supported),
+            // Encrypted Apple Pay token has to be exchanged for a single-use token
+            (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(_),
+                ),
+                _,
+            ) => Some(api::SingleUseTokenSupport::Required),
+            // Encrypted Google Pay token is already a Stripe token, it is sent directly
+            (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(_),
+                ),
+                _,
+            ) => Some(api::SingleUseTokenSupport::NotSupported),
+            _ => None,
+        }
+    }
+
+    fn get_single_use_token_support_for_setup_mandate(
+        &self,
+        payment_method_data: &PaymentMethodData,
+        payment_method_token: Option<&hyperswitch_domain_models::router_data::PaymentMethodToken>,
+    ) -> Option<api::SingleUseTokenSupport> {
+        match (payment_method_data, payment_method_token) {
+            // Pre-decrypted token can be sent either via a single-use token or directly as a network token
+            (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(_),
+                ),
+                Some(hyperswitch_domain_models::router_data::PaymentMethodToken::ApplePayDecrypt(
+                    _,
+                )),
+            )
+            | (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(_),
+                ),
+                Some(hyperswitch_domain_models::router_data::PaymentMethodToken::GooglePayDecrypt(
+                    _,
+                )),
+            ) => Some(api::SingleUseTokenSupport::Supported),
+            // Encrypted Apple Pay token has to be exchanged for a single-use token
+            (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(_),
+                ),
+                _,
+            ) => Some(api::SingleUseTokenSupport::Required),
+            // Encrypted Google Pay token is already a Stripe token, it is sent directly
+            (
+                PaymentMethodData::Wallet(
+                    hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(_),
+                ),
+                _,
+            ) => Some(api::SingleUseTokenSupport::NotSupported),
+            _ => None,
+        }
     }
 }

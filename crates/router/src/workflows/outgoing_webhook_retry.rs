@@ -1,19 +1,19 @@
 #[cfg(feature = "payouts")]
 use api_models::payouts as payout_models;
+#[cfg(feature = "v2")]
+use api_models::webhook_events::OutgoingWebhookRequestContent;
 use api_models::{
     enums::EventType,
-    webhook_events::OutgoingWebhookRequestContent,
     webhooks::{OutgoingWebhook, OutgoingWebhookContent},
 };
-use common_utils::{
-    consts::DEFAULT_LOCALE,
-    ext_traits::{StringExt, ValueExt},
-    id_type,
-};
+#[cfg(feature = "v2")]
+use common_utils::ext_traits::StringExt;
+use common_utils::{consts::DEFAULT_LOCALE, ext_traits::ValueExt, id_type};
 use diesel_models::process_tracker::business_status;
 use error_stack::ResultExt;
+#[cfg(feature = "v2")]
 use hyperswitch_masking::PeekInterface;
-use router_env::tracing::{self, instrument};
+use router_env::tracing::instrument;
 use scheduler::{
     consumer::{self, workflows::ProcessTrackerWorkflow},
     utils as scheduler_utils,
@@ -76,10 +76,12 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
             }
         });
 
-        let webhook_key_store = db
+        let webhook_key_store = state
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(&webhook_recipient_merchant_id, master_key)
             .await?;
-        let business_profile = db
+        let business_profile = state
+            .accounts_store
             .find_business_profile_by_profile_id(
                 &webhook_key_store,
                 &tracking_data.business_profile_id,
@@ -108,6 +110,22 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
             .find_event_by_event_id(&initial_attempt_id, &webhook_key_store)
             .await?;
 
+        // Each retry uses the business profile's current custom headers.
+        let (request_content, request) = match &initial_event.request {
+            Some(request) => {
+                let (request_content, request) = webhooks_core::refresh_outgoing_webhook_request(
+                    state,
+                    &webhook_key_store,
+                    &business_profile,
+                    request,
+                )
+                .await
+                .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)?;
+                (Some(request_content), Some(request))
+            }
+            None => (None, None),
+        };
+
         let now = common_utils::date_time::now();
         let new_event = domain::Event {
             event_id,
@@ -122,7 +140,7 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
             primary_object_created_at: initial_event.primary_object_created_at,
             idempotent_event_id: Some(idempotent_event_id),
             initial_attempt_id: Some(initial_event.event_id.clone()),
-            request: initial_event.request,
+            request,
             response: None,
             delivery_attempt: Some(delivery_attempt),
             metadata: initial_event.metadata,
@@ -143,13 +161,8 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
                 logger::error!(?error, "Failed to insert event in events table");
             })?;
 
-        match &event.request {
-            Some(request) => {
-                let request_content: OutgoingWebhookRequestContent = request
-                    .get_inner()
-                    .peek()
-                    .parse_struct("OutgoingWebhookRequestContent")?;
-
+        match request_content {
+            Some(request_content) => {
                 Box::pin(webhooks_core::trigger_webhook_and_raise_event(
                     state.clone(),
                     business_profile,
@@ -169,10 +182,12 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
             // Event inserted by an older version of the application, or event created when sending webhooks to a connector
             None => {
                 // Fetch provider merchant account and keystore
-                let provider_key_store = db
+                let provider_key_store = state
+                    .accounts_store
                     .get_merchant_key_store_by_merchant_id(&provider_merchant_id, master_key)
                     .await?;
-                let provider_account = db
+                let provider_account = state
+                    .accounts_store
                     .find_merchant_account_by_merchant_id(
                         &provider_merchant_id,
                         &provider_key_store,
@@ -185,10 +200,12 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
                 {
                     (provider_account.clone(), provider_key_store.clone())
                 } else {
-                    let processor_key_store = db
+                    let processor_key_store = state
+                        .accounts_store
                         .get_merchant_key_store_by_merchant_id(&processor_merchant_id, master_key)
                         .await?;
-                    let processor_account = db
+                    let processor_account = state
+                        .accounts_store
                         .find_merchant_account_by_merchant_id(
                             &processor_merchant_id,
                             &processor_key_store,
@@ -326,10 +343,12 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
             .clone()
             .unwrap_or_else(|| tracking_data.merchant_id.clone());
 
-        let webhook_key_store = db
+        let webhook_key_store = state
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(&webhook_recipient_merchant_id, master_key)
             .await?;
-        let business_profile = db
+        let business_profile = state
+            .accounts_store
             .find_business_profile_by_profile_id(
                 &webhook_key_store,
                 &tracking_data.business_profile_id,
@@ -660,12 +679,14 @@ async fn get_outgoing_webhook_content_and_event_type(
                     Ok(payments_response)
                 }
                 ApplicationResponse::StatusOk
+                | ApplicationResponse::StatusCode(_)
                 | ApplicationResponse::TextPlain(_)
                 | ApplicationResponse::JsonForRedirection(_)
                 | ApplicationResponse::Form(_)
                 | ApplicationResponse::GenericLinkForm(_)
                 | ApplicationResponse::PaymentLinkForm(_)
                 | ApplicationResponse::FileData(_)
+                | ApplicationResponse::Xml(_)
                 | ApplicationResponse::IncomingWebhookEvent { .. } => {
                     Err(errors::ProcessTrackerError::ResourceFetchingFailed {
                         resource_name: tracking_data.primary_object_id.clone(),
@@ -690,16 +711,14 @@ async fn get_outgoing_webhook_content_and_event_type(
                 all_keys_required: None,
             };
 
-            let (refund, _) = Box::pin(refund_retrieve_core_with_refund_id(
-                state,
-                platform.clone(),
-                None,
-                request,
-            ))
+            let (refund, _, merchant_order_reference_id) = Box::pin(
+                refund_retrieve_core_with_refund_id(state, platform.clone(), None, request),
+            )
             .await?;
             let event_type: Option<EventType> = refund.refund_status.into();
             logger::debug!(current_resource_status=%refund.refund_status);
-            let refund_response = RefundResponse::foreign_from(refund);
+            let refund_response =
+                RefundResponse::foreign_from((refund, None, merchant_order_reference_id));
 
             Ok((
                 OutgoingWebhookContent::RefundDetails(Box::new(refund_response)),
@@ -721,12 +740,14 @@ async fn get_outgoing_webhook_content_and_event_type(
                         Ok(dispute_response)
                     }
                     ApplicationResponse::StatusOk
+                    | ApplicationResponse::StatusCode(_)
                     | ApplicationResponse::TextPlain(_)
                     | ApplicationResponse::JsonForRedirection(_)
                     | ApplicationResponse::Form(_)
                     | ApplicationResponse::GenericLinkForm(_)
                     | ApplicationResponse::PaymentLinkForm(_)
                     | ApplicationResponse::FileData(_)
+                    | ApplicationResponse::Xml(_)
                     | ApplicationResponse::IncomingWebhookEvent { .. } => {
                         Err(errors::ProcessTrackerError::ResourceFetchingFailed {
                             resource_name: tracking_data.primary_object_id.clone(),
@@ -753,12 +774,14 @@ async fn get_outgoing_webhook_content_and_event_type(
                     Ok(mandate_response)
                 }
                 ApplicationResponse::StatusOk
+                | ApplicationResponse::StatusCode(_)
                 | ApplicationResponse::TextPlain(_)
                 | ApplicationResponse::JsonForRedirection(_)
                 | ApplicationResponse::Form(_)
                 | ApplicationResponse::GenericLinkForm(_)
                 | ApplicationResponse::PaymentLinkForm(_)
                 | ApplicationResponse::FileData(_)
+                | ApplicationResponse::Xml(_)
                 | ApplicationResponse::IncomingWebhookEvent { .. } => {
                     Err(errors::ProcessTrackerError::ResourceFetchingFailed {
                         resource_name: tracking_data.primary_object_id.clone(),
@@ -777,11 +800,9 @@ async fn get_outgoing_webhook_content_and_event_type(
         #[cfg(feature = "payouts")]
         diesel_models::enums::EventClass::Payouts => {
             let payout_id = tracking_data.primary_object_id.clone();
-            let request = payout_models::PayoutRequest::PayoutActionRequest(
-                payout_models::PayoutActionRequest {
-                    payout_id: id_type::PayoutId::try_from(std::borrow::Cow::Owned(payout_id))?,
-                },
-            );
+            let request = payouts::PayoutRequest::Webhook(payout_models::PayoutActionRequest {
+                payout_id: id_type::PayoutId::try_from(std::borrow::Cow::Owned(payout_id))?,
+            });
 
             let payout_data = Box::pin(payouts::make_payout_data(
                 &state,
@@ -789,6 +810,7 @@ async fn get_outgoing_webhook_content_and_event_type(
                 None,
                 &request,
                 DEFAULT_LOCALE,
+                false,
             ))
             .await?;
 

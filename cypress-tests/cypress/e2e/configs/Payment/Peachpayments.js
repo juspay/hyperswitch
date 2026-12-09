@@ -61,8 +61,77 @@ const billingAddress = {
   },
 };
 
+// These cards exercise Netcetera's sandbox authentication scenarios.
+const stepUpConfirm = (cardNumber) => ({
+  Request: {
+    payment_method: "card",
+    payment_method_data: {
+      card: {
+        card_number: cardNumber,
+        card_exp_month: "01",
+        card_exp_year: "50",
+        card_holder_name: "joseph Doe",
+        card_cvc: "123",
+      },
+    },
+    currency: "USD",
+    authentication_type: "three_ds",
+    request_external_three_ds_authentication: true,
+    setup_future_usage: "off_session",
+    billing: billingAddress,
+  },
+  Response: {
+    status: 200,
+    body: {
+      status: "requires_customer_action",
+      authentication_type: "three_ds",
+    },
+  },
+});
+
 export const connectorDetails = {
+  step_up_auth: {
+    ConfirmPayment: stepUpConfirm("4000000000002701"),
+    StepUpAuthWithMerchantCodes: stepUpConfirm("4000000000002701"),
+    ThreeDSAuthenticationWithMerchantCodes: {
+      Request: { device_channel: "BRW", threeds_method_comp_ind: "Y" },
+      Response: { status: 200, body: {} },
+    },
+    ConfirmPaymentVisaFrictionless: stepUpConfirm("5522604003479299"),
+    ConfirmPaymentMastercardChallenge: stepUpConfirm("5306889942833340"),
+  },
   card_pm: {
+    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
+    // generic no-3DS success card (4111111111111111) that isn't this connector's own
+    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
+    // only fills in a key when it's entirely absent from the connector's own card_pm,
+    // so these must be complete objects, not partial overrides.
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",
@@ -730,8 +799,11 @@ export const connectorDetails = {
             santander: null,
             paypal: null,
             worldpayxml: null,
+            worldpayraft: null,
             checkout: null,
             stripe: null,
+            jpmorgan: null,
+            rapyd: null,
           },
         },
       },

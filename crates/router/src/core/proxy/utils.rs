@@ -10,12 +10,6 @@ use hyperswitch_domain_models::payment_methods;
 use hyperswitch_masking::{Mask, PeekInterface};
 use serde_json::Value;
 use storage_impl::behaviour::Conversion;
-use x509_parser::nom::{
-    bytes::complete::{tag, take_while1},
-    character::complete::{char, multispace0},
-    sequence::{delimited, preceded, terminated},
-    IResult,
-};
 
 use crate::{
     core::{
@@ -37,6 +31,16 @@ pub enum ProxyRecord {
 
 impl ProxyRequestWrapper {
     pub async fn get_proxy_record(
+        &self,
+        state: &SessionState,
+        provider: &domain::Provider,
+    ) -> RouterResult<ProxyRecord> {
+        let proxy_record = self.fetch_proxy_record(state, provider).await?;
+        proxy_record.validate_ownership(provider)?;
+        Ok(proxy_record)
+    }
+
+    async fn fetch_proxy_record(
         &self,
         state: &SessionState,
         provider: &domain::Provider,
@@ -168,6 +172,28 @@ impl ProxyRequestWrapper {
             .collect()
     }
 
+    /// The connector Content-Type, parsed once for the whole proxy flow. An invalid
+    /// Content-Type is rejected, and so are conflicting duplicates.
+    pub fn get_content_type(
+        &self,
+    ) -> RouterResult<Option<common_utils::request::ConnectorContentType<'_>>> {
+        self.0
+            .headers
+            .get("content-type")
+            .map_err(|_| errors::ApiErrorResponse::InvalidRequestData {
+                message: "Content-Type header is set more than once with different values".into(),
+            })?
+            .map(|value| {
+                common_utils::request::ConnectorContentType::parse(value).ok_or_else(|| {
+                    errors::ApiErrorResponse::InvalidRequestData {
+                        message: "Invalid connector Content-Type header".into(),
+                    }
+                    .into()
+                })
+            })
+            .transpose()
+    }
+
     pub fn get_destination_url(&self) -> &str {
         self.0.destination_url.get_string_repr()
     }
@@ -178,6 +204,22 @@ impl ProxyRequestWrapper {
 }
 
 impl ProxyRecord {
+    fn get_merchant_id(&self) -> &id_type::MerchantId {
+        match self {
+            Self::PaymentMethodRecord(payment_method)
+            | Self::VolatilePaymentMethodRecord(payment_method) => &payment_method.merchant_id,
+            Self::TokenizationRecord(tokenization_record) => &tokenization_record.merchant_id,
+        }
+    }
+
+    fn validate_ownership(&self, provider: &domain::Provider) -> RouterResult<()> {
+        if self.get_merchant_id() != provider.get_account().get_id() {
+            return Err(errors::ApiErrorResponse::PaymentMethodNotFound)
+                .attach_printable("Proxy token does not belong to the authenticated merchant");
+        }
+        Ok(())
+    }
+
     fn get_vault_id(&self) -> RouterResult<payment_methods::VaultId> {
         match self {
             Self::PaymentMethodRecord(payment_method) => payment_method
@@ -362,35 +404,6 @@ impl ProxyRecord {
             }
         }
     }
-}
-
-#[derive(Debug)]
-pub struct TokenReference {
-    pub field: String,
-}
-
-pub fn parse_token(input: &str) -> IResult<&str, TokenReference> {
-    let (input, field) = delimited(
-        tag("{{"),
-        preceded(
-            multispace0,
-            preceded(
-                char('$'),
-                terminated(
-                    take_while1(|c: char| c.is_alphanumeric() || c == '_'),
-                    multispace0,
-                ),
-            ),
-        ),
-        tag("}}"),
-    )(input)?;
-
-    Ok((
-        input,
-        TokenReference {
-            field: field.to_string(),
-        },
-    ))
 }
 
 pub fn contains_token(s: &str) -> bool {

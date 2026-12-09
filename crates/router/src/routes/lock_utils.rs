@@ -12,7 +12,7 @@ pub enum ApiIdentifier {
     MerchantConnectorWebhookManagement,
     Configs,
     Customers,
-    Ephemeral,
+    ClientSecret,
     Health,
     Mandates,
     PaymentMethods,
@@ -138,7 +138,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CustomersGlobalIdMigration
             | Flow::CustomersList
             | Flow::CustomersListWithConstraints => Self::Customers,
-            Flow::EphemeralKeyCreate | Flow::EphemeralKeyDelete => Self::Ephemeral,
+            Flow::ClientSecretCreate | Flow::ClientSecretDelete => Self::ClientSecret,
             Flow::DeepHealthCheck | Flow::HealthCheck => Self::Health,
             Flow::OfferEngineConnectivityCheck => Self::Health,
             Flow::OfferEngineBrowseOffers => Self::OfferEngine,
@@ -162,7 +162,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::DefaultPaymentMethodsSet
             | Flow::PaymentMethodSave
             | Flow::TotalPaymentMethodCount
-            | Flow::PaymentMethodGetTokenDetails => Self::PaymentMethods,
+            | Flow::PaymentMethodGetTokenDetails
+            | Flow::PaymentMethodsConnectorMandateRevoke => Self::PaymentMethods,
             Flow::PmAuthLinkTokenCreate | Flow::PmAuthExchangeToken => Self::PaymentMethodAuth,
             Flow::PaymentsCreate
             | Flow::PaymentsRetrieve
@@ -219,6 +220,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PayoutsUpdate
             | Flow::PayoutsCancel
             | Flow::PayoutsFulfill
+            | Flow::PayoutsAccept
+            | Flow::PayoutsReject
             | Flow::PayoutsList
             | Flow::PayoutsFilter
             | Flow::PayoutsAccounts
@@ -327,6 +330,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreateUserAuthenticationMethod
             | Flow::UpdateUserAuthenticationMethod
             | Flow::ListUserAuthenticationMethods
+            | Flow::GetUserAuthenticationMethod
+            | Flow::DeleteUserAuthenticationMethod
             | Flow::UserTransferKey
             | Flow::GetSsoAuthUrl
             | Flow::SignInWithSso

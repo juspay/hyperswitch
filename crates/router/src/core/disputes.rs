@@ -5,11 +5,10 @@ use api_models::{
 };
 use common_utils::ext_traits::{Encode, ValueExt};
 use error_stack::ResultExt;
-use router_env::{
-    instrument, logger,
-    tracing::{self, Instrument},
-};
+use router_env::{instrument, logger, tracing::Instrument};
 use strum::IntoEnumIterator;
+#[cfg(feature = "v1")]
+pub mod gateway;
 pub mod transformers;
 
 use common_enums;
@@ -20,7 +19,7 @@ use super::{
     metrics,
 };
 use crate::{
-    core::{files, payments, utils as core_utils, webhooks},
+    core::{files, payments, unified_connector_service, utils as core_utils, webhooks},
     routes::{app::StorageInterface, metrics::TASKS_ADDED_COUNT, SessionState},
     services,
     types::{
@@ -140,7 +139,7 @@ pub async fn retrieve_dispute(
             })?;
 
             let business_profile = state
-                .store
+                .accounts_store
                 .find_business_profile_by_profile_id(
                     platform.get_processor().get_key_store(),
                     &payment_attempt.profile_id,
@@ -157,12 +156,16 @@ pub async fn retrieve_dispute(
                 Some(dispute.clone()),
                 dispute_sync_response,
                 payment_attempt,
+                payment_intent.merchant_order_reference_id.clone(),
                 dispute.connector.as_str(),
             ))
             .await
             .attach_printable("Dispute update failed")?
         } else {
-            api_models::disputes::DisputeResponse::foreign_from(dispute.clone())
+            api_models::disputes::DisputeResponse::foreign_from((
+                dispute.clone(),
+                payment_intent.merchant_order_reference_id.clone(),
+            ))
         };
     #[cfg(feature = "v1")]
     {
@@ -177,7 +180,7 @@ pub async fn retrieve_dispute(
         dispute_response.is_already_refunded = validation_result.is_err();
     }
     #[cfg(not(feature = "v1"))]
-    let dispute_response = api_models::disputes::DisputeResponse::foreign_from(dispute);
+    let dispute_response = api_models::disputes::DisputeResponse::foreign_from((dispute, None));
 
     Ok(services::ApplicationResponse::Json(dispute_response))
 }
@@ -202,7 +205,7 @@ pub async fn retrieve_disputes_list(
         .attach_printable("Unable to retrieve disputes")?;
     let mut disputes_list: Vec<api_models::disputes::DisputeResponse> = disputes
         .into_iter()
-        .map(api_models::disputes::DisputeResponse::foreign_from)
+        .map(|dispute| api_models::disputes::DisputeResponse::foreign_from((dispute, None)))
         .collect();
     #[cfg(feature = "v1")]
     for dispute_response in &mut disputes_list {
@@ -354,7 +357,8 @@ pub async fn get_platform_disputes_filters(
 
     let db = state.store.as_ref();
 
-    let merchant_accounts = db
+    let merchant_accounts = state
+        .accounts_store
         .list_merchant_accounts_by_organization_id(
             platform.get_provider().get_account().get_org_id(),
         )
@@ -367,11 +371,10 @@ pub async fn get_platform_disputes_filters(
         account.merchant_account_type == common_enums::MerchantAccountType::Connected
     }) {
         let merchant_id = connected_account.get_id().clone();
-        let key_store = db
-            .get_merchant_key_store_by_merchant_id(
-                &merchant_id,
-                &db.get_master_key().to_vec().into(),
-            )
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
@@ -489,25 +492,43 @@ pub async fn accept_dispute(
         AcceptDisputeRequestData,
         AcceptDisputeResponse,
     > = connector_data.connector.get_connector_integration();
-    let router_data = core_utils::construct_accept_dispute_router_data(
+    let (router_data, merchant_connector_account) =
+        core_utils::construct_accept_dispute_router_data(
+            &state,
+            &payment_intent,
+            &payment_attempt,
+            &processor,
+            &dispute,
+        )
+        .await?;
+    let (execution_path, updated_state, rollout_result) =
+        unified_connector_service::should_call_unified_connector_service(
+            &state,
+            &processor,
+            &router_data,
+            None,
+            payments::CallConnectorAction::Trigger,
+            None,
+            common_enums::TransactionType::Payment,
+        )
+        .await?;
+    let response = gateway::execute_dispute_gateway(
         &state,
-        &payment_intent,
-        &payment_attempt,
+        &updated_state,
         &processor,
-        &dispute,
-    )
-    .await?;
-    let response = services::execute_connector_processing_step(
-        &state,
+        router_data,
         connector_integration,
-        &router_data,
-        payments::CallConnectorAction::Trigger,
-        None,
-        None,
+        gateway::DisputeGatewayContext {
+            execution_path,
+            rollout_result,
+            merchant_connector_account,
+            connector_transaction_id: payment_attempt
+                .get_connector_payment_id()
+                .map(ToString::to_string),
+        },
     )
     .await
-    .to_dispute_failed_response()
-    .attach_printable("Failed while calling accept dispute connector api")?;
+    .attach_printable("Failed while executing accept dispute gateway")?;
     let accept_dispute_response =
         response
             .response
@@ -533,7 +554,8 @@ pub async fn accept_dispute(
         .attach_printable_lazy(|| {
             format!("Unable to update dispute with dispute_id: {dispute_id}")
         })?;
-    let dispute_response = api_models::disputes::DisputeResponse::foreign_from(updated_dispute);
+    let dispute_response =
+        api_models::disputes::DisputeResponse::foreign_from((updated_dispute, None));
     Ok(services::ApplicationResponse::Json(dispute_response))
 }
 
@@ -620,26 +642,45 @@ pub async fn submit_evidence(
         SubmitEvidenceRequestData,
         SubmitEvidenceResponse,
     > = connector_data.connector.get_connector_integration();
-    let router_data = core_utils::construct_submit_evidence_router_data(
+    let (router_data, merchant_connector_account) =
+        core_utils::construct_submit_evidence_router_data(
+            &state,
+            &payment_intent,
+            &payment_attempt,
+            &processor,
+            &dispute,
+            submit_evidence_request_data,
+        )
+        .await?;
+    let connector_transaction_id = payment_attempt
+        .get_connector_payment_id()
+        .map(ToString::to_string);
+    let (execution_path, updated_state, rollout_result) =
+        unified_connector_service::should_call_unified_connector_service(
+            &state,
+            &processor,
+            &router_data,
+            None,
+            payments::CallConnectorAction::Trigger,
+            None,
+            common_enums::TransactionType::Payment,
+        )
+        .await?;
+    let response = Box::pin(gateway::execute_dispute_gateway(
         &state,
-        &payment_intent,
-        &payment_attempt,
+        &updated_state,
         &processor,
-        &dispute,
-        submit_evidence_request_data,
-    )
-    .await?;
-    let response = services::execute_connector_processing_step(
-        &state,
+        router_data,
         connector_integration,
-        &router_data,
-        payments::CallConnectorAction::Trigger,
-        None,
-        None,
-    )
+        gateway::DisputeGatewayContext {
+            execution_path,
+            rollout_result: rollout_result.clone(),
+            merchant_connector_account: merchant_connector_account.clone(),
+            connector_transaction_id: connector_transaction_id.clone(),
+        },
+    ))
     .await
-    .to_dispute_failed_response()
-    .attach_printable("Failed while calling submit evidence connector api")?;
+    .attach_printable("Failed while executing submit evidence gateway")?;
     let submit_evidence_response =
         response
             .response
@@ -668,17 +709,23 @@ pub async fn submit_evidence(
             &dispute,
         )
         .await?;
-        let defend_response = services::execute_connector_processing_step(
+        // Submit evidence and defend form one connector operation for Adyen.
+        // Keep both calls on the same execution path.
+        let defend_response = Box::pin(gateway::execute_dispute_gateway(
             &state,
+            &updated_state,
+            &processor,
+            defend_dispute_router_data,
             connector_integration_defend_dispute,
-            &defend_dispute_router_data,
-            payments::CallConnectorAction::Trigger,
-            None,
-            None,
-        )
+            gateway::DisputeGatewayContext {
+                execution_path,
+                rollout_result,
+                merchant_connector_account,
+                connector_transaction_id,
+            },
+        ))
         .await
-        .to_dispute_failed_response()
-        .attach_printable("Failed while calling defend dispute connector api")?;
+        .attach_printable("Failed while executing defend dispute gateway")?;
         let defend_dispute_response = defend_response.response.map_err(|err| {
             errors::ApiErrorResponse::ExternalConnectorError {
                 code: err.code,
@@ -715,7 +762,8 @@ pub async fn submit_evidence(
         .attach_printable_lazy(|| {
             format!("Unable to update dispute with dispute_id: {dispute_id}")
         })?;
-    let dispute_response = api_models::disputes::DisputeResponse::foreign_from(updated_dispute);
+    let dispute_response =
+        api_models::disputes::DisputeResponse::foreign_from((updated_dispute, None));
     Ok(services::ApplicationResponse::Json(dispute_response))
 }
 
@@ -960,7 +1008,8 @@ pub async fn fetch_disputes_from_connector(
     req: FetchDisputesRequestData,
 ) -> RouterResponse<FetchDisputesResponse> {
     let db = &*state.store;
-    let merchant_connector_account = db
+    let merchant_connector_account = state
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             platform.get_processor().get_account().get_id(),
             &merchant_connector_id,
@@ -1076,6 +1125,7 @@ pub async fn fetch_disputes_from_connector(
 }
 
 #[cfg(feature = "v1")]
+#[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
 pub async fn update_dispute_data(
     state: &SessionState,
@@ -1084,6 +1134,7 @@ pub async fn update_dispute_data(
     option_dispute: Option<diesel_models::dispute::Dispute>,
     dispute_details: DisputeSyncResponse,
     payment_attempt: domain::PaymentAttempt,
+    merchant_order_reference_id: Option<String>,
     connector_name: &str,
 ) -> errors::CustomResult<api_models::disputes::DisputeResponse, errors::ApiErrorResponse> {
     let dispute_data = DisputePayload::from(dispute_details.clone());
@@ -1098,7 +1149,8 @@ pub async fn update_dispute_data(
         connector_name,
     )
     .await?;
-    let disputes_response: dispute_models::DisputeResponse = dispute_object.clone().foreign_into();
+    let disputes_response: dispute_models::DisputeResponse =
+        (dispute_object.clone(), merchant_order_reference_id).foreign_into();
     let event_type: storage_enums::EventType = dispute_details.dispute_status.into();
 
     let webhook_recipient = webhooks::utils::resolve_webhook_recipient_from_created_by(
@@ -1248,18 +1300,16 @@ pub async fn schedule_dispute_sync_task(
 
         let processor_merchant_id = mca.merchant_id.clone();
 
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let processor_key_store = state
-            .store
-            .get_merchant_key_store_by_merchant_id(
-                &processor_merchant_id,
-                &state.store.get_master_key().to_vec().into(),
-            )
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&processor_merchant_id, &key_store_master_key)
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
             .attach_printable("Error while fetching the key store for processor merchant")?;
 
         let processor_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(&processor_merchant_id, &processor_key_store)
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)

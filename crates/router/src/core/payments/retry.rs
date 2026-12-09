@@ -4,10 +4,7 @@ use common_utils::{ext_traits::Encode, types::MinorUnit};
 use diesel_models::enums as storage_enums;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{ext_traits::OptionExt, mandates};
-use router_env::{
-    logger,
-    tracing::{self, instrument},
-};
+use router_env::{logger, tracing::instrument};
 
 use crate::{
     consts,
@@ -44,7 +41,7 @@ fn accumulate_external_latency(total: Option<u128>, attempt: Option<u128>) -> Op
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
-pub async fn do_gsm_actions<'a, F, ApiRequest, FData, D>(
+pub async fn do_gsm_actions<F, ApiRequest, FData, D>(
     state: &app::SessionState,
     req_state: ReqState,
     payment_data: &mut D,
@@ -208,6 +205,8 @@ where
                             connector_routing_data.clone(),
                             payment_data,
                             &payment_method_info,
+                            &state.conf.mandates.cross_currency_mit_supported_connectors,
+                            &state.conf.pm_filters,
                         )?;
                         payment_data.set_mandate_id(mandates::MandateIds {
                             mandate_id: None,
@@ -470,7 +469,7 @@ where
         .and_then(|customer| customer.connector_customer.as_ref());
 
     let (customer_update, call_connector_service_response, updated_state) =
-        payments::decide_unified_connector_service_call(
+        Box::pin(payments::decide_unified_connector_service_call(
             state,
             platform.get_processor(),
             platform.get_initiator(),
@@ -488,7 +487,7 @@ where
             merchant_connector_account.clone(),
             router_data,
             tokenization_action,
-        )
+        ))
         .await?;
     let customer = operation
         .to_domain()?
@@ -619,6 +618,7 @@ where
             let payment_attempt_update = storage::PaymentAttemptUpdate::ResponseUpdate {
                 status: router_data.status,
                 connector: None,
+                account_information: None,
                 connector_transaction_id: match resource_id {
                     types::ResponseId::NoResponseId => None,
                     types::ResponseId::ConnectorTransactionId(id)
@@ -733,6 +733,7 @@ where
 
             let payment_attempt_update = storage::PaymentAttemptUpdate::ErrorUpdate {
                 connector: None,
+                account_information: None,
                 error_code: Some(Some(error_response.code.clone())),
                 error_message: Some(Some(error_response.message.clone())),
                 status: storage_enums::AttemptStatus::Failure,
@@ -831,6 +832,7 @@ pub fn make_new_auto_retry_payment_attempt(
     let created_at @ modified_at @ last_synced = common_utils::date_time::now();
     storage::PaymentAttempt {
         connector: Some(connector),
+        account_information: None,
         attempt_id: old_payment_attempt
             .payment_id
             .get_attempt_id(new_attempt_count),

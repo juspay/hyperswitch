@@ -22,7 +22,8 @@ use hyperswitch_interfaces::{
     consts as interface_consts, errors as interface_errors,
     unified_connector_service::transformers as ucs_transformers,
 };
-use hyperswitch_masking::ExposeInterface;
+use hyperswitch_masking::{ExposeInterface, PeekInterface};
+use payment_methods::single_use_token;
 use unified_connector_service_client::payments as payments_grpc;
 
 // use router_env::tracing::Instrument;
@@ -39,9 +40,9 @@ use crate::{
         errors::{ConnectorErrorExt, RouterResult},
         mandate,
         payments::{
-            self, access_token, customers, flows::gateway_context, gateway,
-            gateway as payments_gateway, helpers, session_token, tokenization, transformers,
-            PaymentData,
+            self, access_token, callback_urls::ConnectorCallbackUrls, customers,
+            flows::gateway_context, gateway, gateway as payments_gateway, helpers, session_token,
+            tokenization, transformers, PaymentData,
         },
         unified_connector_service,
     },
@@ -70,6 +71,7 @@ impl
         merchant_connector_account: &domain::MerchantConnectorAccountTypeDetails,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<domain_payments::HeaderPayload>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<
         types::RouterData<
             api::Authorize,
@@ -86,6 +88,7 @@ impl
             merchant_connector_account,
             merchant_recipient_data,
             header_payload,
+            connector_callback_urls,
         ))
         .await
     }
@@ -152,6 +155,7 @@ impl
         header_payload: Option<domain_payments::HeaderPayload>,
         _payment_method: Option<common_enums::PaymentMethod>,
         _payment_method_type: Option<common_enums::PaymentMethodType>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<
         types::RouterData<
             api::Authorize,
@@ -177,6 +181,7 @@ impl
             header_payload,
             None,
             None,
+            connector_callback_urls,
         ))
         .await
     }
@@ -215,6 +220,10 @@ impl
 
 #[async_trait]
 impl Feature<api::Authorize, types::PaymentsAuthorizeData> for types::PaymentsAuthorizeRouterData {
+    fn single_use_token_flow() -> Option<single_use_token::SingleUseTokenFlow> {
+        Some(single_use_token::SingleUseTokenFlow::Authorize)
+    }
+
     fn current_flow_info(&self) -> Option<api_interface::CurrentFlowInfo> {
         Some(api_interface::CurrentFlowInfo::Authorize {
             auth_type: self.auth_type,
@@ -594,6 +603,22 @@ impl Feature<api::Authorize, types::PaymentsAuthorizeData> for types::PaymentsAu
                 },
                 api_models::enums::Connector::Shift4 => true,
                 api_models::enums::Connector::Paypal => true,
+                // Moneris returns a redirect only when the issuer requires a challenge.
+                // Continue to Authorize for frictionless and attempted results, while
+                // leaving challenge redirects and failed authentication to their own paths.
+                api_models::enums::Connector::Moneris => match (
+                    &authorize_router_data.response,
+                    authorize_router_data.status,
+                ) {
+                    (
+                        Ok(types::PaymentsResponseData::TransactionResponse {
+                            redirection_data,
+                            ..
+                        }),
+                        common_enums::AttemptStatus::AuthenticationSuccessful,
+                    ) => redirection_data.is_none(),
+                    _ => false,
+                },
                 // Nuvei: never run the next leg after a failed initPayment
                 api_models::enums::Connector::Nuvei => authorize_router_data.response.is_ok(),
                 // Paysafe card + 3DS: PreAuthenticate mints the handle. When Paysafe returns no ACS
@@ -1126,72 +1151,8 @@ impl Feature<api::Authorize, types::PaymentsAuthorizeData> for types::PaymentsAu
 
             let order_create_response = order_create_response_router_data.response.clone();
 
-            let create_order_resp = match &order_create_response {
-                Ok(types::PaymentsResponseData::PaymentsCreateOrderResponse {
-                    order_id,
-                    session_token,
-                }) => {
-                    let should_continue_further = if session_token.is_some() {
-                        // if SDK session token is returned in order create response, do not continue and return control to SDK
-                        false
-                    } else {
-                        should_continue_payment
-                    };
-                    types::CreateOrderResult {
-                        create_order_result: Ok(order_id.clone()),
-                        should_continue_further,
-                    }
-                }
-                // Some connector return PreProcessingResponse and TransactionResponse response type
-                // Rest of the match statements are temporary fixes for satisfying current connector side response handling
-                // Create Order response must always be PaymentsResponseData::PaymentsCreateOrderResponse only
-                Ok(types::PaymentsResponseData::PreProcessingResponse {
-                    pre_processing_id,
-                    session_token,
-                    ..
-                }) => {
-                    let should_continue_further = if session_token.is_some() {
-                        // if SDK session token is returned in order create response, do not continue and return control to SDK
-                        false
-                    } else {
-                        should_continue_payment
-                    };
-                    types::CreateOrderResult {
-                        create_order_result: Ok(pre_processing_id.get_string_repr().clone()),
-                        should_continue_further,
-                    }
-                }
-                Ok(types::PaymentsResponseData::TransactionResponse {
-                    resource_id,
-                    redirection_data,
-                    ..
-                }) => {
-                    let order_id = resource_id
-                        .get_connector_transaction_id()
-                        .change_context(ApiErrorResponse::InternalServerError)
-                        .attach_printable(
-                            "unable to get connector_transaction_id during order create",
-                        )?;
-                    let should_continue_further = if redirection_data.is_some() {
-                        // if redirection_data is returned in order create response, do not continue and return control to SDK
-                        false
-                    } else {
-                        should_continue_payment
-                    };
-                    types::CreateOrderResult {
-                        create_order_result: Ok(order_id),
-                        should_continue_further,
-                    }
-                }
-                Ok(res) => Err(error_stack::report!(ApiErrorResponse::InternalServerError)
-                    .attach_printable(format!(
-                        "Unexpected response format from connector: {res:?}",
-                    )))?,
-                Err(error) => types::CreateOrderResult {
-                    create_order_result: Err(error.clone()),
-                    should_continue_further: false,
-                },
-            };
+            let create_order_resp =
+                super::get_create_order_result(&order_create_response, should_continue_payment)?;
             // persist order create response
             *self = helpers::router_data_type_conversion::<_, api::Authorize, _, _, _, _>(
                 order_create_response_router_data,
@@ -1466,16 +1427,16 @@ fn transform_redirection_response_for_pre_authenticate_flow(
             match connector {
                 enums::connector_enums::Connector::Barclaycard => {
                     Ok(router_response_types::RedirectForm::BarclaycardAuthSetup {
-                        access_token,
-                        ddc_url,
-                        reference_id,
+                        access_token: access_token.expose(),
+                        ddc_url: ddc_url.expose(),
+                        reference_id: reference_id.expose(),
                     })
                 }
                 enums::connector_enums::Connector::Cybersource => {
                     Ok(router_response_types::RedirectForm::CybersourceAuthSetup {
-                        access_token,
-                        ddc_url,
-                        reference_id,
+                        access_token: access_token.expose(),
+                        ddc_url: ddc_url.expose(),
+                        reference_id: reference_id.expose(),
                     })
                 }
                 _ => Ok(response_data),
@@ -1586,19 +1547,25 @@ fn transform_response_for_pre_authenticate_flow(
                                     directory_server_id: form_fields
                                         .get("threeDSServerTransID")
                                         .cloned()
-                                        .unwrap_or_default(),
+                                        .unwrap_or_default()
+                                        .expose(),
                                     three_ds_method_url: form_fields
                                         .get("threeDsMethodUrl")
                                         .cloned()
-                                        .unwrap_or_else(|| endpoint.clone()),
+                                        .unwrap_or_else(|| endpoint.clone())
+                                        .expose(),
                                     three_ds_method_data: form_fields
                                         .get("threeDsMethodData")
                                         .cloned()
-                                        .unwrap_or_default(),
-                                    message_version: form_fields.get("messageVersion").cloned(),
+                                        .unwrap_or_default()
+                                        .expose(),
+                                    message_version: form_fields
+                                        .get("messageVersion")
+                                        .cloned()
+                                        .map(ExposeInterface::expose),
                                     three_ds_method_data_submission: form_fields
                                         .get("threeDsMethodDataSubmission")
-                                        .map(|v| v == "true")
+                                        .map(|v| v.peek() == "true")
                                         .unwrap_or(true),
                                 };
                             // Set connector_metadata with invoke data, clear redirection_data
@@ -1681,6 +1648,7 @@ pub async fn call_unified_connector_service_pre_authenticate(
             merchant_connector_account,
             processor.get_account().get_id(),
             router_data.connector.clone(),
+            None,
         )
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct request metadata")?;
@@ -1712,12 +1680,12 @@ pub async fn call_unified_connector_service_pre_authenticate(
         headers_builder,
         rollout_settings,
         |mut router_data, payment_pre_authenticate_request, grpc_headers| async move {
-            let response = client
+            let response = Box::pin(client
                 .payment_pre_authenticate(
                     payment_pre_authenticate_request,
                     connector_auth_metadata,
                     grpc_headers,
-                )
+                ))
                 .await
                 .attach_printable("Failed to pre authenticate payment")?;
 
@@ -1819,6 +1787,7 @@ pub async fn call_unified_connector_service_pre_authenticate_proxy(
             merchant_connector_account,
             processor.get_account().get_id(),
             router_data.connector.clone(),
+            None,
         )
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct request metadata")?;

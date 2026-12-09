@@ -25,6 +25,8 @@ use common_utils::{
     types::{keymanager::ToEncryptable, CreatedBy, MinorUnit},
 };
 #[cfg(feature = "v1")]
+pub use diesel_models::MerchantConnectorAccountInformation;
+#[cfg(feature = "v1")]
 use diesel_models::{
     ConnectorMandateReferenceId, ErrorDetails as DieselErrorDetails, NetworkDetails,
     PaymentAttemptUpdate as DieselPaymentAttemptUpdate,
@@ -66,6 +68,7 @@ use crate::{
     router_request_types,
 };
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait PaymentAttemptInterface {
     type Error;
@@ -1271,6 +1274,24 @@ impl PaymentAttempt {
                     // Populated later, when the payment is recorded back to the
                     // billing connector.
                     billing_connector_transaction_id: None,
+                    customer_present: request.feature_metadata.as_ref().and_then(|metadata| {
+                        metadata
+                            .revenue_recovery
+                            .as_ref()
+                            .and_then(|data| data.customer_present)
+                    }),
+                    setup_future_usage: request.feature_metadata.as_ref().and_then(|metadata| {
+                        metadata
+                            .revenue_recovery
+                            .as_ref()
+                            .and_then(|data| data.setup_future_usage)
+                    }),
+                    recovery_request_id: request.feature_metadata.as_ref().and_then(|metadata| {
+                        metadata
+                            .revenue_recovery
+                            .as_ref()
+                            .and_then(|data| data.recovery_request_id.clone())
+                    }),
                 }
             }),
         };
@@ -1301,7 +1322,7 @@ impl PaymentAttempt {
             .connector_transaction_id
             .as_ref()
             .map(|txn_id| txn_id.get_id().clone());
-        let connector = request.connector.map(|connector| connector.to_string());
+        let connector = Some(request.connector_details.get_connector().to_string());
         let connector_request_reference_id = payment_intent
             .merchant_reference_id
             .as_ref()
@@ -1330,7 +1351,10 @@ impl PaymentAttempt {
             updated_by: storage_scheme.to_string(),
             redirection_data: None,
             encoded_data: None,
-            merchant_connector_id: request.payment_merchant_connector_id.clone(),
+            merchant_connector_id: request
+                .connector_details
+                .get_payment_connector_id()
+                .cloned(),
             external_three_ds_authentication_attempted: None,
             external_threeds_authentication_type: None,
             authentication_connector: None,
@@ -1352,7 +1376,7 @@ impl PaymentAttempt {
             feature_metadata: Some(feature_metadata),
             id,
             connector_token_details: Some(diesel_models::ConnectorTokenDetails {
-                connector_mandate_id: Some(request.processor_payment_method_token.clone()),
+                connector_mandate_id: request.processor_payment_method_token.clone(),
                 connector_token_request_reference_id: None,
             }),
             card_discovery: None,
@@ -1397,6 +1421,7 @@ pub struct PaymentAttempt {
     pub currency: Option<storage_enums::Currency>,
     pub save_to_locker: Option<bool>,
     pub connector: Option<String>,
+    pub account_information: Option<MerchantConnectorAccountInformation>,
     pub error_message: Option<String>,
     pub offer_amount: Option<MinorUnit>,
     pub payment_method_id: Option<String>,
@@ -2067,6 +2092,11 @@ impl PaymentAttempt {
                 _ => None,
             })
     }
+
+    /// Extract the customer_acceptance stored on the payment attempt
+    pub fn get_customer_acceptance(&self) -> Option<pii::SecretSerdeValue> {
+        self.customer_acceptance.clone()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2107,6 +2137,7 @@ pub enum PaymentAttemptUpdate {
     UpdateTrackers {
         payment_token: Option<String>,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         straight_through_algorithm: Option<Value>,
         amount_capturable: Option<MinorUnit>,
         surcharge_amount: Option<MinorUnit>,
@@ -2130,6 +2161,7 @@ pub enum PaymentAttemptUpdate {
         payment_method: Option<storage_enums::PaymentMethod>,
         browser_info: Option<Value>,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         payment_token: Option<String>,
         payment_method_data: Option<Value>,
         payment_method_type: Option<storage_enums::PaymentMethodType>,
@@ -2199,6 +2231,7 @@ pub enum PaymentAttemptUpdate {
     ResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         network_transaction_id: Option<String>,
         network_transaction_link_id: Option<String>,
@@ -2245,6 +2278,7 @@ pub enum PaymentAttemptUpdate {
     UnresolvedResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         payment_method_id: Option<String>,
         error_code: Option<Option<String>>,
@@ -2259,6 +2293,7 @@ pub enum PaymentAttemptUpdate {
     },
     ErrorUpdate {
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         status: storage_enums::AttemptStatus,
         error_code: Option<Option<String>>,
         error_message: Option<Option<String>>,
@@ -2307,6 +2342,7 @@ pub enum PaymentAttemptUpdate {
         encoded_data: Option<String>,
         connector_transaction_id: Option<String>,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         charges: Option<common_types::payments::ConnectorChargeResponseData>,
         updated_by: String,
     },
@@ -2404,6 +2440,7 @@ impl PaymentAttemptUpdate {
             Self::UpdateTrackers {
                 payment_token,
                 connector,
+                account_information,
                 straight_through_algorithm,
                 amount_capturable,
                 updated_by,
@@ -2415,6 +2452,7 @@ impl PaymentAttemptUpdate {
             } => DieselPaymentAttemptUpdate::UpdateTrackers {
                 payment_token,
                 connector,
+                account_information,
                 straight_through_algorithm,
                 amount_capturable,
                 surcharge_amount,
@@ -2482,6 +2520,7 @@ impl PaymentAttemptUpdate {
                 payment_method,
                 browser_info,
                 connector,
+                account_information,
                 payment_token,
                 payment_method_data,
                 payment_method_type,
@@ -2527,6 +2566,7 @@ impl PaymentAttemptUpdate {
                 payment_method,
                 browser_info,
                 connector,
+                account_information,
                 payment_token,
                 payment_method_data,
                 payment_method_type,
@@ -2586,6 +2626,7 @@ impl PaymentAttemptUpdate {
             Self::ResponseUpdate {
                 status,
                 connector,
+                account_information,
                 connector_transaction_id,
                 authentication_type,
                 payment_method_id,
@@ -2662,6 +2703,7 @@ impl PaymentAttemptUpdate {
                 DieselPaymentAttemptUpdate::ResponseUpdate {
                     status,
                     connector,
+                    account_information,
                     connector_transaction_id,
                     authentication_type,
                     payment_method_id,
@@ -2700,6 +2742,7 @@ impl PaymentAttemptUpdate {
             Self::UnresolvedResponseUpdate {
                 status,
                 connector,
+                account_information,
                 connector_transaction_id,
                 payment_method_id,
                 error_code,
@@ -2736,6 +2779,7 @@ impl PaymentAttemptUpdate {
                 DieselPaymentAttemptUpdate::UnresolvedResponseUpdate {
                     status,
                     connector,
+                    account_information,
                     connector_transaction_id,
                     payment_method_id,
                     error_code,
@@ -2751,6 +2795,7 @@ impl PaymentAttemptUpdate {
             }
             Self::ErrorUpdate {
                 connector,
+                account_information,
                 status,
                 error_code,
                 error_message,
@@ -2808,6 +2853,7 @@ impl PaymentAttemptUpdate {
                 );
                 DieselPaymentAttemptUpdate::ErrorUpdate {
                     connector,
+                    account_information,
                     status,
                     error_code,
                     error_message,
@@ -2879,6 +2925,7 @@ impl PaymentAttemptUpdate {
                 encoded_data,
                 connector_transaction_id,
                 connector,
+                account_information,
                 charges,
                 updated_by,
             } => DieselPaymentAttemptUpdate::ConnectorResponse {
@@ -2887,6 +2934,7 @@ impl PaymentAttemptUpdate {
                 connector_transaction_id,
                 charges,
                 connector,
+                account_information,
                 updated_by,
             },
             Self::IncrementalAuthorizationAmountUpdate {
@@ -3108,6 +3156,12 @@ pub struct PaymentAttemptRevenueRecoveryData {
     pub charge_id: Option<String>,
     /// Transaction id returned by the billing connector at record-back time.
     pub billing_connector_transaction_id: Option<String>,
+    /// Whether the customer was present for the transaction of this attempt, as reported.
+    pub customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
+    /// How the payment method of this attempt's transaction is set up for future use, as reported.
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    /// Id of the recovery request that recorded this transaction.
+    pub recovery_request_id: Option<String>,
 }
 
 #[cfg(feature = "v2")]
@@ -3122,6 +3176,9 @@ impl From<&PaymentAttemptFeatureMetadata> for DieselPaymentAttemptFeatureMetadat
                     billing_connector_transaction_id: recovery_data
                         .billing_connector_transaction_id
                         .clone(),
+                    customer_present: recovery_data.customer_present,
+                    setup_future_usage: recovery_data.setup_future_usage,
+                    recovery_request_id: recovery_data.recovery_request_id.clone(),
                 });
         Self { revenue_recovery }
     }
@@ -3137,6 +3194,9 @@ impl From<DieselPaymentAttemptFeatureMetadata> for PaymentAttemptFeatureMetadata
                     charge_id: recovery_data.charge_id,
                     billing_connector_transaction_id: recovery_data
                         .billing_connector_transaction_id,
+                    customer_present: recovery_data.customer_present,
+                    setup_future_usage: recovery_data.setup_future_usage,
+                    recovery_request_id: recovery_data.recovery_request_id,
                 });
         Self { revenue_recovery }
     }

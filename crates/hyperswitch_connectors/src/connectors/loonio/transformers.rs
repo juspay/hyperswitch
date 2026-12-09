@@ -98,8 +98,8 @@ pub struct LoonioCustomerProfile {
 
 #[derive(Debug, Serialize)]
 pub struct LoonioRedirectUrl {
-    pub success_url: String,
-    pub failed_url: String,
+    pub success_url: Secret<String>,
+    pub failed_url: Secret<String>,
 }
 
 impl TryFrom<&LoonioRouterData<&PaymentsAuthorizeRouterData>> for LoonioPaymentRequest {
@@ -163,7 +163,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, LoonioPaymentsResponse, T, PaymentsResp
                     item.data.connector_request_reference_id.clone(),
                 ),
                 redirection_data: Box::new(Some(RedirectForm::Form {
-                    endpoint: item.response.payment_form,
+                    endpoint: item.response.payment_form.into(),
                     method: Method::Get,
                     form_fields: HashMap::new(),
                 })),
@@ -642,7 +642,8 @@ impl TryFrom<&LoonioRouterData<&PayoutsRouterData<PoFulfill>>> for LoonioPayoutF
             | PayoutMethodData::BankTransfer(_)
             | PayoutMethodData::Wallet(_)
             | PayoutMethodData::BankRedirect(_)
-            | PayoutMethodData::Passthrough(_) => Err(errors::ConnectorError::NotSupported {
+            | PayoutMethodData::Passthrough(_)
+            | PayoutMethodData::GiftCard(_) => Err(errors::ConnectorError::NotSupported {
                 message: "Payment Method Not Supported".to_string(),
                 connector: "Loonio".into(),
             })?,

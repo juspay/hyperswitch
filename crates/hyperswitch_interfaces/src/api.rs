@@ -49,9 +49,10 @@ pub use hyperswitch_domain_models::router_request_types::CurrentFlowInfo;
 use hyperswitch_domain_models::{
     connector_endpoints::Connectors,
     errors::api_error_response::ApiErrorResponse,
+    payment_method_data::PaymentMethodData,
     router_data::{
         AccessToken, AccessTokenAuthenticationResponse, ConnectorAuthType, ErrorResponse,
-        RouterData,
+        PaymentMethodToken, RouterData,
     },
     router_data_v2::{
         flow_common_types::{
@@ -86,8 +87,8 @@ use hyperswitch_domain_models::{
         merchant_connector_webhook_management::{
             ConnectorWebhookGenerateSecretResponse, ConnectorWebhookRegisterResponse,
         },
-        ConnectorInfo, MandateRevokeResponseData, PaymentMethodDetails, SupportedPaymentMethods,
-        VerifyWebhookSourceResponseData,
+        ConnectorInfo, MandateRevokeResponseData, PaymentMethodDetails, RedirectCallback,
+        RedirectForm, SupportedPaymentMethods, VerifyWebhookSourceResponseData,
     },
 };
 use hyperswitch_masking::Maskable;
@@ -416,6 +417,17 @@ pub enum AlternateFlow {
     PreAuthenticate,
 }
 
+/// Single-use token support of the connector for a payment
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingleUseTokenSupport {
+    /// The payment can be made only via a single-use token
+    Required,
+    /// The payment can be made either via a single-use token or directly
+    Supported,
+    /// The payment can be made only directly, without a single-use token
+    NotSupported,
+}
+
 /// The Preprocessing flow that must be made before the current flow.
 ///
 /// For example, PreProcessing flow must be made before Authorize flow.
@@ -477,10 +489,11 @@ pub trait ConnectorSpecifications {
         false
     }
     /// Check if pre-authenticate cancel flow is supported
-    fn is_pre_authorize_cancel_supported(
-        &self,
-        _payment_method_type: Option<PaymentMethodType>,
-    ) -> bool {
+    fn is_pre_authorize_cancel_supported(&self, _current_flow: CurrentFlowInfo) -> bool {
+        false
+    }
+    /// Check if the connector supports revoking a payment-method-scoped connector token.
+    fn is_connector_mandate_revoke_supported(&self, _current_flow: CurrentFlowInfo) -> bool {
         false
     }
     /// Check if connector should be called for UpdatePostConfirm
@@ -587,10 +600,14 @@ pub trait ConnectorSpecifications {
         Some(false)
     }
 
-    /// Whether MIT payments may proceed when the selected connector mandate is inactive.
+    /// Whether MIT payments may proceed for the selected connector-mandate status.
     /// `None` keeps the existing permissive behaviour for connectors that have not opted in to
     /// connector-mandate-status validation.
-    fn should_allow_mit_when_connector_mandate_status_is_inactive(&self) -> Option<bool> {
+    fn should_allow_mit(
+        &self,
+        _mandate_status: enums::ConnectorMandateStatus,
+        _current_flow: CurrentFlowInfo,
+    ) -> Option<bool> {
         None
     }
 
@@ -688,6 +705,30 @@ pub trait ConnectorSpecifications {
     /// Check if connector needs tokenization call before setup mandate flow
     fn should_call_tokenization_before_setup_mandate(&self) -> bool {
         true
+    }
+
+    /// Single-use token support of the connector in the authorize flow for the given payment method data and payment
+    /// method token (e.g. pre-decrypted wallet token). The single-use token is created at the connector right before
+    /// authorization and is used only for that payment, it is not stored at the connector and is unrelated to mandates.
+    /// `None` means it is not implemented for the connector, and the default behaviour is followed.
+    fn get_single_use_token_support(
+        &self,
+        _payment_method_data: &PaymentMethodData,
+        _payment_method_token: Option<&PaymentMethodToken>,
+    ) -> Option<SingleUseTokenSupport> {
+        None
+    }
+
+    /// Single-use token support of the connector in the setup mandate flow for the given payment method data and
+    /// payment method token (e.g. pre-decrypted wallet token). The single-use token is created at the connector right
+    /// before the setup mandate call and is used only for that call.
+    /// `None` means it is not implemented for the connector, and the default behaviour is followed.
+    fn get_single_use_token_support_for_setup_mandate(
+        &self,
+        _payment_method_data: &PaymentMethodData,
+        _payment_method_token: Option<&PaymentMethodToken>,
+    ) -> Option<SingleUseTokenSupport> {
+        None
     }
 
     /// Check if connector should trigger handle response without initiating a call to the connector
@@ -932,8 +973,40 @@ pub trait UasAuthenticationV2:
 {
 }
 
+/// Connector-driven decision for the payment-method pre-call tokenization step.
+///
+/// `enabled` controls whether the connector tokenization flow (e.g. Datatrans
+/// `POST /v1/aliases/tokenize`) runs before Authorize / SetupMandate, and
+/// `long_lived_token` controls whether the resulting connector token is stored for
+/// later reuse. This governs the pre-call token only; persisting a mandate alias
+/// returned by a successful payment / setup is a separate flow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConnectorTokenizationDecision {
+    /// Store the resulting connector token for future use when enabled.
+    pub long_lived_token: bool,
+    /// Call the connector's tokenization flow. An explicit `enabled: false` skips
+    /// the connector tokenization call.
+    pub enabled: bool,
+}
+
 /// trait ConnectorValidation
 pub trait ConnectorValidation: ConnectorCommon + ConnectorSpecifications {
+    /// Override connector tokenization eligibility (and pre-call token lifetime) for
+    /// this request, based on the payment-method data.
+    ///
+    /// The TOML-based `[tokenization]` rules will be deprecated as connectors migrate
+    /// to this hook. Return `None` to use those rules during migration. Return `Some`
+    /// to override eligibility and token lifetime for the request. An explicit
+    /// `enabled: false` skips the connector tokenization call.
+    fn get_connector_tokenization_override(
+        &self,
+        _payment_method: PaymentMethod,
+        _payment_method_type: Option<PaymentMethodType>,
+        _payment_method_data: Option<&PaymentMethodData>,
+    ) -> Option<ConnectorTokenizationDecision> {
+        None
+    }
+
     /// Validate, the payment request against the connector supported features
     fn validate_connector_against_payment_request(
         &self,
@@ -976,6 +1049,14 @@ pub trait ConnectorValidation: ConnectorCommon + ConnectorSpecifications {
         }
     }
 
+    /// Validate setup requirements before creating a connector order.
+    fn validate_setup_mandate_request(
+        &self,
+        _request: &router_request_types::SetupMandateRequestData,
+    ) -> CustomResult<(), errors::ConnectorError> {
+        Ok(())
+    }
+
     /// fn validate_psync_reference_id
     fn validate_psync_reference_id(
         &self,
@@ -1013,6 +1094,16 @@ pub trait ConnectorValidation: ConnectorCommon + ConnectorSpecifications {
 
 /// trait ConnectorRedirectResponse
 pub trait ConnectorRedirectResponse {
+    /// Callback endpoint required by this connector's browser redirect form.
+    fn get_redirect_callback(&self, _form: &RedirectForm) -> Option<RedirectCallback> {
+        None
+    }
+
+    /// Callback endpoint for connector notifications, separate from browser callbacks.
+    fn get_notification_callback(&self) -> Option<RedirectCallback> {
+        None
+    }
+
     /// fn get_flow_type
     fn get_flow_type(
         &self,

@@ -639,9 +639,32 @@ impl RedisTokenManager {
                             .card_network
                             .clone()
                     });
+                // The same for the issuer and funding type, which the retry stats are keyed on.
+                let card_issuer = token_data
+                    .payment_processor_token_details
+                    .card_issuer
+                    .clone()
+                    .or_else(|| {
+                        existing_token
+                            .payment_processor_token_details
+                            .card_issuer
+                            .clone()
+                    });
+                let card_type = token_data
+                    .payment_processor_token_details
+                    .card_type
+                    .clone()
+                    .or_else(|| {
+                        existing_token
+                            .payment_processor_token_details
+                            .card_type
+                            .clone()
+                    });
                 existing_token.payment_processor_token_details =
                     token_data.payment_processor_token_details.clone();
                 existing_token.payment_processor_token_details.card_network = card_network;
+                existing_token.payment_processor_token_details.card_issuer = card_issuer;
+                existing_token.payment_processor_token_details.card_type = card_type;
 
                 existing_token
                     .modified_at
@@ -970,7 +993,24 @@ impl RedisTokenManager {
         }
     }
 
-    // Get token based on retry type
+    // Get the token calculate picked for a retry, unless it has been hard declined since
+    pub async fn get_retryable_token_using_token_id(
+        state: &SessionState,
+        connector_customer_id: &str,
+        payment_processor_token: &str,
+    ) -> CustomResult<Option<PaymentProcessorTokenStatus>, errors::StorageError> {
+        let token = Self::get_payment_processor_token_using_token_id(
+            state,
+            connector_customer_id,
+            payment_processor_token,
+        )
+        .await?;
+
+        Self::discard_hard_declined_token(state, connector_customer_id, token).await
+    }
+
+    // Get token based on retry type, for an EXECUTE task queued before calculate recorded the
+    // token it picked
     // The A/B and adaptive smart paths decide against the invoice's own token, so they resolve it
     // by id rather than the `scheduled_at` marker, which only the decider writes and is shared
     // across invoices.
@@ -1006,6 +1046,15 @@ impl RedisTokenManager {
             }
         }
 
+        Self::discard_hard_declined_token(state, connector_customer_id, token).await
+    }
+
+    // A hard declined token cannot be retried, so its schedule time is cleared and it is dropped
+    async fn discard_hard_declined_token(
+        state: &SessionState,
+        connector_customer_id: &str,
+        token: Option<PaymentProcessorTokenStatus>,
+    ) -> CustomResult<Option<PaymentProcessorTokenStatus>, errors::StorageError> {
         let token = match token {
             Some(t) => {
                 if t.is_hard_decline.unwrap_or(false) {
@@ -1367,14 +1416,24 @@ impl AccountUpdaterAction {
 
                 logger::info!("Successfully deactivated old token.");
 
+                let card_bin_info = crate::core::webhooks::recovery_incoming::get_card_bin_info(
+                    state,
+                    updated_mandate_details.card_isin.as_deref(),
+                )
+                .await;
+
                 let new_token = PaymentProcessorTokenStatus {
                     payment_processor_token_details: PaymentProcessorTokenDetails {
                         payment_processor_token: new_token.to_owned(),
                         expiry_month: updated_mandate_details.card_exp_month.clone(),
                         expiry_year: updated_mandate_details.card_exp_year.clone(),
-                        card_issuer: None,
+                        card_issuer: card_bin_info
+                            .as_ref()
+                            .and_then(|card_bin_info| card_bin_info.card_issuer.clone()),
                         last_four_digits: None,
-                        card_type: None,
+                        card_type: card_bin_info
+                            .as_ref()
+                            .and_then(|card_bin_info| card_bin_info.card_type.clone()),
                         card_network: updated_mandate_details.card_network.clone().or_else(|| {
                             scheduled_token
                                 .payment_processor_token_details
