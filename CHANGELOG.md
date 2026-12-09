@@ -4,6 +4,19 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.02.0-hotfix2
+
+### Bug Fixes
+
+- **config:** Update payment method filters for Checkout connector ([#15557](https://github.com/juspay/hyperswitch/pull/15557)) ([`e9e58ff`](https://github.com/juspay/hyperswitch/commit/e9e58ff67d248dce403090d9cb5bf30c507ea7dd))
+- **connector:**
+  - [checkout] mark void post capture flow as NotSupported ([#15555](https://github.com/juspay/hyperswitch/pull/15555)) ([`3a99647`](https://github.com/juspay/hyperswitch/commit/3a99647bbf1889a2f75cdbdda2356c1c83043bed))
+  - [ENVOY] fix SOAP webhook deserialization ([#15556](https://github.com/juspay/hyperswitch/pull/15556)) ([`2ac7fec`](https://github.com/juspay/hyperswitch/commit/2ac7fec358342fa213e98b856e2194b105ac72eb))
+
+**Full Changelog:** [`2026.12.02.0-hotfix1...2026.12.02.0-hotfix2`](https://github.com/juspay/hyperswitch/compare/2026.12.02.0-hotfix1...2026.12.02.0-hotfix2)
+
+- - -
+
 ## 2026.12.02.0-hotfix1
 
 ### Bug Fixes
