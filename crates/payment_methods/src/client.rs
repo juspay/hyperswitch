@@ -3,6 +3,9 @@
 /// Create payment method flow.
 #[cfg(feature = "v1")]
 pub mod create;
+/// Customer list and create flows.
+#[cfg(feature = "v1")]
+pub mod customers;
 /// Delete payment method flow.
 pub mod delete;
 /// List customer payment methods flow.

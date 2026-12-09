@@ -1878,7 +1878,6 @@ impl PaymentMethods {
                 .service(
                     web::resource("/migrate-batch")
                         .route(web::post().to(payment_methods::migrate_payment_methods))
-                        // Capability discovery shares the existing admin-authenticated endpoint.
                         .route(web::get().to(payment_methods::migration_capabilities)),
                 )
                 .service(
@@ -3142,6 +3141,23 @@ impl User {
                 .service(web::resource("/url").route(web::get().to(user::get_sso_auth_url)))
                 .service(
                     web::resource("/select").route(web::post().to(user::terminate_auth_select)),
+                )
+                .service(
+                    web::resource("/{id}")
+                        .route(web::get().to(user::get_user_authentication_method))
+                        .route(web::delete().to(user::delete_user_authentication_method)),
+                )
+                .service(
+                    web::scope("/v2")
+                        .service(
+                            web::resource("/owner")
+                                .route(web::get().to(user::get_auth_config_by_owner_name)),
+                        )
+                        .service(
+                            web::resource("/{id}")
+                                .route(web::get().to(user::get_auth_config))
+                                .route(web::put().to(user::update_auth_config)),
+                        ),
                 ),
         );
 

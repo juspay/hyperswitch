@@ -656,13 +656,37 @@ pub enum BankDebitDetailUpdate {
 
 #[cfg(feature = "v2")]
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
-#[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodData {
-    ApplePay(Box<PaymentMethodDataWalletInfo>),
+    ApplePay(Box<ApplePayCreateData>),
     ApplePayDecrypted(Box<ApplePayDecryptedInfo>),
     GooglePay(Box<PaymentMethodDataWalletInfo>),
     GooglePayDecrypted(Box<GooglePayDecryptedInfo>),
+    #[schema(value_type = PaypalRedirection)]
+    PayPal(Box<payments::PaypalRedirection>),
+}
+
+/// Apple Pay create accepts existing wallet metadata or an encrypted token.
+/// For decryption, supply payment_data, payment_method
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
+pub struct ApplePayCreateData {
+    #[serde(flatten)]
+    pub wallet_info: PaymentMethodDataWalletInfo,
+    /// Base64-encoded Apple Pay paymentData JSON; decrypted card data is not accepted.
+    #[schema(value_type = Option<String>)]
+    pub payment_data: Option<hyperswitch_masking::Secret<String>>,
+    #[schema(value_type = Option<ApplepayPaymentMethod>)]
+    pub payment_method: Option<payments::ApplepayPaymentMethod>,
+}
+
+/// Wallet metadata returned by payment-method APIs, without decrypted credentials.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WalletPaymentMethodResponseData {
+    ApplePay(Box<PaymentMethodDataWalletInfo>),
+    GooglePay(Box<PaymentMethodDataWalletInfo>),
     #[schema(value_type = PaypalRedirection)]
     PayPal(Box<payments::PaypalRedirection>),
 }
@@ -799,6 +823,61 @@ impl From<GPayPredecryptData> for WalletDetail {
             application_primary_account_number: data.application_primary_account_number,
             expiry_month: data.card_exp_month,
             expiry_year: data.card_exp_year,
+        }
+    }
+}
+
+/// Raw wallet output. Transaction secrets are attached only during authorized retrieval,
+/// never included in the persistent wallet payload.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RawWalletDetail {
+    ApplePayDecryptedData {
+        #[schema(value_type = String)]
+        application_primary_account_number: CardNumber,
+        #[schema(value_type = String)]
+        expiry_month: hyperswitch_masking::Secret<String>,
+        #[schema(value_type = String)]
+        expiry_year: hyperswitch_masking::Secret<String>,
+        /// Transaction cryptogram; null after one-time consumption or expiry.
+        #[schema(value_type = Option<String>)]
+        cryptogram: Option<hyperswitch_masking::Secret<String>>,
+        /// ECI associated with the one-time transaction cryptogram.
+        eci: Option<String>,
+    },
+    GooglePayDecryptedData {
+        #[schema(value_type = String)]
+        application_primary_account_number: CardNumber,
+        #[schema(value_type = String)]
+        expiry_month: hyperswitch_masking::Secret<String>,
+        #[schema(value_type = String)]
+        expiry_year: hyperswitch_masking::Secret<String>,
+    },
+}
+
+impl From<WalletDetail> for RawWalletDetail {
+    fn from(wallet: WalletDetail) -> Self {
+        match wallet {
+            WalletDetail::ApplePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+            } => Self::ApplePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                cryptogram: None,
+                eci: None,
+            },
+            WalletDetail::GooglePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+            } => Self::GooglePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+            },
         }
     }
 }
@@ -1327,7 +1406,7 @@ impl CardDetailUpdate {
 pub enum PaymentMethodResponseData {
     Card(Box<CardDetailFromLocker>),
     BankDebit(BankDebitDetailsPaymentMethod),
-    Wallet(WalletPaymentMethodData),
+    Wallet(WalletPaymentMethodResponseData),
 }
 
 #[cfg(feature = "v2")]
@@ -1363,7 +1442,7 @@ pub enum RawPaymentMethodData {
     Card(CardDetail),
     CardWithNT(Box<RawCardWithNTDetails>),
     BankDebit(BankDebitDetail),
-    Wallet(WalletDetail),
+    Wallet(RawWalletDetail),
     ProxyCard(RawProxyCardDataResponse),
 }
 
@@ -1533,6 +1612,11 @@ pub struct PaymentMethodResponse {
     /// The unique identifier of the Payment method
     #[schema(value_type = String, example = "0a_pm_01926c58bc6e77c09e809964e72af8c8")]
     pub id: id_type::GlobalPaymentMethodId,
+
+    /// Unique retrieval reference for this encrypted-wallet create.
+    /// Use it instead of the PM ID to retrieve the transaction cryptogram once.
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub payment_method_token: Option<String>,
 
     /// Unique identifier for a merchant
     #[schema(value_type = String, example = "merchant_1671528864")]
@@ -1747,7 +1831,11 @@ impl PaymentMethodsData {
 impl From<WalletPaymentMethodData> for PaymentMethodsData {
     fn from(wallet_data: WalletPaymentMethodData) -> Self {
         match wallet_data {
-            WalletPaymentMethodData::ApplePay(data) => Self::WalletDetails(*data),
+            WalletPaymentMethodData::ApplePay(data) => Self::WalletDetails(
+                data.payment_method
+                    .map(PaymentMethodDataWalletInfo::from)
+                    .unwrap_or(data.wallet_info),
+            ),
             WalletPaymentMethodData::GooglePay(data) => Self::WalletDetails(*data),
             WalletPaymentMethodData::ApplePayDecrypted(data) => {
                 Self::WalletDetails(data.wallet_info)
@@ -1920,7 +2008,7 @@ pub struct PaymentMethodDataBankCreds {
     pub connector_details: Vec<BankAccountConnectorDetails>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct PaymentMethodDataWalletInfo {
     /// Last 4 digits of the card number
     pub last4: Option<String>,
@@ -3886,7 +3974,7 @@ pub enum PaymentMethodListData {
     #[cfg(feature = "payouts")]
     #[schema(value_type = Bank)]
     Bank(payouts::Bank),
-    Wallet(WalletPaymentMethodData),
+    Wallet(WalletPaymentMethodResponseData),
 }
 
 #[cfg(feature = "v1")]
@@ -4414,6 +4502,178 @@ pub enum MigrationStatus {
     Failed,
 }
 
+/// Response of the batch migration API. Each flow keeps its own row format.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum PaymentMethodsMigrateResponse {
+    Legacy(Vec<PaymentMethodMigrationResponse>),
+    Modular(Vec<ModularMigrationResult>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomerCreationFlow {
+    Modular,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModularMigrationStage {
+    Input,
+    Customer,
+    Card,
+}
+
+/// Stable codes of the modular batch migration. Callers match on these strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, serde_with::SerializeDisplay)]
+pub enum ModularMigrationErrorCode {
+    #[strum(serialize = "migration_customer_input_invalid")]
+    CustomerInputInvalid,
+    #[strum(serialize = "migration_customer_key_rejected")]
+    CustomerKeyRejected,
+    #[strum(serialize = "migration_customer_key_expired")]
+    CustomerKeyExpired,
+    #[strum(serialize = "migration_customer_profile_invalid")]
+    CustomerProfileInvalid,
+    #[strum(serialize = "migration_customer_reference_ambiguous")]
+    CustomerReferenceAmbiguous,
+    #[strum(serialize = "migration_customer_response_invalid")]
+    CustomerResponseInvalid,
+    #[strum(serialize = "migration_customer_service_unavailable")]
+    CustomerServiceUnavailable,
+    #[strum(serialize = "migration_customer_creation_uncertain")]
+    CustomerCreationUncertain,
+    #[strum(serialize = "migration_customer_lock_unavailable")]
+    CustomerLockUnavailable,
+    #[strum(serialize = "migration_customer_journal_unavailable")]
+    CustomerJournalUnavailable,
+    #[strum(serialize = "migration_card_input_invalid")]
+    CardInputInvalid,
+    #[strum(serialize = "migration_card_input_unsupported")]
+    CardInputUnsupported,
+    #[strum(serialize = "migration_card_subtype_unavailable")]
+    CardSubtypeUnavailable,
+    #[strum(serialize = "migration_card_response_invalid")]
+    CardResponseInvalid,
+    #[strum(serialize = "migration_card_storage_uncertain")]
+    CardStorageUncertain,
+    #[strum(serialize = "migration_card_lock_unavailable")]
+    CardLockUnavailable,
+    #[strum(serialize = "migration_card_auth_rejected")]
+    CardAuthRejected,
+}
+
+impl ModularMigrationErrorCode {
+    /// Sending the same row again is safe and may succeed.
+    pub fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            Self::CustomerServiceUnavailable
+                | Self::CustomerCreationUncertain
+                | Self::CustomerLockUnavailable
+                | Self::CustomerJournalUnavailable
+                | Self::CardSubtypeUnavailable
+                | Self::CardStorageUncertain
+                | Self::CardLockUnavailable
+                | Self::CardAuthRejected
+        )
+    }
+
+    /// The customer or card may have been stored even though the row failed.
+    pub fn is_outcome_uncertain(self) -> bool {
+        matches!(
+            self,
+            Self::CustomerCreationUncertain
+                | Self::CardStorageUncertain
+                | Self::CardResponseInvalid
+        )
+    }
+}
+
+/// Carries column names only, never the values of a row.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ModularMigrationError {
+    pub stage: ModularMigrationStage,
+    pub code: ModularMigrationErrorCode,
+    pub retryable: bool,
+    pub outcome_uncertain: bool,
+    pub fields: Vec<String>,
+}
+
+impl ModularMigrationError {
+    pub fn new(stage: ModularMigrationStage, code: ModularMigrationErrorCode) -> Self {
+        Self {
+            stage,
+            code,
+            retryable: code.is_retryable(),
+            outcome_uncertain: code.is_outcome_uncertain(),
+            fields: Vec::new(),
+        }
+    }
+
+    /// Error found in the columns of a row, before anything was sent.
+    pub fn input<F: Into<String>>(
+        code: ModularMigrationErrorCode,
+        fields: impl IntoIterator<Item = F>,
+    ) -> Self {
+        Self {
+            fields: fields.into_iter().map(Into::into).collect(),
+            ..Self::new(ModularMigrationStage::Input, code)
+        }
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ModularMigrationResult {
+    pub line_number: i64,
+    pub customer_creation_flow: CustomerCreationFlow,
+    pub merchant_reference_id: Option<id_type::CustomerId>,
+    pub customer_id: Option<id_type::GlobalCustomerId>,
+    pub profile_id: Option<id_type::ProfileId>,
+    pub payment_method_id: Option<String>,
+    pub migration_operation_id: Option<String>,
+    pub customer_created: bool,
+    pub customer_migration_status: MigrationStatus,
+    pub migration_status: MigrationStatus,
+    pub migration_error: Option<ModularMigrationErrorCode>,
+    pub errors: Vec<ModularMigrationError>,
+    pub card_migrated: bool,
+    pub payment_method_migrated: bool,
+}
+
+impl ModularMigrationResult {
+    pub fn new(
+        line_number: i64,
+        merchant_reference_id: Option<id_type::CustomerId>,
+        profile_id: Option<id_type::ProfileId>,
+    ) -> Self {
+        Self {
+            line_number,
+            customer_creation_flow: CustomerCreationFlow::Modular,
+            merchant_reference_id,
+            customer_id: None,
+            profile_id,
+            payment_method_id: None,
+            migration_operation_id: None,
+            customer_created: false,
+            customer_migration_status: MigrationStatus::Failed,
+            migration_status: MigrationStatus::Failed,
+            migration_error: None,
+            errors: Vec::new(),
+            card_migrated: false,
+            payment_method_migrated: false,
+        }
+    }
+
+    pub fn with_errors(self, errors: Vec<ModularMigrationError>) -> Self {
+        Self {
+            migration_error: errors.first().map(|error| error.code),
+            errors,
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Default, serde::Serialize)]
 pub enum UpdateStatus {
     Success,
@@ -4930,6 +5190,66 @@ pub struct PaymentMethodSessionDeleteSavedPaymentMethod {
     pub payment_method_token: String,
 }
 
+/// Instrument data accepted by the modular payment-method session.
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaymentMethodSessionDataRequest {
+    #[serde(flatten)]
+    pub payment_method_data: PaymentMethodSessionData,
+    #[schema(value_type = Option<Address>)]
+    pub billing: Option<payments::Address>,
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentMethodSessionData {
+    #[schema(value_type = Card)]
+    Card(payments::Card),
+    BankDebit(PaymentMethodSessionBankDebitData),
+    Wallet(PaymentMethodSessionWalletData),
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentMethodSessionBankDebitData {
+    AchBankDebit {
+        #[schema(value_type = Option<BankDebitBilling>)]
+        billing_details: Option<payments::BankDebitBilling>,
+        #[schema(value_type = String)]
+        account_number: hyperswitch_masking::Secret<String>,
+        #[schema(value_type = String)]
+        routing_number: hyperswitch_masking::Secret<String>,
+        #[schema(value_type = Option<String>)]
+        bank_account_holder_name: Option<hyperswitch_masking::Secret<String>>,
+        #[schema(value_type = Option<BankNames>)]
+        bank_name: Option<common_enums::BankNames>,
+        #[schema(value_type = Option<BankType>)]
+        bank_type: Option<common_enums::BankType>,
+        #[schema(value_type = Option<BankHolderType>)]
+        bank_holder_type: Option<common_enums::BankHolderType>,
+    },
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentMethodSessionWalletData {
+    ApplePay(Box<PaymentMethodSessionApplePayData>),
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaymentMethodSessionApplePayData {
+    /// Encrypted Apple Pay payment token. Decrypted input is not accepted here.
+    #[schema(value_type = String)]
+    pub payment_data: hyperswitch_masking::Secret<String>,
+    /// Optional funding-card display metadata; not required to decrypt the token.
+    #[schema(value_type = Option<ApplepayPaymentMethod>)]
+    pub payment_method: Option<payments::ApplepayPaymentMethod>,
+}
+
 #[cfg(feature = "v2")]
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct PaymentMethodSessionConfirmRequest {
@@ -4942,8 +5262,8 @@ pub struct PaymentMethodSessionConfirmRequest {
     pub payment_method_subtype: Option<common_enums::PaymentMethodType>,
 
     /// The payment instrument data to be used for the payment
-    #[schema(value_type = PaymentMethodDataRequest)]
-    pub payment_method_data: payments::PaymentMethodDataRequest,
+    #[schema(value_type = PaymentMethodSessionDataRequest)]
+    pub payment_method_data: PaymentMethodSessionDataRequest,
 
     /// The return url to which the customer should be redirected to after adding the payment method
     #[schema(value_type = Option<String>)]

@@ -303,6 +303,7 @@ impl SinglePurposeToken {
         settings: &Settings,
         path: Vec<TokenPurpose>,
         tenant_id: Option<id_type::TenantId>,
+        is_internal: bool,
     ) -> UserResult<String> {
         let exp_duration =
             std::time::Duration::from_secs(consts::SINGLE_PURPOSE_TOKEN_TIME_IN_SECS);
@@ -315,7 +316,11 @@ impl SinglePurposeToken {
             path,
             tenant_id,
         };
-        jwt::generate_jwt(&token_payload, settings).await
+        if is_internal {
+            jwt::generate_internal_jwt(&token_payload, settings).await
+        } else {
+            jwt::generate_jwt(&token_payload, settings).await
+        }
     }
 }
 
