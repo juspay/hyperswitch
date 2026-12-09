@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+pub use common_enums::AlertOccurrenceSeverity;
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
@@ -10,6 +11,7 @@ use crate::observability::schema::alert_occurrence;
 pub struct AlertOccurrenceNew {
     pub id: String,
     pub rule_id: String,
+    pub severity: AlertOccurrenceSeverity,
     pub occurrence_data: AlertOccurrenceData,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
@@ -22,6 +24,7 @@ pub struct AlertOccurrenceNew {
 pub struct AlertOccurrence {
     pub id: String,
     pub rule_id: String,
+    pub severity: AlertOccurrenceSeverity,
     pub occurrence_data: AlertOccurrenceData,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
