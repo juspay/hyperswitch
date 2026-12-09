@@ -397,7 +397,7 @@ impl DatabaseBackedConfig for CardTestingGuardConfig {
 }
 
 config! {
-    superposition_key = PAYOUT_KILL_SWITCH,
+    superposition_key = SHOULD_ALLOW_PAYOUTS,
     output = bool,
     default = false,
     generics = [Pm, M, P, Cn, PRT, Ev, Pmt],
@@ -405,8 +405,21 @@ config! {
     targeting_key = id_type::ProfileId
 }
 
-impl DatabaseBackedConfig for PayoutKillSwitch {
-    const KEY: &'static str = "payout_kill_switch";
+impl DatabaseBackedConfig for ShouldAllowPayouts {
+    const KEY: &'static str = "should_allow_payouts";
+}
+
+config! {
+    superposition_key = SHOULD_ALLOW_REVIEW_FLOW,
+    output = bool,
+    default = false,
+    generics = [Pm, M, P, Cn, PRT, Ev, Pmt],
+    requires = dimension_state::Dimensions<Pm, M, dimension_state::HasOrgId, P, Cn, PRT, Ev, Pmt>,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for ShouldAllowReviewFlow {
+    const KEY: &'static str = "should_allow_review_flow";
 }
 
 config! {
@@ -973,6 +986,22 @@ impl DatabaseBackedConfig for RecoveryMaxRetryCount {
 }
 
 config! {
+    superposition_key = RECOVERY_MAX_HYBRID_CASCADING_RETRY_COUNT,
+    output = u32,
+    default = 0,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for RecoveryMaxHybridCascadingRetryCount {
+    const KEY: &'static str = "recovery_max_hybrid_cascading_retry_count";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = PT_MAPPING_PAYMENT_SYNC,
     output = scheduler::types::process_data::ConnectorPTMapping,
     default = scheduler::types::process_data::ConnectorPTMapping::default(),
@@ -1443,6 +1472,29 @@ impl DatabaseBackedConfig for PreferredConnectorsRoutingEnabled {
 }
 
 config! {
+    superposition_key = SESSION_OVERRIDE,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileIdAndPaymentMethodType,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for SessionOverride {
+    const KEY: &'static str = "session_override";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        let profile_id = dimensions.get_profile_id()?;
+        let wallet_type = dimensions.get_payment_method_type()?;
+        Some(format!(
+            "{}_{}_wallets_{}",
+            Self::KEY,
+            profile_id.get_string_repr(),
+            wallet_type,
+        ))
+    }
+}
+
+config! {
     superposition_key = PAYOUT_BLOCKLIST_GUARD,
     output = bool,
     default = false,
@@ -1464,4 +1516,36 @@ config! {
 
 impl DatabaseBackedConfig for AcceptPaymentAmountMismatch {
     const KEY: &'static str = "accept_payment_amount_mismatch";
+}
+
+config! {
+    superposition_key = PASSWORD_FLOW_DISABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for PasswordFlowDisabled {
+    const KEY: &'static str = "password_flow_disabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
+    superposition_key = RECOVERY_CODES_DISABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for RecoveryCodesDisabled {
+    const KEY: &'static str = "recovery_codes_disabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
 }

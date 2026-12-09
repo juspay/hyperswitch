@@ -250,7 +250,7 @@ pub async fn refund_reverse_core(
         &router_data,
         None,
         &gateway_context,
-        None,
+        Some(hyperswitch_interfaces::api::CurrentFlowInfo::Execute),
     ))
     .await?;
     access_token::update_router_data_with_access_token_result(
@@ -331,7 +331,12 @@ pub async fn refund_reverse_core(
     }
 
     Ok(services::ApplicationResponse::Json(
-        (response, raw_connector_response).foreign_into(),
+        (
+            response,
+            raw_connector_response,
+            payment_intent.merchant_order_reference_id,
+        )
+            .foreign_into(),
     ))
 }
 
@@ -627,7 +632,7 @@ pub async fn trigger_refund_to_gateway(
         &router_data,
         creds_identifier.as_deref(),
         &gateway_context,
-        None,
+        Some(hyperswitch_interfaces::api::CurrentFlowInfo::Execute),
     ))
     .await?;
 
@@ -851,10 +856,16 @@ pub async fn trigger_refund_to_gateway(
                 refund.refund_id
             )
         })?;
-    utils::trigger_refund_outgoing_webhook(state, platform, &response, payment_attempt)
-        .await
-        .map_err(|error| logger::warn!(refunds_outgoing_webhook_error=?error))
-        .ok();
+    utils::trigger_refund_outgoing_webhook(
+        state,
+        platform,
+        &response,
+        payment_attempt,
+        payment_intent.merchant_order_reference_id.clone(),
+    )
+    .await
+    .map_err(|error| logger::warn!(refunds_outgoing_webhook_error=?error))
+    .ok();
     #[cfg(feature = "v1")]
     if response.refund_status == diesel_models::enums::RefundStatus::Success {
         crate::core::offer_engine::schedule_refund_notification(state, payment_attempt, &response)
@@ -1106,6 +1117,7 @@ pub async fn refund_retrieve_core(
 ) -> RouterResult<(
     diesel_refund::Refund,
     Option<hyperswitch_masking::Secret<String>>,
+    Option<String>,
 )> {
     let db = &*state.store;
     let processor_merchant_id = platform.get_processor().get_processor_merchant_id();
@@ -1193,7 +1205,11 @@ pub async fn refund_retrieve_core(
         Ok((refund, None))
     })?;
 
-    Ok((response, raw_connector_response))
+    Ok((
+        response,
+        raw_connector_response,
+        payment_intent.merchant_order_reference_id,
+    ))
 }
 
 fn should_call_refund(
@@ -1324,7 +1340,7 @@ pub async fn sync_refund_with_gateway(
         &router_data,
         creds_identifier.as_deref(),
         &gateway_context,
-        None,
+        Some(hyperswitch_interfaces::api::CurrentFlowInfo::Execute),
     ))
     .await?;
 
@@ -1505,10 +1521,16 @@ pub async fn sync_refund_with_gateway(
                 refund.refund_id
             )
         })?;
-    utils::trigger_refund_outgoing_webhook(state, platform, &response, payment_attempt)
-        .await
-        .map_err(|error| logger::warn!(refunds_outgoing_webhook_error=?error))
-        .ok();
+    utils::trigger_refund_outgoing_webhook(
+        state,
+        platform,
+        &response,
+        payment_attempt,
+        payment_intent.merchant_order_reference_id.clone(),
+    )
+    .await
+    .map_err(|error| logger::warn!(refunds_outgoing_webhook_error=?error))
+    .ok();
     #[cfg(feature = "v1")]
     if response.refund_status == diesel_models::enums::RefundStatus::Success {
         crate::core::offer_engine::schedule_refund_notification(state, payment_attempt, &response)
@@ -1667,7 +1689,9 @@ pub async fn refund_update_core(
             format!("Unable to update refund with refund_id: {}", req.refund_id)
         })?;
 
-    Ok(services::ApplicationResponse::Json(response.foreign_into()))
+    Ok(services::ApplicationResponse::Json(
+        (response, None, None).foreign_into(),
+    ))
 }
 
 // ********************************************** VALIDATIONS **********************************************
@@ -1941,7 +1965,12 @@ pub async fn validate_and_create_refund(
         ..refund
     };
 
-    Ok((refund, raw_connector_response).foreign_into())
+    Ok((
+        refund,
+        raw_connector_response,
+        payment_intent.merchant_order_reference_id.clone(),
+    )
+        .foreign_into())
 }
 
 // ********************************************** Refund list **********************************************
@@ -1973,7 +2002,7 @@ pub async fn refund_list(
 
     let data: Vec<refunds::RefundResponse> = refund_list
         .into_iter()
-        .map(ForeignInto::foreign_into)
+        .map(|refund| (refund, None, None).foreign_into())
         .collect();
 
     let total_count = db
@@ -2062,7 +2091,8 @@ pub async fn get_platform_refund_filters(
 
     let db = state.store.as_ref();
 
-    let merchant_accounts = db
+    let merchant_accounts = state
+        .accounts_store
         .list_merchant_accounts_by_organization_id(
             platform.get_provider().get_account().get_org_id(),
         )
@@ -2075,11 +2105,10 @@ pub async fn get_platform_refund_filters(
         account.merchant_account_type == common_enums::MerchantAccountType::Connected
     }) {
         let merchant_id = connected_account.get_id().clone();
-        let key_store = db
-            .get_merchant_key_store_by_merchant_id(
-                &merchant_id,
-                &db.get_master_key().to_vec().into(),
-            )
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
@@ -2182,7 +2211,7 @@ pub async fn refund_retrieve_core_with_internal_reference_id(
         refund,
     ))
     .await
-    .map(|(refund, _)| refund)
+    .map(|(refund, _, _)| refund)
 }
 
 #[instrument(skip_all)]
@@ -2194,6 +2223,7 @@ pub async fn refund_retrieve_core_with_refund_id(
 ) -> RouterResult<(
     diesel_refund::Refund,
     Option<hyperswitch_masking::Secret<String>>,
+    Option<String>,
 )> {
     let refund_id = request.refund_id.clone();
     let db = &*state.store;
@@ -2224,17 +2254,15 @@ pub async fn refund_manual_update(
     state: SessionState,
     req: api_models::refunds::RefundManualUpdateRequest,
 ) -> RouterResponse<serde_json::Value> {
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &req.merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&req.merchant_id, &key_store_master_key)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
         .attach_printable("Error while fetching the key store by merchant_id")?;
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&req.merchant_id, &key_store)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
@@ -2354,43 +2382,6 @@ pub async fn get_aggregates_for_refunds(
     ))
 }
 
-impl ForeignFrom<diesel_refund::Refund> for api::RefundResponse {
-    fn foreign_from(refund: diesel_refund::Refund) -> Self {
-        let refund = refund;
-
-        Self {
-            payment_id: refund.payment_id,
-            refund_id: refund.refund_id,
-            amount: refund.refund_amount,
-            net_amount: refund.net_refund_amount,
-            surcharge_refund_amount: refund.refund_surcharge_amount,
-            currency: refund.currency.to_string(),
-            reason: refund.refund_reason,
-            status: refund.refund_status.foreign_into(),
-            profile_id: refund.profile_id,
-            metadata: refund.metadata,
-            feature_metadata: refund.feature_metadata,
-            error_message: refund.refund_error_message,
-            error_code: refund.refund_error_code,
-            created_at: Some(refund.created_at),
-            updated_at: Some(refund.modified_at),
-            connector: refund.connector,
-            merchant_connector_id: refund.merchant_connector_id,
-            split_refunds: refund.split_refunds,
-            unified_code: refund.unified_code,
-            unified_message: refund.unified_message,
-            issuer_error_code: refund.issuer_error_code,
-            issuer_error_message: refund.issuer_error_message,
-            raw_connector_response: None,
-            connector_refund_id: refund
-                .connector_refund_id
-                .as_ref()
-                .map(ConnectorTransactionId::get_id)
-                .map(ToOwned::to_owned),
-        }
-    }
-}
-
 #[cfg(all(feature = "olap", feature = "v1"))]
 impl ForeignFrom<diesel_refund::Refund> for api_models::refunds::PlatformRefundListItem {
     fn foreign_from(refund: diesel_refund::Refund) -> Self {
@@ -2424,17 +2415,18 @@ impl
     ForeignFrom<(
         diesel_refund::Refund,
         Option<hyperswitch_masking::Secret<String>>,
+        Option<String>,
     )> for api::RefundResponse
 {
     fn foreign_from(
-        item: (
+        (refund, raw_connector_response, merchant_order_reference_id): (
             diesel_refund::Refund,
             Option<hyperswitch_masking::Secret<String>>,
+            Option<String>,
         ),
     ) -> Self {
-        let (refund, raw_connector_response) = item;
-
         Self {
+            merchant_order_reference_id,
             payment_id: refund.payment_id,
             refund_id: refund.refund_id,
             amount: refund.refund_amount,

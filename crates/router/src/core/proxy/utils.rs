@@ -10,12 +10,6 @@ use hyperswitch_domain_models::payment_methods;
 use hyperswitch_masking::{Mask, PeekInterface};
 use serde_json::Value;
 use storage_impl::behaviour::Conversion;
-use x509_parser::nom::{
-    bytes::complete::{tag, take_while1},
-    character::complete::{char, multispace0},
-    sequence::{delimited, preceded, terminated},
-    IResult,
-};
 
 use crate::{
     core::{
@@ -176,6 +170,28 @@ impl ProxyRequestWrapper {
             .iter()
             .map(|(key, value)| (key.clone(), value.clone().into_masked()))
             .collect()
+    }
+
+    /// The connector Content-Type, parsed once for the whole proxy flow. An invalid
+    /// Content-Type is rejected, and so are conflicting duplicates.
+    pub fn get_content_type(
+        &self,
+    ) -> RouterResult<Option<common_utils::request::ConnectorContentType<'_>>> {
+        self.0
+            .headers
+            .get("content-type")
+            .map_err(|_| errors::ApiErrorResponse::InvalidRequestData {
+                message: "Content-Type header is set more than once with different values".into(),
+            })?
+            .map(|value| {
+                common_utils::request::ConnectorContentType::parse(value).ok_or_else(|| {
+                    errors::ApiErrorResponse::InvalidRequestData {
+                        message: "Invalid connector Content-Type header".into(),
+                    }
+                    .into()
+                })
+            })
+            .transpose()
     }
 
     pub fn get_destination_url(&self) -> &str {
@@ -388,35 +404,6 @@ impl ProxyRecord {
             }
         }
     }
-}
-
-#[derive(Debug)]
-pub struct TokenReference {
-    pub field: String,
-}
-
-pub fn parse_token(input: &str) -> IResult<&str, TokenReference> {
-    let (input, field) = delimited(
-        tag("{{"),
-        preceded(
-            multispace0,
-            preceded(
-                char('$'),
-                terminated(
-                    take_while1(|c: char| c.is_alphanumeric() || c == '_'),
-                    multispace0,
-                ),
-            ),
-        ),
-        tag("}}"),
-    )(input)?;
-
-    Ok((
-        input,
-        TokenReference {
-            field: field.to_string(),
-        },
-    ))
 }
 
 pub fn contains_token(s: &str) -> bool {

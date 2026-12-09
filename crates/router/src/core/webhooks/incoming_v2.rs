@@ -215,7 +215,7 @@ async fn incoming_webhooks_core(
     // if it is a setup webhook event, return ok status
     if event_type == webhooks::IncomingWebhookEvent::SetupWebhook {
         return Ok((
-            WebhookResponse::StatusOk,
+            WebhookResponse::default(),
             WebhookResponseTracker::NoEffect,
             serde_json::Value::default(),
         ));
@@ -823,8 +823,8 @@ async fn fetch_mca_and_connector(
     ),
     errors::ApiErrorResponse,
 > {
-    let db = &state.store;
-    let mca = db
+    let mca = state
+        .accounts_store
         .find_merchant_connector_account_by_id(connector_id, key_store)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {

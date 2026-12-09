@@ -30,7 +30,7 @@ use crate::{
             operations, CustomerDetails, PaymentAddress, PaymentData,
             PaymentDataUpdateRequestFields,
         },
-        utils::{self as core_utils},
+        utils as core_utils,
     },
     events::audit_events::{AuditEvent, AuditEventType},
     routes::{app::ReqState, SessionState},
@@ -78,12 +78,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let storage_scheme = platform.get_processor().get_storage_scheme();
 
         let db = &*state.store;
-        helpers::allow_payment_update_enabled_for_client_auth(
-            &processor_merchant_id,
-            state,
-            auth_flow,
-        )
-        .await?;
+        helpers::validate_payment_update_client_auth(auth_flow)?;
         payment_intent = helpers::find_payment_intent(
             db,
             &payment_id,
@@ -463,7 +458,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("'profile_id' not set in payment intent")?;
 
-        let business_profile = db
+        let business_profile = state
+            .accounts_store
             .find_business_profile_by_profile_id(
                 platform.get_processor().get_key_store(),
                 profile_id,
@@ -726,15 +722,14 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .payment_intent
                 .is_settlement_conclusion_applied()
         {
-            let db = state.store.as_ref();
-
             let merchant_connector_id = business_profile
                 .tax_connector_id
                 .as_ref()
                 .get_required_value("business_profile.tax_connector_id")?;
 
             #[cfg(feature = "v1")]
-            let mca = db
+            let mca = state
+                .accounts_store
                 .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                     &business_profile.merchant_id,
                     merchant_connector_id,
@@ -748,7 +743,8 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 )?;
 
             #[cfg(feature = "v2")]
-            let mca = db
+            let mca = state
+                .accounts_store
                 .find_merchant_connector_account_by_id(merchant_connector_id, key_store)
                 .await
                 .to_not_found_response(
@@ -1014,6 +1010,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentUpdateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {
             helpers::validate_max_amount(amount)?;
@@ -1106,6 +1103,7 @@ impl PaymentUpdate {
                 .and_then(|customer| customer.document_details.clone()),
             is_account_funded_transaction: request.is_account_funded_transaction,
             recipient_details: request.recipient_details.clone(),
+            sender_details: request.sender_details.clone(),
         }
     }
 
@@ -1311,6 +1309,26 @@ impl PaymentUpdate {
             None => payment_data.payment_intent.recipient_details.clone(),
         };
 
+        // Re-encrypt the sender details only when the update request carries them; otherwise
+        // retain whatever is already stored on the intent.
+        let sender_details = match request.sender_details.as_ref() {
+            Some(sender_details) => Some(
+                core_utils::create_encrypted_data(
+                    &key_manager_state,
+                    key_store,
+                    sender_details.clone(),
+                    common_utils::type_name!(diesel_models::payment_intent::PaymentIntent),
+                )
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to encrypt sender details")?
+                .deserialize_inner_value(|value| value.parse_value("SenderDetails"))
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to decode sender details")?,
+            ),
+            None => payment_data.payment_intent.sender_details.clone(),
+        };
+
         let order_details = payment_data.payment_intent.order_details.clone();
         let connector_metadata = payment_data.payment_intent.connector_metadata.clone();
         let frm_metadata = payment_data.payment_intent.frm_metadata.clone();
@@ -1383,6 +1401,7 @@ impl PaymentUpdate {
                     .is_account_funded_transaction
                     .or(payment_data.payment_intent.is_account_funded_transaction),
                 recipient_details,
+                sender_details,
                 order_details,
                 metadata,
                 connector_metadata,

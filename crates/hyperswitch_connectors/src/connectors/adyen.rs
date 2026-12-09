@@ -1643,6 +1643,12 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Adyen
                 )
                 .into())
             }
+            enums::PayoutType::GiftCard => {
+                return Err(errors::ConnectorError::NotImplemented(
+                    "gift card payouts not supported by adyen".to_string(),
+                )
+                .into())
+            }
         };
         Ok(format!(
             "{}pal/servlet/Payout/{}/{}",
@@ -1678,6 +1684,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Adyen
                     auth.review_key.unwrap_or(auth.api_key).into_masked()
                 }
                 enums::PayoutType::Card => auth.api_key.into_masked(),
+                enums::PayoutType::GiftCard => auth.api_key.into_masked(),
             },
         )];
         header.append(&mut api_key);
@@ -3455,7 +3462,10 @@ impl ConnectorSpecifications for Adyen {
             }
             api::CurrentFlowInfo::Psync { .. } => false,
             api::CurrentFlowInfo::UpdatePostConfirm { .. } => false,
-            api::CurrentFlowInfo::ConnectorWebhookRegister { .. } => false,
+            api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
     }
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {

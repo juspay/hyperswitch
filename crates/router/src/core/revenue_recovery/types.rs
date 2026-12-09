@@ -163,10 +163,17 @@ impl RevenueRecoveryPaymentIntentStatus {
 
                 // Record the psync-resolved retry outcome into revenue_recovery_retry_stats.
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     &payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -311,10 +318,17 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .await?;
 
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     &payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -891,7 +905,7 @@ impl Action {
                 Box::pin(revenue_recovery_core::api::update_payment_intent_api(
                     state,
                     payment_intent.id.clone(),
-                    revenue_recovery_payment_data,
+                    revenue_recovery_payment_data.get_merchant_context(),
                     payment_update_req,
                 ))
                 .await
@@ -900,10 +914,17 @@ impl Action {
             }
             Self::TerminalFailure(payment_attempt) => {
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -920,10 +941,17 @@ impl Action {
             }
             Self::SuccessfulPayment(payment_attempt) => {
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
+                .await
                 .record(state)
                 .await;
 
@@ -1201,10 +1229,17 @@ impl Action {
                 // TODO: Add support for retrying failed outgoing recordback webhooks
                 // finish the current psync task
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     false,
                 )
+                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
@@ -1220,10 +1255,17 @@ impl Action {
             Self::SuccessfulPayment(payment_attempt) => {
                 // finish the current psync task
                 retry_stats::RetryOutcomeEvent::from_attempt(
+                    state,
                     payment_attempt,
+                    payment_intent.get_billing_country(),
+                    payment_intent
+                        .extract_connector_customer_id_from_payment_intent()
+                        .ok()
+                        .as_deref(),
                     prev_attempt_error_code,
                     true,
                 )
+                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
@@ -1293,13 +1335,18 @@ impl Action {
     pub(crate) async fn decide_retry_failure_action(
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
-        pt: storage::ProcessTracker,
+        _pt: storage::ProcessTracker,
         revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
         payment_attempt: &PaymentAttempt,
         payment_intent: &PaymentIntent,
     ) -> RecoveryResult<Self> {
         let db = &*state.store;
-        let next_retry_count = pt.retry_count + 1;
+        let total_retry_count = payment_intent
+            .get_revenue_recovery_retry_count()
+            .ok_or(errors::RecoveryError::ValueNotFound)
+            .attach_printable(
+                "Failed to get the retry count from the payment intent's revenue recovery metadata",
+            )?;
         let error_message = payment_attempt
             .error
             .as_ref()
@@ -1338,7 +1385,7 @@ impl Action {
             .get_schedule_time_based_on_retry_type(
                 state,
                 merchant_id,
-                next_retry_count,
+                u32::from(total_retry_count),
                 payment_attempt,
                 payment_intent,
                 is_hard_decline,

@@ -16,28 +16,30 @@ use hyperswitch_domain_models::{
     payment_method_data::{BankTransferData, BoletoVoucherData, PaymentMethodData, VoucherData},
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
     router_flow_types::{
+        mandate_revoke::MandateRevoke,
         merchant_connector_webhook_management::ConnectorWebhookRegister,
         payments::PushNotification, AuthorizeSessionToken, GenerateQr, SetupMandate,
     },
     router_request_types::{
         merchant_connector_webhook_management::ConnectorWebhookRegisterRequest,
         AuthorizeSessionTokenData, CurrentFlowInfo, GenerateQrRequestData,
-        PaymentsUpdatePostConfirmData, PushNotificationRequestData, ResponseId,
-        SetupMandateRequestData,
+        MandateRevokeRequestData, PaymentsUpdatePostConfirmData, PushNotificationRequestData,
+        ResponseId, SetupMandateRequestData,
     },
     router_response_types::{
         merchant_connector_webhook_management::ConnectorWebhookRegisterResponse, MandateReference,
-        PaymentsResponseData, RefundsResponseData,
+        MandateRevokeResponseData, PaymentsResponseData, RefundsResponseData,
     },
     types::{
-        ConnectorWebhookRegisterRouterData, PaymentsAuthorizeRouterData, PaymentsCancelRouterData,
-        PaymentsPreAuthorizeCancelRouterData, PaymentsPushNotificationRouterData,
-        PaymentsSyncRouterData, PaymentsUpdatePostConfirmRouterData, RefundsRouterData,
+        ConnectorWebhookRegisterRouterData, MandateRevokeRouterData, PaymentsAuthorizeRouterData,
+        PaymentsCancelRouterData, PaymentsPreAuthorizeCancelRouterData,
+        PaymentsPushNotificationRouterData, PaymentsSyncRouterData,
+        PaymentsUpdatePostConfirmRouterData, RefundsRouterData,
     },
 };
 use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    errors::{self},
+    errors,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
@@ -52,11 +54,13 @@ use crate::{
             RecurrenceCalendar, RecurrenceDebtor, RecurrenceLink, RecurrenceValue, RetryPolicy,
             SantanderAccountType, SantanderAuthRequest, SantanderAuthType,
             SantanderBoletoCancelOperation, SantanderBoletoCancelRequest,
-            SantanderBoletoPaymentRequest, SantanderBoletoWebhookRegisterRequest, SantanderDebtor,
+            SantanderBoletoPaymentRequest, SantanderBoletoWebhookRegisterRequest,
+            SantanderCancelRecurrenceRequest, SantanderCancelRecurrenceStatus, SantanderDebtor,
             SantanderDiscountType, SantanderGrantType, SantanderMetadataObject,
             SantanderMetadataPatch, SantanderPaymentRequest, SantanderPaymentsCancelRequest,
             SantanderPixAutomaticCalendarRequest, SantanderPixAutomaticDestinationRequest,
             SantanderPixAutomaticSolicitationRequest, SantanderPixAutomaticoCobrCalendario,
+            SantanderPixAutomaticoCobrCancelRequest, SantanderPixAutomaticoCobrCancelStatus,
             SantanderPixAutomaticoCobrRequest, SantanderPixAutomaticoCobrValor,
             SantanderPixAutomaticoRecebedor, SantanderPixCancelRequest,
             SantanderPixDueDateCalendarRequest, SantanderPixImmediateCalendarRequest,
@@ -78,8 +82,9 @@ use crate::{
             SantanderPixAutomaticoRecWebhookBody, SantanderPixAutomaticoRecWebhookEntry,
             SantanderPixKeyType, SantanderPixQRCodePaymentsResponse,
             SantanderPixQRCodeSyncResponse, SantanderPixWebhookRegisterResponse,
-            SantanderRefundResponse, SantanderRefundStatus, SantanderSetupMandateResponse,
-            SantanderUpdateResponse, SantanderVoidResponse, SantanderVoidStatus, WaitScreenData,
+            SantanderPreAuthorizeVoidResponse, SantanderRefundResponse, SantanderRefundStatus,
+            SantanderSetupMandateResponse, SantanderUpdateResponse, SantanderVoidStatus,
+            WaitScreenData,
         },
     },
     types::{RefreshTokenRouterData, RefundsResponseRouterData, ResponseRouterData},
@@ -1958,16 +1963,17 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsResponse, T, PaymentsR
     }
 }
 
-impl<F, T> TryFrom<ResponseRouterData<F, SantanderVoidResponse, T, PaymentsResponseData>>
+impl<F, T>
+    TryFrom<ResponseRouterData<F, SantanderPreAuthorizeVoidResponse, T, PaymentsResponseData>>
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<F, SantanderVoidResponse, T, PaymentsResponseData>,
+        item: ResponseRouterData<F, SantanderPreAuthorizeVoidResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
         match item.response.clone() {
-            SantanderVoidResponse::Pix(res) => Ok(Self {
+            SantanderPreAuthorizeVoidResponse::Pix(res) => Ok(Self {
                 status: AttemptStatus::from(res.status),
                 response: Ok(PaymentsResponseData::TransactionResponse {
                     resource_id: ResponseId::ConnectorTransactionId(res.txid.clone()),
@@ -1984,7 +1990,24 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderVoidResponse, T, PaymentsRespo
                 }),
                 ..item.data
             }),
-            SantanderVoidResponse::Boleto(_) => Ok(Self {
+            SantanderPreAuthorizeVoidResponse::PixAutomaticoCobr(res) => Ok(Self {
+                status: cobr_status_to_attempt_status(res.status.clone(), true),
+                response: Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(res.txid.clone()),
+                    redirection_data: Box::new(None),
+                    mandate_reference: Box::new(None),
+                    connector_metadata: None,
+                    network_txn_id: None,
+                    network_txn_link_id: None,
+                    connector_response_reference_id: None,
+                    incremental_authorization_allowed: None,
+                    charges: None,
+                    authentication_data: None,
+                    payment_account_reference: None,
+                }),
+                ..item.data
+            }),
+            SantanderPreAuthorizeVoidResponse::Boleto(_) => Ok(Self {
                 status: AttemptStatus::Voided,
                 response: item.data.response,
                 ..item.data
@@ -2028,10 +2051,26 @@ impl TryFrom<&PaymentsPreAuthorizeCancelRouterData> for SantanderPaymentsCancelR
         let santander_mca_metadata = SantanderMetadataObject::try_from(&item.connector_meta_data)?;
 
         match item.payment_method {
-            enums::PaymentMethod::BankTransfer => {
-                let pix_req = SantanderPixCancelRequest::try_from(item)?;
-                Ok(Self::PixQR(pix_req))
-            }
+            enums::PaymentMethod::BankTransfer => match item.payment_method_type {
+                Some(enums::PaymentMethodType::PixQr) => {
+                    let pix_req = SantanderPixCancelRequest::try_from(item)?;
+                    Ok(Self::PixQR(pix_req))
+                }
+                Some(enums::PaymentMethodType::PixAutomaticoPush)
+                | Some(enums::PaymentMethodType::PixAutomaticoQr) => Ok(Self::PixAutomaticoCobr(
+                    SantanderPixAutomaticoCobrCancelRequest {
+                        status: SantanderPixAutomaticoCobrCancelStatus::Cancelada,
+                    },
+                )),
+                _ => Err(errors::ConnectorError::NotSupported {
+                    message: format!(
+                        "Pre-authorization Cancel for Payment method {}",
+                        item.payment_method
+                    ),
+                    connector: "Santander".into(),
+                }
+                .into()),
+            },
             enums::PaymentMethod::Voucher => {
                 let boleto_req =
                     SantanderBoletoCancelRequest::try_from((item, santander_mca_metadata))?;
@@ -3334,6 +3373,14 @@ pub fn decide_access_token_key_suffix(
                     }
                 }
                 (_, Some(enums::PaymentMethodType::Boleto)) => Some(AccessTokenUrlPath::Boleto),
+                (
+                    Some(CurrentFlowInfo::Execute),
+                    Some(
+                        enums::PaymentMethodType::PixAutomaticoPush
+                        | enums::PaymentMethodType::PixAutomaticoQr
+                        | enums::PaymentMethodType::PixQr,
+                    ),
+                ) => Some(AccessTokenUrlPath::Leg1),
                 (None, Some(enums::PaymentMethodType::PixAutomaticoPush)) => {
                     Some(AccessTokenUrlPath::Leg2)
                 }
@@ -3604,4 +3651,51 @@ pub fn get_pix_automatico_journey_type(
         .ativacao
         .as_ref()
         .and_then(|activation| activation.tipo_jornada.as_ref())
+}
+
+impl TryFrom<&MandateRevokeRouterData> for SantanderCancelRecurrenceRequest {
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(_value: &MandateRevokeRouterData) -> Result<Self, Self::Error> {
+        Ok(Self {
+            status: SantanderCancelRecurrenceStatus::Cancelada,
+        })
+    }
+}
+
+impl
+    TryFrom<
+        ResponseRouterData<
+            MandateRevoke,
+            SantanderPixAutomaticRecResponse,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+    > for MandateRevokeRouterData
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<
+            MandateRevoke,
+            SantanderPixAutomaticRecResponse,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+    ) -> Result<Self, Self::Error> {
+        match item.response.status {
+            RecurrenceStatus::Cancelada => Ok(Self {
+                response: Ok(MandateRevokeResponseData {
+                    mandate_status: common_enums::MandateStatus::Revoked,
+                }),
+                ..item.data
+            }),
+            status => Err(
+                errors::ConnectorError::UnexpectedResponseError(bytes::Bytes::from(format!(
+                    "recurrence was not cancelled at Santander, status: {status:?}"
+                )))
+                .into(),
+            ),
+        }
+    }
 }

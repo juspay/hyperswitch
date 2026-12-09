@@ -378,6 +378,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 inespay::transformers::InespayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Ipay => {
+                ipay::transformers::IpayAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Itaubank => {
                 itaubank::transformers::ItaubankAuthType::try_from(self.auth_type)?;
                 Ok(())
@@ -474,6 +478,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Paybox => {
                 paybox::transformers::PayboxAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Payhound => {
+                payhound::transformers::PayhoundAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Paydotcom => {

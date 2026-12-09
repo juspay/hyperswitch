@@ -283,6 +283,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         let (payment_intent, mut payment_attempt) = match needs_new_attempt {
             true => {
                 let previous_connector = active_payment_attempt.connector.clone();
+                let previous_account_information =
+                    active_payment_attempt.account_information.clone();
                 let previous_merchant_connector_id =
                     active_payment_attempt.merchant_connector_id.clone();
 
@@ -301,6 +303,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
                 // The manual retry helper clears both, but the network transaction ID was issued
                 // by the connector that declined, so the fallback has to stay on it.
                 payment_attempt.connector = previous_connector;
+                payment_attempt.account_information = previous_account_information;
                 payment_attempt.merchant_connector_id = previous_merchant_connector_id;
 
                 (payment_intent, payment_attempt)
@@ -348,7 +351,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("'profile_id' not set in payment intent")?;
 
-        let business_profile = db
+        let business_profile = state
+            .accounts_store
             .find_business_profile_by_profile_id(
                 platform.get_processor().get_key_store(),
                 profile_id,
@@ -520,7 +524,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
             whole_connector_response: None,
             is_manual_retry_enabled: business_profile.is_manual_retry_enabled,
             is_l2_l3_enabled: business_profile.is_l2_l3_enabled,
-            external_authentication_data: None,
+            external_authentication_data: request.three_ds_data.clone(),
             vault_session_details: None,
             external_vault_pmd,
             client_session_id: None,
@@ -564,6 +568,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, PaymentsRequest>
         let key_store = processor.get_key_store();
 
         let connector = payment_data.payment_attempt.connector.clone();
+        let account_information = payment_data.payment_attempt.account_information.clone();
         let merchant_connector_id = payment_data.payment_attempt.merchant_connector_id.clone();
 
         let payment_method = payment_data.payment_attempt.payment_method;
@@ -652,6 +657,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, PaymentsRequest>
                     capture_method: payment_data.payment_attempt.capture_method,
                     browser_info: payment_data.payment_attempt.browser_info.clone(),
                     connector,
+                    account_information,
                     payment_token: payment_data.token.clone(),
                     payment_method_data: None,
                     payment_method_type: payment_data.payment_attempt.payment_method_type,
@@ -1003,7 +1009,7 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
                 .get_required_value("external vault connector id")?;
 
             let vault_mca = state
-                .store
+                .accounts_store
                 .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                     platform.get_processor().get_account().get_id(),
                     &vault_connector_id,
