@@ -99,6 +99,7 @@ const PAYMENT_SPEC_METHODS = Object.freeze({
 
   "04-NoThreeDSAutoCapture.cy.js": ["card"],
   "05-ThreeDSAutoCapture.cy.js": ["card"],
+  "06-AccountFundedTransaction.cy.js": ["card"],
   "06-NoThreeDSManualCapture.cy.js": ["card"],
   "07-VoidPayment.cy.js": ["card"],
   "54-PostCaptureVoid.cy.js": ["card"],

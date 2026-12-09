@@ -5450,6 +5450,17 @@ function handleFlow(
       ...options, // e.g. paymentMethodType if provided
     };
 
+    if (
+      Cypress.spec.name.includes("06-AccountFundedTransaction.cy.js") &&
+      currentHost === expectedUrl.host &&
+      currentHost !== originalHost
+    ) {
+      cy.log(
+        `Reached the AFT merchant return URL (${currentHost}); no connector interaction required.`
+      );
+      return;
+    }
+
     if (currentHost !== originalHost) {
       cy.log(
         `Redirect detected: ${originalHost} -> ${currentHost}. Using cy.origin.`

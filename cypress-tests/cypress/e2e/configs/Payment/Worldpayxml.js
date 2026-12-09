@@ -15,10 +15,164 @@ const successful3DSTestCardDetails = {
   card_holder_name: "AUTHORIZED",
 };
 
+const aftCardDetails = {
+  ...successfulNo3DSCardDetails,
+  card_number: "5200000000001096",
+};
+
 const failedNo3DSCardDetails = {
   ...successfulNo3DSCardDetails,
   card_holder_name: "REFUSED33",
 };
+
+const aftIndividualSenderDetails = {
+  type: "individual",
+  first_name: "John",
+  last_name: "Doe",
+  date_of_birth: "1990-01-31",
+  address: {
+    line1: "1 Main Street",
+    line2: "Flat 2",
+    city: "London",
+    state: "London",
+    zip: "SW1A 1AA",
+    country: "GB",
+    first_name: "John",
+    last_name: "Doe",
+  },
+  email: "john.doe@example.com",
+  phone: {
+    number: "7123456789",
+    country_code: "+44",
+  },
+  reference_id: "sender_ref_001",
+  source_of_funds: "debit",
+};
+
+const aftCorporateSenderDetails = {
+  type: "corporate",
+  company_name: "Acme Ltd",
+  address: {
+    line1: "10 Business Park",
+    city: "London",
+    state: "London",
+    zip: "EC1A 1BB",
+    country: "GB",
+  },
+  email: "treasury@acme.com",
+  phone: {
+    number: "2071234567",
+    country_code: "+44",
+  },
+  reference_id: "corp_sender_001",
+  source_of_funds: "deposit_account",
+};
+
+const aftPaymentDetails = {
+  amount: 6000,
+  currency: "USD",
+  customer_acceptance: null,
+  setup_future_usage: null,
+  is_account_funded_transaction: true,
+  recipient_details: {
+    account: {
+      type: "card",
+      card_number: "4242424242424242",
+    },
+    address: {
+      line1: "10 Downing Street",
+      city: "London",
+      state: "London",
+      zip: "SW1A 2AA",
+      country: "GB",
+      first_name: "Jane",
+      last_name: "Doe",
+    },
+  },
+};
+
+const aftSenderDetailsResponses = {
+  Individual: {
+    type: "individual",
+    first_name: "John",
+    last_name: "Doe",
+    address: {
+      city: "London",
+      country: "GB",
+      line1: "1 Main Street",
+      line2: "Flat 2",
+      line3: null,
+      zip: "SW1A 1AA",
+      state: "London",
+      first_name: "John",
+      last_name: "Doe",
+      origin_zip: null,
+    },
+    phone: {
+      number: "********89",
+      country_code: "+44",
+    },
+    email: "jo******@example.com",
+  },
+  Corporate: {
+    type: "corporate",
+    company_name: "Acme Ltd",
+    address: {
+      city: "London",
+      country: "GB",
+      line1: "10 Business Park",
+      line2: null,
+      line3: null,
+      zip: "EC1A 1BB",
+      state: "London",
+      first_name: null,
+      last_name: null,
+      origin_zip: null,
+    },
+    phone: {
+      number: "********67",
+      country_code: "+44",
+    },
+    email: "tr******@acme.com",
+  },
+};
+
+const getAftRequest = (senderDetails, card) => ({
+  ...aftPaymentDetails,
+  ...(card
+    ? {
+        payment_method: "card",
+        payment_method_type: "debit",
+        payment_method_data: {
+          card,
+        },
+      }
+    : {}),
+  sender_details: senderDetails,
+  connector_metadata: {
+    worldpayxml: {
+      funding_transaction_type: "funds_transfer_me_to_me",
+      payment_purpose: "family_support",
+    },
+  },
+});
+
+const getAftScenario = (request, senderType, status) => ({
+  Configs: {
+    CONNECTOR_CREDENTIAL: {
+      value: "connector_2",
+    },
+  },
+  Request: request,
+  Response: {
+    status: 200,
+    body: {
+      status,
+      ...(status === "succeeded" ? { amount_received: 6000 } : {}),
+      sender_details: aftSenderDetailsResponses[senderType],
+    },
+  },
+});
 
 const noCardHolderNameCardDetails = {
   card_number: successfulNo3DSCardDetails.card_number,
@@ -188,6 +342,26 @@ export const connectorDetails = {
         },
       },
     },
+    AFTNo3DSIndividualAutoCapture: getAftScenario(
+      getAftRequest(aftIndividualSenderDetails, aftCardDetails),
+      "Individual",
+      "succeeded"
+    ),
+    AFTNo3DSCorporateAutoCapture: getAftScenario(
+      getAftRequest(aftCorporateSenderDetails, aftCardDetails),
+      "Corporate",
+      "succeeded"
+    ),
+    AFT3DSIndividualAutoCapture: getAftScenario(
+      getAftRequest(aftIndividualSenderDetails, aftCardDetails),
+      "Individual",
+      "requires_customer_action"
+    ),
+    AFT3DSCorporateAutoCapture: getAftScenario(
+      getAftRequest(aftCorporateSenderDetails, aftCardDetails),
+      "Corporate",
+      "requires_customer_action"
+    ),
     AuthCodeNo3DSAutoCapture: {
       Request: {
         payment_method: "card",

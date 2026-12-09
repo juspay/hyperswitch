@@ -854,6 +854,7 @@ export const CONNECTOR_LISTS = {
     ],
     AFT_PURPOSE_OF_PAYMENT: ["checkout"],
     AFT_FUNDING_TRANSACTION_TYPE: ["worldpayxml"],
+    AFT_SENDER_DETAILS: ["checkout", "worldpayxml"],
     PEACHPAYMENTS_CONNECTOR_METADATA: ["peachpayments"],
     // Add more inclusion lists
   },
