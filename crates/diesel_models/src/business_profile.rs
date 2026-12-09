@@ -429,6 +429,8 @@ pub struct ProfileNew {
     pub revenue_recovery_trigger_model: Option<common_enums::RevenueRecoveryTriggerModel>,
     pub payment_method_blocking: Option<PaymentMethodBlockingConfig>,
     pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
+    pub apple_pay_certificates: Option<serde_json::Value>,
+    pub apple_pay_certificates_encrypted: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
 }
