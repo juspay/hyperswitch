@@ -89,20 +89,29 @@ pub struct MagicLinkConfigV1 {
 pub struct Restrictions {
     /// Restriction on the email domain of the user
     #[serde(default)]
-    pub email_domain: Rule,
+    pub email_domain: EmailDomainRule,
     /// Restriction on the roles of the user
     #[serde(default)]
-    pub role: Rule,
+    pub role: RoleRule,
 }
 
-/// Allow and block lists for one attribute of the user
+/// Allow and block lists for the email domain of the user
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Rule {
-    /// When not empty, only users matching one of these are allowed
+pub struct EmailDomainRule {
+    /// When not empty, only users whose email domain is one of these are allowed
     #[serde(default)]
     pub allowlist: Vec<String>,
-    /// Users matching one of these are blocked
+    /// Users whose email domain is one of these are blocked
+    #[serde(default)]
+    pub blocklist: Vec<String>,
+}
+
+/// Block list for the roles of the user
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleRule {
+    /// Users having one of these roles are blocked
     #[serde(default)]
     pub blocklist: Vec<String>,
 }
@@ -124,19 +133,25 @@ impl AuthMethod {
 impl Restrictions {
     /// Whether a user with the given email domain and role ids is restricted
     pub fn is_restricted(&self, email_domain: &str, role_ids: &[String]) -> bool {
-        let is_email_domain_restricted = self.email_domain.is_restricted(|domain| {
-            email_domain.eq_ignore_ascii_case(domain.trim_start_matches('@'))
-        });
-        let is_role_restricted = self.role.is_restricted(|role| role_ids.contains(role));
-
-        is_email_domain_restricted || is_role_restricted
+        self.email_domain.is_restricted(email_domain) || self.role.is_restricted(role_ids)
     }
 }
 
-impl Rule {
-    fn is_restricted(&self, matches: impl Fn(&String) -> bool) -> bool {
-        (!self.allowlist.is_empty() && !self.allowlist.iter().any(&matches))
-            || self.blocklist.iter().any(&matches)
+impl EmailDomainRule {
+    fn is_restricted(&self, email_domain: &str) -> bool {
+        let is_listed = |domains: &[String]| {
+            domains
+                .iter()
+                .any(|domain| email_domain.eq_ignore_ascii_case(domain.trim_start_matches('@')))
+        };
+
+        (!self.allowlist.is_empty() && !is_listed(&self.allowlist)) || is_listed(&self.blocklist)
+    }
+}
+
+impl RoleRule {
+    fn is_restricted(&self, role_ids: &[String]) -> bool {
+        self.blocklist.iter().any(|role| role_ids.contains(role))
     }
 }
 
