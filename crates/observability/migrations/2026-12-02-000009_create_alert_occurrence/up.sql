@@ -7,4 +7,4 @@ CREATE TABLE alert_occurrence (
     last_modified_at TIMESTAMP   NOT NULL
 );
 
-CREATE INDEX alert_occurrence_rule_id_idx ON alert_occurrence (rule_id);
+CREATE INDEX idx_alert_occurrence_rule_id ON alert_occurrence (rule_id);
