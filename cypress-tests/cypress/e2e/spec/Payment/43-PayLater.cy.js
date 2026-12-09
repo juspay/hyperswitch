@@ -377,8 +377,9 @@ describe("PayLater tests", () => {
       }
     });
 
-    it("Create Payment Intent -> List Merchant Payment Methods -> Confirm with Customer Acceptance (off_session) -> Retrieve Payment", () => {
+    it("Create Payment Intent -> List Merchant Payment Methods -> Confirm with Customer Acceptance (off_session) -> Retrieve Payment -> Exclude Saved PayLater from Customer List", () => {
       let shouldContinue = true;
+      globalState.set("paymentMethodId", null);
 
       cy.step("Create Payment Intent", () => {
         const data = getConnectorDetails(globalState.get("connectorId"))[
@@ -433,6 +434,24 @@ describe("PayLater tests", () => {
         ]["KlarnaMandateAutoCapture"];
         cy.retrievePaymentCallTest({ globalState, data });
       });
+
+      cy.step(
+        "Exclude saved PayLater from Customer Payment Method List",
+        () => {
+          if (!shouldContinue) {
+            cy.task(
+              "cli_log",
+              "Skipping step: Verify saved PayLater is not listed"
+            );
+            return;
+          }
+          expect(
+            globalState.get("paymentMethodId"),
+            "saved payment_method_id"
+          ).to.be.a("string").and.not.be.empty;
+          cy.listCustomerPMCallTest(globalState, 0, ["pay_later"]);
+        }
+      );
     });
   });
 

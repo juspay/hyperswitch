@@ -5219,7 +5219,21 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
           for (const key in resData.body) {
-            expect(resData.body[key]).to.equal(response.body[key]);
+            if (
+              key === "connector_transaction_id" &&
+              resData.body[key] === "dynamic_connector_transaction_id"
+            ) {
+              const expectedTransactionId = globalState.get(
+                "connectorTransactionID"
+              );
+              expect(
+                expectedTransactionId,
+                "transaction ID from confirmation"
+              ).to.be.a("string").and.not.be.empty;
+              expect(response.body[key], [key]).to.equal(expectedTransactionId);
+            } else {
+              expect(resData.body[key]).to.equal(response.body[key]);
+            }
           }
         } else {
           defaultErrorHandler(response, resData);
@@ -7568,99 +7582,117 @@ Cypress.Commands.add(
   }
 );
 
-Cypress.Commands.add("listCustomerPMCallTest", (globalState, order = 0) => {
-  const apiKey = globalState.get("apiKey");
-  const baseUrl = globalState.get("baseUrl");
-  const customerId = globalState.get("customerId");
-  const url = `${baseUrl}/customers/${customerId}/payment_methods`;
+Cypress.Commands.add(
+  "listCustomerPMCallTest",
+  (globalState, order = 0, expectedAbsentPaymentMethods = []) => {
+    const apiKey = globalState.get("apiKey");
+    const baseUrl = globalState.get("baseUrl");
+    const customerId = globalState.get("customerId");
+    const url = `${baseUrl}/customers/${customerId}/payment_methods`;
 
-  cy.request({
-    method: "GET",
-    url: url,
-    headers: {
-      "api-key": apiKey,
-      "Content-Type": "application/json",
-    },
-  }).then((response) => {
-    logRequestId(response.headers["x-request-id"]);
+    cy.request({
+      method: "GET",
+      url: url,
+      headers: {
+        "api-key": apiKey,
+        "Content-Type": "application/json",
+      },
+    }).then((response) => {
+      logRequestId(response.headers["x-request-id"]);
 
-    cy.wrap(response).then(() => {
-      expect(response.headers["content-type"]).to.include("application/json");
+      cy.wrap(response).then(() => {
+        expect(response.headers["content-type"]).to.include("application/json");
 
-      // Validate response has payment methods
-      if (response.body.customer_payment_methods[order]?.payment_token) {
-        const paymentToken =
-          response.body.customer_payment_methods[order].payment_token;
-        const cardInfo = response.body.customer_payment_methods[order].card;
-        const paymentMethodId =
-          response.body.customer_payment_methods[order].payment_method_id;
-        const lastUsedAt =
-          response.body.customer_payment_methods[order].last_used_at;
-
-        globalState.set("paymentMethodId", paymentMethodId);
-        globalState.set("paymentToken", paymentToken);
-
-        if (cardInfo) {
-          expect(cardInfo.expiry_year, "expiry_year").to.not.be.null;
-          expect(cardInfo.card_holder_name, "card_holder_name").to.not.be.null;
-        }
-
-        // allow a small buffer for clock skew between the server and the
-        // test runner — last_used_at can otherwise land at or after the
-        // local Date.now() even though it was genuinely set in the past
-        expect(new Date(lastUsedAt).getTime(), "last_used_at").to.be.lessThan(
-          Date.now() + 5000
-        ).and.to.not.be.null;
-
-        // For order > 0, validate payment methods are ordered by last_used_at
-        if (order > 0) {
-          const prevLastUsedAt =
-            response.body.customer_payment_methods[0].last_used_at;
+        const listedPaymentMethods = response.body.customer_payment_methods;
+        expect(listedPaymentMethods, "customer_payment_methods").to.be.an(
+          "array"
+        );
+        const listedPaymentMethodTypes = listedPaymentMethods.map(
+          (paymentMethod) => paymentMethod.payment_method
+        );
+        for (const expectedAbsentPaymentMethod of expectedAbsentPaymentMethods) {
           expect(
-            new Date(prevLastUsedAt).getTime(),
-            "last_used_at ordering"
-          ).to.be.greaterThan(new Date(lastUsedAt).getTime());
+            listedPaymentMethodTypes,
+            `${expectedAbsentPaymentMethod} should not be listed`
+          ).to.not.include(expectedAbsentPaymentMethod);
         }
-      } else {
-        expect(response.body)
-          .to.have.property("customer_payment_methods")
-          .to.be.an("array").and.empty;
-      }
 
-      // Validate other payment method properties
-      for (const arrayCount in response.body.customer_payment_methods) {
-        const paymentMethod =
-          response.body.customer_payment_methods[arrayCount];
+        // Validate response has payment methods
+        if (response.body.customer_payment_methods[order]?.payment_token) {
+          const paymentToken =
+            response.body.customer_payment_methods[order].payment_token;
+          const cardInfo = response.body.customer_payment_methods[order].card;
+          const paymentMethodId =
+            response.body.customer_payment_methods[order].payment_method_id;
+          const lastUsedAt =
+            response.body.customer_payment_methods[order].last_used_at;
 
-        expect(
-          globalState.get("customerId"),
-          `${arrayCount} customer_id`
-        ).to.equal(paymentMethod.customer_id);
+          globalState.set("paymentMethodId", paymentMethodId);
+          globalState.set("paymentToken", paymentToken);
 
-        expect(
-          paymentMethod.payment_token,
-          `${arrayCount} payment_token`
-        ).to.include("token_").and.not.be.null;
+          if (cardInfo) {
+            expect(cardInfo.expiry_year, "expiry_year").to.not.be.null;
+            expect(cardInfo.card_holder_name, "card_holder_name").to.not.be
+              .null;
+          }
 
-        expect(
-          paymentMethod.payment_method_id,
-          `${arrayCount} payment_method_id`
-        ).to.include("pm_").and.not.be.null;
+          // allow a small buffer for clock skew between the server and the
+          // test runner — last_used_at can otherwise land at or after the
+          // local Date.now() even though it was genuinely set in the past
+          expect(new Date(lastUsedAt).getTime(), "last_used_at").to.be.lessThan(
+            Date.now() + 5000
+          ).and.to.not.be.null;
 
-        expect(paymentMethod.payment_method, `${arrayCount} payment_method`).to
-          .not.be.null;
+          // For order > 0, validate payment methods are ordered by last_used_at
+          if (order > 0) {
+            const prevLastUsedAt =
+              response.body.customer_payment_methods[0].last_used_at;
+            expect(
+              new Date(prevLastUsedAt).getTime(),
+              "last_used_at ordering"
+            ).to.be.greaterThan(new Date(lastUsedAt).getTime());
+          }
+        } else {
+          expect(response.body)
+            .to.have.property("customer_payment_methods")
+            .to.be.an("array").and.empty;
+        }
 
-        expect(
-          paymentMethod.payment_method_type,
-          `${arrayCount} payment_method_type`
-        ).to.not.be.null;
+        // Validate other payment method properties
+        for (const arrayCount in response.body.customer_payment_methods) {
+          const paymentMethod =
+            response.body.customer_payment_methods[arrayCount];
 
-        expect(paymentMethod.last_used_at, `${arrayCount} last_used_at`).to.not
-          .be.null;
-      }
+          expect(
+            globalState.get("customerId"),
+            `${arrayCount} customer_id`
+          ).to.equal(paymentMethod.customer_id);
+
+          expect(
+            paymentMethod.payment_token,
+            `${arrayCount} payment_token`
+          ).to.include("token_").and.not.be.null;
+
+          expect(
+            paymentMethod.payment_method_id,
+            `${arrayCount} payment_method_id`
+          ).to.include("pm_").and.not.be.null;
+
+          expect(paymentMethod.payment_method, `${arrayCount} payment_method`)
+            .to.not.be.null;
+
+          expect(
+            paymentMethod.payment_method_type,
+            `${arrayCount} payment_method_type`
+          ).to.not.be.null;
+
+          expect(paymentMethod.last_used_at, `${arrayCount} last_used_at`).to
+            .not.be.null;
+        }
+      });
     });
-  });
-});
+  }
+);
 
 Cypress.Commands.add("listCustomerPMByClientSecret", (globalState, data) => {
   const clientSecret = globalState.get("clientSecret");
