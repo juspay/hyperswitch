@@ -26,6 +26,7 @@
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn customers_create() {}
 
 /// Customers - Retrieve
@@ -44,6 +45,7 @@ pub async fn customers_create() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn customers_retrieve() {}
 
 /// Customers - Update
@@ -71,6 +73,7 @@ pub async fn customers_retrieve() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn customers_update() {}
 
 /// Customers - Delete
@@ -94,6 +97,7 @@ pub async fn customers_update() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn customers_delete() {}
 
 /// Customers - List
@@ -114,6 +118,7 @@ pub async fn customers_delete() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn customers_list() {}
 
 /// Customers - Create

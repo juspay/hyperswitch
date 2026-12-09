@@ -222,6 +222,14 @@ pub enum WebhookResponseTracker {
 }
 
 impl WebhookResponseTracker {
+    pub fn get_payout_id(&self) -> Option<common_utils::id_type::PayoutId> {
+        match self {
+            #[cfg(feature = "payouts")]
+            Self::Payout { payout_id, .. } => Some(payout_id.to_owned()),
+            _ => None,
+        }
+    }
+
     #[cfg(feature = "v1")]
     pub fn get_payment_id(&self) -> Option<common_utils::id_type::PaymentId> {
         match self {

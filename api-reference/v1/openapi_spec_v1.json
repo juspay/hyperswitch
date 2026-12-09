@@ -3927,6 +3927,7 @@
             "description": "Invalid data, or customer with the given `customer_id` already exists."
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -3968,6 +3969,7 @@
             "description": "Customer does not exist in our records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4025,6 +4027,7 @@
             "description": "Customer does not exist in our records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4067,6 +4070,7 @@
             "description": "Customer does not exist in our records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4177,6 +4181,7 @@
             "description": "Invalid data."
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4250,6 +4255,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4383,6 +4389,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4528,6 +4535,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4654,6 +4662,7 @@
             "description": "Payment Methods does not exist in records"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "publishable_key": []
@@ -4856,6 +4865,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4904,6 +4914,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -4950,6 +4961,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -5019,6 +5031,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6221,6 +6234,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6302,6 +6316,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6363,6 +6378,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6424,6 +6440,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6489,6 +6506,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6557,6 +6575,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6604,6 +6623,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6666,6 +6686,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6715,6 +6736,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -6795,6 +6817,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -7038,6 +7061,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -7133,6 +7157,7 @@
             "description": "Internal server error"
           }
         },
+        "deprecated": true,
         "security": [
           {
             "api_key": []
@@ -9336,7 +9361,7 @@
           "Authentication"
         ],
         "summary": "Authentication - Create",
-        "description": "Create a new authentication for accessing our APIs from your servers.\n",
+        "description": "Create a standalone payment authentication session using transaction and authentication configuration details.\n",
         "operationId": "Create an Authentication",
         "requestBody": {
           "content": {
@@ -20504,6 +20529,7 @@
           "iatapay",
           "ilixium",
           "imerchantsolutions",
+          "ipay",
           "itaubank",
           "jpmorgan",
           "jpmorgan_orbital",
@@ -48156,6 +48182,7 @@
           "imerchantsolutions",
           "inespay",
           "interpayments",
+          "ipay",
           "itaubank",
           "jpmorgan",
           "jpmorgan_orbital",

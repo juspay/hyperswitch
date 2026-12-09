@@ -5315,7 +5315,7 @@
         "tags": [
           "Proxy"
         ],
-        "summary": "Proxy",
+        "summary": "Forward a PSP request with stored payment details",
         "description": "Create a proxy request",
         "operationId": "Proxy Request",
         "parameters": [
@@ -13250,6 +13250,7 @@
           "iatapay",
           "ilixium",
           "imerchantsolutions",
+          "ipay",
           "itaubank",
           "jpmorgan",
           "jpmorgan_orbital",
@@ -35488,6 +35489,7 @@
           "imerchantsolutions",
           "inespay",
           "interpayments",
+          "ipay",
           "itaubank",
           "jpmorgan",
           "jpmorgan_orbital",
