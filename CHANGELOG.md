@@ -4,6 +4,25 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.09.1
+
+### Features
+
+- **ProxyVault:** Implementing Api changes for encryption vault proxy ([#15430](https://github.com/juspay/hyperswitch/pull/15430)) ([`780f2a3`](https://github.com/juspay/hyperswitch/commit/780f2a3cc5f090ac5ffb9cbbe19a54c7103668e4))
+
+### Bug Fixes
+
+- **connector-config:** Restore the santander pix_automatico_push array header in production.toml ([#15447](https://github.com/juspay/hyperswitch/pull/15447)) ([`1627bbc`](https://github.com/juspay/hyperswitch/commit/1627bbce4d8e17b6bca2b7c44662c10ea602389e))
+- **webhooks:** Propagate payout IDs to incoming webhook events ([#15486](https://github.com/juspay/hyperswitch/pull/15486)) ([`4cca308`](https://github.com/juspay/hyperswitch/commit/4cca3080252cfd1d006755c44a8259d5690e2e91))
+
+### Documentation
+
+- **api-reference:** Restructure product navigation and mark legacy APIs deprecated ([#15585](https://github.com/juspay/hyperswitch/pull/15585)) ([`72394b3`](https://github.com/juspay/hyperswitch/commit/72394b392232cff53dacf4b29c5f12450ba92ce7))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.09.1`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0...2026.12.09.1)
+
+- - -
+
 ## 2026.12.09.0
 
 ### Features

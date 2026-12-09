@@ -1,3 +1,9 @@
 ---
 openapi: post /payments/{payment_id}/3ds/authentication
 ---
+
+<Note>
+**Payment authentication workflows:** The `/authentication` APIs create standalone authentication sessions and submit or retrieve eligibility-check data. The payment-specific authentication and completion APIs operate on an existing payment. These are related workflows, not necessarily sequential steps in a single flow.
+
+For credentials used to call these APIs, see [API Authentication & Credentials](/essentials/authentication).
+</Note>

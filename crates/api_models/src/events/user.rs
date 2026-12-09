@@ -11,6 +11,10 @@ use crate::user::{
     dashboard_metadata::{
         GetMetaDataRequest, GetMetaDataResponse, GetMultipleMetaDataPayload, SetMetaDataRequest,
     },
+    user_auth::{
+        AuthConfigByOwnerNameResponse, AuthConfigResponse, GetAuthConfigByOwnerNameRequest,
+        UpdateAuthConfigRequest,
+    },
     AcceptInviteFromEmailRequest, AcceptInviteResponse, AuthSelectRequest, AuthorizeResponse,
     AuthorizeTokenRequest, BeginTotpResponse, ChangePasswordRequest, CloneConnectorRequest,
     ConnectAccountRequest, CreateInternalUserRequest, CreateTenantUserRequest,
@@ -81,6 +85,10 @@ common_utils::impl_api_event_type!(
         GetSsoAuthUrlRequest,
         SsoSignInRequest,
         AuthSelectRequest,
+        UpdateAuthConfigRequest,
+        AuthConfigResponse,
+        AuthConfigByOwnerNameResponse,
+        GetAuthConfigByOwnerNameRequest,
         CloneConnectorRequest,
         IssueEmbeddedTokenResponse,
         EmbeddedTokenInfoResponse,

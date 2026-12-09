@@ -83,6 +83,7 @@ pub async fn incoming_webhooks_wrapper(
             connector: connector_id.clone(),
             payment_id: webhooks_response_tracker.get_payment_id(),
             refund_id: webhooks_response_tracker.get_refund_id(),
+            payout_id: webhooks_response_tracker.get_payout_id(),
         },
         serialized_request: Secret::new(serialized_req),
         webhook_tracker_data: serde_json::to_value(&webhooks_response_tracker)
