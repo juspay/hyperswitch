@@ -49,6 +49,7 @@ impl settings::ApiKeys {
 pub struct PlaintextApiKey(StrongSecret<String>);
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 pub struct HashedApiKey(String);
 
 impl PlaintextApiKey {
@@ -75,6 +76,21 @@ impl PlaintextApiKey {
         self.0.peek()
     }
 
+    // deja: a recorded boundary. The hash key is a production secret replay does not hold, so
+    // replay is handed the recorded hash. The args hold neither the API key nor the hash key.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "router::core::api_keys",
+            operation = "keyed_hash",
+            replay = Substitute,
+            effect = Function,
+            codec = SerdeCodec,
+            args = serde_json::json!({}),
+            on_miss = HashedApiKey(String::new()),
+        )
+    )]
     pub fn keyed_hash(&self, key: &[u8; Self::HASH_KEY_LEN]) -> HashedApiKey {
         /*
         Decisions regarding API key hashing algorithm chosen:

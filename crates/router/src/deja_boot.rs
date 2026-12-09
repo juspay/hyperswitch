@@ -371,6 +371,10 @@ pub fn install(
     settings: &DejaSettings,
     inherited_brokers: Option<&[String]>,
 ) -> Result<InstallReport, String> {
+    // Stand-ins for secret JSON are taken from its type, and the types live above `router_env`.
+    router_env::request_id::stand_in::set_secret_json_types(
+        hyperswitch_domain_models::secret_json::typed_value,
+    );
     // Graph capture is coupled to the mode (the graph layer rides the installed
     // Record/Replay hook), so there is no separate graph dial to declare here.
     match &settings.mode {

@@ -1857,6 +1857,7 @@ name = "cards"
 version = "0.1.0"
 dependencies = [
  "common_utils",
+ "deja",
  "error-stack 0.4.1",
  "hyperswitch_masking",
  "regex",
@@ -8238,6 +8239,8 @@ name = "router_env"
 version = "0.1.0"
 dependencies = [
  "actix-web",
+ "base64 0.22.1",
+ "blake3",
  "bytes",
  "cargo_metadata 0.18.1",
  "config",

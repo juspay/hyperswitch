@@ -50,6 +50,14 @@ use tracing::Instrument;
 use uuid::Uuid;
 
 #[cfg(feature = "deja")]
+pub use self::boundary::RecordedRequestStandIn;
+
+#[cfg(feature = "deja")]
+pub mod db_binds;
+#[cfg(feature = "deja")]
+pub mod stand_in;
+
+#[cfg(feature = "deja")]
 pub(crate) mod boundary {
     use std::{
         fmt,
@@ -64,12 +72,248 @@ pub(crate) mod boundary {
         body::{BodySize, MessageBody},
         dev::{Payload, ServiceRequest, ServiceResponse},
         http::header::{HeaderMap, CONTENT_LENGTH, CONTENT_TYPE},
-        Error as ActixError,
+        Error as ActixError, HttpMessage,
     };
     use bytes::Bytes;
     use deja::DejaHook;
     use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
     use serde_json::json;
+
+    /// What the recording holds in place of the incoming request body, set by the handler that
+    /// parsed the body into its type, and so knows which of its values are secrets.
+    #[derive(Clone, Debug)]
+    pub enum RecordedRequestStandIn {
+        /// Write each value over the captured body, at its JSON pointer.
+        Replace(Vec<(String, serde_json::Value)>),
+        /// Record no body: no stand-in could be made for it.
+        Withhold,
+    }
+
+    impl RecordedRequestStandIn {
+        /// The stand-in for a request body, from the body as it is (`real`) and as the masking
+        /// crate masks it (`masked`). The crate says which leaves are secret: the ones whose mask
+        /// differs. What replaces each is decided here. Keys `keep` accepts stay real. Also
+        /// returns the real-to-stand-in text pairs, for the request's other events, and the text
+        /// values the request carries in fields that are not secret.
+        pub fn from_diff(
+            real: &serde_json::Value,
+            masked: &serde_json::Value,
+            keep: fn(&str) -> bool,
+        ) -> (
+            Self,
+            Vec<super::stand_in::StandInPair>,
+            std::collections::HashSet<String>,
+        ) {
+            let mut diff = Diff::default();
+            diff.collect(real, masked, String::new(), keep);
+            let Diff {
+                replacements,
+                mut pairs,
+                unchanged,
+            } = diff;
+            // A secret is replaced in this body because its field's type says so, whatever else
+            // carries the same value. A value the request also carries in a field that is not
+            // secret is only kept out of the pairs: the rewrite of the request's events that are
+            // not yet captured by type replaces by value, and would replace that field too.
+            pairs.retain(|(real, _)| !unchanged.contains(real.peek()));
+            // An email's halves are pairs only because hyperswitch derives them; one that the
+            // request also carries inside a field that is not secret (a domain in a URL) is not.
+            let emails: Vec<String> = pairs
+                .iter()
+                .map(|(real, _)| real.peek().clone())
+                .filter(|real| real.contains('@'))
+                .collect();
+            pairs.retain(|(real, _)| {
+                let real = real.peek();
+                let is_half = emails.iter().any(|email| {
+                    email
+                        .strip_suffix(real.as_str())
+                        .is_some_and(|rest| rest.ends_with('@'))
+                        || email
+                            .strip_prefix(real.as_str())
+                            .is_some_and(|rest| rest.starts_with('@'))
+                });
+                !(is_half && unchanged.iter().any(|plain| plain.contains(real.as_str())))
+            });
+            let replacements = replacements
+                .into_iter()
+                .map(|(pointer, _, stand_in)| (pointer, stand_in))
+                .collect();
+            (Self::Replace(replacements), pairs, unchanged)
+        }
+
+        /// Writes the stand-ins into `value`, the JSON they were made from. `false` when one has
+        /// no place in it, or there is no stand-in.
+        pub fn write_into(&self, value: &mut serde_json::Value) -> bool {
+            match self {
+                Self::Replace(replacements) => replacements.iter().all(|(pointer, stand_in)| {
+                    value
+                        .pointer_mut(pointer)
+                        .map(|slot| *slot = stand_in.clone())
+                        .is_some()
+                }),
+                Self::Withhold => false,
+            }
+        }
+
+        /// The captured body with every stand-in written in, or `None` when one has no place
+        /// in it, so the caller records no body rather than a real value.
+        fn apply(&self, captured: &serde_json::Value) -> Option<serde_json::Value> {
+            match self {
+                Self::Replace(replacements) if replacements.is_empty() => Some(captured.clone()),
+                Self::Replace(replacements) => {
+                    let mut body = captured.get("json")?.clone();
+                    for (pointer, value) in replacements {
+                        *body.pointer_mut(pointer)? = value.clone();
+                    }
+                    let text = serde_json::to_string(&body).ok()?;
+                    Some(deja::http::body(text.as_bytes()))
+                }
+                Self::Withhold => None,
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct Diff {
+        /// Pointer, the real text when the leaf is text, and the stand-in.
+        replacements: Vec<(String, Option<String>, serde_json::Value)>,
+        pairs: Vec<super::stand_in::StandInPair>,
+        /// Text values the stand-in left as they are: the request's fields that are not secret.
+        unchanged: std::collections::HashSet<String>,
+    }
+
+    impl Diff {
+        fn collect(
+            &mut self,
+            real: &serde_json::Value,
+            masked: &serde_json::Value,
+            pointer: String,
+            keep: fn(&str) -> bool,
+        ) {
+            match (real, masked) {
+                (serde_json::Value::Object(real), serde_json::Value::Object(masked)) => {
+                    for (key, real) in real.iter().filter(|(key, _)| !keep(key)) {
+                        if let Some(masked) = masked.get(key) {
+                            self.collect(real, masked, child(&pointer, key), keep);
+                        }
+                    }
+                }
+                (serde_json::Value::Array(real), serde_json::Value::Array(masked))
+                    if real.len() == masked.len() =>
+                {
+                    for (index, (real, masked)) in real.iter().zip(masked).enumerate() {
+                        self.collect(real, masked, format!("{pointer}/{index}"), keep);
+                    }
+                }
+                // A secret is masked as text, whatever it holds.
+                (real, serde_json::Value::String(mask)) if real.as_str() != Some(mask) => {
+                    self.secret(real, Some(mask), pointer, keep);
+                }
+                (serde_json::Value::String(real), _) => {
+                    self.unchanged.insert(real.clone());
+                }
+                _ => {}
+            }
+        }
+
+        /// Stands in for a secret: its text, its number or, for a secret holding JSON, every
+        /// text and number in it. `mask` is the secret's mask when it is one text value.
+        fn secret(
+            &mut self,
+            real: &serde_json::Value,
+            mask: Option<&str>,
+            pointer: String,
+            keep: fn(&str) -> bool,
+        ) {
+            // Bytes are serialized as an array of numbers: one secret, not a list of them.
+            if let Some(bytes) = byte_array(real) {
+                let stand_in = crate::stand_in_values::secret_bytes(&bytes, mask);
+                self.replacements
+                    .push((pointer, None, serde_json::Value::from(stand_in)));
+                return;
+            }
+            // JSON with no type for its fields: by the type it is, when that is known. Otherwise
+            // every text and number in it is replaced, which is safe and breaks replay only
+            // where hyperswitch reads the JSON, and its type is then to be registered.
+            if real.is_object() || real.is_array() {
+                if let Some(stand_in) = super::stand_in::typed_secret_json(real) {
+                    self.replacements.push((pointer, None, stand_in));
+                    return;
+                }
+            }
+            match real {
+                serde_json::Value::String(real) => {
+                    let stand_in = super::stand_in::stand_in_for(real, mask);
+                    self.pairs
+                        .extend(super::stand_in::pairs_for(real, &stand_in));
+                    self.replacements.push((
+                        pointer,
+                        Some(real.clone()),
+                        serde_json::Value::String(stand_in),
+                    ));
+                }
+                serde_json::Value::Number(real) => {
+                    if let Some(stand_in) = crate::stand_in_values::json_number(real) {
+                        self.replacements.push((
+                            pointer,
+                            None,
+                            serde_json::Value::Number(stand_in),
+                        ));
+                    }
+                }
+                serde_json::Value::Object(fields) => {
+                    for (key, field) in fields.iter().filter(|(key, _)| !keep(key)) {
+                        self.secret(field, None, child(&pointer, key), keep);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        self.secret(item, None, format!("{pointer}/{index}"), keep);
+                    }
+                }
+                serde_json::Value::Null | serde_json::Value::Bool(_) => {}
+            }
+        }
+    }
+
+    /// `value` as bytes, when it is a non-empty array of byte values.
+    fn byte_array(value: &serde_json::Value) -> Option<Vec<u8>> {
+        let items = value.as_array().filter(|items| !items.is_empty())?;
+        items
+            .iter()
+            .map(|item| item.as_u64().and_then(|byte| u8::try_from(byte).ok()))
+            .collect()
+    }
+
+    /// The JSON pointer of `key` under `pointer`.
+    fn child(pointer: &str, key: &str) -> String {
+        format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1"))
+    }
+
+    /// Writes the handler's stand-in over the captured request body. A body with content that
+    /// no handler left a stand-in for is withheld, so a real value never reaches the recording.
+    fn with_stand_in_body(
+        event: deja::EventBuilder,
+        stand_in: Option<&RecordedRequestStandIn>,
+    ) -> deja::EventBuilder {
+        let mut args = event.args.clone();
+        let Some(captured) = args.get_mut("request_body") else {
+            return event;
+        };
+        let is_empty = captured
+            .get("bytes_len")
+            .and_then(serde_json::Value::as_u64)
+            == Some(0);
+        let recorded = match stand_in {
+            Some(stand_in) => stand_in.apply(captured),
+            None if is_empty => Some(captured.clone()),
+            None => None,
+        };
+        *captured =
+            recorded.unwrap_or_else(|| deja::http::missing_body("no stand-in for this body"));
+        event.record_call_to(args)
+    }
 
     static HOOK: OnceLock<Option<Arc<deja::RuntimeHook>>> = OnceLock::new();
 
@@ -444,7 +688,10 @@ pub(crate) mod boundary {
                         json!({})
                     };
 
-                    let event = self.event.take();
+                    let event = self.event.take().map(|event| {
+                        let extensions = response.request().extensions();
+                        with_stand_in_body(event, extensions.get::<RecordedRequestStandIn>())
+                    });
                     let finalizer = if let (Some(event), Some(hook)) = (event, hook()) {
                         let hook_clone: Arc<deja::RuntimeHook> = Arc::clone(hook);
                         let hook_dyn: Arc<dyn DejaHook> = hook_clone;
@@ -469,6 +716,7 @@ pub(crate) mod boundary {
                     if let (Some(hook), Some(event), Some(record)) =
                         (hook(), self.event.take(), self.record.take())
                     {
+                        let event = with_stand_in_body(event, None);
                         event.finish(hook.as_ref(), error_result_json(&record, &error), true);
                     }
                     Poll::Ready(Err(error))

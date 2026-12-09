@@ -25,33 +25,251 @@ use crate::{
     pii::{self, EncryptionStrategy},
 };
 
-#[derive(Clone, Debug)]
-#[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-struct NonceSequence(
-    // deja: serialize the 96-bit nonce as its 16 big-endian BYTES, not a bare
-    // u128. A nonce routinely exceeds u64::MAX, and `serde_json::Value::Number`
-    // cannot hold a u128 beyond u64 range — so capturing it as a number FAILED
-    // and the boundary recorded `null`, leaving nothing to substitute (the real
-    // random nonce then ran on replay → divergent at-rest ciphertext). A byte
-    // array is small-int-only, so it round-trips through serde_json and any
-    // JSON event transport losslessly, exactly like `generate_aes256_key`.
-    #[cfg_attr(feature = "deja", serde(with = "deja_nonce_bytes"))] u128,
-);
-
-/// deja: lossless u128 nonce (de)serialization via its 16 big-endian bytes.
+/// deja: the crypto primitives below are recorded boundaries. Their result depends on a key, and
+/// replay has no production key, so replay is handed the recorded result instead of running them.
+/// A recording holds the algorithm and the message, never the key. Bytes that are text are
+/// recorded as text, other bytes as base64.
+///
+/// AES is recorded by type. A primitive sees bytes, so its typed caller says what the plaintext
+/// is ([`deja_capture::plaintext`]), and the boundary records the stand-in for it; the ciphertext
+/// is typed by the primitive itself and is recorded as its stand-in. Plaintext nobody named is
+/// withheld, never recorded.
 #[cfg(feature = "deja")]
-mod deja_nonce_bytes {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+pub mod deja_capture {
+    use base64::Engine;
+    use deja::codec::{ReplayCodec, ResultCodec};
 
-    pub fn serialize<S: Serializer>(v: &u128, s: S) -> Result<S::Ok, S::Error> {
-        v.to_be_bytes().serialize(s)
+    use crate::{
+        consts::BASE64_ENGINE,
+        errors::{CryptoError, CustomResult},
+    };
+
+    /// `bytes` as a recording holds them: `{"text": …}` when UTF-8, else `{"base64": …}`.
+    pub fn bytes(bytes: &[u8]) -> serde_json::Value {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => serde_json::json!({ "text": text }),
+            Err(_) => serde_json::json!({ "base64": BASE64_ENGINE.encode(bytes) }),
+        }
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u128, D::Error> {
-        let bytes = <[u8; 16]>::deserialize(d)?;
-        Ok(u128::from_be_bytes(bytes))
+    fn from_recorded(value: &serde_json::Value) -> Option<Vec<u8>> {
+        match (value.get("text"), value.get("base64")) {
+            (Some(serde_json::Value::String(text)), _) => Some(text.as_bytes().to_vec()),
+            (_, Some(serde_json::Value::String(encoded))) => BASE64_ENGINE.decode(encoded).ok(),
+            _ => None,
+        }
+    }
+
+    pub use router_env::request_id::stand_in::plaintext::typed_into;
+    use router_env::request_id::stand_in::{is_recording, plaintext as stand_in};
+
+    use crate::errors::ParsingError;
+
+    router_env::global_meter!(DEJA_METER, "COMMON_UTILS_DEJA");
+    // AES plaintext a recording did not get, because no kind was named for it or its kind could
+    // not stand in for it.
+    router_env::counter_metric!(DEJA_PLAINTEXT_WITHHELD, DEJA_METER);
+
+    /// How the typed caller of an AES primitive stands in for its plaintext: one of [`kinds`],
+    /// or a function of its own. An error withholds the plaintext from the recording.
+    pub type Plaintext = fn(&[u8]) -> CustomResult<Vec<u8>, ParsingError>;
+
+    /// The kinds of plaintext a typed caller can name.
+    pub mod kinds {
+        use serde::{de::DeserializeOwned, Serialize};
+
+        use super::stand_in;
+        use crate::errors::{CustomResult, ParsingError};
+
+        /// A secret that is text (`Secret<String, _>`).
+        pub fn text(real: &[u8]) -> CustomResult<Vec<u8>, ParsingError> {
+            Ok(stand_in::text(real))
+        }
+
+        /// A secret that is bytes (`Secret<Vec<u8>, _>`): key material.
+        pub fn key(real: &[u8]) -> CustomResult<Vec<u8>, ParsingError> {
+            Ok(stand_in::key(real))
+        }
+
+        /// A secret that is the JSON of `T` (`EncryptedJsonType<T>`).
+        pub fn typed<T: Serialize + DeserializeOwned>(
+            real: &[u8],
+        ) -> CustomResult<Vec<u8>, ParsingError> {
+            Ok(stand_in::typed::<T>(real))
+        }
+    }
+
+    thread_local! {
+        static PLAINTEXT: std::cell::Cell<Option<Plaintext>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    /// Names the plaintext of the AES calls made while it lives; see [`plaintext`].
+    #[must_use]
+    #[derive(Debug)]
+    pub struct Named(Option<Plaintext>);
+
+    impl Drop for Named {
+        fn drop(&mut self) {
+            PLAINTEXT.with(|named| named.set(self.0));
+        }
+    }
+
+    /// Says what the plaintext of the AES calls made on this thread is, until the returned value
+    /// is dropped. A caller further out wins: `EncryptedJsonType<T>` names its JSON by `T` and
+    /// then encrypts through the bytes implementation, which would name it bytes.
+    ///
+    /// The local AES path does not suspend between here and the primitive, which is what makes a
+    /// thread-local the right scope; the key manager path does, and is typed at its own boundary.
+    pub fn plaintext(kind: Plaintext) -> Named {
+        PLAINTEXT.with(|named| {
+            let outer = named.get();
+            if outer.is_none() {
+                named.set(Some(kind));
+            }
+            Named(outer)
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn named() -> Option<Plaintext> {
+        PLAINTEXT.with(std::cell::Cell::get)
+    }
+
+    /// AES plaintext as a recording holds it: its stand-in, by the kind its caller named.
+    fn recorded_plaintext(real: &[u8]) -> serde_json::Value {
+        if !is_recording() {
+            return bytes(real);
+        }
+        let stand_in: CustomResult<Vec<u8>, ParsingError> =
+            match PLAINTEXT.with(std::cell::Cell::get) {
+                Some(kind) => kind(real),
+                None => Err(error_stack::report!(ParsingError::UnknownError)
+                    .attach_printable("no kind was named for this plaintext")),
+            };
+        match stand_in {
+            Ok(stand_in) => bytes(&stand_in),
+            Err(error) => {
+                // The report names types and reasons, never the plaintext.
+                router_env::logger::warn!(
+                    ?error,
+                    "deja: AES plaintext withheld from the recording"
+                );
+                DEJA_PLAINTEXT_WITHHELD.add(1, &[]);
+                serde_json::json!({ "withheld": real.len() })
+            }
+        }
+    }
+
+    /// AES ciphertext as a recording holds it: its stand-in.
+    fn recorded_ciphertext(real: &[u8]) -> serde_json::Value {
+        if is_recording() {
+            bytes(&router_env::stand_in_values::ciphertext(real))
+        } else {
+            bytes(real)
+        }
+    }
+
+    /// The args of an AES encryption: its algorithm and its plaintext.
+    pub fn plain_args(algorithm: &str, plaintext: &[u8]) -> serde_json::Value {
+        serde_json::json!({ "algorithm": algorithm, "message": recorded_plaintext(plaintext) })
+    }
+
+    /// The args of an AES decryption: its algorithm and its ciphertext.
+    pub fn sealed_args(algorithm: &str, ciphertext: &[u8]) -> serde_json::Value {
+        serde_json::json!({ "algorithm": algorithm, "message": recorded_ciphertext(ciphertext) })
+    }
+
+    /// The args of a primitive: its algorithm and its message.
+    pub fn args(algorithm: &str, message: &[u8]) -> serde_json::Value {
+        serde_json::json!({ "algorithm": algorithm, "message": bytes(message) })
+    }
+
+    /// The args of a signature check: its algorithm, its message and the signature checked.
+    pub fn verify_args(algorithm: &str, signature: &[u8], message: &[u8]) -> serde_json::Value {
+        serde_json::json!({
+            "algorithm": algorithm,
+            "message": bytes(message),
+            "signature": bytes(signature),
+        })
+    }
+
+    /// What replay returns when the recording has no result for the call.
+    pub fn missed<T>(error: CryptoError) -> CustomResult<T, CryptoError> {
+        Err(error_stack::report!(error).attach_printable("deja: no recorded result for this call"))
+    }
+
+    type Envelope = ResultCodec<serde_json::Value, CryptoError>;
+
+    /// The recorded result of a primitive that returns bytes.
+    #[derive(Debug)]
+    pub struct BytesCodec;
+
+    impl ReplayCodec for BytesCodec {
+        type Value = CustomResult<Vec<u8>, CryptoError>;
+
+        fn capture(value: &Self::Value) -> (serde_json::Value, bool) {
+            match value {
+                Ok(output) => (Envelope::ok_envelope(&bytes(output)), false),
+                Err(report) => (Envelope::err_envelope(report), true),
+            }
+        }
+
+        fn reconstruct(recorded: serde_json::Value) -> Option<Self::Value> {
+            reconstruct_bytes(recorded)
+        }
+    }
+
+    fn reconstruct_bytes(
+        recorded: serde_json::Value,
+    ) -> Option<CustomResult<Vec<u8>, CryptoError>> {
+        match Envelope::reconstruct(recorded)? {
+            Ok(value) => from_recorded(&value).map(Ok),
+            Err(report) => Some(Err(report)),
+        }
+    }
+
+    /// The recorded result of an AES encryption: the ciphertext's stand-in.
+    #[derive(Debug)]
+    pub struct CiphertextCodec;
+
+    impl ReplayCodec for CiphertextCodec {
+        type Value = CustomResult<Vec<u8>, CryptoError>;
+
+        fn capture(value: &Self::Value) -> (serde_json::Value, bool) {
+            match value {
+                Ok(output) => (Envelope::ok_envelope(&recorded_ciphertext(output)), false),
+                Err(report) => (Envelope::err_envelope(report), true),
+            }
+        }
+
+        fn reconstruct(recorded: serde_json::Value) -> Option<Self::Value> {
+            reconstruct_bytes(recorded)
+        }
+    }
+
+    /// The recorded result of an AES decryption: the plaintext's stand-in, by its named kind.
+    #[derive(Debug)]
+    pub struct PlaintextCodec;
+
+    impl ReplayCodec for PlaintextCodec {
+        type Value = CustomResult<Vec<u8>, CryptoError>;
+
+        fn capture(value: &Self::Value) -> (serde_json::Value, bool) {
+            match value {
+                Ok(output) => (Envelope::ok_envelope(&recorded_plaintext(output)), false),
+                Err(report) => (Envelope::err_envelope(report), true),
+            }
+        }
+
+        fn reconstruct(recorded: serde_json::Value) -> Option<Self::Value> {
+            reconstruct_bytes(recorded)
+        }
     }
 }
+
+#[derive(Clone, Debug)]
+struct NonceSequence(u128);
 
 impl NonceSequence {
     /// Byte index at which sequence number starts in a 16-byte (128-bit) sequence.
@@ -61,26 +279,8 @@ impl NonceSequence {
 
     /// Generate a random nonce sequence.
     //
-    // deja: the AEAD nonce is the single source of ciphertext non-determinism.
-    // Recording it (Ok-only; the ring error type is non-serializable) and
-    // replaying it in call order makes `encode_message` reproduce byte-identical
-    // ciphertext for the same key+plaintext, so encrypted DB columns and HTTP
-    // bodies match the recording exactly. Real AES still runs; only the random
-    // nonce is substituted.
-    #[cfg_attr(
-        feature = "deja",
-        deja::id(
-            component = "common_utils::crypto",
-            operation = "GcmAes256::nonce",
-            // Ok-only: `ring::error::Unspecified` is not serializable, and a
-            // recorded `Err` fail-stops replay.
-            codec = ResultOkCodec,
-            // Exactly `NONCE_LEN` bytes, matching the low 96 bits `current` reads.
-            on_miss = Ok(Self::from_bytes(deja::synth::bytes::<{ aead::NONCE_LEN }>(
-                &__deja_miss,
-            ))),
-        )
-    )]
+    // deja: not a seam of its own. `GcmAes256::encode_message` is a recorded boundary, so on
+    // replay no nonce is drawn at all; a seam here would sit inside it and go missing.
     fn new() -> Result<Self, ring::error::Unspecified> {
         use ring::rand::{SecureRandom, SystemRandom};
 
@@ -225,6 +425,19 @@ impl DecodeMessage for NoAlgorithm {
 pub struct HmacSha1;
 
 impl SignMessage for HmacSha1 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "HmacSha1::sign_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("HmacSha1", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::MessageSigningFailed),
+        )
+    )]
     fn sign_message(
         &self,
         secret: &[u8],
@@ -236,6 +449,19 @@ impl SignMessage for HmacSha1 {
 }
 
 impl VerifySignature for HmacSha1 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "HmacSha1::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("HmacSha1", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         secret: &[u8],
@@ -253,6 +479,19 @@ impl VerifySignature for HmacSha1 {
 pub struct HmacSha256;
 
 impl SignMessage for HmacSha256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "HmacSha256::sign_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("HmacSha256", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::MessageSigningFailed),
+        )
+    )]
     fn sign_message(
         &self,
         secret: &[u8],
@@ -264,6 +503,19 @@ impl SignMessage for HmacSha256 {
 }
 
 impl VerifySignature for HmacSha256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "HmacSha256::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("HmacSha256", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         secret: &[u8],
@@ -281,6 +533,19 @@ impl VerifySignature for HmacSha256 {
 pub struct HmacSha512;
 
 impl SignMessage for HmacSha512 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "HmacSha512::sign_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("HmacSha512", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::MessageSigningFailed),
+        )
+    )]
     fn sign_message(
         &self,
         secret: &[u8],
@@ -292,6 +557,19 @@ impl SignMessage for HmacSha512 {
 }
 
 impl VerifySignature for HmacSha512 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "HmacSha512::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("HmacSha512", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         secret: &[u8],
@@ -316,6 +594,19 @@ impl Blake3 {
 }
 
 impl SignMessage for Blake3 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Blake3::sign_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("Blake3", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::MessageSigningFailed),
+        )
+    )]
     fn sign_message(
         &self,
         secret: &[u8],
@@ -328,6 +619,19 @@ impl SignMessage for Blake3 {
 }
 
 impl VerifySignature for Blake3 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Blake3::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("Blake3", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         secret: &[u8],
@@ -345,6 +649,19 @@ impl VerifySignature for Blake3 {
 pub struct GcmAes256;
 
 impl EncodeMessage for GcmAes256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "GcmAes256::encode_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::CiphertextCodec,
+            args = deja_capture::plain_args("GcmAes256", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::EncodingFailed),
+        )
+    )]
     fn encode_message(
         &self,
         secret: &[u8],
@@ -367,6 +684,19 @@ impl EncodeMessage for GcmAes256 {
 }
 
 impl DecodeMessage for GcmAes256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "GcmAes256::decode_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::PlaintextCodec,
+            args = deja_capture::sealed_args("GcmAes256", msg.peek()),
+            on_miss = deja_capture::missed(errors::CryptoError::DecodingFailed),
+        )
+    )]
     fn decode_message(
         &self,
         secret: &[u8],
@@ -432,6 +762,19 @@ impl Ed25519 {
 }
 
 impl VerifySignature for Ed25519 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Ed25519::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("Ed25519", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         public_key: &[u8],
@@ -459,6 +802,19 @@ impl VerifySignature for Ed25519 {
 }
 
 impl SignMessage for Ed25519 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Ed25519::sign_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("Ed25519", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::MessageSigningFailed),
+        )
+    )]
     fn sign_message(
         &self,
         secret: &[u8],
@@ -493,12 +849,38 @@ pub trait GenerateDigest {
 }
 
 impl GenerateDigest for Sha512 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Sha512::generate_digest",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("Sha512", message),
+            on_miss = deja_capture::missed(errors::CryptoError::EncodingFailed),
+        )
+    )]
     fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
         let digest = ring::digest::digest(&ring::digest::SHA512, message);
         Ok(digest.as_ref().to_vec())
     }
 }
 impl VerifySignature for Sha512 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Sha512::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("Sha512", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         _secret: &[u8],
@@ -508,10 +890,11 @@ impl VerifySignature for Sha512 {
         let msg_str = std::str::from_utf8(msg)
             .change_context(errors::CryptoError::EncodingFailed)?
             .to_owned();
-        let hashed_digest = hex::encode(
-            Self.generate_digest(msg_str.as_bytes())
-                .change_context(errors::CryptoError::SignatureVerificationFailed)?,
-        );
+        // The digest is taken directly: `generate_digest` is a recorded boundary of its own.
+        let hashed_digest = hex::encode(ring::digest::digest(
+            &ring::digest::SHA512,
+            msg_str.as_bytes(),
+        ));
         let hashed_digest_into_bytes = hashed_digest.into_bytes();
         Ok(hashed_digest_into_bytes == signature)
     }
@@ -521,6 +904,19 @@ impl VerifySignature for Sha512 {
 pub struct Md5;
 
 impl GenerateDigest for Md5 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Md5::generate_digest",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("Md5", message),
+            on_miss = deja_capture::missed(errors::CryptoError::EncodingFailed),
+        )
+    )]
     fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
         let digest = md5::compute(message);
         Ok(digest.as_ref().to_vec())
@@ -528,20 +924,45 @@ impl GenerateDigest for Md5 {
 }
 
 impl VerifySignature for Md5 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Md5::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("Md5", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         _secret: &[u8],
         signature: &[u8],
         msg: &[u8],
     ) -> CustomResult<bool, errors::CryptoError> {
-        let hashed_digest = Self
-            .generate_digest(msg)
-            .change_context(errors::CryptoError::SignatureVerificationFailed)?;
-        Ok(hashed_digest == signature)
+        // The digest is taken directly: `generate_digest` is a recorded boundary of its own.
+        let hashed_digest = md5::compute(msg);
+        Ok(hashed_digest.as_ref() == signature)
     }
 }
 
 impl GenerateDigest for Sha256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Sha256::generate_digest",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("Sha256", message),
+            on_miss = deja_capture::missed(errors::CryptoError::EncodingFailed),
+        )
+    )]
     fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
         let digest = ring::digest::digest(&ring::digest::SHA256, message);
         Ok(digest.as_ref().to_vec())
@@ -549,17 +970,28 @@ impl GenerateDigest for Sha256 {
 }
 
 impl VerifySignature for Sha256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "Sha256::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("Sha256", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         _secret: &[u8],
         signature: &[u8],
         msg: &[u8],
     ) -> CustomResult<bool, errors::CryptoError> {
-        let hashed_digest = Self
-            .generate_digest(msg)
-            .change_context(errors::CryptoError::SignatureVerificationFailed)?;
-        let hashed_digest_into_bytes = hashed_digest.as_slice();
-        Ok(hashed_digest_into_bytes == signature)
+        // The digest is taken directly: `generate_digest` is a recorded boundary of its own.
+        let hashed_digest = ring::digest::digest(&ring::digest::SHA256, msg);
+        Ok(hashed_digest.as_ref() == signature)
     }
 }
 
@@ -568,6 +1000,19 @@ impl VerifySignature for Sha256 {
 pub struct RsaSha256;
 
 impl VerifySignature for RsaSha256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "RsaSha256::verify_signature",
+            replay = Substitute,
+            effect = Function,
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = deja_capture::verify_args("RsaSha256", signature, msg),
+            on_miss = deja_capture::missed(errors::CryptoError::SignatureVerificationFailed),
+        )
+    )]
     fn verify_signature(
         &self,
         secret: &[u8],
@@ -638,6 +1083,19 @@ impl TripleDesEde3CBC {
 
 #[cfg(feature = "crypto_openssl")]
 impl EncodeMessage for TripleDesEde3CBC {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "TripleDesEde3CBC::encode_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("TripleDesEde3CBC", msg),
+            on_miss = deja_capture::missed(errors::CryptoError::EncodingFailed),
+        )
+    )]
     fn encode_message(
         &self,
         secret: &[u8],
@@ -1027,6 +1485,19 @@ pub fn encrypt_rsa_oaep_sha256(
 pub struct RsaPssSha256;
 
 impl SignMessage for RsaPssSha256 {
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "common_utils::crypto",
+            operation = "RsaPssSha256::sign_message",
+            replay = Substitute,
+            effect = Function,
+            codec = deja_capture::BytesCodec,
+            args = deja_capture::args("RsaPssSha256", msg_to_sign),
+            on_miss = deja_capture::missed(errors::CryptoError::MessageSigningFailed),
+        )
+    )]
     fn sign_message(
         &self,
         private_key_pem_bytes: &[u8],
@@ -1481,20 +1952,67 @@ mod crypto_tests {
 
 #[cfg(all(test, feature = "deja"))]
 mod deja_tests {
-    /// The nonce seam captures the `Ok` side only, read from its declaration
-    /// since the codec is not observable at run time.
+    use deja::codec::ReplayCodec;
+
     #[test]
-    fn the_seam_selects_the_ok_only_codec() {
-        let source = include_str!("crypto.rs");
-        let (_, after_operation) = source
-            .split_once("operation = \"GcmAes256::nonce\",")
-            .expect("the seam must declare its operation");
-        let (declaration, _) = after_operation
-            .split_once(")]")
-            .expect("the seam's attribute must be closed");
-        assert!(
-            declaration.contains("codec = ResultOkCodec"),
-            "the nonce seam captures the Ok side only: {declaration}"
+    fn the_outer_caller_names_the_plaintext_and_the_name_ends_with_it() {
+        use super::deja_capture::{kinds, named, plaintext};
+
+        assert!(named().is_none());
+        {
+            let bytes = [1, 2, 3, 4];
+            let _outer = plaintext(kinds::key);
+            {
+                // What `EncryptedJsonType<T>` does: it names the JSON, then the implementation
+                // it encrypts through names its own kind. The outer name stays.
+                let _inner = plaintext(kinds::text);
+                let named = named().and_then(|kind| kind(&bytes).ok());
+                assert_eq!(named, kinds::key(&bytes).ok());
+                assert_ne!(kinds::key(&bytes).ok(), kinds::text(&bytes).ok());
+            }
+            assert!(named().is_some());
+        }
+        assert!(named().is_none());
+    }
+
+    use super::deja_capture::{self, BytesCodec};
+
+    #[test]
+    fn a_result_round_trips_as_text_or_base64() {
+        for output in [b"Jane Carter".to_vec(), vec![0xff, 0x00, 0x10]] {
+            let (recorded, is_error) = BytesCodec::capture(&Ok(output.clone()));
+            assert!(!is_error);
+            let rebuilt = BytesCodec::reconstruct(recorded).and_then(Result::ok);
+            assert_eq!(rebuilt, Some(output));
+        }
+    }
+
+    #[test]
+    fn text_is_recorded_as_text() {
+        assert_eq!(
+            deja_capture::bytes(b"Jane"),
+            serde_json::json!({ "text": "Jane" })
         );
+        assert_eq!(
+            deja_capture::bytes(&[0xff]),
+            serde_json::json!({ "base64": "/w==" })
+        );
+    }
+
+    /// Every primitive boundary records its algorithm and message, and none records its key.
+    #[test]
+    fn no_primitive_records_its_key() {
+        let source = include_str!("crypto.rs");
+        let args: Vec<&str> = source
+            .lines()
+            .filter(|line| line.trim_start().starts_with("args = deja_capture::"))
+            .collect();
+        assert_eq!(args.len(), 21, "one args line per primitive boundary");
+        for line in args {
+            assert!(
+                !line.contains("secret") && !line.contains("key"),
+                "a primitive's args must not hold its key: {line}"
+            );
+        }
     }
 }

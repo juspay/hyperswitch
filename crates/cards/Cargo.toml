@@ -8,6 +8,7 @@ readme = "README.md"
 license.workspace = true
 
 [features]
+deja = ["dep:deja", "dep:serde_json", "common_utils/deja", "router_env/deja"]
 
 [dependencies]
 error-stack = "0.4.1"
@@ -15,6 +16,8 @@ serde = { version = "1.0.219", features = ["derive"] }
 thiserror = "1.0.69"
 time = "0.3.41"
 regex = "1.11.1"
+deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
+serde_json = { version = "1.0.140", optional = true }
 
 # First party crates
 common_utils = { version = "0.1.0", path = "../common_utils" }

@@ -7387,6 +7387,21 @@ impl ApplePayData {
         Ok(json_wallet_data)
     }
 
+    // deja: a recorded boundary. Decrypting needs the merchant's payment processing key, which
+    // replay does not hold. The args hold no key; the decrypted card data is recorded with its
+    // secrets replaced.
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "router::core::payments::helpers",
+            operation = "apple_pay_decrypt",
+            replay = Substitute,
+            effect = Function,
+            codec = ResultOkCodec,
+            args = serde_json::json!({}),
+            on_miss = Err(error_stack::report!(errors::ApplePayDecryptionError::DecryptionFailed)),
+        )
+    )]
     pub async fn decrypt(
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
@@ -8115,6 +8130,20 @@ impl GooglePayTokenDecryptor {
     }
 }
 
+// deja: a recorded boundary, as `ApplePayData::decrypt`.
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "router::core::payments::helpers",
+        operation = "paze_decrypt",
+        replay = Substitute,
+        effect = Function,
+        codec = ResultOkCodec,
+        args = serde_json::json!({}),
+        on_miss = Err(error_stack::report!(errors::PazeDecryptionError::DecryptionFailed)),
+    )
+)]
 pub fn decrypt_paze_token(
     paze_wallet_data: PazeWalletData,
     paze_private_key: hyperswitch_masking::Secret<String>,

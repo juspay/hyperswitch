@@ -308,7 +308,16 @@ impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
     fn write_batch(&mut self, records: &[deja::DejaRecord]) -> io::Result<()> {
         for record in records {
             match record {
-                deja::DejaRecord::BoundaryEvent(event) => self.write_boundary_event(event)?,
+                deja::DejaRecord::BoundaryEvent(event) => {
+                    // The request's secrets, swapped in its request body, swapped here too. An
+                    // event holding a real card number with no stand-in is never written.
+                    use router_env::request_id::stand_in::{rewritten, Written};
+                    match rewritten(event) {
+                        Written::Unchanged => self.write_boundary_event(event)?,
+                        Written::Rewritten(event) => self.write_boundary_event(&event)?,
+                        Written::Withheld => {}
+                    }
+                }
                 deja::DejaRecord::GraphNode(node) => self.write_graph_node(node)?,
                 // Record mode never produces observations; skip instead of
                 // failing the writer if the library contract is breached.

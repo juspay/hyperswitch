@@ -160,6 +160,56 @@ pub enum AuthFlow {
     Merchant,
 }
 
+/// When this request is being recorded, leaves the recording a stand-in for its body. The
+/// payload is serialized as it is and as the masking crate masks it; a leaf whose mask differs
+/// is a secret, and `router_env` chooses what replaces it.
+#[cfg(feature = "deja")]
+fn record_request_stand_in<T: Serialize>(request: &HttpRequest, payload: &T) {
+    use actix_web::HttpMessage;
+    use router_env::request_id::{stand_in, RecordedRequestStandIn};
+
+    let is_recorded =
+        deja::installed_runtime_hook().is_some_and(|hook| hook.capture_verdict().should_capture());
+    if !is_recorded {
+        return;
+    }
+    let real = serde_json::to_value(payload).ok();
+    let masked = hyperswitch_masking::masked_serialize(payload).ok();
+    let (recorded, pairs, mut plain) = real.zip(masked).map_or(
+        (
+            RecordedRequestStandIn::Withhold,
+            Vec::new(),
+            Default::default(),
+        ),
+        |(real, masked)| {
+            RecordedRequestStandIn::from_diff(
+                &real,
+                &masked,
+                router_env::stand_in_values::is_kept_real,
+            )
+        },
+    );
+    // The path and the query are not secret either: an id there is never a decryption's pair.
+    plain.extend(
+        request
+            .path()
+            .split('/')
+            .chain(
+                request
+                    .query_string()
+                    .split('&')
+                    .filter_map(|pair| pair.split('=').nth(1)),
+            )
+            .filter(|segment| !segment.is_empty())
+            .map(str::to_owned),
+    );
+    if let Some(correlation_id) = deja::current_correlation_id() {
+        stand_in::register_pairs(&correlation_id, pairs);
+        stand_in::register_plain(&correlation_id, plain);
+    }
+    request.extensions_mut().insert(recorded);
+}
+
 #[allow(clippy::too_many_arguments)]
 #[instrument(
     skip(request, payload, state, func, api_auth, incoming_request_header),
@@ -196,6 +246,8 @@ where
     let mut serialized_request = hyperswitch_masking::masked_serialize(&payload)
         .attach_printable("Failed to serialize json request")
         .change_context(errors::ApiErrorResponse::InternalServerError.switch())?;
+    #[cfg(feature = "deja")]
+    record_request_stand_in(request, &payload);
 
     let mut event_type = payload.get_api_event_type();
     let tenant_id = if !state.conf.multitenancy.enabled {

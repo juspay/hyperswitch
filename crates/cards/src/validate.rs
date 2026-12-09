@@ -91,20 +91,40 @@ impl<'de> Deserialize<'de> for CardBin {
 }
 
 impl CardNumber {
+    // A recorded boundary: a recording keeps the real prefix while the card number itself is
+    // written as a stand-in, and replay is handed the recorded prefix. The args hold the card
+    // number, so each card's calls key on that card; the recording's stand-in rewrite swaps it
+    // for its stand-in, and an event whose number has no stand-in is never written.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "cards::validate",
+            operation = "card_bin_prefix",
+            replay = Substitute,
+            effect = Function,
+            codec = SerdeCodec,
+            args = serde_json::json!({ "number": self.0.peek(), "len": len }),
+            on_miss = { use common_utils::synth_shape::Synthesize as _; __deja_miss.digits(len) },
+        )
+    )]
     fn get_bin_prefix(&self, len: usize) -> String {
         self.0.peek().chars().take(len).collect::<String>()
     }
 
     /// Card BIN of [`MAX_OFFER_CARD_BIN_LENGTH`] digits. Takes no length, so no caller can widen
     /// it towards the full card number.
+    #[cfg_attr(feature = "deja", track_caller)]
     pub fn get_offer_card_bin(&self) -> String {
         self.get_bin_prefix(MAX_OFFER_CARD_BIN_LENGTH)
     }
 
+    #[cfg_attr(feature = "deja", track_caller)]
     pub fn get_card_isin(&self) -> String {
         self.get_bin_prefix(6)
     }
 
+    #[cfg_attr(feature = "deja", track_caller)]
     pub fn get_extended_card_bin(&self) -> String {
         self.get_bin_prefix(8)
     }
@@ -117,6 +137,20 @@ impl CardNumber {
     pub fn get_card_no(&self) -> String {
         self.0.peek().chars().collect::<String>()
     }
+    // A recorded boundary, for the same reason as `get_bin_prefix`.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "cards::validate",
+            operation = "card_last4",
+            replay = Substitute,
+            effect = Function,
+            codec = SerdeCodec,
+            args = serde_json::json!({ "number": self.0.peek() }),
+            on_miss = { use common_utils::synth_shape::Synthesize as _; __deja_miss.digits(4) },
+        )
+    )]
     pub fn get_last4(&self) -> String {
         self.0
             .peek()
@@ -128,6 +162,21 @@ impl CardNumber {
             .rev()
             .collect::<String>()
     }
+    // A recorded boundary: whether a card is co-badged depends on its real digits, which a
+    // recording replaces. The args hold the card number, as `get_bin_prefix`'s do.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::boundary(
+            component = "cards::validate",
+            operation = "card_is_cobadged",
+            replay = Substitute,
+            effect = Function,
+            codec = ResultOkCodec,
+            args = serde_json::json!({ "number": self.0.peek() }),
+            on_miss = Ok(false),
+        )
+    )]
     pub fn is_cobadged_card(&self) -> Result<bool, error_stack::Report<ValidationError>> {
         /// Regex to identify card networks
         static CARD_NETWORK_REGEX: LazyLock<HashMap<&str, Result<Regex, regex::Error>>> =
@@ -310,7 +359,34 @@ pub fn validate_card_number_length(number: Vec<u8>) -> Result<Vec<u8>, CardNumbe
     }
 }
 
+/// `digits`, one decimal digit per byte, as text.
+#[cfg(feature = "deja")]
+fn digits_text(digits: &[u8]) -> String {
+    digits
+        .iter()
+        .filter_map(|&digit| char::from_digit(u32::from(digit), 10))
+        .collect()
+}
+
+/// Whether `number` passes the Luhn check.
+//
+// deja: a recorded boundary. A recording replaces a card number with a stand-in whose check
+// digit is wrong on purpose, so the stand-in can never be a live card; replay is handed the
+// recorded answer for the real number. The args hold the number, as `get_bin_prefix`'s do.
 #[allow(clippy::as_conversions)]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "cards::validate",
+        operation = "card_luhn",
+        replay = Substitute,
+        effect = Function,
+        codec = SerdeCodec,
+        args = serde_json::json!({ "number": digits_text(number), "len": number.len() }),
+        on_miss = true,
+    )
+)]
 pub fn luhn(number: &[u8]) -> bool {
     number
         .iter()
@@ -411,6 +487,33 @@ mod tests {
     use hyperswitch_masking::Secret;
 
     use super::*;
+
+    #[cfg(feature = "deja")]
+    #[test]
+    fn a_stand_in_card_fails_luhn_and_keeps_its_network_and_length() {
+        use router_env::stand_in_values::Network;
+
+        let cards = [
+            "4000056655665556",
+            "5105105105105100",
+            "371449635398431",
+            "6011000990139424",
+            "3566002020360505",
+            "30569309025904",
+            "6200000000000005",
+        ];
+        let mut stand_ins = std::collections::HashSet::new();
+        for card in cards {
+            let digits = validate_card_number_chars(card).unwrap();
+            assert!(luhn(&digits), "{card}");
+            let stand_in = router_env::stand_in_values::card_number(card).unwrap();
+            let stand_in_digits = validate_card_number_chars(&stand_in).unwrap();
+            assert!(!luhn(&stand_in_digits), "{card} -> {stand_in}");
+            assert_eq!(stand_in.len(), card.len());
+            assert_eq!(Network::of(&stand_in), Network::of(card));
+            assert!(stand_ins.insert(stand_in));
+        }
+    }
 
     #[test]
     fn valid_card_number() {

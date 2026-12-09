@@ -19,30 +19,35 @@ to keep off disk.
 
 ## `crypto_operation` — `hyperswitch_domain_models::type_encryption`
 
-Not a boundary. `crypto_operation` is pure computation over inputs that are all already
-deterministic on replay, so it reproduces byte-identically when re-run live. Instrumenting
-it would only record non-`serde` metadata that cannot be substituted, forcing a dishonest
-verdict exclusion.
+Not a boundary. It still runs on replay; the crypto primitives it calls are the boundaries.
 
-The single source of crypto non-determinism — the AEAD nonce — is recorded and replayed at
-its own seam (`common_utils::crypto::NonceSequence::new`, a `deja::id` boundary). Given
-substituted inputs the rest of the chain is pure:
+Replay holds no production secret: not the master key, not a merchant's data key. So every
+operation whose result depends on a key is recorded and served, at the narrowest place the key is
+used: the primitives in `common_utils::crypto` (`GcmAes256::encode_message` and `decode_message`,
+the HMACs, BLAKE3, Ed25519, RSA, 3DES, and the digests). Each records its algorithm and its
+message, never its key. Instrumenting `crypto_operation` instead would fail all three ways this
+file warns about:
 
-- the master key is config, identical across record and replay;
-- `DecryptLocally` of the merchant key store derives the DEK via `GcmAes256::decode_message`,
-  which has no randomness;
-- the encrypted ciphertext (DEK and PII) arrives from substituted DB reads;
-- the plaintext arrives from the kernel-re-driven request.
+- **Nesting.** It wraps the key-manager boundary (`call_encryption_service`) and the AES
+  primitives; substituting it would drop their events.
+- **Non-`serde` output.** `CryptoOutput` and `Encryptable` do not serialize, so its result could
+  not be substituted.
+- **Secrets on the tape.** Its output is the plaintext, including the merchant's data key after
+  `DecryptLocally`.
 
-Recording the output instead would write the plaintext DEK — the merchant's data key — into
-the event log, where recording the seam does not.
+Recording the primitives does put plaintexts and data keys into the recorded events, so the
+recording sink rewrites them before they are written (`router_env::request_id::stand_in`):
+ciphertext becomes a keyed, same-length stand-in that keeps its nonce; a data key becomes stand-in
+bytes; decrypted text becomes its stand-in, and its request learns the pair. The rewrite is a
+keyed permutation (`router_env::stand_in_values`), so a value maps to the same stand-in in every
+request and process, and replay sees one consistent world of stand-ins.
 
-> **Open item (tracked, not resolved here).** The last paragraph does not currently hold
-> globally: `generate_aes256_key` *is* instrumented (`router::services`), and that is the DEK
-> generator used by `db::merchant_key_store`, `db::merchant_connector_account` and `db::events`.
-> The plaintext DEK therefore does reach the tape at that seam. Under the full-fidelity capture
-> policy this may be intended, but the "keeps it off disk" reasoning above is not a guarantee
-> the reader should rely on. Tape protection is a separate, deferred workstream.
+The AEAD nonce is no longer a seam of its own (`NonceSequence::new`). It is drawn inside
+`GcmAes256::encode_message`, which replay does not run.
+
+`generate_aes256_key` is still instrumented (`router::services`), and its recorded key is
+rewritten to the same stand-in bytes as everywhere else it appears, so the plaintext data key no
+longer reaches the tape.
 
 ## `delete_multiple_keys` — `redis_interface` (fred and redis-rs)
 

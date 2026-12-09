@@ -10,9 +10,30 @@ impl<T: Strategy<String>> Serialize for HashedString<T> {
     where
         S: Serializer,
     {
-        let hashed_value = blake3::hash(self.0.peek().as_bytes()).to_hex();
-        hashed_value.serialize(serializer)
+        hashed(self.0.peek()).serialize(serializer)
     }
+}
+
+/// The BLAKE3 digest of `value`, in hex.
+//
+// deja: a recorded boundary. A recording replaces `value` with a stand-in, whose digest differs;
+// replay is handed the recorded digest. The args hold the value as text so the recording's
+// stand-in rewrite swaps it, and a changed value still diverges.
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "common_utils::hashing",
+        operation = "blake3_hash",
+        replay = Substitute,
+        effect = Function,
+        codec = SerdeCodec,
+        args = serde_json::json!({ "value": value }),
+        on_miss = blake3::hash(value.as_bytes()).to_hex().to_string(),
+    )
+)]
+fn hashed(value: &str) -> String {
+    blake3::hash(value.as_bytes()).to_hex().to_string()
 }
 
 impl<T: Strategy<String>> From<Secret<String, T>> for HashedString<T> {

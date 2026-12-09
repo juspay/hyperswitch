@@ -280,3 +280,87 @@ fn recording_sampler_trait_object_can_be_attached_without_losing_configuration()
     assert_eq!(identifier.header_name(), "x-correlation-id");
     assert_eq!(identifier.id_reuse_strategy(), IdReuse::IgnoreIncoming);
 }
+
+#[cfg(feature = "deja")]
+#[test]
+fn a_secret_is_replaced_by_its_type_even_when_its_value_is_also_in_the_clear() {
+    let real = serde_json::json!({
+        "customer_acceptance": { "ip_address": "127.0.0.1", "user_agent": "Mozilla" },
+        "browser_info": { "ip_address": "127.0.0.1" },
+        "billing": { "first_name": "Jane" }
+    });
+    let masked = serde_json::json!({
+        "customer_acceptance": { "ip_address": "*** IpAddress ***", "user_agent": "Mozilla" },
+        "browser_info": { "ip_address": "127.0.0.1" },
+        "billing": { "first_name": "*** alloc::string::String ***" }
+    });
+    let (recorded, pairs, plain) = RecordedRequestStandIn::from_diff(&real, &masked, |_| false);
+    let RecordedRequestStandIn::Replace(replacements) = recorded else {
+        panic!("a body with stand-ins is replaced, not withheld");
+    };
+    let pointers: Vec<&str> = replacements
+        .iter()
+        .map(|(pointer, _)| pointer.as_str())
+        .collect();
+    // Both secrets are replaced in the body: their fields' types say so.
+    assert_eq!(
+        pointers,
+        ["/customer_acceptance/ip_address", "/billing/first_name"]
+    );
+    // The address is no pair: `browser_info` carries the same value in the clear.
+    assert!(pairs
+        .iter()
+        .all(|(real, _)| hyperswitch_masking::PeekInterface::peek(real) != "127.0.0.1"));
+    assert!(plain.contains("127.0.0.1"));
+}
+
+#[cfg(feature = "deja")]
+#[test]
+fn an_email_half_the_request_carries_in_a_plain_field_is_not_paired() {
+    let real = serde_json::json!({
+        "email": "jane.carter@example.com",
+        "return_url": "https://example.com/"
+    });
+    let masked = serde_json::json!({
+        "email": "***********@example.com",
+        "return_url": "https://example.com/"
+    });
+    let (_, pairs, _) = RecordedRequestStandIn::from_diff(&real, &masked, |_| false);
+    let reals: Vec<String> = pairs
+        .iter()
+        .map(|(real, _)| hyperswitch_masking::PeekInterface::peek(real).clone())
+        .collect();
+    assert!(reals.contains(&"jane.carter@example.com".to_owned()));
+    assert!(reals.contains(&"jane.carter".to_owned()));
+    assert!(!reals.contains(&"example.com".to_owned()));
+}
+
+#[cfg(feature = "deja")]
+#[test]
+fn a_secret_holding_json_has_its_leaves_replaced_except_kept_keys() {
+    let real = serde_json::json!({
+        "connector_account_details": { "auth_type": "HeaderKey", "api_key": "sk_test_abc123" },
+        "cvc": 123
+    });
+    let masked = serde_json::json!({
+        "connector_account_details": "*** serde_json::value::Value ***",
+        "cvc": "*** u16 ***"
+    });
+    let (recorded, pairs, _) =
+        RecordedRequestStandIn::from_diff(&real, &masked, |key| key == "auth_type");
+    let RecordedRequestStandIn::Replace(replacements) = recorded else {
+        panic!("a body with stand-ins is replaced, not withheld");
+    };
+    let pointers: Vec<&str> = replacements
+        .iter()
+        .map(|(pointer, _)| pointer.as_str())
+        .collect();
+    assert_eq!(pointers, ["/connector_account_details/api_key", "/cvc"]);
+    assert!(replacements
+        .iter()
+        .all(|(_, value)| value != "sk_test_abc123"));
+    assert!(replacements
+        .iter()
+        .any(|(_, value)| value.is_number() && value != 123));
+    assert_eq!(pairs.len(), 1);
+}

@@ -331,6 +331,9 @@ pub(crate) mod metrics {
 
     counter_metric!(DATABASE_CALLS_COUNT, GLOBAL_METER);
     counter_metric!(DUPLICATE_DB_READ_COUNT, GLOBAL_METER);
+    // deja: rows a recording did not get, because a stand-in had no place in them.
+    #[cfg(feature = "deja")]
+    counter_metric!(DEJA_ROWS_WITHHELD, GLOBAL_METER);
     histogram_metric_f64!(DATABASE_CALL_TIME, GLOBAL_METER);
 }
 

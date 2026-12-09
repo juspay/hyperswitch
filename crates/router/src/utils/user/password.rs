@@ -72,6 +72,22 @@ fn generate_password_hash_inner(password: Secret<String>) -> CustomResult<String
     Ok(password_hash.to_string())
 }
 
+// deja: a recorded boundary. A recording holds a stand-in for the password, but the stored hash
+// is of the real one, so replay cannot check one against the other and is handed the recorded
+// answer. The args hold the stored hash (already in the recorded user row), never the candidate.
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "router::user::password",
+        operation = "is_correct_password",
+        replay = Substitute,
+        effect = Function,
+        codec = deja::codec::ResultCodec::<bool, UserErrors>,
+        args = serde_json::json!({ "hash": password.peek() }),
+        on_miss = Ok(false),
+    )
+)]
 pub fn is_correct_password(
     candidate: &Secret<String>,
     password: &Secret<String>,

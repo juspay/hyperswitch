@@ -17,6 +17,8 @@ pub mod request_id;
 pub mod request_path;
 #[cfg(feature = "actix_web")]
 pub mod root_span;
+#[cfg(feature = "deja")]
+pub mod stand_in_values;
 /// `cargo` build instructions generation for obtaining information about the application
 /// environment.
 #[cfg(feature = "vergen")]

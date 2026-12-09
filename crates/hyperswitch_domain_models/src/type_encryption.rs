@@ -193,6 +193,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::text);
             let encrypted_data = crypt_algo.encode_message(key, masked_data.peek().as_bytes())?;
             Ok(Self::new(masked_data, encrypted_data.into()))
         }
@@ -205,6 +207,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::text);
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
@@ -301,6 +305,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::text);
             masked_data
                 .into_iter()
                 .map(|(k, v)| {
@@ -323,6 +329,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::text);
             encrypted_data
                 .into_iter()
                 .map(|(k, v)| {
@@ -431,6 +439,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crate::secret_json::stand_in);
             let data = serde_json::to_vec(&masked_data.peek())
                 .change_context(errors::CryptoError::DecodingFailed)?;
             let encrypted_data = crypt_algo.encode_message(key, &data)?;
@@ -445,6 +455,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crate::secret_json::stand_in);
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
@@ -539,6 +551,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crate::secret_json::stand_in);
             masked_data
                 .into_iter()
                 .map(|(k, v)| {
@@ -560,6 +574,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crate::secret_json::stand_in);
             encrypted_data
                 .into_iter()
                 .map(|(k, v)| {
@@ -649,6 +665,9 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
+            #[cfg(feature = "deja")]
+            let _plaintext =
+                crypto::deja_capture::plaintext(crypto::deja_capture::kinds::typed::<T>);
             let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek())?;
             let result: crypto::Encryptable<Secret<Vec<u8>>> =
                 TypeEncryption::encrypt(data_bytes, key, crypt_algo).await?;
@@ -662,6 +681,9 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
+            #[cfg(feature = "deja")]
+            let _plaintext =
+                crypto::deja_capture::plaintext(crypto::deja_capture::kinds::typed::<T>);
             let result: crypto::Encryptable<Secret<Vec<u8>>> =
                 TypeEncryption::decrypt(encrypted_data, key, crypt_algo).await?;
             result
@@ -754,6 +776,9 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
+            #[cfg(feature = "deja")]
+            let _plaintext =
+                crypto::deja_capture::plaintext(crypto::deja_capture::kinds::typed::<T>);
             let hashmap_capacity = masked_data.len();
             let data_bytes = masked_data.iter().try_fold(
                 FxHashMap::with_capacity_and_hasher(hashmap_capacity, Default::default()),
@@ -793,6 +818,9 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
+            #[cfg(feature = "deja")]
+            let _plaintext =
+                crypto::deja_capture::plaintext(crypto::deja_capture::kinds::typed::<T>);
             let result: FxHashMap<String, crypto::Encryptable<Secret<Vec<u8>>>> =
                 TypeEncryption::batch_decrypt(encrypted_data, key, crypt_algo).await?;
 
@@ -904,6 +932,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::key);
             let encrypted_data = crypt_algo.encode_message(key, masked_data.peek())?;
             Ok(Self::new(masked_data, encrypted_data.into()))
         }
@@ -916,6 +946,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::key);
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
             Ok(Self::new(data.into(), original))
@@ -1007,6 +1039,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::key);
             masked_data
                 .into_iter()
                 .map(|(k, v)| {
@@ -1026,6 +1060,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<FxHashMap<String, Self>, errors::CryptoError> {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
+            #[cfg(feature = "deja")]
+            let _plaintext = crypto::deja_capture::plaintext(crypto::deja_capture::kinds::key);
             encrypted_data
                 .into_iter()
                 .map(|(k, v)| {

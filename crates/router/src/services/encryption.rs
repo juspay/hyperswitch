@@ -45,14 +45,13 @@ pub enum EncryptionAlgorithm {
         operation = "encrypt_jwe",
         // A recorded failure is one the caller degrades on, so it replays as one.
         codec = deja::codec::ResultCodec::<String, errors::EncryptionError>,
-        // The payload is a digest, never the bytes: the JWS arriving here
-        // carries the cleartext card object base64-encoded, which must not
-        // reach the tape. The digest is all the lookup needs.
+        // The payload itself, as text: the JWS arriving here carries the card object, and the
+        // recording's stand-in rewrite swaps the card's values inside it. A digest could not be
+        // rewritten, and replay, holding the stand-ins, would never reproduce it.
         args = serde_json::json!({
             "algorithm": algorithm.as_ref(),
             "key_id": key_id,
-            "payload_blake3": blake3::hash(payload).to_hex().as_str(),
-            "payload_len": payload.len(),
+            "payload": common_utils::crypto::deja_capture::bytes(payload),
         }),
         // Callers index all five JWE segments, so build them in josekit's order:
         // the real protected header, then opaque bytes at the encrypter's lengths,
@@ -121,6 +120,22 @@ pub enum KeyIdCheck<'a> {
     SkipKeyIdCheck,
 }
 
+/// deja: a recorded boundary. Decrypting needs the private key, which replay does not hold; the
+/// recording keeps the JWE (its encrypted segments replaced) and the decrypted payload (its
+/// secrets replaced).
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "router::services::encryption",
+        operation = "decrypt_jwe",
+        replay = Substitute,
+        effect = Function,
+        codec = deja::codec::ResultCodec::<String, errors::EncryptionError>,
+        args = serde_json::json!({ "jwe": jwt }),
+        on_miss = Err(report!(errors::EncryptionError)
+            .attach_printable("deja: no recorded result for this JWE")),
+    )
+)]
 pub async fn decrypt_jwe(
     jwt: &str,
     key_ids: KeyIdCheck<'_>,
@@ -148,6 +163,24 @@ pub async fn decrypt_jwe(
         .attach_printable("Could not decode JWE payload from UTF-8")
 }
 
+/// deja: a recorded boundary. Signing needs the private key, which replay does not hold. The
+/// recording keeps the payload and the JWS as text, with their secrets replaced.
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "router::services::encryption",
+        operation = "jws_sign_payload",
+        replay = Substitute,
+        effect = Function,
+        codec = deja::codec::ResultCodec::<String, errors::EncryptionError>,
+        args = serde_json::json!({
+            "kid": kid,
+            "payload": common_utils::crypto::deja_capture::bytes(payload),
+        }),
+        on_miss = Err(report!(errors::EncryptionError)
+            .attach_printable("deja: no recorded signature for this payload")),
+    )
+)]
 pub async fn jws_sign_payload(
     payload: &[u8],
     kid: &str,
@@ -166,6 +199,22 @@ pub async fn jws_sign_payload(
     Ok(jwt)
 }
 
+/// deja: a recorded boundary. Checking the signature needs the signer's key as configured where
+/// it was recorded; replay is handed the recorded payload.
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::boundary(
+        component = "router::services::encryption",
+        operation = "verify_sign",
+        replay = Substitute,
+        effect = Function,
+        codec = deja::codec::ResultCodec::<String, errors::EncryptionError>,
+        args = serde_json::json!({ "jws": jws_body }),
+        on_miss = Err(report!(errors::EncryptionError)
+            .attach_printable("deja: no recorded result for this JWS")),
+    )
+)]
 pub fn verify_sign(
     jws_body: String,
     key: impl AsRef<[u8]>,
