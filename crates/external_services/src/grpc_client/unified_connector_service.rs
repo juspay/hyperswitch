@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use common_enums::{connector_enums::Connector, ConnectorType};
+use common_enums::{connector_enums::Connector, AuthenticationConnectors, ConnectorType};
 use common_utils::{consts as common_utils_consts, errors::CustomResult, types::Url};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::unified_connector_service::transformers::UnifiedConnectorServiceError;
@@ -1880,12 +1880,12 @@ fn build_unified_connector_service_grpc_headers_for_authentication(
     meta: ConnectorAuthMetadata,
     grpc_headers: GrpcHeadersUcs,
 ) -> Result<MetadataMap, UnifiedConnectorServiceError> {
-    // Netcetera is an authenticator; payment connectors performing their own
-    // 3DS steps continue to use the payment connector registry.
+    // Standalone 3DS connectors use the authenticator registry; payment
+    // connectors performing their own 3DS steps use the payment registry.
     let connector_header_key = if meta
         .connector_name
-        .parse::<Connector>()
-        .is_ok_and(Connector::is_ucs_3ds_authentication_connector)
+        .parse::<AuthenticationConnectors>()
+        .is_ok()
     {
         consts::UCS_HEADER_AUTHENTICATOR_CONNECTOR
     } else {

@@ -235,11 +235,6 @@ pub enum Connector {
 }
 
 impl Connector {
-    /// Whether this connector uses UCS for standalone 3DS authentication.
-    pub fn is_ucs_3ds_authentication_connector(self) -> bool {
-        matches!(self, Self::Netcetera)
-    }
-
     #[cfg(feature = "payouts")]
     pub fn supports_instant_payout(self, payout_method: Option<PayoutType>) -> bool {
         matches!(
