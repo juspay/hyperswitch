@@ -12857,7 +12857,7 @@ pub enum PayshapProxyType {
 #[strum(serialize_all = "snake_case")]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
 pub enum AlertOccurrenceSeverity {
-    Critical,
-    Warning,
-    Info,
+    Sev1,
+    Sev2,
+    Sev3,
 }

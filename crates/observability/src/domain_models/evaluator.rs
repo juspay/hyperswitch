@@ -54,9 +54,9 @@ impl TryFrom<AlertEvaluationLevel> for AlertOccurrenceSeverity {
 
     fn try_from(level: AlertEvaluationLevel) -> Result<Self, Self::Error> {
         match level {
-            AlertEvaluationLevel::Critical => Ok(Self::Critical),
-            AlertEvaluationLevel::Warning => Ok(Self::Warning),
-            AlertEvaluationLevel::Info => Ok(Self::Info),
+            AlertEvaluationLevel::Critical => Ok(Self::Sev1),
+            AlertEvaluationLevel::Warning => Ok(Self::Sev2),
+            AlertEvaluationLevel::Info => Ok(Self::Sev3),
             AlertEvaluationLevel::Normal | AlertEvaluationLevel::NoData => Err(level),
         }
     }
