@@ -5261,7 +5261,7 @@
         "tags": [
           "Proxy"
         ],
-        "summary": "Proxy",
+        "summary": "Forward a PSP request with stored payment details",
         "description": "Create a proxy request",
         "operationId": "Proxy Request",
         "parameters": [
