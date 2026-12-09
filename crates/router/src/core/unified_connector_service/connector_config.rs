@@ -812,6 +812,11 @@ pub enum ConnectorSpecificConfig {
         api_key: Secret<String>,
         api_secret: Secret<String>,
     },
+    /// iPay (Banca Transilvania) connector configuration
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+    },
     /// Barclaycard connector configuration
     Barclaycard {
         api_key: Secret<String>,
@@ -2070,6 +2075,13 @@ impl
                     api_secret: key1.clone(),
                 }),
                 _ => Err(err("Payhound requires BodyKey or SignatureKey auth type")),
+            },
+            Connector::Ipay => match auth {
+                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                    username: api_key.clone(),
+                    password: key1.clone(),
+                }),
+                _ => Err(err("Ipay requires BodyKey auth type")),
             },
             Connector::Paytm => match auth {
                 ConnectorAuthType::SignatureKey {

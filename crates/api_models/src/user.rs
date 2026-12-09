@@ -11,6 +11,7 @@ pub mod dashboard_metadata;
 pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
+pub mod user_auth;
 
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct SignUpWithMerchantIdRequest {
@@ -396,6 +397,17 @@ pub struct UserAuthenticationMethodResponse {
     pub auth_id: String,
     pub auth_method: AuthMethodDetails,
     pub allow_signup: bool,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetUserAuthenticationMethodResponse {
+    pub id: String,
+    pub auth_id: String,
+    pub owner_id: String,
+    pub owner_type: common_enums::Owner,
+    pub auth_method: AuthConfig,
+    pub allow_signup: bool,
+    pub email_domain: String,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
