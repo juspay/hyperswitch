@@ -1,5 +1,3 @@
-//! Storage operations for recorded alert fires.
-
 use diesel_models::{observability::alert_occurrence as storage, StorageResult};
 
 use crate::{db::Store, domain_models::alert_occurrence as domain};
