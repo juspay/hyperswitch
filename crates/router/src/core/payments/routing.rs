@@ -546,72 +546,71 @@ pub fn make_dsl_input(
         _ => Some(issuer_data_input),
     };
 
-    let payment_input =
-        dsl_inputs::PaymentInput {
-            amount: payments_dsl_input.payment_attempt.get_total_amount(),
-            card_bin: {
-                let card_bin = payments_dsl_input
-                    .payment_method_data
-                    .as_ref()
-                    .and_then(|pm_data| pm_data.get_card_iin());
-
-                card_bin.or_else(|| {
-                    payments_dsl_input
-                        .payment_attempt
-                        .payment_method_data
-                        .as_ref()
-                        .and_then(|pm_data| pm_data.get("card"))
-                        .and_then(|card| card.get("card_isin"))
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                })
-            },
-            transaction_initiator: match payments_dsl_input.payment_intent.off_session {
-                Some(true) => Some(euclid_dir::enums::TransactionInitiator::Merchant),
-                _ => Some(euclid_dir::enums::TransactionInitiator::Customer),
-            },
-            extended_card_bin: {
-                let extended_bin = payments_dsl_input
-                    .payment_method_data
-                    .as_ref()
-                    .and_then(|pm_data| pm_data.get_card_extended_bin());
-
-                extended_bin.or_else(|| {
-                    payments_dsl_input
-                        .payment_attempt
-                        .payment_method_data
-                        .as_ref()
-                        .and_then(|pm_data| pm_data.get("card"))
-                        .and_then(|card| card.get("card_extended_bin"))
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                })
-            },
-            currency: payments_dsl_input.currency,
-            authentication_type: payments_dsl_input.payment_attempt.authentication_type,
-            capture_method: payments_dsl_input
-                .payment_attempt
-                .capture_method
-                .and_then(|cm| cm.foreign_into()),
-            business_country: payments_dsl_input
-                .payment_intent
-                .business_country
-                .map(api_enums::Country::from_alpha2),
-            billing_country: payments_dsl_input
-                .address
-                .get_payment_method_billing()
-                .and_then(|bic| bic.address.as_ref())
-                .and_then(|add| add.country)
-                .map(api_enums::Country::from_alpha2),
-            business_label: payments_dsl_input.payment_intent.business_label.clone(),
-            setup_future_usage: payments_dsl_input.payment_intent.setup_future_usage,
-            surcharge_amount: payments_dsl_input
-                .payment_attempt
-                .external_surcharge_details
+    let payment_input = dsl_inputs::PaymentInput {
+        amount: payments_dsl_input.payment_attempt.get_total_amount(),
+        card_bin: {
+            let card_bin = payments_dsl_input
+                .payment_method_data
                 .as_ref()
-                .filter(|details| details.usable_connector_id().is_some())
-                .map(|details| details.external_surcharge_amount),
-        };
+                .and_then(|pm_data| pm_data.get_card_iin());
+
+            card_bin.or_else(|| {
+                payments_dsl_input
+                    .payment_attempt
+                    .payment_method_data
+                    .as_ref()
+                    .and_then(|pm_data| pm_data.get("card"))
+                    .and_then(|card| card.get("card_isin"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+        },
+        transaction_initiator: match payments_dsl_input.payment_intent.off_session {
+            Some(true) => Some(euclid_dir::enums::TransactionInitiator::Merchant),
+            _ => Some(euclid_dir::enums::TransactionInitiator::Customer),
+        },
+        extended_card_bin: {
+            let extended_bin = payments_dsl_input
+                .payment_method_data
+                .as_ref()
+                .and_then(|pm_data| pm_data.get_card_extended_bin());
+
+            extended_bin.or_else(|| {
+                payments_dsl_input
+                    .payment_attempt
+                    .payment_method_data
+                    .as_ref()
+                    .and_then(|pm_data| pm_data.get("card"))
+                    .and_then(|card| card.get("card_extended_bin"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+        },
+        currency: payments_dsl_input.currency,
+        authentication_type: payments_dsl_input.payment_attempt.authentication_type,
+        capture_method: payments_dsl_input
+            .payment_attempt
+            .capture_method
+            .and_then(|cm| cm.foreign_into()),
+        business_country: payments_dsl_input
+            .payment_intent
+            .business_country
+            .map(api_enums::Country::from_alpha2),
+        billing_country: payments_dsl_input
+            .address
+            .get_payment_method_billing()
+            .and_then(|bic| bic.address.as_ref())
+            .and_then(|add| add.country)
+            .map(api_enums::Country::from_alpha2),
+        business_label: payments_dsl_input.payment_intent.business_label.clone(),
+        setup_future_usage: payments_dsl_input.payment_intent.setup_future_usage,
+        surcharge_amount: payments_dsl_input
+            .payment_attempt
+            .external_surcharge_details
+            .as_ref()
+            .filter(|details| details.usable_connector_id().is_some())
+            .map(|details| details.external_surcharge_amount),
+    };
 
     let metadata = payments_dsl_input
         .payment_intent
