@@ -8,51 +8,51 @@ workflows:
         - 'actions/create-github-app-token@v3.4.0'
         - 'arduino/setup-protoc@v3.0.0'
         - 'crate-ci/typos@master'
-        - 'crate-ci/typos@v1.48.0'
+        - 'crate-ci/typos@v1.53.0'
         - 'dtolnay/rust-toolchain@master'
         - 'rui314/setup-mold@v1'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/CI-push.yml':
         - 'actions/checkout@v7.0.1'
         - 'arduino/setup-protoc@v3.0.0'
         - 'crate-ci/typos@master'
-        - 'crate-ci/typos@v1.48.0'
+        - 'crate-ci/typos@v1.53.0'
         - 'dtolnay/rust-toolchain@master'
         - 'rui314/setup-mold@v1'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/api-migrations-compatibility.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-go@v5.6.0'
+        - 'actions/setup-go@v7.1.0'
     '.github/workflows/create-hotfix-branch.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
     '.github/workflows/create-hotfix-tag.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/cypress-tests-runner.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
-        - 'actions/setup-node@v6.5.0'
+        - 'actions/setup-node@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'arduino/setup-protoc@v3.0.0'
-        - 'astral-sh/setup-uv@v8.3.2'
-        - 'codecov/codecov-action@v6.0.2'
+        - 'astral-sh/setup-uv@v10.4.1'
+        - 'codecov/codecov-action@v7.1.1'
         - 'dtolnay/rust-toolchain@master'
         - 'rui314/setup-mold@v1'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/hotfix-pr-check.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/migration-check.yaml':
         - 'actions/checkout@v7.0.1'
         - 'dtolnay/rust-toolchain@master'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/nix.yaml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/pr-convention-checks.yml':
         - 'actions/create-github-app-token@v3.4.0'
         - 'dtolnay/rust-toolchain@master'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/pr-title-spell-check.yml':
         - 'actions/checkout@v7.0.1'
         - 'crate-ci/typos@master'
@@ -60,24 +60,24 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
         - 'dtolnay/rust-toolchain@master'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/release-nightly-version.yml': []
     '.github/workflows/release-stable-version.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
-        - 'actions/upload-artifact@v4.6.2'
+        - 'actions/upload-artifact@v7.0.2'
         - 'dtolnay/rust-toolchain@master'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
     '.github/workflows/validate-openapi-spec.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
-        - 'actions/setup-node@v6.5.0'
+        - 'actions/setup-node@v7.1.0'
         - 'dtolnay/rust-toolchain@master'
     '.github/workflows/wasm-bulild-check.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'dtolnay/rust-toolchain@master'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.12'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -99,21 +99,16 @@ dependencies:
         commit: 'sha1-ed597411d8f924073f98dfc5c65a23a2325f34cd'
         owner_id: 44036562
         repo_id: 205262760
-    'actions/setup-go@v5.6.0':
-        ref: 'v5.6.0'
-        commit: 'sha1-40f1582b2485089dde7abd97c1529aa768e1baff'
+    'actions/setup-go@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
-    'actions/setup-node@v6.5.0':
-        ref: 'v6.5.0'
-        commit: 'sha1-249970729cb0ef3589644e2896645e5dc5ba9c38'
+    'actions/setup-node@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
         owner_id: 44036562
         repo_id: 189476904
-    'actions/upload-artifact@v4.6.2':
-        ref: 'v4.6.2'
-        commit: 'sha1-ea165f8d65b6e75b540449e92b4886f43607fa02'
-        owner_id: 44036562
-        repo_id: 192625955
     'actions/upload-artifact@v7.0.2':
         ref: 'v7.0.2'
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
@@ -124,14 +119,14 @@ dependencies:
         commit: 'sha1-c65c819552d16ad3c9b72d9dfd5ba5237b9c906b'
         owner_id: 379109
         repo_id: 216797458
-    'astral-sh/setup-uv@v8.3.2':
-        ref: 'v8.3.2'
-        commit: 'sha1-11f9893b081a58869d3b5fccaea48c9e9e46f990'
+    'astral-sh/setup-uv@v10.4.1':
+        ref: 'v10.4.1'
+        commit: 'sha1-2a39bcff78b189a5800d31cfcf0205c7a3e8381e'
         owner_id: 115962839
         repo_id: 846733598
-    'codecov/codecov-action@v6.0.2':
-        ref: 'v6.0.2'
-        commit: 'sha1-fb8b3582c8e4def4969c97caa2f19720cb33a72f'
+    'codecov/codecov-action@v7.1.1':
+        ref: 'v7.1.1'
+        commit: 'sha1-303a32d7a59b442fa8d48b6a1cc6825c09c847a5'
         owner_id: 8226205
         repo_id: 200299178
         uses:
@@ -141,9 +136,9 @@ dependencies:
         commit: 'sha1-b41eb62e9a8096c9ba6636e2365d3f56018a203c'
         owner_id: 36412122
         repo_id: 181782286
-    'crate-ci/typos@v1.48.0':
-        ref: 'v1.48.0'
-        commit: 'sha1-bee27e3a4fd1ea2111cf90ab89cd076c870fce14'
+    'crate-ci/typos@v1.53.0':
+        ref: 'v1.53.0'
+        commit: 'sha1-530a344fe896d73d3051f14d9985d10463c95fba'
         owner_id: 36412122
         repo_id: 181782286
     'dtolnay/rust-toolchain@master':
@@ -156,8 +151,8 @@ dependencies:
         commit: 'sha1-339e96b4ff1f3bd865856ba4cbbe8818a7acb038'
         owner_id: 47400
         repo_id: 479867630
-    'taiki-e/install-action@v2.90.8':
-        ref: 'v2.90.8'
-        commit: 'sha1-fe3acb53a98b62c772db35de75ce0e4595e7ca8c'
+    'taiki-e/install-action@v2.90.12':
+        ref: 'v2.90.12'
+        commit: 'sha1-43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
         owner_id: 43724913
         repo_id: 442947557

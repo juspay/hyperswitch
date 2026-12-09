@@ -3744,6 +3744,7 @@ pub async fn fetch_network_token_details_from_locker(
         token_exp_month: token_data.card_exp_month,
         token_exp_year: token_data.card_exp_year,
         nick_name: token_data.nick_name.map(hyperswitch_masking::Secret::new),
+        card_holder_name: token_data.name_on_card,
         card_issuer: None,
         card_network,
         card_type: None,
@@ -7387,6 +7388,22 @@ impl ApplePayData {
         Ok(json_wallet_data)
     }
 
+    #[cfg(feature = "v2")]
+    pub(crate) fn from_encoded_token(
+        payment_data: &hyperswitch_masking::Secret<String>,
+    ) -> CustomResult<Self, errors::ConnectorError> {
+        let decoded = BASE64_ENGINE.decode(payment_data.peek()).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })?;
+        serde_json::from_slice(&decoded).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })
+    }
+
     pub async fn decrypt(
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
@@ -7543,8 +7560,8 @@ pub struct EncryptedData {
     signature: String,
     intermediate_signing_key: IntermediateSigningKey,
     protocol_version: GooglePayProtocolVersion,
-    #[serde(with = "common_utils::custom_serde::json_string")]
-    signed_message: GooglePaySignedMessage,
+    // Google's signature covers the original string, including JSON escapes and field ordering.
+    signed_message: hyperswitch_masking::Secret<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -7693,9 +7710,14 @@ impl GooglePayTokenDecryptor {
             self.verify_signature(&encrypted_data)?;
         }
 
-        let ephemeral_public_key = encrypted_data.signed_message.ephemeral_public_key.peek();
-        let tag = encrypted_data.signed_message.tag.peek();
-        let encrypted_message = encrypted_data.signed_message.encrypted_message.peek();
+        let signed_message: GooglePaySignedMessage = encrypted_data
+            .signed_message
+            .peek()
+            .parse_struct("GooglePaySignedMessage")
+            .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
+        let ephemeral_public_key = signed_message.ephemeral_public_key.peek();
+        let tag = signed_message.tag.peek();
+        let encrypted_message = signed_message.encrypted_message.peek();
 
         // derive the shared key
         let shared_key = self.get_shared_key(ephemeral_public_key)?;
@@ -7924,15 +7946,11 @@ impl GooglePayTokenDecryptor {
         let sender_id = String::from_utf8(consts::SENDER_ID.to_vec())
             .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
 
-        // serialize the signed message to string
-        let signed_message = serde_json::to_string(&encrypted_data.signed_message)
-            .change_context(errors::GooglePayDecryptionError::SignedKeyParsingFailure)?;
-
         // construct the signed data
         let signed_data = self.construct_signed_data_for_signature_verification(
             &sender_id,
             consts::PROTOCOL,
-            &signed_message,
+            encrypted_data.signed_message.peek(),
         )?;
 
         // hash the signed data
