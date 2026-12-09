@@ -740,7 +740,11 @@ impl TryFrom<&UasPreAuthenticationRouterData>
             source_authentication_id: authentication_id,
             authentication_info,
             service_details,
-            customer_details: item.request.customer_details.clone().map(CustomerDetails::from),
+            customer_details: item
+                .request
+                .customer_details
+                .clone()
+                .map(CustomerDetails::from),
             pmt_details: item
                 .request
                 .payment_details
