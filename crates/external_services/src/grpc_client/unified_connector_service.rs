@@ -1882,7 +1882,11 @@ fn build_unified_connector_service_grpc_headers_for_authentication(
 ) -> Result<MetadataMap, UnifiedConnectorServiceError> {
     // Netcetera is an authenticator; payment connectors performing their own
     // 3DS steps continue to use the payment connector registry.
-    let connector_header_key = if meta.connector_name == "netcetera" {
+    let connector_header_key = if meta
+        .connector_name
+        .parse::<Connector>()
+        .is_ok_and(Connector::uses_ucs_authenticator_registry)
+    {
         consts::UCS_HEADER_AUTHENTICATOR_CONNECTOR
     } else {
         consts::UCS_HEADER_CONNECTOR

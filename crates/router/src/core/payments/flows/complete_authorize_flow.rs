@@ -904,7 +904,7 @@ pub async fn call_unified_connector_service_authenticate_proxy(
     external_vault_merchant_connector_account: helpers::MerchantConnectorAccountType,
     processor: &domain::Processor,
     rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
-    return_url: Option<String>,
+    return_url: Option<url::Url>,
     acquirer_metadata: Option<ucs_core::transformers::AcquirerMetadata>,
     threeds_method_comp_ind: api_models::payments::ThreeDsCompletionIndicator,
 ) -> errors::CustomResult<
@@ -930,7 +930,7 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external-vault Payment Authenticate Request")?;
 
-    payment_authenticate_request.return_url = return_url;
+    payment_authenticate_request.return_url = return_url.map(|url| url.to_string());
     payment_authenticate_request.acquirer_details =
         acquirer_metadata.map(payments_grpc::AcquirerDetails::foreign_from);
     payment_authenticate_request.threeds_completion_indicator = Some(

@@ -235,6 +235,11 @@ pub enum Connector {
 }
 
 impl Connector {
+    /// Whether UCS selects this connector from its authenticator registry.
+    pub fn uses_ucs_authenticator_registry(self) -> bool {
+        matches!(self, Self::Netcetera)
+    }
+
     #[cfg(feature = "payouts")]
     pub fn supports_instant_payout(self, payout_method: Option<PayoutType>) -> bool {
         matches!(

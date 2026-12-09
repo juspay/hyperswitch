@@ -297,7 +297,7 @@ pub struct JuspayMetadata {
 /// Netcetera authentication-connector metadata, keyed as the Netcetera MCA form stores it.
 #[derive(Debug, serde::Deserialize)]
 pub struct NetceteraMetadata {
-    pub mcc: Option<String>,
+    pub mcc: Option<common_enums::MerchantCategoryCode>,
     pub merchant_country_code: Option<String>,
     pub merchant_name: Option<String>,
     pub three_ds_requestor_name: Option<String>,
@@ -949,7 +949,7 @@ pub enum ConnectorSpecificConfig {
         // UCS's `NetceteraConfig` proto message requires this field even when unset; omitting
         // it here fails deserialization on the UCS side and silently falls back to legacy
         // headers, dropping merchant_configuration_id/three_ds_requestor_id/name too.
-        base_url: Option<String>,
+        base_url: Option<url::Url>,
     },
     /// Santander payout connector configuration
     Santander {

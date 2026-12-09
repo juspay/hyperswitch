@@ -1435,15 +1435,14 @@ async fn call_ucs_authenticate_proxy(
     // UCS maps `return_url` to the AReq `notificationURL` the ACS posts the CRes back to.
     let return_url = Some(
         url::Url::parse(notification_url.peek())
-            .change_context(ApiErrorResponse::InternalServerError)?
-            .to_string(),
+            .change_context(ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse the authentication callback URL")?,
     );
 
     // Prefer acquirer details set directly on the PSP connector's own metadata; fall back to the
-    // profile's card-network-keyed acquirer config the same way
-    // `get_payment_external_authentication_flow_during_confirm` does for the direct flow — a
-    // profile-acquirer-id-specific bucket first, then the profile's network default.
-    let acquirer_metadata = psp_merchant_connector_account
+    // profile's card-network-keyed acquirer config. An explicit profile acquirer ID is scoped
+    // to its own bucket; use the profile default only when no ID was selected.
+    let psp_acquirer_metadata = psp_merchant_connector_account
         .get_metadata()
         .and_then(|metadata| {
             serde_json::from_value::<unified_connector_service::transformers::AcquirerMetadata>(
@@ -1451,30 +1450,42 @@ async fn call_ucs_authenticate_proxy(
             )
             .ok()
         })
-        .filter(|metadata| !metadata.is_empty())
-        .or_else(|| {
-            let card_network = match &external_vault_pmd {
-                domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
-                domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
-            }?;
-            let acquirer_config = payment_intent
-                .profile_acquirer_id
-                .as_ref()
-                .and_then(|profile_acquirer_id| {
-                    business_profile.get_acquirer_details_for_profile_acquirer(
-                        profile_acquirer_id,
-                        card_network.clone(),
-                    )
-                })
-                .or_else(|| {
-                    business_profile.get_default_acquirer_details_from_network(card_network)
-                })?;
-            Some(unified_connector_service::transformers::AcquirerMetadata {
-                acquirer_bin: acquirer_config.acquirer_bin,
-                acquirer_merchant_id: acquirer_config.acquirer_assigned_merchant_id,
-                acquirer_country_code: acquirer_config.acquirer_country_code,
+        .filter(|metadata| !metadata.is_empty());
+    let acquirer_metadata = if psp_acquirer_metadata.is_some() {
+        psp_acquirer_metadata
+    } else {
+        let card_network = match &external_vault_pmd {
+            domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
+            domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
+        };
+        if let Some(card_network) = card_network {
+            let acquirer_config = match payment_intent.profile_acquirer_id.as_ref() {
+                Some(profile_acquirer_id) => Some(
+                    business_profile
+                        .get_acquirer_details_for_profile_acquirer(
+                            profile_acquirer_id,
+                            card_network.clone(),
+                        )
+                        .ok_or_else(|| ApiErrorResponse::PreconditionFailed {
+                            message: format!(
+                                "Acquirer configuration not found for network {:?} in bucket {:?}",
+                                card_network, profile_acquirer_id
+                            ),
+                        })?,
+                ),
+                None => business_profile.get_default_acquirer_details_from_network(card_network),
+            };
+            acquirer_config.map(|acquirer_config| {
+                unified_connector_service::transformers::AcquirerMetadata {
+                    acquirer_bin: acquirer_config.acquirer_bin,
+                    acquirer_merchant_id: acquirer_config.acquirer_assigned_merchant_id,
+                    acquirer_country_code: acquirer_config.acquirer_country_code,
+                }
             })
-        });
+        } else {
+            None
+        }
+    };
 
     let authenticate_router_data = Box::pin(
         payments_core::flows::complete_authorize_flow::call_unified_connector_service_authenticate_proxy(

@@ -2312,8 +2312,9 @@ fn ucs_merchant_details(
 
     let merchant_category_code = netcetera_meta
         .mcc
-        .as_deref()
-        .and_then(|mcc| mcc.parse::<u32>().ok());
+        .as_ref()
+        .and_then(|mcc| mcc.get_code().ok())
+        .map(u32::from);
     let merchant_country_code = netcetera_meta
         .merchant_country_code
         .as_deref()
