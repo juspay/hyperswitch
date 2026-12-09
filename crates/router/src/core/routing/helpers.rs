@@ -891,6 +891,29 @@ pub async fn update_gateway_score_helper_with_open_router(
     Ok(())
 }
 
+#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+pub fn spawn_update_gateway_score_with_open_router(
+    state: &SessionState,
+    payment_attempt: storage::PaymentAttempt,
+    dimensions: crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    profile_id: id_type::ProfileId,
+) {
+    use router_env::tracing::Instrument;
+
+    let state = state.clone();
+    tokio::spawn(
+        async move {
+            if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
+                update_gateway_score_helper_with_open_router(&state, &payment_attempt, &profile_id)
+                    .await
+                    .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
+                    .ok();
+            }
+        }
+        .in_current_span(),
+    );
+}
+
 /// metrics for success based dynamic routing
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
 #[instrument(skip_all)]

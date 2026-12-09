@@ -38,37 +38,6 @@ fn accumulate_external_latency(total: Option<u128>, attempt: Option<u128>) -> Op
     }
 }
 
-#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
-fn report_retried_attempt_to_decision_engine(
-    state: &routes::SessionState,
-    failed_attempt: storage::PaymentAttempt,
-    dimensions: dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
-    profile_id: common_utils::id_type::ProfileId,
-) {
-    use router_env::tracing::Instrument;
-
-    use crate::core::payments::routing::utils as routing_utils;
-
-    let state = state.clone();
-    tokio::spawn(
-        async move {
-            if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
-                routing_helpers::update_gateway_score_helper_with_open_router(
-                    &state,
-                    &failed_attempt,
-                    &profile_id,
-                )
-                .await
-                .map_err(
-                    |e| logger::error!(open_router_retried_attempt_update_gateway_score_err=?e),
-                )
-                .ok();
-            }
-        }
-        .in_current_span(),
-    );
-}
-
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
@@ -495,7 +464,7 @@ where
     #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
     if !is_step_up {
         let profile_id = business_profile.get_id().to_owned();
-        report_retried_attempt_to_decision_engine(
+        routing_helpers::spawn_update_gateway_score_with_open_router(
             state,
             failed_attempt,
             dimensions.with_profile_id(profile_id.clone()),
