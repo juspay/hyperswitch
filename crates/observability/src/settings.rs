@@ -1,10 +1,13 @@
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use config::{Environment, File};
 use error_stack::ResultExt;
-use external_services::managers::secrets_management::SecretsManagementConfig;
-use hyperswitch_interfaces::secrets_interface::secret_state::{
-    SecretState, SecretStateContainer, SecuredSecret,
+use external_services::{
+    chat_service::ChatClientConfig, managers::secrets_management::SecretsManagementConfig,
+};
+use hyperswitch_interfaces::{
+    secrets_interface::secret_state::{SecretState, SecretStateContainer, SecuredSecret},
+    types::Proxy,
 };
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::{config::Log, env, logger};
@@ -30,6 +33,8 @@ pub struct Settings<S: SecretState> {
     pub log: Log,
     pub database: SecretStateContainer<Database, S>,
     pub auth: SecretStateContainer<AuthSettings, S>,
+    pub proxy: Proxy,
+    pub chat: SecretStateContainer<ChatSettings, S>,
     pub secrets_management: SecretsManagementConfig,
 }
 
@@ -142,6 +147,47 @@ impl AuthSettings {
     }
 }
 
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct ChatSettings {
+    pub destinations: HashMap<String, ChatDestination>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct ChatDestination {
+    #[serde(flatten)]
+    pub client: ChatClientConfig,
+    #[serde(default)]
+    pub channel: String,
+}
+
+impl ChatSettings {
+    pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
+        // Ids set from the environment are lowercased and split on `__`, so only ids that survive
+        // that round trip are accepted.
+        let invalid_id = self
+            .destinations
+            .keys()
+            .find(|id| id.is_empty() || id.contains("__") || **id != id.to_lowercase());
+        if let Some(id) = invalid_id {
+            return Err(errors::ConfigurationError::ConfigParsingError(format!(
+                "chat destination id `{id}` must be lowercase, non-empty and free of `__`, so \
+                 that it can be set from the environment"
+            )));
+        }
+        let missing_channel = self.destinations.iter().find(|(_, destination)| {
+            !matches!(destination.client, ChatClientConfig::Log)
+                && destination.channel.trim().is_empty()
+        });
+        if let Some((id, _)) = missing_channel {
+            return Err(errors::ConfigurationError::ConfigParsingError(format!(
+                "chat destination `{id}` must name a channel"
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl Settings<SecuredSecret> {
     pub fn new() -> errors::ObservabilityResult<Self> {
         Self::with_config_path(None)
@@ -181,8 +227,12 @@ impl Settings<SecuredSecret> {
         self.server.validate()?;
         self.database.get_inner().validate()?;
         self.auth.get_inner().validate()?;
+        self.chat.get_inner().validate()?;
         self.secrets_management
             .validate()
             .map_err(|error| errors::ConfigurationError::ConfigParsingError(error.into()))
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use hyperswitch_interfaces::secrets_interface::secret_state::SecuredSecret;
 use observability::{build_state, db::Store, settings::Settings, start_server};
 use serde_json::Value;
 
@@ -13,12 +14,17 @@ pub struct TestApp {
 
 impl TestApp {
     pub async fn new() -> Self {
+        Self::with_config(|_| {}).await
+    }
+
+    pub async fn with_config(customize: impl FnOnce(&mut Settings<SecuredSecret>)) -> Self {
         let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("config")
             .join("test.toml");
-        let conf = Settings::with_config_path(Some(config_path))
+        let mut conf = Settings::with_config_path(Some(config_path))
             .expect("Failed to load test configuration");
+        customize(&mut conf);
         let state = build_state(conf)
             .await
             .expect("Failed to build the application state");

@@ -30,3 +30,22 @@ internal_api_key = "observability_dev_key"
 
 [secrets_management]
 secrets_manager = "no_encryption"
+
+[proxy]
+bypass_proxy_hosts = "localhost"
+
+# Chat destinations, keyed by the id a notify request names. Ids must be lowercase and free
+# of `__` so that they can be set from the environment. `type = "log"` accepts messages and
+# delivers nothing, so the whole path can be exercised without provider credentials.
+[chat.destinations.smoke]
+type = "log" # Options: xyne, slack, log
+
+# [chat.destinations.alerts]
+# type = "xyne"
+# app_jwt = "xyne_app_jwt"
+# channel = "channel_id"
+
+# [chat.destinations.escalation]
+# type = "slack"
+# bot_token = "slack_bot_token"
+# channel = "channel_id"

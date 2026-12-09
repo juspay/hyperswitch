@@ -5,7 +5,7 @@ use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use router_env::logger;
 
 use super::{
-    alerts_info, blacklist, dictionary, health, lifecycle_events, metadata, rule_toggles,
+    alerts_info, blacklist, dictionary, health, lifecycle_events, metadata, notify, rule_toggles,
     thresholds,
 };
 use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
@@ -67,6 +67,7 @@ impl Alerts {
                 web::scope("/alerts_manager")
                     .service(web::resource("/info").route(web::post().to(alerts_info::create))),
             )
+            .service(web::resource("/notify").route(web::post().to(notify::notify)))
     }
 }
 

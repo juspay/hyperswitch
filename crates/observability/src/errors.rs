@@ -1,5 +1,6 @@
 pub mod alert_manager;
 pub mod handlers;
+pub mod notifier;
 
 #[cfg(test)]
 mod tests;

@@ -32,7 +32,7 @@ tracing = { workspace = true }
 api_models = { version = "0.1.0", path = "../api_models", features = ["errors"] }
 common_utils = { version = "0.1.0", path = "../common_utils" }
 diesel_models = { version = "0.1.0", path = "../diesel_models", default-features = false }
-external_services = { version = "0.1.0", path = "../external_services" }
+external_services = { version = "0.1.0", path = "../external_services", features = ["chat_service"] }
 hyperswitch_interfaces = { version = "0.1.0", path = "../hyperswitch_interfaces" }
 hyperswitch_masking = "0.0.1"
 router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra_implicit_fields", "log_custom_entries_to_extra"] }
@@ -40,6 +40,7 @@ router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra
 [dev-dependencies]
 reqwest = { version = "0.13.5", features = ["json"] }
 time = { version = "0.3.41", features = ["formatting", "macros"] }
+wiremock = "0.6.3"
 
 [build-dependencies]
 router_env = { version = "0.1.0", path = "../router_env", default-features = false }

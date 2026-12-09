@@ -27,3 +27,9 @@ internal_api_key = "test_internal_api_key"
 
 [secrets_management]
 secrets_manager = "no_encryption"
+
+[proxy]
+bypass_proxy_hosts = "localhost"
+
+[chat.destinations.smoke]
+type = "log"

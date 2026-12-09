@@ -3617,6 +3617,7 @@ dependencies = [
  "hyper-util",
  "hyperswitch_interfaces",
  "hyperswitch_masking",
+ "mime",
  "once_cell",
  "open-feature",
  "prost 0.14.3",
@@ -3645,6 +3646,7 @@ dependencies = [
  "typed-builder 0.21.2",
  "url",
  "vaultrs",
+ "wiremock",
 ]
 
 [[package]]
@@ -6335,6 +6337,7 @@ dependencies = [
  "thiserror 1.0.69",
  "time",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
