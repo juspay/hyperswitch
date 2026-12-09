@@ -107,7 +107,7 @@ pub async fn signup_with_merchant_id(
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
-    let email_contents = email_types::ResetPassword {
+    let email_contents = email_types::MagicLink {
         recipient_email: user_from_db.get_email().try_into()?,
         user_name: domain::UserName::new(user_from_db.get_name())?,
         settings: state.conf.clone(),
@@ -1804,10 +1804,10 @@ pub async fn create_internal_user(
         .await
         .change_context(UserErrors::InternalServerError)?;
 
-    // Internal users are created without a password, so send them a link to set one
+    // Internal users are created without a password, so send them a magic link to sign in
     #[cfg(feature = "email")]
     {
-        let email_contents = email_types::ResetPassword {
+        let email_contents = email_types::MagicLink {
             recipient_email: user_from_storage.get_email().try_into()?,
             user_name: domain::UserName::new(user_from_storage.get_name())?,
             settings: state.conf.clone(),
@@ -2758,7 +2758,9 @@ pub async fn terminate_two_factor_auth(
             return Err(UserErrors::TwoFactorAuthRequired.into());
         }
 
-        if user_from_db.get_recovery_codes().is_none() {
+        if user_from_db.get_recovery_codes().is_none()
+            && !utils::user::is_recovery_codes_disabled(state.superposition_service.as_ref()).await
+        {
             return Err(UserErrors::TwoFactorAuthNotSetup.into());
         }
 
@@ -2948,6 +2950,9 @@ pub async fn create_user_authentication_method(
             created_at: now,
             last_modified_at: now,
             email_domain,
+            org_id: None,
+            config: None,
+            owner_name: None,
         })
         .await
         .to_duplicate_response(UserErrors::UserAuthMethodAlreadyExists)?;
@@ -3045,6 +3050,72 @@ pub async fn update_user_authentication_method(
             .await?;
         }
     }
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
+pub async fn get_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::GetUserAuthenticationMethodResponse> {
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
+
+    let auth_method = match user_authentication_method.auth_type {
+        UserAuthType::OpenIdConnect => {
+            let private_config = utils::user::decrypt_oidc_private_config(
+                &state,
+                user_authentication_method.private_config,
+                id,
+            )
+            .await?;
+
+            let public_config = utils::user::parse_value(
+                user_authentication_method
+                    .public_config
+                    .ok_or(UserErrors::InternalServerError)
+                    .attach_printable("Public config not present")?,
+                "OpenIdConnectPublicConfig",
+            )?;
+
+            user_api::AuthConfig::OpenIdConnect {
+                private_config,
+                public_config,
+            }
+        }
+        UserAuthType::MagicLink => user_api::AuthConfig::MagicLink,
+        UserAuthType::Password => user_api::AuthConfig::Password,
+    };
+
+    Ok(ApplicationResponse::Json(
+        user_api::GetUserAuthenticationMethodResponse {
+            id: user_authentication_method.id,
+            auth_id: user_authentication_method.auth_id,
+            owner_id: user_authentication_method.owner_id,
+            owner_type: user_authentication_method.owner_type,
+            auth_method,
+            allow_signup: user_authentication_method.allow_signup,
+            email_domain: user_authentication_method.email_domain,
+        },
+    ))
+}
+
+pub async fn delete_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<()> {
+    state
+        .store
+        .delete_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
 
     Ok(ApplicationResponse::StatusOk)
 }

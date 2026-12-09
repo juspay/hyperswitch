@@ -12,7 +12,10 @@ use super::AppState;
 use crate::{
     core::{api_locking, user as user_core},
     services::{api, authentication as auth, authorization::permissions::Permission},
-    utils::user::dashboard_metadata::{parse_string_to_enums, set_ip_address_if_required},
+    utils::user::{
+        dashboard_metadata::{parse_string_to_enums, set_ip_address_if_required},
+        is_password_flow_disabled, is_recovery_codes_disabled,
+    },
 };
 
 pub async fn get_active_user_details(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
@@ -87,6 +90,9 @@ pub async fn user_signup(
     http_req: HttpRequest,
     json_payload: web::Json<user_api::SignUpRequest>,
 ) -> HttpResponse {
+    if is_password_flow_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::UserSignUp;
     let req_payload = json_payload.into_inner();
     Box::pin(api::server_wrap(
@@ -108,6 +114,9 @@ pub async fn user_signin(
     http_req: HttpRequest,
     json_payload: web::Json<user_api::SignInRequest>,
 ) -> HttpResponse {
+    if is_password_flow_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::UserSignIn;
     let req_payload = json_payload.into_inner();
     Box::pin(api::server_wrap(
@@ -172,6 +181,9 @@ pub async fn change_password(
     http_req: HttpRequest,
     json_payload: web::Json<user_api::ChangePasswordRequest>,
 ) -> HttpResponse {
+    if is_password_flow_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::ChangePassword;
     Box::pin(api::server_wrap(
         flow,
@@ -435,6 +447,9 @@ pub async fn rotate_password(
     req: HttpRequest,
     payload: web::Json<user_api::RotatePasswordRequest>,
 ) -> HttpResponse {
+    if is_password_flow_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::RotatePassword;
     Box::pin(api::server_wrap(
         flow,
@@ -455,6 +470,9 @@ pub async fn forgot_password(
     payload: web::Json<user_api::ForgotPasswordRequest>,
     query: web::Query<user_api::AuthIdAndThemeIdQueryParam>,
 ) -> HttpResponse {
+    if is_password_flow_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::ForgotPassword;
     let query_params = query.into_inner();
     Box::pin(api::server_wrap(
@@ -482,6 +500,9 @@ pub async fn reset_password(
     req: HttpRequest,
     payload: web::Json<user_api::ResetPasswordRequest>,
 ) -> HttpResponse {
+    if is_password_flow_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::ResetPassword;
     Box::pin(api::server_wrap(
         flow,
@@ -739,6 +760,9 @@ pub async fn verify_recovery_code(
     req: HttpRequest,
     json_payload: web::Json<user_api::VerifyRecoveryCodeRequest>,
 ) -> HttpResponse {
+    if is_recovery_codes_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::RecoveryCodeVerify;
     Box::pin(api::server_wrap(
         flow,
@@ -771,6 +795,9 @@ pub async fn totp_update(
 }
 
 pub async fn generate_recovery_codes(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if is_recovery_codes_disabled(state.superposition_service.as_ref()).await {
+        return HttpResponse::NotFound().finish();
+    }
     let flow = Flow::RecoveryCodesGenerate;
     Box::pin(api::server_wrap(
         flow,
@@ -918,6 +945,46 @@ pub async fn update_user_authentication_method(
         &req,
         json_payload.into_inner(),
         |state, _, req_body, _| user_core::update_user_authentication_method(state, req_body),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn get_user_authentication_method(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::GetUserAuthenticationMethod;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        id,
+        |state, _, id, _| user_core::get_user_authentication_method(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn delete_user_authentication_method(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::DeleteUserAuthenticationMethod;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        id,
+        |state, _, id, _| user_core::delete_user_authentication_method(state, id),
         &auth::AdminApiAuth,
         api_locking::LockAction::NotApplicable,
     ))

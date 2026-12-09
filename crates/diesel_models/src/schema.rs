@@ -1952,6 +1952,11 @@ diesel::table! {
         last_modified_at -> Timestamp,
         #[max_length = 64]
         email_domain -> Varchar,
+        #[max_length = 64]
+        org_id -> Nullable<Varchar>,
+        config -> Nullable<Bytea>,
+        #[max_length = 64]
+        owner_name -> Nullable<Varchar>,
     }
 }
 
