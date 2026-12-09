@@ -261,6 +261,12 @@ jobs:
           tool: just
           checksum: true
 
+      - name: Validate Superposition seed file
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: 5
+        run: just superposition-validate
+
       - name: Run clippy (redis-rs backend)
         shell: bash
         # Capped: uncapped + cold cache OOM'd a runner pod (git log).
