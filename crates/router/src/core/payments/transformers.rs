@@ -5463,7 +5463,7 @@ pub fn bank_transfer_next_steps_check(
                 != Some(diesel_models::enums::PaymentMethodType::PixQr)
         {
             // `connector_metadata` on a bank-transfer attempt is not always
-            // `BankTransferNextStepsData`: connectors routed through UCS (e.g. D24, whose
+            // `BankTransferNextStepsData`: connectors routed through UCS (e.g. Eron, whose
             // `payment_info` carries Pix / SPEI deposit instructions) store their own shape
             // there. Failing the whole payment response on that would answer 500 after a
             // successful authorize, so a shape mismatch means "no bank-transfer next step",

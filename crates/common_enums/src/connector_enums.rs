@@ -101,7 +101,7 @@ pub enum Connector {
     CtpVisa,
     Cybersource,
     Cybersourcedecisionmanager,
-    D24,
+    Eron,
     Datatrans,
     Deutschebank,
     Digitalvirgo,
@@ -514,7 +514,7 @@ impl Connector {
             | Self::Paytm
             | Self::Payconex
             | Self::Citigate
-            | Self::D24
+            | Self::Eron
             | Self::Worldpayraft
             | Self::Payjustnow
             | Self::Payjustnowinstore
