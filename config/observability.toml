@@ -34,18 +34,31 @@ secrets_manager = "no_encryption"
 [proxy]
 bypass_proxy_hosts = "localhost"
 
-# Chat destinations, keyed by the id a notify request names. Ids must be lowercase and free
-# of `__` so that they can be set from the environment. `type = "log"` accepts messages and
-# delivers nothing, so the whole path can be exercised without provider credentials.
-[chat.destinations.smoke]
-type = "log" # Options: xyne, slack, log
-
-# [chat.destinations.alerts]
-# type = "xyne"
-# app_jwt = "xyne_app_jwt"
-# channel = "channel_id"
-
-# [chat.destinations.escalation]
-# type = "slack"
+# Chat providers. Configure either or both; each one's style defaults to the values below.
+# [chat.slack]
 # bot_token = "slack_bot_token"
+
+# [chat.slack.style.sev1]
+# marker = ":red_circle:"
+# line = { colour = "#b71c1c" }
+
+# [chat.slack.style.sev2]
+# marker = ":large_orange_circle:"
+# line = { colour = "#e65100" }
+
+# [chat.slack.style.sev3]
+# marker = ":large_yellow_circle:"
+# line = { colour = "#f9a825" }
+
+# [chat.slack.style.resolved]
+# marker = ":large_green_circle:"
+# line = { colour = "#2eb886" }
+
+# [chat.xyne]
+# app_jwt = "xyne_app_jwt"
+
+# Chat destinations, keyed by the id a notify request names. Each names a configured provider and
+# a channel id. Ids must be lowercase and free of `__` so that they can be set from the environment.
+# [chat.destinations.alerts]
+# provider = "slack" # Options: slack, xyne
 # channel = "channel_id"

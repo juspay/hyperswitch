@@ -1,9 +1,15 @@
 use std::{collections::HashMap, path::PathBuf};
 
+use api_models::observability::notifier::AlertSeverity;
 use config::{Environment, File};
 use error_stack::ResultExt;
 use external_services::{
-    chat_service::ChatClientConfig, managers::secrets_management::SecretsManagementConfig,
+    chat_service::{
+        slack::{SlackClient, SlackConfig},
+        xyne::{XyneClient, XyneConfig},
+        ChatClient, ChatResult,
+    },
+    managers::secrets_management::SecretsManagementConfig,
 };
 use hyperswitch_interfaces::{
     secrets_interface::secret_state::{SecretState, SecretStateContainer, SecuredSecret},
@@ -150,18 +156,132 @@ impl AuthSettings {
 #[derive(Debug, Deserialize, Clone, Default)]
 #[serde(default)]
 pub struct ChatSettings {
+    pub slack: Option<SlackSettings>,
+    pub xyne: Option<XyneSettings>,
     pub destinations: HashMap<String, ChatDestination>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct ChatDestination {
-    #[serde(flatten)]
-    pub client: ChatClientConfig,
-    #[serde(default)]
+    pub provider: ChatProvider,
     pub channel: String,
 }
 
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatProvider {
+    Slack,
+    Xyne,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct SlackSettings {
+    #[serde(flatten)]
+    pub client: SlackConfig,
+    #[serde(default)]
+    pub style: ChatStyle,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct XyneSettings {
+    #[serde(flatten)]
+    pub client: XyneConfig,
+    #[serde(default)]
+    pub style: ChatStyle,
+}
+
+pub trait ChatProviderSettings {
+    fn client(&self, proxy: Proxy) -> ChatResult<Box<dyn ChatClient>>;
+    fn style(&self) -> &ChatStyle;
+}
+
+impl ChatProviderSettings for SlackSettings {
+    fn client(&self, proxy: Proxy) -> ChatResult<Box<dyn ChatClient>> {
+        Ok(Box::new(SlackClient::new(self.client.clone(), proxy)?))
+    }
+
+    fn style(&self) -> &ChatStyle {
+        &self.style
+    }
+}
+
+impl ChatProviderSettings for XyneSettings {
+    fn client(&self, proxy: Proxy) -> ChatResult<Box<dyn ChatClient>> {
+        Ok(Box::new(XyneClient::new(self.client.clone(), proxy)?))
+    }
+
+    fn style(&self) -> &ChatStyle {
+        &self.style
+    }
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct ChatStyle {
+    pub sev1: SeverityStyle,
+    pub sev2: SeverityStyle,
+    pub sev3: SeverityStyle,
+    pub resolved: SeverityStyle,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct SeverityStyle {
+    pub marker: String,
+    pub line: Line,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct Line {
+    pub colour: String,
+}
+
+impl ChatStyle {
+    pub fn severity(&self, severity: AlertSeverity) -> &SeverityStyle {
+        match severity {
+            AlertSeverity::Sev1 => &self.sev1,
+            AlertSeverity::Sev2 => &self.sev2,
+            AlertSeverity::Sev3 => &self.sev3,
+            AlertSeverity::Resolved => &self.resolved,
+        }
+    }
+}
+
+impl Default for ChatStyle {
+    fn default() -> Self {
+        Self {
+            sev1: SeverityStyle::new(":red_circle:", "#b71c1c"),
+            sev2: SeverityStyle::new(":large_orange_circle:", "#e65100"),
+            sev3: SeverityStyle::new(":large_yellow_circle:", "#f9a825"),
+            resolved: SeverityStyle::new(":large_green_circle:", "#2eb886"),
+        }
+    }
+}
+
+impl SeverityStyle {
+    fn new(marker: &str, colour: &str) -> Self {
+        Self {
+            marker: marker.to_owned(),
+            line: Line::new(colour),
+        }
+    }
+}
+
+impl Line {
+    fn new(colour: &str) -> Self {
+        Self {
+            colour: colour.to_owned(),
+        }
+    }
+}
+
 impl ChatSettings {
+    pub fn provider(&self, provider: ChatProvider) -> Option<&dyn ChatProviderSettings> {
+        let settings: &dyn ChatProviderSettings = match provider {
+            ChatProvider::Slack => self.slack.as_ref()?,
+            ChatProvider::Xyne => self.xyne.as_ref()?,
+        };
+        Some(settings)
+    }
+
     pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
         // Ids set from the environment are lowercased and split on `__`, so only ids that survive
         // that round trip are accepted.
@@ -175,13 +295,23 @@ impl ChatSettings {
                  that it can be set from the environment"
             )));
         }
-        let missing_channel = self.destinations.iter().find(|(_, destination)| {
-            !matches!(destination.client, ChatClientConfig::Log)
-                && destination.channel.trim().is_empty()
-        });
+        let missing_channel = self
+            .destinations
+            .iter()
+            .find(|(_, destination)| destination.channel.trim().is_empty());
         if let Some((id, _)) = missing_channel {
             return Err(errors::ConfigurationError::ConfigParsingError(format!(
                 "chat destination `{id}` must name a channel"
+            )));
+        }
+        let unconfigured_provider = self
+            .destinations
+            .iter()
+            .find(|(_, destination)| self.provider(destination.provider).is_none());
+        if let Some((id, destination)) = unconfigured_provider {
+            return Err(errors::ConfigurationError::ConfigParsingError(format!(
+                "chat destination `{id}` uses {:?}, which is not configured",
+                destination.provider
             )));
         }
         Ok(())

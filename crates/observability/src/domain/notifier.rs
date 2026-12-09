@@ -1,6 +1,8 @@
 pub mod chat;
 
-use api_models::observability::notifier::{AlertNotification, NotifyResponse, NotifyStatus};
+use api_models::observability::notifier::{
+    AlertNotification, MessageId, NotifyResponse, NotifyStatus,
+};
 
 use crate::errors::notifier::NotifierResult;
 
@@ -16,9 +18,14 @@ pub trait Notifier {
     ) -> NotifierResult<Outcome>;
 }
 
+pub struct AlertNotifier<'a, C, S> {
+    pub client: C,
+    pub style: &'a S,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Delivered { reference: Option<String> },
+    Delivered { reference: Option<MessageId> },
     Refused(Refusal),
 }
 

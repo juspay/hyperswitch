@@ -1,40 +1,32 @@
 use api_models::observability::notifier::{NotifyDestination, NotifyRequest, NotifyResponse};
-use error_stack::{report, ResultExt};
-use external_services::chat_service::{ChatTarget, MessageId};
+use error_stack::ResultExt;
+use external_services::chat_service::{ChatTarget, Placement};
 
 use crate::{
-    domain::notifier::Notifier,
-    errors::notifier::{NotifierError, NotifierResponse},
+    domain::notifier::{AlertNotifier, Notifier},
+    errors::notifier::NotifierResponse,
     routes::AppState,
     types::ApplicationResponse,
+    utils::{
+        notifier::{chat_client_for, chat_destination, chat_provider},
+        ForeignFrom,
+    },
 };
 
 pub async fn notify(state: AppState, request: NotifyRequest) -> NotifierResponse<NotifyResponse> {
-    if request.alert.title.trim().is_empty() {
-        return Err(report!(NotifierError::InvalidRequest)
-            .attach_printable("alert title must not be empty"));
-    }
     let outcome = match request.destination {
-        NotifyDestination::Chat { id, thread } => {
-            let destination = state
-                .conf
-                .chat
-                .get_inner()
-                .destinations
-                .get(&id)
-                .ok_or_else(|| report!(NotifierError::UnknownDestination))?;
-            let client = destination
-                .client
-                .client(state.conf.proxy.clone())
-                .change_context(NotifierError::InternalServerError)
-                .attach_printable_lazy(|| format!("chat destination `{id}` is not usable"))?;
+        NotifyDestination::Chat { id, placement } => {
+            let destination = chat_destination(&state, &id)?;
+            let provider = chat_provider(&state, destination)?;
+            let notifier = AlertNotifier {
+                client: chat_client_for(provider, &state)?,
+                style: provider.style(),
+            };
             let to = ChatTarget {
                 channel: destination.channel.clone(),
-                thread: thread
-                    .filter(|thread| !thread.trim().is_empty())
-                    .map(MessageId::ts),
+                placement: Placement::foreign_from(placement),
             };
-            client
+            notifier
                 .notify(&to, &request.alert)
                 .await
                 .attach_printable_lazy(|| format!("chat destination `{id}`"))?

@@ -3,7 +3,7 @@ mod types;
 use common_utils::request::{Method, RequestBuilder, RequestContent};
 use error_stack::{report, ResultExt};
 use hyperswitch_interfaces::types::Proxy;
-use hyperswitch_masking::{Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Maskable, PeekInterface};
 use router_env::logger;
 use url::Url;
 
@@ -12,10 +12,14 @@ use self::types::{
     GetUploadUrlResponse, PostMessagePayload, PostMessageResponse, SlackErrorCode,
     UploadLegResponse, UNSPECIFIED_ERROR_CODE,
 };
-use super::{ChatError, ChatErrorReason, ChatFile, ChatResult, ChatTarget, FileId, MessageId};
+use super::{
+    ChatContent, ChatError, ChatErrorReason, ChatFile, ChatResult, ChatTarget, FileId, MessageId,
+    Placement,
+};
 use crate::http_client;
 
 const CHAT_POST_MESSAGE: &str = "chat.postMessage";
+const CHAT_UPDATE: &str = "chat.update";
 const FILES_GET_UPLOAD_URL: &str = "files.getUploadURLExternal";
 const FILES_COMPLETE_UPLOAD: &str = "files.completeUploadExternal";
 
@@ -87,10 +91,10 @@ impl Endpoint {
     pub async fn post_message(
         &self,
         to: &ChatTarget,
-        text: Secret<String>,
+        content: ChatContent,
     ) -> ChatResult<MessageId> {
-        let payload = self.build_payload(to, text.peek())?;
-        let url = self.method_url(CHAT_POST_MESSAGE);
+        let payload = self.build_payload(to, content)?;
+        let url = self.method_url(message_method(&to.placement));
         // Without this, the only question that matters when no message arrives — did we try, where
         // to, and what came back — has no answer in the logs.
         logger::info!(
@@ -98,6 +102,7 @@ impl Endpoint {
             url = %url,
             channel = %payload.channel,
             threaded = payload.thread_ts.is_some(),
+            replaces = payload.ts.is_some(),
             chars = payload.text.chars().count(),
         );
         let body = self
@@ -122,7 +127,7 @@ impl Endpoint {
 
     pub async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId> {
         let channel_id = channel(to)?;
-        let thread_ts = thread_ts(to)?;
+        let thread_ts = upload_thread_ts(&to.placement)?;
         if file.bytes().is_empty() {
             Err(ChatError::InvalidConfiguration("file must not be empty"))?
         }
@@ -250,13 +255,33 @@ impl Endpoint {
         Ok(body)
     }
 
-    fn build_payload(&self, to: &ChatTarget, text: &str) -> ChatResult<PostMessagePayload> {
+    fn build_payload(
+        &self,
+        to: &ChatTarget,
+        content: ChatContent,
+    ) -> ChatResult<PostMessagePayload> {
+        let (thread_ts, ts) = match &to.placement {
+            Placement::New => (None, None),
+            Placement::InThread(message_id) => (Some(timestamp_of(message_id)?), None),
+            Placement::Replace(message_id) => (None, Some(timestamp_of(message_id)?)),
+        };
         Ok(PostMessagePayload {
             channel: channel(to)?,
-            text: truncate(text, self.max_message_chars),
-            thread_ts: thread_ts(to)?,
-            mrkdwn: true,
+            text: truncate(content.text.peek(), self.max_message_chars),
+            thread_ts,
+            ts,
+            // Xyne reads the flag as "text only" and drops attachments sent with it, while still
+            // answering `ok: true`.
+            mrkdwn: content.attachments.is_none().then_some(true),
+            attachments: content.attachments,
         })
+    }
+}
+
+fn message_method(placement: &Placement) -> &'static str {
+    match placement {
+        Placement::New | Placement::InThread(_) => CHAT_POST_MESSAGE,
+        Placement::Replace(_) => CHAT_UPDATE,
     }
 }
 
@@ -270,17 +295,20 @@ fn channel(to: &ChatTarget) -> ChatResult<String> {
     Ok(channel.to_owned())
 }
 
-fn thread_ts(to: &ChatTarget) -> ChatResult<Option<String>> {
-    to.thread
-        .as_ref()
-        .map(|message_id| {
-            message_id
-                .as_ts()
-                .map(str::to_owned)
-                .ok_or(ChatError::IncompatibleReplyTarget)
-        })
-        .transpose()
-        .map_err(Into::into)
+fn timestamp_of(message_id: &MessageId) -> ChatResult<String> {
+    Ok(message_id
+        .as_ts()
+        .map(str::to_owned)
+        .ok_or(ChatError::IncompatibleReplyTarget)?)
+}
+
+fn upload_thread_ts(placement: &Placement) -> ChatResult<Option<String>> {
+    match placement {
+        Placement::New => Ok(None),
+        Placement::InThread(message_id) => timestamp_of(message_id).map(Some),
+        Placement::Replace(_) => Err(report!(ChatError::IncompatibleReplyTarget)
+            .attach_printable("a file cannot replace a message")),
+    }
 }
 
 fn reject_if_needed(ok: bool, error: Option<SlackErrorCode>) -> ChatResult<()> {

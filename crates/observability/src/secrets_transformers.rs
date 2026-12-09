@@ -1,15 +1,15 @@
-use std::collections::HashMap;
-
 use common_utils::errors::CustomResult;
 use error_stack::ResultExt;
-use external_services::chat_service::{slack::SlackConfig, xyne::XyneConfig, ChatClientConfig};
+use external_services::chat_service::{slack::SlackConfig, xyne::XyneConfig};
 use hyperswitch_interfaces::secrets_interface::{
     secret_handler::SecretsHandler,
     secret_state::{RawSecret, SecretStateContainer, SecuredSecret},
     SecretManagementInterface, SecretsManagementError,
 };
 
-use crate::settings::{AuthSettings, ChatDestination, ChatSettings, Database, Settings};
+use crate::settings::{
+    AuthSettings, ChatSettings, Database, Settings, SlackSettings, XyneSettings,
+};
 
 #[async_trait::async_trait]
 impl SecretsHandler for Database {
@@ -48,31 +48,36 @@ impl SecretsHandler for ChatSettings {
         secret_management_client: &dyn SecretManagementInterface,
     ) -> CustomResult<SecretStateContainer<Self, RawSecret>, SecretsManagementError> {
         let secured = value.get_inner();
-        let mut destinations = HashMap::with_capacity(secured.destinations.len());
-        for (id, destination) in &secured.destinations {
-            let client = match &destination.client {
-                ChatClientConfig::Xyne(config) => ChatClientConfig::Xyne(XyneConfig {
-                    app_jwt: secret_management_client
-                        .get_secret(config.app_jwt.clone())
-                        .await?,
-                    ..config.clone()
-                }),
-                ChatClientConfig::Slack(config) => ChatClientConfig::Slack(SlackConfig {
+        let slack = match &secured.slack {
+            Some(settings) => Some(SlackSettings {
+                client: SlackConfig {
                     bot_token: secret_management_client
-                        .get_secret(config.bot_token.clone())
+                        .get_secret(settings.client.bot_token.clone())
                         .await?,
-                    ..config.clone()
-                }),
-                // Holds no credential, so there is nothing to resolve.
-                ChatClientConfig::Log => ChatClientConfig::Log,
-            };
-            let resolved = ChatDestination {
-                client,
-                channel: destination.channel.clone(),
-            };
-            destinations.insert(id.clone(), resolved);
-        }
-        Ok(value.transition_state(|_| Self { destinations }))
+                    ..settings.client.clone()
+                },
+                ..settings.clone()
+            }),
+            None => None,
+        };
+        let xyne = match &secured.xyne {
+            Some(settings) => Some(XyneSettings {
+                client: XyneConfig {
+                    app_jwt: secret_management_client
+                        .get_secret(settings.client.app_jwt.clone())
+                        .await?,
+                    ..settings.client.clone()
+                },
+                ..settings.clone()
+            }),
+            None => None,
+        };
+        let destinations = secured.destinations.clone();
+        Ok(value.transition_state(|_| Self {
+            slack,
+            xyne,
+            destinations,
+        }))
     }
 }
 

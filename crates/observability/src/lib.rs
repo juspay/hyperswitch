@@ -8,6 +8,7 @@ pub mod secrets_transformers;
 pub mod services;
 pub mod settings;
 pub mod types;
+pub mod utils;
 
 use actix_web::{dev::Server, http::StatusCode, middleware::ErrorHandlers, web};
 use error_stack::ResultExt;
@@ -33,19 +34,6 @@ pub async fn build_state(
     let conf = secrets_transformers::fetch_raw_secrets(conf, &*secret_management_client)
         .await
         .change_context(errors::ConfigurationError::SecretsResolutionFailed)?;
-    // Build each chat client once, so one that cannot work fails the boot rather than the first
-    // alert sent through it.
-    for (id, destination) in &conf.chat.get_inner().destinations {
-        destination
-            .client
-            .client(conf.proxy.clone())
-            .map_err(|error| {
-                errors::ConfigurationError::ConfigParsingError(format!(
-                    "chat destination `{id}` is not usable: {}",
-                    error.current_context()
-                ))
-            })?;
-    }
     let store = db::Store::new(conf.database.get_inner()).await?;
     Ok(AppState { store, conf })
 }

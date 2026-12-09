@@ -2,7 +2,7 @@ use error_stack::ResultExt;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::chat_service::{ChatError, ChatErrorReason, MessageId};
+use crate::chat_service::{ChatAttachment, ChatError, ChatErrorReason, MessageId};
 
 pub const UNSPECIFIED_ERROR_CODE: &str = "unspecified";
 
@@ -61,7 +61,12 @@ pub struct PostMessagePayload {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread_ts: Option<String>,
-    pub mrkdwn: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ts: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mrkdwn: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<ChatAttachment>>,
 }
 
 #[derive(Debug, Deserialize)]

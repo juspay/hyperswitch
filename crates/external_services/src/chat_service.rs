@@ -1,7 +1,5 @@
 //! Chat clients for delivering messages and files to chat providers.
 
-/// Log-only client.
-pub mod log;
 /// Slack client.
 pub mod slack;
 mod slack_compatible;
@@ -9,14 +7,7 @@ mod slack_compatible;
 pub mod xyne;
 
 use common_utils::errors::CustomResult;
-use hyperswitch_interfaces::types::Proxy;
 use hyperswitch_masking::{PeekInterface, Secret};
-
-use self::{
-    log::LogClient,
-    slack::{SlackClient, SlackConfig},
-    xyne::{XyneClient, XyneConfig},
-};
 
 /// Result of a chat provider operation.
 pub type ChatResult<T> = CustomResult<T, ChatError>;
@@ -24,34 +15,11 @@ pub type ChatResult<T> = CustomResult<T, ChatError>;
 /// A client that delivers messages and files to a chat provider.
 #[async_trait::async_trait]
 pub trait ChatClient: Send + Sync + std::fmt::Debug {
-    /// Posts a message to the target and returns the id the provider assigned to it.
-    async fn post_message(&self, to: &ChatTarget, text: Secret<String>) -> ChatResult<MessageId>;
+    /// Delivers a message to the target and returns the id the provider assigned to it.
+    async fn post_message(&self, to: &ChatTarget, content: ChatContent) -> ChatResult<MessageId>;
 
     /// Uploads a file to the target and returns the id the provider assigned to it.
     async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId>;
-}
-
-/// Credentials and settings a chat client is built from.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ChatClientConfig {
-    /// Xyne client configuration.
-    Xyne(XyneConfig),
-    /// Slack client configuration.
-    Slack(SlackConfig),
-    /// Logs each message without delivering it.
-    Log,
-}
-
-impl ChatClientConfig {
-    /// Builds the client this configuration describes.
-    pub fn client(&self, proxy: Proxy) -> ChatResult<Box<dyn ChatClient>> {
-        Ok(match self {
-            Self::Xyne(config) => Box::new(XyneClient::new(config.clone(), proxy)?),
-            Self::Slack(config) => Box::new(SlackClient::new(config.clone(), proxy)?),
-            Self::Log => Box::new(LogClient),
-        })
-    }
 }
 
 /// Where a message or file is delivered.
@@ -59,8 +27,59 @@ impl ChatClientConfig {
 pub struct ChatTarget {
     /// Channel to post to.
     pub channel: String,
-    /// Message to reply under, when the post belongs to a thread.
-    pub thread: Option<MessageId>,
+    /// Position of the message within the channel.
+    pub placement: Placement,
+}
+
+/// Position a message takes within a channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement {
+    /// A new top-level message.
+    New,
+    /// A reply in the thread under the given message.
+    InThread(MessageId),
+    /// In place of the given message.
+    Replace(MessageId),
+}
+
+/// What a message says.
+#[derive(Debug, Clone)]
+pub struct ChatContent {
+    /// Text of the message.
+    pub text: Secret<String>,
+    /// Attachments shown under the text.
+    pub attachments: Option<Vec<ChatAttachment>>,
+}
+
+/// A block of content shown under the message text, beside a coloured bar.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ChatAttachment {
+    /// Colour of the bar, as a hex code.
+    pub color: String,
+    /// Content of the attachment.
+    pub blocks: Vec<ChatBlock>,
+}
+
+/// A piece of content inside an attachment.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatBlock {
+    /// A section of text.
+    Section {
+        /// Text of the section.
+        text: ChatText,
+    },
+}
+
+/// Text inside a block.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatText {
+    /// Text formatted with Slack mrkdwn.
+    Mrkdwn {
+        /// The formatted text.
+        text: String,
+    },
 }
 
 /// Identifier of an uploaded file.
@@ -230,6 +249,16 @@ impl ChatErrorReason {
             Self::MessageTooLong => "msg_too_long".to_owned(),
             Self::RateLimited { .. } => "rate_limited".to_owned(),
             Self::Other(code) => code.clone(),
+        }
+    }
+
+    /// Returns how long the provider asked to wait before retrying, when it said.
+    pub fn retry_after_seconds(&self) -> Option<u64> {
+        match self {
+            Self::RateLimited {
+                retry_after_seconds,
+            } => *retry_after_seconds,
+            _ => None,
         }
     }
 }

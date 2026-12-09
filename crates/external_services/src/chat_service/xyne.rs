@@ -5,7 +5,7 @@ use url::Url;
 
 use super::{
     slack_compatible::{Endpoint, EndpointHeaders, DEFAULT_TIMEOUT_SECONDS},
-    ChatClient, ChatError, ChatFile, ChatResult, ChatTarget, FileId, MessageId,
+    ChatClient, ChatContent, ChatError, ChatFile, ChatResult, ChatTarget, FileId, MessageId,
 };
 
 const METHOD_PREFIX: &str = "/slack/";
@@ -78,8 +78,8 @@ fn authorization_headers(token: &Secret<String>) -> Vec<(String, Maskable<String
 
 #[async_trait::async_trait]
 impl ChatClient for XyneClient {
-    async fn post_message(&self, to: &ChatTarget, text: Secret<String>) -> ChatResult<MessageId> {
-        self.endpoint.post_message(to, text).await
+    async fn post_message(&self, to: &ChatTarget, content: ChatContent) -> ChatResult<MessageId> {
+        self.endpoint.post_message(to, content).await
     }
 
     async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId> {

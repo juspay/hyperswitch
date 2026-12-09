@@ -1,76 +1,87 @@
 use api_models::observability::notifier::AlertNotification;
-use external_services::chat_service::{ChatClient, ChatError, ChatErrorReason, ChatTarget};
-use hyperswitch_masking::Secret;
+use external_services::chat_service::{
+    ChatAttachment, ChatBlock, ChatClient, ChatContent, ChatError, ChatErrorReason, ChatTarget,
+    ChatText,
+};
+use hyperswitch_masking::{PeekInterface, Secret};
 
-use super::{Notifier, Outcome, Refusal};
-use crate::errors::notifier::{NotifierError, NotifierResult};
+use super::{AlertNotifier, Notifier, Outcome, Refusal};
+use crate::{
+    errors::notifier::{NotifierError, NotifierResult},
+    settings::{ChatStyle, SeverityStyle},
+    utils::ForeignFrom,
+};
 
 const PROVIDER_INTERNAL_ERROR: &str = "internal_error";
+const HEADING_SEPARATOR: &str = " · ";
+const SLACK_SECTION_MAX_CHARS: usize = 3000;
 
-impl Notifier for Box<dyn ChatClient> {
+impl Notifier for AlertNotifier<'_, Box<dyn ChatClient>, ChatStyle> {
     type Destination = ChatTarget;
 
     async fn notify(&self, to: &ChatTarget, alert: &AlertNotification) -> NotifierResult<Outcome> {
-        match self.post_message(to, Secret::new(render(alert))).await {
+        let content = chat_content_of(alert, self.style);
+        let delivery = self.client.post_message(to, content).await;
+
+        match delivery {
             Ok(message_id) => Ok(Outcome::Delivered {
-                reference: message_id.as_ts().map(str::to_owned),
+                reference: Option::foreign_from(message_id),
             }),
-            Err(report) => match classify(report.current_context()) {
-                Verdict::Refused(refusal) => Ok(Outcome::Refused(refusal)),
-                // `Delivered` from an `Err` is not a contradiction: the provider accepted the
-                // message and named no id for it.
-                Verdict::DeliveredWithoutId => Ok(Outcome::Delivered { reference: None }),
-                // `change_context` rather than a fresh error, so everything the client attached
-                // on the way up — the URL, the response snippet — reaches the log while the
-                // caller sees only what `ErrorSwitch` renders.
-                Verdict::Failed(error) => Err(report.change_context(error)),
-            },
+            Err(report) => outcome_of_failure(report.current_context())
+                .map_err(|error| report.change_context(error)),
         }
     }
 }
 
-fn render(alert: &AlertNotification) -> String {
-    let mut text = format!("*{}*", alert.title.trim());
-    for (key, value) in &alert.fields {
-        text.push_str(&format!("\n{key}: {value}"));
+fn chat_content_of(alert: &AlertNotification, style: &ChatStyle) -> ChatContent {
+    let severity = style.severity(alert.severity);
+    let body: String = alert
+        .body
+        .peek()
+        .chars()
+        .take(SLACK_SECTION_MAX_CHARS)
+        .collect();
+    let heading = construct_heading(alert, severity);
+    ChatContent {
+        text: Secret::new(heading),
+        attachments: Some(vec![ChatAttachment {
+            color: severity.line.colour.clone(),
+            blocks: vec![ChatBlock::Section {
+                text: ChatText::Mrkdwn { text: body },
+            }],
+        }]),
     }
-    text
 }
 
-enum Verdict {
-    Refused(Refusal),
-    DeliveredWithoutId,
-    Failed(NotifierError),
+fn construct_heading(alert: &AlertNotification, severity: &SeverityStyle) -> String {
+    let headings: Vec<&str> = alert
+        .headings
+        .iter()
+        .map(|heading| heading.trim())
+        .collect();
+    format!("*{} {}*", severity.marker, headings.join(HEADING_SEPARATOR))
 }
 
-fn classify(error: &ChatError) -> Verdict {
+fn outcome_of_failure(error: &ChatError) -> Result<Outcome, NotifierError> {
     match error {
-        ChatError::Rejected { reason } => match reason {
-            // The provider blaming itself is not an answer about the message, so nothing is known.
-            ChatErrorReason::Other(code) if code == PROVIDER_INTERNAL_ERROR => {
-                Verdict::Failed(NotifierError::ProviderUnavailable)
-            }
-            ChatErrorReason::RateLimited {
-                retry_after_seconds,
-            } => Verdict::Refused(Refusal {
-                code: reason.code(),
-                retry_after_seconds: *retry_after_seconds,
-            }),
-            _ => Verdict::Refused(Refusal {
-                code: reason.code(),
-                retry_after_seconds: None,
-            }),
-        },
-        ChatError::MissingMessageId | ChatError::MissingFileId => Verdict::DeliveredWithoutId,
-        // The thread came off the request and named an id this provider cannot thread against.
-        ChatError::IncompatibleReplyTarget => Verdict::Refused(Refusal {
+        ChatError::Rejected {
+            reason: ChatErrorReason::Other(code),
+        } if code == PROVIDER_INTERNAL_ERROR => Err(NotifierError::ProviderUnavailable),
+        ChatError::Rejected { reason } => Ok(Outcome::Refused(Refusal {
+            code: reason.code(),
+            retry_after_seconds: reason.retry_after_seconds(),
+        })),
+        // The message id came off the request and this provider cannot thread or replace by it.
+        ChatError::IncompatibleReplyTarget => Ok(Outcome::Refused(Refusal {
             code: "incompatible_reply_target".to_owned(),
             retry_after_seconds: None,
-        }),
-        // No answer, or one outside the documented envelope. Delivery is genuinely unknown.
-        ChatError::RequestFailed | ChatError::HttpStatus { .. } | ChatError::UnreadableResponse => {
-            Verdict::Failed(NotifierError::ProviderUnavailable)
+        })),
+        ChatError::MissingMessageId | ChatError::MissingFileId => {
+            Ok(Outcome::Delivered { reference: None })
         }
-        ChatError::InvalidConfiguration(_) => Verdict::Failed(NotifierError::InternalServerError),
+        ChatError::RequestFailed | ChatError::HttpStatus { .. } | ChatError::UnreadableResponse => {
+            Err(NotifierError::ProviderUnavailable)
+        }
+        ChatError::InvalidConfiguration(_) => Err(NotifierError::InternalServerError),
     }
 }
