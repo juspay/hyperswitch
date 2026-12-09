@@ -265,6 +265,36 @@ const payment_method_data_no_cvc_check_fail = {
   billing: null,
 };
 
+// payment_method_data for noCvcCardDetails (externalThreeDSCardDetails minus
+// card_cvc), captured live on integ (2026-12-08). cvc_check is null since no
+// CVC was sent at all. Shared by NoCVCAutoCapture and NoCVCManualCapture -
+// the connector response is identical regardless of capture_method.
+const payment_method_data_no_cvc = {
+  card: {
+    last4: "4242",
+    card_type: "CREDIT",
+    card_subtype: null,
+    card_segment_type: null,
+    funding_source: null,
+    card_network: "Visa",
+    card_issuer: "STRIPE PAYMENTS UK LIMITED",
+    card_issuing_country: "UNITEDKINGDOM",
+    card_isin: "424242",
+    card_extended_bin: null,
+    card_exp_month: "12",
+    card_exp_year: "2030",
+    card_holder_name: "Test User",
+    payment_checks: {
+      cvc_check: null,
+      address_line1_check: null,
+      address_postal_code_check: null,
+    },
+    authentication_data: null,
+    auth_code: null,
+  },
+  billing: null,
+};
+
 const requiredFields = {
   payment_methods: [
     {
@@ -473,6 +503,7 @@ export const connectorDetails = {
         status: 200,
         body: {
           status: "succeeded",
+          payment_method_data: payment_method_data_no_cvc,
         },
       },
     },
@@ -489,6 +520,7 @@ export const connectorDetails = {
         status: 200,
         body: {
           status: "requires_capture",
+          payment_method_data: payment_method_data_no_cvc,
         },
       },
     },
