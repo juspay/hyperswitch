@@ -698,9 +698,9 @@ forgot_password_attempts_window_in_secs = 1800 # Window for forgot password requ
 signup_disabled = false              # Whether to reject self-serve sign ups (magic link and password)
 signup_contact_email = "signup@example.com" # Address shown to unknown emails that request a magic link while sign up is disabled
 
-[user.default_magic_link_config.restrictions]
-email_domain = { allowlist = [], blocklist = [] }
-role = { allowlist = [], blocklist = [] }
+[user.default_magic_link_config.restrictions]                # Restrictions applied to every magic link login. The table and its keys are optional
+email_domain = { allowlist = [], blocklist = [] }            # allowlist: when not empty, only these email domains are allowed. blocklist: these email domains are blocked
+role = { allowlist = [], blocklist = [] }                    # allowlist: when not empty, only users having one of these role ids are allowed. blocklist: users having one of these role ids are blocked
 
 [oidc.key.k1]
 kid = ""          # Key ID used to identify the signing key in JWKS and JWT headers (Generate using: openssl rand -hex 16)
