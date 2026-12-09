@@ -1,15 +1,18 @@
 use actix_web::http::header::HeaderMap;
 use async_trait::async_trait;
-use common_utils::id_type;
+use common_utils::{
+    closed_loop_token::{TokenSet, VerifyOutcome},
+    id_type,
+};
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{PeekInterface, Secret};
-use subtle::ConstantTimeEq;
 
 use super::{AuthenticateAndFetch, AuthenticationType, MerchantIdAuth};
 use crate::{
     core::{
         configs::connector_webhook_token::ConnectorWebhookTokenMode,
         errors::{self, RouterResult},
+        metrics,
     },
     routes::app::SessionStateInfo,
     types::domain,
@@ -76,14 +79,24 @@ where
                         ),
                 );
             }
-            verify_token(
+            let outcome = verify_token(
                 mode,
                 Some(credentials.token.peek().as_str()),
-                account.get_webhook_token(),
+                account.get_webhook_token_set(),
+                common_utils::date_time::now(),
             )?;
+            if outcome == Some(VerifyOutcome::MatchedRetiring) {
+                metrics::WEBHOOK_RETIRING_TOKEN_USED_COUNT.add(
+                    1,
+                    router_env::metric_attributes!((
+                        "merchant_id",
+                        self.merchant_id.get_string_repr().to_owned()
+                    )),
+                );
+            }
             Some(account)
         } else {
-            verify_token(mode, None, None)?;
+            verify_token(mode, None, None, common_utils::date_time::now())?;
             None
         };
 
@@ -97,31 +110,35 @@ where
     }
 }
 
+/// Verifies a presented webhook token against the account's token set.
+///
+/// Returns the match outcome when a token was presented and accepted (so the
+/// caller can tell whether a retiring token is still in use), or `None` when
+/// the legacy (token-less) URL was accepted.
 fn verify_token(
     mode: ConnectorWebhookTokenMode,
     presented: Option<&str>,
-    expected: Option<uuid::Uuid>,
-) -> RouterResult<()> {
-    match (presented, expected) {
+    token_set: Option<&TokenSet>,
+    now: time::PrimitiveDateTime,
+) -> RouterResult<Option<VerifyOutcome>> {
+    match (presented, token_set) {
         (None, Some(_) | None) if mode.is_token_required() => Err(report!(
             errors::ApiErrorResponse::WebhookAuthenticationFailed
         )
         .attach_printable("Webhook token is required")),
-        (None, Some(_) | None) => Ok(()),
-        (Some(presented), Some(expected))
-            if uuid::Uuid::parse_str(presented)
-                .map(|parsed| bool::from(parsed.as_bytes().ct_eq(expected.as_bytes())))
-                .unwrap_or(false) =>
-        {
-            Ok(())
-        }
+        (None, Some(_) | None) => Ok(None),
+        (Some(presented), Some(token_set)) => match token_set.verify(presented, now) {
+            outcome @ (VerifyOutcome::MatchedActive | VerifyOutcome::MatchedRetiring) => {
+                Ok(Some(outcome))
+            }
+            VerifyOutcome::NoMatch => Err(report!(
+                errors::ApiErrorResponse::WebhookAuthenticationFailed
+            )
+            .attach_printable("Webhook token is invalid or does not match connector account")),
+        },
         (Some(_), None) => Err(
             report!(errors::ApiErrorResponse::WebhookAuthenticationFailed)
                 .attach_printable("Webhook token is not configured for connector account"),
-        ),
-        (Some(_), Some(_)) => Err(
-            report!(errors::ApiErrorResponse::WebhookAuthenticationFailed)
-                .attach_printable("Webhook token is invalid or does not match connector account"),
         ),
     }
 }

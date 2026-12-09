@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 
 use common_utils::{
+    closed_loop_token,
     crypto::Encryptable,
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
@@ -52,7 +53,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
     #[encrypt(ty = Value)]
     #[serde(skip)]
-    pub webhook_token: Option<Encryptable<Secret<uuid::Uuid>>>,
+    pub webhook_token: Option<Encryptable<Secret<closed_loop_token::TokenSet>>>,
     pub profile_id: id_type::ProfileId,
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
@@ -72,8 +73,14 @@ pub struct MerchantConnectorAccount {
 
 #[cfg(feature = "v1")]
 impl MerchantConnectorAccount {
-    pub fn get_webhook_token(&self) -> Option<uuid::Uuid> {
-        self.webhook_token.as_ref().map(|token| *token.peek())
+    pub fn get_webhook_token(&self) -> Option<String> {
+        self.get_webhook_token_set()?
+            .active_token()
+            .map(|token| token.peek().to_owned())
+    }
+
+    pub fn get_webhook_token_set(&self) -> Option<&closed_loop_token::TokenSet> {
+        self.webhook_token.as_ref().map(|token| token.peek())
     }
 
     pub fn get_id(&self) -> id_type::MerchantConnectorAccountId {
@@ -551,7 +558,7 @@ pub enum MerchantConnectorAccountUpdate {
         metadata: Option<pii::SecretSerdeValue>,
     },
     WebhookTokenUpdate {
-        webhook_token: Encryptable<Secret<uuid::Uuid>>,
+        webhook_token: Encryptable<Secret<closed_loop_token::TokenSet>>,
     },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<Value>,

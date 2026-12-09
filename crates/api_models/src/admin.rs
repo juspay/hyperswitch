@@ -1151,6 +1151,16 @@ pub struct MerchantConnectorWebhookTokenResponse {
 #[cfg(feature = "v1")]
 impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenResponse {}
 
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenRevokeResponse {
+    /// Number of retiring webhook tokens that were revoked.
+    pub revoked_count: u32,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenRevokeResponse {}
+
 #[cfg(feature = "v2")]
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
 pub struct MerchantConnectorId {

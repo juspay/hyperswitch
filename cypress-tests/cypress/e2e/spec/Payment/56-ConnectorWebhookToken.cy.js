@@ -9,6 +9,7 @@ let globalState;
 let connector;
 let mcaId;
 let initialUrl;
+let rotatedUrl;
 
 // Assumes the tenant's `connector_webhook_token` config is in `enforced` mode.
 describe("Connector Webhook Token Tests", () => {
@@ -102,23 +103,54 @@ describe("Connector Webhook Token Tests", () => {
     });
   });
 
-  it("Generate webhook token is rejected when a token already exists", () => {
+  const tokenAdminCall = (suffix) =>
     cy.request({
       method: "POST",
-      url: connectorUrl("/webhook-token/generate"),
+      url: connectorUrl(suffix),
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
         "api-key": globalState.get("apiKey"),
       },
       failOnStatusCode: false,
-    }).then((response) => {
-      expect(response.status).to.eq(400);
+    });
+
+  it("Rotate webhook token returns a new tokenized URL", () => {
+    tokenAdminCall("/webhook-token/rotate").then((response) => {
+      expect(response.status).to.eq(200);
+      rotatedUrl = response.body.webhook_url;
+      expect(rotatedUrl).to.match(TOKENIZED_URL);
+      expect(rotatedUrl).to.not.eq(initialUrl);
     });
   });
 
-  it("Existing webhook URL still passes token authentication", () => {
+  it("Old webhook URL still passes token authentication after rotation", () => {
     postWebhook(initialUrl).then((response) => {
+      expect(response.status).to.not.eq(401);
+    });
+  });
+
+  it("Rotated webhook URL passes token authentication", () => {
+    postWebhook(rotatedUrl).then((response) => {
+      expect(response.status).to.not.eq(401);
+    });
+  });
+
+  it("Revoke drops the retiring webhook token", () => {
+    tokenAdminCall("/webhook-token/revoke").then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.revoked_count).to.eq(1);
+    });
+  });
+
+  it("Old webhook URL is rejected after revoke", () => {
+    postWebhook(initialUrl).then((response) => {
+      expect(response.status).to.eq(401);
+    });
+  });
+
+  it("Rotated webhook URL still passes token authentication after revoke", () => {
+    postWebhook(rotatedUrl).then((response) => {
       expect(response.status).to.not.eq(401);
     });
   });

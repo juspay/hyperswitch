@@ -3462,14 +3462,14 @@
         ]
       }
     },
-    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate": {
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate": {
       "post": {
         "tags": [
           "Merchant Connector Account"
         ],
-        "summary": "Generate a merchant connector webhook token.",
-        "description": "Only allowed when the connector account does not already have a token.\nUpdate the connector's configured webhook URL with the URL returned by this endpoint.",
-        "operationId": "Generate Merchant Connector Webhook Token",
+        "summary": "Rotate the merchant connector webhook token.",
+        "description": "Mints a token if the connector account does not have one yet. Otherwise the\ncurrent token is demoted to a retiring token — it keeps authenticating until\nit is revoked — and a new active token is minted. Update the connector's\nconfigured webhook URL with the URL returned by this endpoint, then revoke\nthe retiring tokens. Retiring tokens beyond the retention bound (2) are\ndropped oldest-first and stop authenticating immediately.",
+        "operationId": "Rotate Merchant Connector Webhook Token",
         "parameters": [
           {
             "name": "account_id",
@@ -3492,7 +3492,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Token generated",
+            "description": "Token rotated",
             "content": {
               "application/json": {
                 "schema": {
@@ -3501,8 +3501,61 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/revoke": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Revoke the retiring merchant connector webhook tokens.",
+        "description": "Ends the rotation grace period: every retiring token stops authenticating.\nThe active token is never touched. Call this once the connector's configured\nwebhook URL has been updated to the most recently rotated URL.",
+        "operationId": "Revoke Merchant Connector Webhook Tokens",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retiring tokens revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenRevokeResponse"
+                }
+              }
+            }
+          },
           "400": {
-            "description": "Webhook token is already generated"
+            "description": "Webhook token is not configured"
           },
           "401": {
             "description": "Unauthorized request"
@@ -30055,6 +30108,20 @@
           "webhook_url": {
             "type": "string",
             "description": "The new webhook URL. Treat it as a secret."
+          }
+        }
+      },
+      "MerchantConnectorWebhookTokenRevokeResponse": {
+        "type": "object",
+        "required": [
+          "revoked_count"
+        ],
+        "properties": {
+          "revoked_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of retiring webhook tokens that were revoked.",
+            "minimum": 0
           }
         }
       },
