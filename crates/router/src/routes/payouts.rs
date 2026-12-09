@@ -96,6 +96,7 @@ pub async fn payouts_retrieve(
         expand_attempts: query_params.expand_attempts.to_owned(),
     };
     let flow = Flow::PayoutsRetrieve;
+    let locking_action = payout_retrieve_request.get_locking_input(flow.clone());
 
     let header_payload = match HeaderPayload::foreign_try_from(req.headers()) {
         Ok(headers) => headers,
@@ -129,7 +130,7 @@ pub async fn payouts_retrieve(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        locking_action,
     ))
     .await
 }
@@ -405,6 +406,19 @@ impl GetLockingInput for payout_types::PayoutActionRequest {
         lock_utils::ApiIdentifier: From<F>,
     {
         get_payout_locking_action(&self.payout_id, flow)
+    }
+}
+
+impl GetLockingInput for payout_types::PayoutRetrieveRequest {
+    fn get_locking_input<F>(&self, flow: F) -> api_locking::LockAction
+    where
+        F: router_env::types::FlowMetric,
+        lock_utils::ApiIdentifier: From<F>,
+    {
+        match self.force_sync {
+            Some(true) => get_payout_locking_action(&self.payout_id, flow),
+            Some(false) | None => api_locking::LockAction::NotApplicable,
+        }
     }
 }
 

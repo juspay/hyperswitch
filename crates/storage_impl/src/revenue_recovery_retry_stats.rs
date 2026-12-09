@@ -84,9 +84,8 @@ pub trait RevenueRecoveryRetryStatsInterface: Send + Sync {
         cluster_key: &RetryStatsClusterKey,
     ) -> CustomResult<Option<DomainRevenueRecoveryRetryStats>, Self::Error>;
 
-    /// Fetch the stats recorded against an error code alone. While only the error_code
-    /// dimension is populated, leaves are stored under `error_code/UNK/UNK`
-    /// ([`RetryStatsClusterKey::from_error_code`]); this queries that exact key.
+    /// Fetch the stats recorded against an error code alone, stored under the key that leaves
+    /// every other dimension unknown ([`RetryStatsClusterKey::from_error_code`]).
     async fn find_revenue_recovery_retry_stats_by_error_code(
         &self,
         error_code: StandardisedCode,
