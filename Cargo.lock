@@ -6321,13 +6321,17 @@ dependencies = [
  "async-trait",
  "bb8",
  "clap 4.5.38",
+ "common_enums",
+ "common_types",
  "common_utils",
  "config",
  "diesel_models",
  "error-stack 0.4.1",
  "external_services",
+ "futures",
  "hyperswitch_interfaces",
  "hyperswitch_masking",
+ "reqwest 0.13.5",
  "router_env",
  "serde",
  "serde_json",
@@ -6335,6 +6339,7 @@ dependencies = [
  "thiserror 1.0.69",
  "time",
  "tracing",
+ "url",
 ]
 
 [[package]]

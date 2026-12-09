@@ -1,0 +1,49 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum MetricSource {
+    GrafanaCloudwatch,
+    GrafanaLoki,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+pub enum CloudwatchStatistic {
+    Average,
+    Maximum,
+    Minimum,
+    Sum,
+}
+
+// Declared most severe first: thresholds are checked in this order.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, strum::Display,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum Severity {
+    Sev1,
+    Sev2,
+    Sev3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum OccurrenceReason {
+    ThresholdBreached,
+    NoData,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+pub enum ComparisonOperator {
+    #[strum(to_string = ">")]
+    GreaterThanThreshold,
+    #[strum(to_string = ">=")]
+    GreaterThanOrEqualToThreshold,
+    #[strum(to_string = "<")]
+    LessThanThreshold,
+    #[strum(to_string = "<=")]
+    LessThanOrEqualToThreshold,
+}

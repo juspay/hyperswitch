@@ -21,15 +21,20 @@ bb8 = "0.9.1"
 clap = { version = "4.5.38", default-features = false, features = ["std", "derive", "help", "usage"] }
 config = { version = "0.14.1", features = ["toml"] }
 error-stack = "0.4.1"
+futures = "0.3.31"
+reqwest = { version = "0.13.5", default-features = false }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 serde_path_to_error = "0.1.17"
 thiserror = "1.0.69"
 time = "0.3.41"
 tracing = { workspace = true }
+url = { version = "2.5.4", features = ["serde"] }
 
 # First party crates
 api_models = { version = "0.1.0", path = "../api_models", features = ["errors"] }
+common_enums = { version = "0.1.0", path = "../common_enums" }
+common_types = { version = "0.1.0", path = "../common_types" }
 common_utils = { version = "0.1.0", path = "../common_utils" }
 diesel_models = { version = "0.1.0", path = "../diesel_models", default-features = false }
 external_services = { version = "0.1.0", path = "../external_services", features = ["chat_service"] }

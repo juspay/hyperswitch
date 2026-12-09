@@ -1,4 +1,4 @@
-pub use common_types::observability::MessageId;
+pub use common_types::observability::notify::chat::MessageId;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 

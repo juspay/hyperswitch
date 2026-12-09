@@ -44,6 +44,10 @@ crates/diesel_models/src/observability/ @juspay/hyperswitch-observability
 crates/diesel_models/src/observability.rs @juspay/hyperswitch-observability
 crates/api_models/src/observability/ @juspay/hyperswitch-observability
 crates/api_models/src/observability.rs @juspay/hyperswitch-observability
+crates/common_enums/src/observability/ @juspay/hyperswitch-observability
+crates/common_enums/src/observability.rs @juspay/hyperswitch-observability
+crates/common_types/src/observability/ @juspay/hyperswitch-observability
+crates/common_types/src/observability.rs @juspay/hyperswitch-observability
 crates/external_services/src/chat_service/ @juspay/hyperswitch-observability
 crates/external_services/src/chat_service.rs @juspay/hyperswitch-observability
 config/observability.toml @juspay/hyperswitch-observability

@@ -1,5 +1,6 @@
 pub mod alert_manager;
 pub mod handlers;
+pub mod metrics;
 pub mod notifier;
 
 use actix_web::{http::StatusCode, ResponseError};

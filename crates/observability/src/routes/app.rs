@@ -5,8 +5,8 @@ use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use router_env::logger;
 
 use super::{
-    alerts_info, blacklist, dictionary, health, lifecycle_events, metadata, notify, rule_toggles,
-    thresholds,
+    alerts_info, blacklist, dictionary, health, lifecycle_events, metadata, metrics, notify,
+    rule_toggles, thresholds,
 };
 use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
 
@@ -68,6 +68,17 @@ impl Alerts {
                     .service(web::resource("/info").route(web::post().to(alerts_info::create))),
             )
             .service(web::resource("/notify").route(web::post().to(notify::notify)))
+            .service(
+                web::scope("/grafana")
+                    .service(
+                        web::resource("/cloudwatch/evaluate")
+                            .route(web::get().to(metrics::evaluate_grafana_cloudwatch)),
+                    )
+                    .service(
+                        web::resource("/loki/evaluate")
+                            .route(web::get().to(metrics::evaluate_grafana_loki)),
+                    ),
+            )
     }
 }
 

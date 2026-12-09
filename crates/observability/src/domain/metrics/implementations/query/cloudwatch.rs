@@ -1,0 +1,42 @@
+use std::collections::BTreeMap;
+
+use common_types::observability::alert_rules::GrafanaCloudwatchQuery;
+use error_stack::report;
+use time::PrimitiveDateTime;
+
+use super::AlertQueryExt;
+use crate::{
+    domain::metrics::{EvaluationWindow, Reading, Readings},
+    errors::metrics::MetricsError,
+    services::metrics::MetricsSources,
+};
+
+const LOOKBACK_SECONDS: u32 = 300;
+
+impl AlertQueryExt for GrafanaCloudwatchQuery {
+    async fn measure(&self, metrics: &MetricsSources, now: PrimitiveDateTime) -> Readings {
+        let lookback_seconds = LOOKBACK_SECONDS.max(self.period);
+        let window =
+            EvaluationWindow::new(now, self.period, self.end_offset_seconds, lookback_seconds)?;
+        let series = metrics.grafana_cloudwatch_series(self, &window).await?;
+        if series.len() > 1 {
+            return Err(
+                report!(MetricsError::UnexpectedResponse).attach_printable(format!(
+                    "query returned {} series; expected at most 1",
+                    series.len()
+                )),
+            );
+        }
+        if series.is_empty() {
+            return Ok(vec![Ok(Reading {
+                labels: BTreeMap::new(),
+                latest: None,
+                last_known: None,
+            })]);
+        }
+        Ok(series
+            .iter()
+            .map(|instance| window.read(instance))
+            .collect())
+    }
+}

@@ -7,8 +7,12 @@ use hyperswitch_interfaces::secrets_interface::{
     SecretManagementInterface, SecretsManagementError,
 };
 
-use crate::settings::{
-    AuthSettings, ChatSettings, Database, Settings, SlackSettings, XyneSettings,
+use crate::{
+    services::metrics::grafana::GrafanaConfig,
+    settings::{
+        metrics::MetricsSettings, AuthSettings, ChatSettings, Database, Settings, SlackSettings,
+        XyneSettings,
+    },
 };
 
 #[async_trait::async_trait]
@@ -81,6 +85,25 @@ impl SecretsHandler for ChatSettings {
     }
 }
 
+#[async_trait::async_trait]
+impl SecretsHandler for MetricsSettings {
+    async fn convert_to_raw_secret(
+        value: SecretStateContainer<Self, SecuredSecret>,
+        secret_management_client: &dyn SecretManagementInterface,
+    ) -> CustomResult<SecretStateContainer<Self, RawSecret>, SecretsManagementError> {
+        let api_token = secret_management_client
+            .get_secret(value.get_inner().grafana.api_token.clone())
+            .await?;
+        Ok(value.transition_state(|metrics| Self {
+            grafana: GrafanaConfig {
+                api_token,
+                ..metrics.grafana
+            },
+            ..metrics
+        }))
+    }
+}
+
 pub async fn fetch_raw_secrets(
     conf: Settings<SecuredSecret>,
     secret_management_client: &dyn SecretManagementInterface,
@@ -94,6 +117,9 @@ pub async fn fetch_raw_secrets(
     let chat = ChatSettings::convert_to_raw_secret(conf.chat, secret_management_client)
         .await
         .attach_printable("Failed to decrypt a chat destination credential")?;
+    let metrics = MetricsSettings::convert_to_raw_secret(conf.metrics, secret_management_client)
+        .await
+        .attach_printable("Failed to decrypt the Grafana API token")?;
     Ok(Settings {
         server: conf.server,
         log: conf.log,
@@ -101,6 +127,7 @@ pub async fn fetch_raw_secrets(
         auth,
         proxy: conf.proxy,
         chat,
+        metrics,
         secrets_management: conf.secrets_management,
     })
 }

@@ -1,3 +1,5 @@
+pub mod metrics;
+
 use std::{collections::HashMap, path::PathBuf};
 
 use api_models::observability::notifier::AlertSeverity;
@@ -19,6 +21,7 @@ use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::{config::Log, env, logger};
 use serde::Deserialize;
 
+use self::metrics::MetricsSettings;
 use crate::errors;
 
 const CONFIG_FILE_NAME: &str = "observability.toml";
@@ -41,6 +44,7 @@ pub struct Settings<S: SecretState> {
     pub auth: SecretStateContainer<AuthSettings, S>,
     pub proxy: Proxy,
     pub chat: SecretStateContainer<ChatSettings, S>,
+    pub metrics: SecretStateContainer<MetricsSettings, S>,
     pub secrets_management: SecretsManagementConfig,
 }
 
@@ -358,6 +362,7 @@ impl Settings<SecuredSecret> {
         self.database.get_inner().validate()?;
         self.auth.get_inner().validate()?;
         self.chat.get_inner().validate()?;
+        self.metrics.get_inner().validate()?;
         self.secrets_management
             .validate()
             .map_err(|error| errors::ConfigurationError::ConfigParsingError(error.into()))
