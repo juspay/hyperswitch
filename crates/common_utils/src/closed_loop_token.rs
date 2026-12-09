@@ -215,6 +215,86 @@ impl TokenSet {
     }
 }
 
+/// Persistence contract for a [`TokenSet`].
+///
+/// The framework never talks to storage itself; each purpose implements this
+/// trait over wherever its token set lives (e.g. the connector webhook purpose
+/// stores it as an encrypted column on the merchant connector account), and the
+/// lifecycle orchestration functions ([`rotate_token_set`],
+/// [`revoke_retiring_token_set`]) read and write exclusively through it.
+#[cfg(feature = "async_ext")]
+#[async_trait::async_trait]
+pub trait TokenSetStore {
+    /// The entity the token set belongs to (already loaded by the caller).
+    type Owner: Send;
+    /// The storage error type.
+    type Error;
+
+    /// Reads the owner's current token set, if one is configured.
+    fn token_set(&self, owner: &Self::Owner) -> Option<TokenSet>;
+
+    /// Persists the token set on the owner, returning the updated owner.
+    async fn store_token_set(
+        &self,
+        owner: Self::Owner,
+        token_set: TokenSet,
+    ) -> Result<Self::Owner, Self::Error>;
+}
+
+/// Rotates the owner's token set and persists it: mints a fresh set when none
+/// is configured, otherwise demotes the active token to retiring and activates
+/// `new_token`. Returns the updated owner.
+#[cfg(feature = "async_ext")]
+pub async fn rotate_token_set<S>(
+    store: &S,
+    owner: S::Owner,
+    new_token: ClosedLoopToken,
+    now: PrimitiveDateTime,
+) -> Result<S::Owner, S::Error>
+where
+    S: TokenSetStore + Sync,
+{
+    let token_set = match store.token_set(&owner) {
+        Some(existing) => existing.rotate(new_token, now),
+        None => TokenSet::new(new_token, now),
+    };
+    store.store_token_set(owner, token_set).await
+}
+
+/// The result of [`revoke_retiring_token_set`].
+#[cfg(feature = "async_ext")]
+#[derive(Debug)]
+pub struct RevokeRetiringOutcome<Owner> {
+    /// The updated owner.
+    pub owner: Owner,
+    /// How many retiring tokens were revoked (possibly zero).
+    pub revoked_count: usize,
+}
+
+/// Drops the retiring tokens from the owner's token set and persists it,
+/// ending the rotation grace period. Returns `None` (without writing) when the
+/// owner has no token set configured.
+#[cfg(feature = "async_ext")]
+pub async fn revoke_retiring_token_set<S>(
+    store: &S,
+    owner: S::Owner,
+) -> Result<Option<RevokeRetiringOutcome<S::Owner>>, S::Error>
+where
+    S: TokenSetStore + Sync,
+{
+    let Some(token_set) = store.token_set(&owner) else {
+        return Ok(None);
+    };
+    let revoked_count = token_set.retiring_count();
+    let owner = store
+        .store_token_set(owner, token_set.revoke_retiring())
+        .await?;
+    Ok(Some(RevokeRetiringOutcome {
+        owner,
+        revoked_count,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -326,5 +406,82 @@ mod tests {
         assert!(!masked.to_string().contains("super-secret-token"));
         let debugged = format!("{set:?}");
         assert!(!debugged.contains("super-secret-token"));
+    }
+
+    #[cfg(feature = "async_ext")]
+    mod store {
+        use std::sync::Mutex;
+
+        use super::*;
+
+        /// In-memory store: the owner is a version counter so tests can see
+        /// that orchestration returns the owner the store produced.
+        struct MemStore(Mutex<Option<TokenSet>>);
+
+        #[async_trait::async_trait]
+        impl TokenSetStore for MemStore {
+            type Owner = u32;
+            type Error = std::convert::Infallible;
+
+            fn token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
+                self.0.lock().unwrap().clone()
+            }
+
+            async fn store_token_set(
+                &self,
+                owner: Self::Owner,
+                token_set: TokenSet,
+            ) -> Result<Self::Owner, Self::Error> {
+                *self.0.lock().unwrap() = Some(token_set);
+                Ok(owner + 1)
+            }
+        }
+
+        #[test]
+        fn rotate_mints_then_rotates_through_the_store() {
+            futures::executor::block_on(async {
+                let store = MemStore(Mutex::new(None));
+
+                let owner = rotate_token_set(&store, 0, token("first"), NOW)
+                    .await
+                    .unwrap();
+                assert_eq!(owner, 1);
+                let set = store.token_set(&0).unwrap();
+                assert_eq!(set.active_token().unwrap().peek(), "first");
+                assert_eq!(set.retiring_count(), 0);
+
+                let owner = rotate_token_set(&store, owner, token("second"), LATER)
+                    .await
+                    .unwrap();
+                assert_eq!(owner, 2);
+                let set = store.token_set(&0).unwrap();
+                assert_eq!(set.active_token().unwrap().peek(), "second");
+                assert_eq!(set.verify("first", LATER), VerifyOutcome::MatchedRetiring);
+            });
+        }
+
+        #[test]
+        fn revoke_reports_the_count_and_skips_unconfigured_owners() {
+            futures::executor::block_on(async {
+                let store = MemStore(Mutex::new(None));
+                assert!(revoke_retiring_token_set(&store, 0)
+                    .await
+                    .unwrap()
+                    .is_none());
+
+                rotate_token_set(&store, 0, token("first"), NOW)
+                    .await
+                    .unwrap();
+                rotate_token_set(&store, 1, token("second"), LATER)
+                    .await
+                    .unwrap();
+                let outcome = revoke_retiring_token_set(&store, 2).await.unwrap().unwrap();
+                assert_eq!(outcome.owner, 3);
+                assert_eq!(outcome.revoked_count, 1);
+                let set = store.token_set(&0).unwrap();
+                assert_eq!(set.verify("first", LATER), VerifyOutcome::NoMatch);
+                assert_eq!(set.verify("second", LATER), VerifyOutcome::MatchedActive);
+            });
+        }
     }
 }
