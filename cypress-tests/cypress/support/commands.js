@@ -2817,6 +2817,10 @@ Cypress.Commands.add(
               "Customer with the given `customer_id` already exists"
             );
           }
+        } else {
+          throw new Error(
+            `Customer Create Call Failed with status ${response.status}: ${JSON.stringify(response.body)}`
+          );
         }
       });
     });
@@ -8170,6 +8174,7 @@ Cypress.Commands.add(
     createConfirmPayoutBody.confirm = confirm;
     createConfirmPayoutBody.payout_method_id = globalState.data.paymentMethodId;
     delete createConfirmPayoutBody.payout_token;
+    delete createConfirmPayoutBody.payout_method_data;
     const headers = {
       "Content-Type": "application/json",
       "api-key": globalState.get("apiKey"),

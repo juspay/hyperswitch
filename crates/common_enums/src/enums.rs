@@ -9435,6 +9435,7 @@ pub enum PayoutType {
     Bank,
     Wallet,
     BankRedirect,
+    GiftCard,
 }
 
 /// Type of entity to whom the payout is being carried out to, select from the given list of options
@@ -11163,6 +11164,32 @@ pub enum UserAuthType {
     MagicLink,
     #[default]
     Password,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum AuthType {
+    MagicLink,
+    Sso(SsoAuthType),
+}
+
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::IntoStaticStr,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum SsoAuthType {
+    Okta,
+    Google,
+    MicrosoftEntraId,
 }
 
 #[derive(
