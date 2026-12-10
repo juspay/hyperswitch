@@ -71,7 +71,6 @@ impl GrafanaClient {
         Ok((status, body))
     }
 
-    /// Needs no token, so it does not show whether ours works.
     pub async fn server_health(&self) -> MetricsResult<()> {
         match self.send(Method::Get, "/api/health", None).await?.status() {
             status if status.is_success() => Ok(()),
@@ -82,9 +81,6 @@ impl GrafanaClient {
         }
     }
 
-    /// Grafana runs the datasource's own check: CloudWatch calls `ListMetrics` and
-    /// `DescribeLogGroups` with the datasource's AWS credentials; Loki runs `vector(1)+vector(1)`.
-    /// Needs the `datasources:query` permission.
     pub async fn test_datasource(&self, datasource_uid: &str) -> MetricsResult<()> {
         let path = format!("/api/datasources/uid/{datasource_uid}/health");
         match self.send(Method::Get, &path, None).await?.status() {

@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use actix_web::http::StatusCode;
-use api_models::observability::health_check::{GrafanaHealthResponse, HealthCheckResponse};
-use common_enums::observability::alert_rules::MetricSource;
+use api_models::observability::health_check::HealthCheckResponse;
+use common_enums::observability::{alert_rules::MetricSource, health_check::HealthComponent};
 use error_stack::{report, ResultExt};
 use futures::future::join_all;
 use router_env::logger;
@@ -18,54 +18,29 @@ use crate::{
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Copy, Debug, strum::EnumIter)]
-enum HealthComponent {
-    Database,
-    Grafana,
-    GrafanaCloudwatch,
-    GrafanaLoki,
-}
-
 pub async fn health_check() -> ObservabilityResponse<()> {
     Ok(ApplicationResponse::TextPlain("OK".to_string()))
 }
 
 pub async fn deep_health_check(state: AppState) -> ObservabilityResponse<HealthCheckResponse> {
     let state = &state;
-    let results = join_all(
+    let response: HealthCheckResponse = join_all(
         HealthComponent::iter()
-            .map(|component| async move { (component, check(state, component).await) }),
+            .map(|component| async move { Some((component, check(state, component).await?)) }),
     )
-    .await;
-    let healthy = results
-        .iter()
-        .filter_map(|(_, healthy)| *healthy)
-        .all(|healthy| healthy);
-
-    let (mut database, mut server, mut cloudwatch, mut loki) = (false, None, None, None);
-    for (component, healthy) in results {
-        match component {
-            HealthComponent::Database => database = healthy.unwrap_or(false),
-            HealthComponent::Grafana => server = healthy,
-            HealthComponent::GrafanaCloudwatch => cloudwatch = healthy,
-            HealthComponent::GrafanaLoki => loki = healthy,
-        }
-    }
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
+    let status = if response.values().all(|healthy| *healthy) {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
 
     Ok(ApplicationResponse::Json {
-        data: HealthCheckResponse {
-            database,
-            grafana: server.map(|server| GrafanaHealthResponse {
-                server,
-                cloudwatch,
-                loki,
-            }),
-        },
-        status: if healthy {
-            StatusCode::OK
-        } else {
-            StatusCode::SERVICE_UNAVAILABLE
-        },
+        data: response,
+        status,
     })
 }
 
@@ -76,6 +51,10 @@ async fn check(state: &AppState, component: HealthComponent) -> Option<bool> {
     let grafana = GrafanaClient::new(metrics.grafana.clone(), state.conf.proxy.clone());
     let health_check = async {
         Some(match component {
+            HealthComponent::Observability => health_check()
+                .await
+                .map(|_| ())
+                .change_context(HealthCheckError::LivenessFailed),
             HealthComponent::Database => state
                 .store
                 .select_one()
@@ -93,14 +72,18 @@ async fn check(state: &AppState, component: HealthComponent) -> Option<bool> {
                 grafana
                     .test_datasource(&datasource.uid)
                     .await
-                    .change_context(HealthCheckError::DatasourceUnhealthy)
+                    .change_context(HealthCheckError::DatasourceUnhealthy {
+                        metric_source: MetricSource::GrafanaCloudwatch,
+                    })
             }
             HealthComponent::GrafanaLoki => {
                 let datasource = metrics.datasources.get(&MetricSource::GrafanaLoki)?;
                 grafana
                     .test_datasource(&datasource.uid)
                     .await
-                    .change_context(HealthCheckError::DatasourceUnhealthy)
+                    .change_context(HealthCheckError::DatasourceUnhealthy {
+                        metric_source: MetricSource::GrafanaLoki,
+                    })
             }
         })
     };

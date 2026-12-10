@@ -20,6 +20,7 @@ async-trait = "0.1.92"
 bb8 = "0.9.1"
 clap = { version = "4.5.38", default-features = false, features = ["std", "derive", "help", "usage"] }
 config = { version = "0.14.1", features = ["toml"] }
+diesel = { version = "2.3.12", default-features = false, features = ["postgres"] }
 error-stack = "0.4.1"
 futures = "0.3.31"
 reqwest = { version = "0.13.5", default-features = false }

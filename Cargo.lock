@@ -6325,6 +6325,7 @@ dependencies = [
  "common_types",
  "common_utils",
  "config",
+ "diesel",
  "diesel_models",
  "error-stack 0.4.1",
  "external_services",

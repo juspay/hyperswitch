@@ -1,4 +1,7 @@
-use diesel_models::{observability::query, StorageResult};
+use diesel_models::{
+    errors::DatabaseError, query::generics::db_metrics::DatabaseOperation, StorageResult,
+};
+use error_stack::ResultExt;
 
 use super::Store;
 
@@ -11,6 +14,10 @@ pub trait HealthCheckDbInterface {
 impl HealthCheckDbInterface for Store {
     async fn select_one(&self) -> StorageResult<()> {
         let conn = self.get_connection().await?;
-        query::select_one(&conn).await
+        let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1"));
+        conn.track_get_result::<(), _, i32>(DatabaseOperation::FindOne, query)
+            .await
+            .map(|_| ())
+            .change_context(DatabaseError::Others)
     }
 }
