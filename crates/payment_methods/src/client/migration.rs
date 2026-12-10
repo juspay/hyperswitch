@@ -298,15 +298,15 @@ impl MigrationConnectorDetails {
                     connector_customer_id: Some(token.connector_customer_id.peek().clone()),
                     token: token.token.clone(),
                 });
-        (self.network_transaction_id.is_some() || connector_token_details.is_some()).then(|| {
-            update::UpdatePaymentMethodV1Payload {
-                update_last_used_at: None,
-                payment_method_data: None,
-                connector_token_details,
-                network_transaction_id: self.network_transaction_id.clone(),
-                acknowledgement_status: None,
-                customer_acceptance: None,
-            }
+        // Sent for every row: the service creates cards as "new", which saved payment method
+        // lists leave out until a payment succeeds. "authenticated" makes a migrated card active.
+        Some(update::UpdatePaymentMethodV1Payload {
+            update_last_used_at: None,
+            payment_method_data: None,
+            connector_token_details,
+            network_transaction_id: self.network_transaction_id.clone(),
+            acknowledgement_status: Some(common_enums::AcknowledgementStatus::Authenticated),
+            customer_acceptance: None,
         })
     }
 }

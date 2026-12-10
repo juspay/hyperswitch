@@ -115,8 +115,8 @@ pub(super) async fn store<B: CardBackend>(
     created
 }
 
-/// Rows without these details make no call. The update can be repeated, so a failed or
-/// timed-out row is safe to retry.
+/// Every row makes this call, since it also activates the card. The update can be repeated, so a
+/// failed or timed-out row is safe to retry.
 pub(super) async fn store_details<B: CardBackend>(
     backend: &B,
     profile: &id_type::ProfileId,
