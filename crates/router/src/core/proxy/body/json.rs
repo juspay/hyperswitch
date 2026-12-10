@@ -1,6 +1,8 @@
-//! JSON bodies: placeholders are resolved inside string values, and a placeholder that is a
-//! whole value keeps the vault value's JSON type.
+//! JSON bodies: placeholders are resolved inside string values, and a placeholder without a
+//! modifier that is a whole value keeps the vault value's JSON type.
 
+use common_utils::errors::CustomResult;
+use error_stack::ResultExt;
 use serde_json::Value;
 
 use super::{
@@ -9,7 +11,7 @@ use super::{
 };
 
 /// Check placeholder syntax in every string value.
-pub(super) fn validate(item: &Value) -> Result<(), ProxyBodyError> {
+pub(super) fn validate(item: &Value) -> CustomResult<(), ProxyBodyError> {
     match item {
         Value::String(text) => validate_placeholders(text),
         Value::Array(items) => items.iter().try_for_each(validate),
@@ -19,15 +21,19 @@ pub(super) fn validate(item: &Value) -> Result<(), ProxyBodyError> {
 }
 
 /// The JSON bytes with placeholders replaced by vault values.
-pub(super) fn render(body: &Value, vault: &Value) -> Result<Vec<u8>, ProxyBodyError> {
-    serde_json::to_vec(&resolve(body, vault)?).map_err(|_| ProxyBodyError::Serialization)
+pub(super) fn render(body: &Value, vault: &Value) -> CustomResult<Vec<u8>, ProxyBodyError> {
+    serde_json::to_vec(&resolve(body, vault)?).change_context(ProxyBodyError::Serialization)
 }
 
 /// Resolve placeholders in string values; object keys are never interpolated.
-pub(super) fn resolve(item: &Value, vault: &Value) -> Result<Value, ProxyBodyError> {
+pub(super) fn resolve(item: &Value, vault: &Value) -> CustomResult<Value, ProxyBodyError> {
     match item {
         Value::String(text) => match parse_placeholder(text)? {
-            Some((field, consumed)) if consumed == text.len() => value(vault, field),
+            Some((placeholder, consumed))
+                if consumed == text.len() && placeholder.modifier.is_none() =>
+            {
+                value(vault, placeholder.field)
+            }
             _ => substitute(text, vault, str::to_owned).map(Value::String),
         },
         Value::Array(items) => items

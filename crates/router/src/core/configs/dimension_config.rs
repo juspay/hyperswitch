@@ -1442,6 +1442,22 @@ impl DatabaseBackedConfig for CardIssuerListMaxLimit {
 }
 
 config! {
+    superposition_key = USER_AUTH_V2_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for UserAuthV2Enabled {
+    const KEY: &'static str = "user_auth_v2_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = PREFERRED_CONNECTORS_ROUTING_ENABLED,
     output = bool,
     default = false,
@@ -1516,4 +1532,36 @@ config! {
 
 impl DatabaseBackedConfig for AcceptPaymentAmountMismatch {
     const KEY: &'static str = "accept_payment_amount_mismatch";
+}
+
+config! {
+    superposition_key = PASSWORD_FLOW_DISABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for PasswordFlowDisabled {
+    const KEY: &'static str = "password_flow_disabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
+    superposition_key = RECOVERY_CODES_DISABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for RecoveryCodesDisabled {
+    const KEY: &'static str = "recovery_codes_disabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
 }
