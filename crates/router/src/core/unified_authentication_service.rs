@@ -1,7 +1,7 @@
 pub mod types;
 use std::str::FromStr;
 
-use common_utils::ext_traits::StringExt;
+use common_utils::ext_traits::{StringExt, ValueExt};
 
 pub mod utils;
 #[cfg(feature = "v1")]
@@ -22,7 +22,7 @@ use api_models::{
     payments::{self, CustomerDetails},
 };
 #[cfg(feature = "v1")]
-use common_utils::{errors::CustomResult, ext_traits::ValueExt, types::AmountConvertor};
+use common_utils::{errors::CustomResult, types::AmountConvertor};
 use diesel_models::authentication::Authentication;
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
