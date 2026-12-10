@@ -79,6 +79,28 @@ struct RetryLimitChecks {
     is_below_retry_threshold: bool,
 }
 
+/// The invoice's counts that the limits of the profile are checked against.
+#[derive(Clone, Copy, Debug)]
+struct InvoiceRetryCounts {
+    retry_count: u16,
+    hard_decline_count: u16,
+}
+
+impl InvoiceRetryCounts {
+    fn from_invoice(payment_intent: &PaymentIntent) -> Option<Self> {
+        payment_intent
+            .feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| {
+                feature_metadata.payment_revenue_recovery_metadata.as_ref()
+            })
+            .map(|recovery_metadata| Self {
+                retry_count: recovery_metadata.total_retry_count,
+                hard_decline_count: recovery_metadata.total_hard_decline_count,
+            })
+    }
+}
+
 /// Why the profile limits allow no retry.
 enum RetryLimitStop {
     NoRetry(RecoveryNoRetryReason),
@@ -157,12 +179,16 @@ async fn decide_recovery_request_retry(
     recovery_attempt: &RecoveryPaymentAttempt,
     payment_intent: &PaymentIntent,
     previous_trigger_state: Option<&ExternalTriggerState>,
-    retry_count: u16,
+    invoice_counts: InvoiceRetryCounts,
     is_existing_invoice: bool,
 ) -> RecoveryRequestStep<(
     ExternalTriggerState,
     Option<common_enums::RevenueRecoveryABAlgorithm>,
 )> {
+    let InvoiceRetryCounts {
+        retry_count,
+        hard_decline_count,
+    } = invoice_counts;
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
         .with_connector(common_enums::connector_enums::Connector::Custombilling);
@@ -184,13 +210,6 @@ async fn decide_recovery_request_retry(
     );
     let last_failure_code = get_last_failure_code(request.transaction_status, recovery_attempt);
     let card_availability = get_card_availability(state, request, payment_intent).await;
-    let hard_decline_count = payment_intent
-        .feature_metadata
-        .as_ref()
-        .and_then(|feature_metadata| feature_metadata.payment_revenue_recovery_metadata.as_ref())
-        .map_or(0, |recovery_metadata| {
-            recovery_metadata.total_hard_decline_count
-        });
 
     let decision = Box::pin(decide_next_retry(
         state,
@@ -282,15 +301,16 @@ async fn decide_next_retry(
             .inspect_err(|error| {
                 logger::error!(?error, "Cannot bound the invoice by its grace window");
             });
+    let is_retry_budget_spent =
+        is_retry_budget_exhausted(inputs.retry_count, inputs.retry_config.max_retry_count);
+    let is_hard_decline_limit_exceeded =
+        inputs.hard_decline_count > inputs.retry_config.max_hard_decline_retries;
+    let is_below_retry_threshold =
+        inputs.retry_count < inputs.retry_config.billing_connector_retry_threshold;
     let limit_checks = RetryLimitChecks {
-        is_retry_budget_spent: is_retry_budget_exhausted(
-            inputs.retry_count,
-            inputs.retry_config.max_retry_count,
-        ),
-        is_hard_decline_limit_exceeded: inputs.hard_decline_count
-            > inputs.retry_config.max_hard_decline_retries,
-        is_below_retry_threshold: inputs.retry_count
-            < inputs.retry_config.billing_connector_retry_threshold,
+        is_retry_budget_spent,
+        is_hard_decline_limit_exceeded,
+        is_below_retry_threshold,
     };
 
     match check_retry_limits(
@@ -1421,8 +1441,7 @@ async fn decide_save_and_send(
         request,
         retry_config,
     } = context;
-    let retry_count = payment_intent
-        .get_revenue_recovery_retry_count()
+    let invoice_counts = InvoiceRetryCounts::from_invoice(&payment_intent)
         .ok_or(errors::ApiErrorResponse::InternalServerError)
         .attach_printable(
             "The invoice has no revenue recovery metadata to decide its next retry on",
@@ -1437,7 +1456,7 @@ async fn decide_save_and_send(
         recovery_attempt,
         &payment_intent,
         previous_trigger_state,
-        retry_count,
+        invoice_counts,
         is_existing_invoice,
     ))
     .await;
