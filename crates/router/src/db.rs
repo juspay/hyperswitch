@@ -70,13 +70,13 @@ use hyperswitch_domain_models::{
 use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
 use redis_interface::errors::RedisError;
 use router_env::logger;
-#[cfg(feature = "v2")]
-use storage_impl::revenue_recovery_retry_stats;
 use storage_impl::{
     errors::StorageError,
     redis::{cache::CacheInterface, kv_store::RedisConnInterface},
     tokenization, MockDb,
 };
+#[cfg(feature = "v2")]
+use storage_impl::{revenue_recovery_payment_processor_token, revenue_recovery_retry_stats};
 
 pub use self::kafka_store::KafkaStore;
 use self::{
@@ -163,6 +163,14 @@ pub trait StorageInterface:
         &self,
     ) -> Box<
         dyn revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface<Error = StorageError>,
+    >;
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_payment_processor_token_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_payment_processor_token::RevenueRecoveryPaymentProcessorTokenInterface<
+            Error = StorageError,
+        >,
     >;
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface>;
     fn get_subscription_store(&self)
@@ -269,6 +277,16 @@ impl StorageInterface for Store {
     > {
         Box::new(self.clone())
     }
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_payment_processor_token_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_payment_processor_token::RevenueRecoveryPaymentProcessorTokenInterface<
+            Error = StorageError,
+        >,
+    > {
+        Box::new(self.clone())
+    }
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface> {
         Box::new(self.clone())
     }
@@ -313,6 +331,16 @@ impl StorageInterface for MockDb {
         &self,
     ) -> Box<
         dyn revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface<Error = StorageError>,
+    > {
+        Box::new(self.clone())
+    }
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_payment_processor_token_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_payment_processor_token::RevenueRecoveryPaymentProcessorTokenInterface<
+            Error = StorageError,
+        >,
     > {
         Box::new(self.clone())
     }
