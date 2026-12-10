@@ -21,7 +21,7 @@ revenue_recovery= []
 deja = ["dep:deja", "diesel_models/deja", "router_env/deja"]
 
 [dependencies]
-deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
+deja = { git = "https://github.com/juspay/deja", rev = "39a6751981d6c1cf9cfac714b3264a42af409d73", optional = true, default-features = false }
 tracing = { workspace = true }
 # First party deps
 api_models = { version = "0.1.0", path = "../api_models", features = ["errors"] }

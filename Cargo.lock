@@ -277,6 +277,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "512761e0bb2578dd7380c6baaa0f4ce03e84f95e960231d1dec8bf4d7d6e2627"
 
 [[package]]
+name = "aes"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
+dependencies = [
+ "cipher",
+ "cpubits",
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
 name = "ahash"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -469,6 +480,7 @@ dependencies = [
  "common_types",
  "common_utils",
  "csv",
+ "deja",
  "deserialize_form_style_query_parameter",
  "error-stack 0.4.1",
  "euclid",
@@ -477,6 +489,7 @@ dependencies = [
  "nutype",
  "reqwest 0.11.27",
  "router_derive",
+ "router_env",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -1580,7 +1593,7 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6773ddc0eafc0e509fb60e48dff7f450f8e674a0686ae8605e8d9901bd5eefa"
 dependencies = [
- "num-bigint",
+ "num-bigint 0.4.6",
  "num-integer",
  "num-traits",
  "serde",
@@ -1594,7 +1607,7 @@ checksum = "1a22f228ab7a1b23027ccc6c350b72868017af7ea8356fbdf19f8d991c690013"
 dependencies = [
  "autocfg",
  "libm",
- "num-bigint",
+ "num-bigint 0.4.6",
  "num-integer",
  "num-traits",
  "serde",
@@ -1857,6 +1870,7 @@ name = "cards"
 version = "0.1.0"
 dependencies = [
  "common_utils",
+ "deja",
  "error-stack 0.4.1",
  "hyperswitch_masking",
  "regex",
@@ -1909,6 +1923,15 @@ name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
+
+[[package]]
+name = "cbc"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce2dc9ee5f88d11e0beb842c88b33c8a5cf0d1329c4b19494af42b07dbfe8896"
+dependencies = [
+ "cipher",
+]
 
 [[package]]
 name = "cbindgen"
@@ -2037,6 +2060,16 @@ checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
 dependencies = [
  "ciborium-io",
  "half",
+]
+
+[[package]]
+name = "cipher"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+dependencies = [
+ "crypto-common 0.2.2",
+ "inout",
 ]
 
 [[package]]
@@ -2198,10 +2231,12 @@ dependencies = [
  "common_enums",
  "common_utils",
  "cpf_cnpj",
+ "deja",
  "diesel",
  "error-stack 0.4.1",
  "euclid",
  "hyperswitch_masking",
+ "router_env",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -2478,6 +2513,12 @@ checksum = "3564ecde97fae9d4d28ae212e207337c0e92ee6c438930ae9b75ec3e9355a924"
 dependencies = [
  "rand 0.9.2",
 ]
+
+[[package]]
+name = "cpubits"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
 
 [[package]]
 name = "cpufeatures"
@@ -2919,7 +2960,7 @@ checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
 [[package]]
 name = "deja"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=39a6751981d6c1cf9cfac714b3264a42af409d73#39a6751981d6c1cf9cfac714b3264a42af409d73"
 dependencies = [
  "deja-context",
  "deja-core",
@@ -2936,7 +2977,7 @@ dependencies = [
 [[package]]
 name = "deja-context"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=39a6751981d6c1cf9cfac714b3264a42af409d73#39a6751981d6c1cf9cfac714b3264a42af409d73"
 dependencies = [
  "pin-project-lite",
 ]
@@ -2944,7 +2985,7 @@ dependencies = [
 [[package]]
 name = "deja-core"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=39a6751981d6c1cf9cfac714b3264a42af409d73#39a6751981d6c1cf9cfac714b3264a42af409d73"
 dependencies = [
  "serde",
  "serde_json",
@@ -2954,7 +2995,7 @@ dependencies = [
 [[package]]
 name = "deja-derive"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=39a6751981d6c1cf9cfac714b3264a42af409d73#39a6751981d6c1cf9cfac714b3264a42af409d73"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2964,7 +3005,7 @@ dependencies = [
 [[package]]
 name = "deja-diesel"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=39a6751981d6c1cf9cfac714b3264a42af409d73#39a6751981d6c1cf9cfac714b3264a42af409d73"
 dependencies = [
  "async-bb8-diesel",
  "deja-runtime",
@@ -2975,7 +3016,7 @@ dependencies = [
 [[package]]
 name = "deja-runtime"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=39a6751981d6c1cf9cfac714b3264a42af409d73#39a6751981d6c1cf9cfac714b3264a42af409d73"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3010,7 +3051,7 @@ dependencies = [
  "asn1-rs",
  "displaydoc",
  "nom 7.1.3",
- "num-bigint",
+ "num-bigint 0.4.6",
  "num-traits",
  "rusticata-macros",
 ]
@@ -3782,6 +3823,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13624c2627564efccf4934284bdd98cbaa14e79b0b5a141218e507b3a823456"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "fpe"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5045d51a6a5e85e0a18d909eedd270c4d82ad634fee57ba707692fb3b1add5a7"
+dependencies = [
+ "cbc",
+ "cipher",
+ "libm",
+ "num-bigint 0.5.1",
+ "num-integer",
+ "num-traits",
 ]
 
 [[package]]
@@ -4780,6 +4835,7 @@ dependencies = [
  "common_utils",
  "crc",
  "crypto",
+ "deja",
  "encoding_rs",
  "error-stack 0.4.1",
  "hex",
@@ -4850,6 +4906,7 @@ dependencies = [
  "common_enums",
  "common_types",
  "common_utils",
+ "deja",
  "diesel_models",
  "error-stack 0.4.1",
  "futures",
@@ -4883,6 +4940,7 @@ dependencies = [
  "common_enums",
  "common_types",
  "common_utils",
+ "deja",
  "dyn-clone",
  "error-stack 0.4.1",
  "futures",
@@ -5179,6 +5237,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "common_utils",
+ "deja",
  "error-stack 0.4.1",
  "hyperswitch_masking",
  "nom 7.1.3",
@@ -5210,6 +5269,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e05c02b5e89bff3b946cedeca278abc628fe811e604f027c45a8aa3cf793d0eb"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "inout"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
+dependencies = [
+ "hybrid-array",
 ]
 
 [[package]]
@@ -6133,7 +6201,7 @@ version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23"
 dependencies = [
- "num-bigint",
+ "num-bigint 0.4.6",
  "num-complex",
  "num-integer",
  "num-iter",
@@ -6146,6 +6214,16 @@ name = "num-bigint"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a5e44f723f1133c9deac646763579fdb3ac745e418f2a7af9cd0c431da1f20b9"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
+name = "num-bigint"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
 dependencies = [
  "num-integer",
  "num-traits",
@@ -6215,7 +6293,7 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
 dependencies = [
- "num-bigint",
+ "num-bigint 0.4.6",
  "num-integer",
  "num-traits",
 ]
@@ -6771,6 +6849,7 @@ dependencies = [
  "common_types",
  "common_utils",
  "csv",
+ "deja",
  "dyn-clone",
  "error-stack 0.4.1",
  "hyperswitch_domain_models",
@@ -7091,10 +7170,12 @@ dependencies = [
  "bytes",
  "common_enums",
  "common_utils",
+ "deja",
  "error-stack 0.4.1",
  "http 0.2.12",
  "hyperswitch_masking",
  "mime",
+ "router_env",
  "serde",
  "serde_json",
  "strum 0.26.3",
@@ -7724,7 +7805,7 @@ dependencies = [
  "futures-util",
  "itoa",
  "log",
- "num-bigint",
+ "num-bigint 0.4.6",
  "percent-encoding",
  "pin-project-lite",
  "rand 0.9.2",
@@ -8212,18 +8293,22 @@ name = "router_env"
 version = "0.1.0"
 dependencies = [
  "actix-web",
+ "aes",
+ "base64 0.22.1",
  "bytes",
  "cargo_metadata 0.18.1",
  "config",
  "deja",
  "deja-core",
  "error-stack 0.4.1",
+ "fpe",
  "gethostname",
  "hyperswitch_masking",
  "opentelemetry",
  "opentelemetry-aws",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "rand 0.8.6",
  "rustc-hash 1.1.0",
  "serde",
  "serde_json",
@@ -9110,7 +9195,7 @@ version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adc4e5204eb1910f40f9cfa375f6f05b68c3abac4b6fd879c8ff5e7ae8a0a085"
 dependencies = [
- "num-bigint",
+ "num-bigint 0.4.6",
  "num-traits",
  "thiserror 1.0.69",
  "time",
@@ -9397,7 +9482,7 @@ dependencies = [
  "log",
  "md-5 0.10.6",
  "memchr",
- "num-bigint",
+ "num-bigint 0.4.6",
  "once_cell",
  "rand 0.8.6",
  "serde",
@@ -9592,6 +9677,7 @@ dependencies = [
  "common_enums",
  "common_types",
  "common_utils",
+ "deja",
  "dyn-clone",
  "error-stack 0.4.1",
  "hyperswitch_domain_models",
@@ -9624,7 +9710,7 @@ dependencies = [
  "itertools 0.10.5",
  "jsonschema",
  "log",
- "num-bigint",
+ "num-bigint 0.4.6",
  "serde",
  "serde_json",
  "superposition_types",

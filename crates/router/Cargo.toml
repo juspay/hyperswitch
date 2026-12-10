@@ -330,8 +330,8 @@ common_utils = { version = "0.1.0", path = "../common_utils", features = [
 common_types = { version = "0.1.0", path = "../common_types", features = [
     "diesel",
 ] }
-deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
-deja-core = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true }
+deja = { git = "https://github.com/juspay/deja", rev = "39a6751981d6c1cf9cfac714b3264a42af409d73", optional = true, default-features = false }
+deja-core = { git = "https://github.com/juspay/deja", rev = "39a6751981d6c1cf9cfac714b3264a42af409d73", optional = true }
 connector_configs = { version = "0.1.0", path = "../connector_configs" }
 currency_conversion = { version = "0.1.0", path = "../currency_conversion" }
 diesel_models = { version = "0.1.0", path = "../diesel_models", features = [
