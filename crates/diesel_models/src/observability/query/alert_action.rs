@@ -27,8 +27,7 @@ impl AlertAction {
     ) -> StorageResult<Self> {
         let query = dsl::alert_action
             .filter(dsl::alert_action_id.eq(id))
-            .order(dsl::version.desc())
-            .select(Self::as_select());
+            .order(dsl::version.desc());
         conn.track_first::<<Self as HasTable>::Table, _, Self>(DatabaseOperation::FindOne, query)
             .await
             .map_err(|error| report!(error))
@@ -42,8 +41,7 @@ impl AlertAction {
         let mut query = crate::list::into_boxed_list(
             dsl::alert_action
                 .distinct_on(dsl::alert_action_id)
-                .order((dsl::alert_action_id, dsl::version.desc()))
-                .select(Self::as_select()),
+                .order((dsl::alert_action_id, dsl::version.desc())),
         );
         if let Some(rule_id) = rule_id {
             query = query.filter(dsl::rule_id.eq(rule_id));
