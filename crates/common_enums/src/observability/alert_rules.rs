@@ -8,6 +8,18 @@ pub enum MetricSource {
     GrafanaLoki,
 }
 
+// Rules store these names: never rename or remove one that rules use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum SimpleLabel {
+    Severity,
+    Date,
+    Week,
+    Region,
+    Datasource,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 pub enum CloudwatchStatistic {
     Average,

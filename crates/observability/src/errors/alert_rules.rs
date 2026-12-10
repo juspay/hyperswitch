@@ -1,5 +1,5 @@
 use api_models::errors::types::{ApiError, ApiErrorResponse};
-use common_enums::observability::alert_rules::{MetricSource, Severity};
+use common_enums::observability::alert_rules::{MetricSource, Severity, SimpleLabel};
 use common_utils::errors::{CustomResult, ErrorSwitchFrom};
 use thiserror::Error;
 
@@ -30,6 +30,8 @@ pub enum AlertRulesError {
     NoSeverities,
     #[error("thresholds.severities.{severity}.threshold must be a finite number")]
     NonFiniteThreshold { severity: Severity },
+    #[error("occurrence_labels.simple lists `{label}` more than once")]
+    DuplicateOccurrenceLabel { label: SimpleLabel },
     #[error("An alert rule with this id already exists")]
     RuleAlreadyExists,
     #[error("The alert rule does not exist")]
@@ -51,7 +53,8 @@ impl ErrorSwitchFrom<AlertRulesError> for ApiErrorResponse {
             | AlertRulesError::InvalidPeriod
             | AlertRulesError::EndOffsetTooLarge
             | AlertRulesError::NoSeverities
-            | AlertRulesError::NonFiniteThreshold { .. } => {
+            | AlertRulesError::NonFiniteThreshold { .. }
+            | AlertRulesError::DuplicateOccurrenceLabel { .. } => {
                 Self::BadRequest(ApiError::new("IR", 4, error.to_string(), None))
             }
             AlertRulesError::RuleAlreadyExists => {

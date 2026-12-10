@@ -1,11 +1,17 @@
+use std::collections::BTreeMap;
+
 use api_models::observability::metrics::{AlertOccurrence, EvaluationOutcome};
+use common_enums::observability::alert_rules::{Severity, SimpleLabel};
 use router_env::logger;
-use time::PrimitiveDateTime;
+use time::{PrimitiveDateTime, UtcOffset};
 
 use crate::{
     domain::metrics::{AlertRule, Verdict},
     errors::metrics::MetricsResult,
 };
+
+/// India Standard Time, the zone of the `date` and `week` labels.
+const IST: UtcOffset = time::macros::offset!(+5:30);
 
 pub trait EvaluationOutcomeExt: Sized {
     fn from_verdicts(
@@ -31,7 +37,7 @@ impl EvaluationOutcomeExt for EvaluationOutcome {
                     current: breach.current,
                     threshold: breach.threshold,
                     description: breach.description,
-                    labels: breach.labels,
+                    labels: occurrence_labels(rule, breach.severity, now),
                     occurred_at: now,
                 }),
                 Ok(Verdict::NoData { labels }) => Self::NoData { labels },
@@ -44,4 +50,32 @@ impl EvaluationOutcomeExt for EvaluationOutcome {
             })
             .collect()
     }
+}
+
+/// The simple labels the rule asks for, inferred for one occurrence at `severity`, evaluated at
+/// `now`.
+fn occurrence_labels(
+    rule: &AlertRule,
+    severity: Severity,
+    now: PrimitiveDateTime,
+) -> BTreeMap<String, String> {
+    let ist = now.assume_utc().to_offset(IST);
+    rule.config
+        .occurrence_labels
+        .simple
+        .iter()
+        .map(|label| {
+            let value = match label {
+                SimpleLabel::Severity => severity.to_string(),
+                SimpleLabel::Date => ist.date().to_string(),
+                SimpleLabel::Week => {
+                    let (year, week, _) = ist.to_iso_week_date();
+                    format!("{year}-W{week:02}")
+                }
+                SimpleLabel::Region => rule.config.query.region().to_owned(),
+                SimpleLabel::Datasource => rule.config.query.metric_source().to_string(),
+            };
+            (label.to_string(), value)
+        })
+        .collect()
 }
