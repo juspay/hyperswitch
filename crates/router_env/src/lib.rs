@@ -8,6 +8,8 @@
 pub mod call_origin;
 /// Utilities to identify members of the current cargo workspace.
 pub mod cargo_workspace;
+#[cfg(feature = "deja")]
+pub mod deja_stand_in;
 pub mod env;
 pub mod logger;
 pub mod metrics;

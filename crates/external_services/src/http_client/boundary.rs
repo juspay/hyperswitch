@@ -235,7 +235,13 @@ fn byte_from_json(value: &serde_json::Value) -> Option<u8> {
 
 fn header_value(value: &Maskable<String>) -> String {
     match value {
-        Maskable::Masked(value) => value.peek().to_string(),
+        // A recording holds a masked header as its stand-in.
+        Maskable::Masked(value) => router_env::deja_stand_in::capture(value)
+            .as_str()
+            .map_or_else(
+                || router_env::deja_stand_in::CAPTURE_FAILED.to_owned(),
+                str::to_owned,
+            ),
         Maskable::Normal(value) => value.clone(),
     }
 }
@@ -252,16 +258,18 @@ fn request_body(body: &RequestContent) -> serde_json::Value {
             }
             body
         }
-        _ => {
-            let value = body.get_inner_value();
-            let text = value.peek();
-            let kind = format!("{body:?}");
-            let mut captured = deja::http::body(text.as_bytes());
-            if let serde_json::Value::Object(ref mut object) = captured {
-                object.insert("kind".to_string(), serde_json::Value::String(kind));
-            }
-            captured
-        }
+        // A typed body is recorded as its value, not as the text it is sent as: the type says
+        // which parts are secret, and a recording holds those as stand-ins.
+        RequestContent::Json(typed)
+        | RequestContent::FormUrlEncoded(typed)
+        | RequestContent::FormData((_, typed))
+        | RequestContent::Xml(typed, _) => json!({
+            "kind": format!("{body:?}"),
+            "value": router_env::deja_stand_in::capture_erased(
+                serde_json::to_value(typed),
+                typed.masked_serialize(),
+            ),
+        }),
     }
 }
 

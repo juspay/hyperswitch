@@ -463,7 +463,17 @@ fn capture<Q: QueryFragment<Pg>>(query: &Q) -> (String, serde_json::Value) {
 #[cfg(feature = "deja")]
 fn capture_statement<Q: QueryFragment<Pg>>(query: &Q) -> (String, serde_json::Value) {
     let captured = deja::db::capture_query(query);
-    (captured.sql, captured.binds)
+    // A recording holds a secret bound value as its stand-in. The statement's debug form says
+    // which are secret: a secret prints as its mask there.
+    let binds = if router_env::deja_stand_in::is_recording() {
+        router_env::deja_stand_in::stand_in_binds(
+            &debug_query::<Pg, _>(query).to_string(),
+            captured.binds,
+        )
+    } else {
+        captured.binds
+    };
+    (captured.sql, binds)
 }
 #[cfg(not(feature = "deja"))]
 fn capture<Q>(_query: &Q) -> (String, serde_json::Value) {
@@ -492,7 +502,7 @@ fn is_unique_violation<R>(out: &Captured<StorageResult<R>>) -> bool {
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<R, errors::DatabaseError>>,
         args = deja::db::args("generic_insert", table, sql.peek(), inputs.peek()),
         state_write = deja::db::query_state_key("generic_insert", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Write, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Write, table, debug_sql.peek(), __deja_result),
         neutral_error = is_unique_violation::<R>,
     )
 )]
@@ -571,7 +581,7 @@ where
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<Vec<R>, errors::DatabaseError>>,
         args = deja::db::args("generic_update_with_results", table, sql.peek(), inputs.peek()),
         state_touch = deja::db::query_state_key("generic_update_with_results", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Touch, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Touch, table, debug_sql.peek(), __deja_result),
     )
 )]
 async fn execute_generic_update_with_results<F, R>(
@@ -617,7 +627,7 @@ where
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<R, errors::DatabaseError>>,
         args = deja::db::args("generic_update_by_id", table, sql.peek(), inputs.peek()),
         state_touch = deja::db::query_state_key("generic_update_by_id", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Touch, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Touch, table, debug_sql.peek(), __deja_result),
     )
 )]
 async fn execute_generic_update_by_id<F, R>(
@@ -706,7 +716,7 @@ where
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<R, errors::DatabaseError>>,
         args = deja::db::args("generic_delete_one_with_result", table, sql.peek(), inputs.peek()),
         state_touch = deja::db::query_state_key("generic_delete_one_with_result", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Touch, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Touch, table, debug_sql.peek(), __deja_result),
     )
 )]
 async fn execute_generic_delete_one_with_result<F, R>(
@@ -753,7 +763,7 @@ where
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<R, errors::DatabaseError>>,
         args = deja::db::args("generic_find_by_id_core", table, sql.peek(), inputs.peek()),
         state_read = deja::db::query_state_key("generic_find_by_id_core", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Read, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Read, table, debug_sql.peek(), __deja_result),
     )
 )]
 async fn execute_generic_find_by_id<F, R>(
@@ -800,7 +810,7 @@ where
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<R, errors::DatabaseError>>,
         args = deja::db::args("generic_find_one_core", table, sql.peek(), inputs.peek()),
         state_read = deja::db::query_state_key("generic_find_one_core", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Read, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Read, table, debug_sql.peek(), __deja_result),
     )
 )]
 async fn execute_generic_find_one<F, R>(
@@ -844,7 +854,7 @@ where
         codec = deja::codec::WithWireCodec::<deja::codec::ResultCodec<Vec<R>, errors::DatabaseError>>,
         args = deja::db::args("generic_filter", table, sql.peek(), inputs.peek()),
         state_read = deja::db::query_state_key("generic_filter", table, sql.peek(), inputs.peek()),
-        result = deja::db::recorded_output_with_wire(deja::db::StateAxis::Read, table, debug_sql.peek(), &__deja_result.0, __deja_result.1.as_deref()),
+        result = super::deja_rows::recorded(deja::db::StateAxis::Read, table, debug_sql.peek(), __deja_result),
     )
 )]
 async fn execute_generic_filter<F, R>(
