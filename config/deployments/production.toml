@@ -275,6 +275,8 @@ signup_contact_email = "signup@example.com"
 accept_password_on_signup_with_merchant_id = false
 internal_merchant_id = "juspay000"
 
+[user.default_magic_link_config]
+
 [frm]
 enabled = false
 

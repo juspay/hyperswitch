@@ -3101,73 +3101,124 @@ pub async fn insert_cvc_using_payment_token(
     Ok(card_token_cvc_storage)
 }
 
+/// One-time wallet cryptogram kept in Redis under a payment method retrieval token.
+/// The payload type selects the wallet's key, so data is never read from another
+/// wallet's entry.
+#[cfg(feature = "v2")]
+pub trait WalletCryptogram {
+    const WALLET_TYPE: PaymentMethodType;
+}
+
+/// Redis payload for the one-time Google Pay cryptogram; not part of the API.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct GooglePayCryptogramData {
+    pub cryptogram: hyperswitch_masking::Secret<String>,
+    pub eci_indicator: Option<String>,
+}
+
+#[cfg(feature = "v2")]
+impl WalletCryptogram for GooglePayCryptogramData {
+    const WALLET_TYPE: PaymentMethodType = PaymentMethodType::GooglePay;
+}
+
+#[cfg(feature = "v2")]
+impl WalletCryptogram for common_types::payments::ApplePayCryptogramData {
+    const WALLET_TYPE: PaymentMethodType = PaymentMethodType::ApplePay;
+}
+
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
-pub async fn store_apple_pay_cryptogram(
+pub async fn store_wallet_cryptogram<T>(
     state: &routes::SessionState,
-    session_token: hyperswitch_masking::Secret<&str>,
-    cryptogram: &common_types::payments::ApplePayCryptogramData,
+    payment_reference: hyperswitch_masking::Secret<&str>,
+    data: &T,
     fulfillment_time: i64,
     key_store: &domain::MerchantKeyStore,
-) -> RouterResult<()> {
+) -> RouterResult<()>
+where
+    T: WalletCryptogram + std::fmt::Debug + serde::Serialize + Sync,
+{
     let connection = state
         .store
         .get_redis_conn()
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to get Redis connection to store Apple Pay cryptogram")?;
+        .attach_printable_lazy(|| {
+            format!(
+                "Failed to get Redis connection to store {} cryptogram",
+                T::WALLET_TYPE
+            )
+        })?;
     let encrypted: Encryption = core_utils::create_encrypted_data(
         &state.into(),
         key_store,
-        cryptogram,
+        data,
         common_utils::type_name!(diesel_models::payment_method::PaymentMethod),
     )
     .await
     .change_context(errors::ApiErrorResponse::InternalServerError)
-    .attach_printable("Failed to encrypt Apple Pay cryptogram")?
+    .attach_printable_lazy(|| format!("Failed to encrypt {} cryptogram", T::WALLET_TYPE))?
     .into();
     let key = format!(
-        "pm_token_{}_hyperswitch_apple_pay_cryptogram",
-        session_token.peek()
+        "pm_token_{}_hyperswitch_{}_cryptogram",
+        payment_reference.peek(),
+        T::WALLET_TYPE,
     );
     connection
         .serialize_and_set_key_with_expiry(&key.into(), encrypted, fulfillment_time)
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to store Apple Pay cryptogram")
+        .attach_printable_lazy(|| format!("Failed to store {} cryptogram", T::WALLET_TYPE))
 }
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
-pub async fn consume_apple_pay_cryptogram(
+pub async fn consume_wallet_cryptogram<T>(
     state: &routes::SessionState,
-    session_token: &str,
+    payment_reference: &str,
     key_store: &domain::MerchantKeyStore,
-) -> RouterResult<Option<common_types::payments::ApplePayCryptogramData>> {
+) -> RouterResult<Option<T>>
+where
+    T: WalletCryptogram + serde::de::DeserializeOwned,
+{
     let connection = state
         .store
         .get_redis_conn()
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to get Redis connection to consume Apple Pay cryptogram")?;
-    let key = format!("pm_token_{session_token}_hyperswitch_apple_pay_cryptogram");
+        .attach_printable_lazy(|| {
+            format!(
+                "Failed to get Redis connection to consume {} cryptogram",
+                T::WALLET_TYPE
+            )
+        })?;
+    let key = format!(
+        "pm_token_{payment_reference}_hyperswitch_{}_cryptogram",
+        T::WALLET_TYPE
+    );
     let payload = connection
         .consume_key(&key.into())
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to consume Apple Pay cryptogram")?;
-
+        .attach_printable_lazy(|| format!("Failed to consume {} cryptogram", T::WALLET_TYPE))?;
     match payload {
         Some(payload) => {
             let encrypted: Encryption = serde_json::from_str(&payload)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Invalid encrypted Apple Pay cryptogram")?;
+                .attach_printable_lazy(|| {
+                    format!("Invalid encrypted {} cryptogram", T::WALLET_TYPE)
+                })?;
             pm_cards::decrypt_generic_data(state, Some(encrypted), key_store)
                 .await
                 .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Failed to decrypt Apple Pay cryptogram")?
-                .get_required_value("Apple Pay cryptogram")
+                .attach_printable_lazy(|| {
+                    format!("Failed to decrypt {} cryptogram", T::WALLET_TYPE)
+                })?
+                .get_required_value("wallet cryptogram")
                 .map(Some)
                 .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Decrypted Apple Pay cryptogram is missing")
+                .attach_printable_lazy(|| {
+                    format!("Decrypted {} cryptogram is missing", T::WALLET_TYPE)
+                })
         }
         None => Ok(None),
     }
