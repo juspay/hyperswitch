@@ -19,7 +19,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -29,6 +29,10 @@ use crate::{
         self, CardData, PaymentsAuthorizeRequestData, PaymentsCancelRequestData, WalletData as _,
     },
 };
+
+pub mod nexinets_constants {
+    pub const MAX_PAYMENT_REFERENCE_ID_LENGTH: usize = 30;
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,9 +127,9 @@ pub struct NexinetsBankRedirects {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NexinetsAsyncDetails {
-    pub success_url: Option<String>,
-    pub cancel_url: Option<String>,
-    pub failure_url: Option<String>,
+    pub success_url: Option<Secret<String>>,
+    pub cancel_url: Option<Secret<String>>,
+    pub failure_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -187,7 +191,20 @@ impl TryFrom<&PaymentsAuthorizeRouterData> for NexinetsPaymentsRequest {
         let (payment, product) = get_payment_details_and_product(item)?;
         let merchant_order_id = match item.payment_method {
             // Merchant order id is sent only in case of card payment
-            enums::PaymentMethod::Card => Some(item.connector_request_reference_id.clone()),
+            enums::PaymentMethod::Card => {
+                if item.connector_request_reference_id.len()
+                    <= nexinets_constants::MAX_PAYMENT_REFERENCE_ID_LENGTH
+                {
+                    Ok(Some(item.connector_request_reference_id.clone()))
+                } else {
+                    Err(errors::ConnectorError::MaxFieldLengthViolated {
+                        connector: "Nexinets".to_string(),
+                        field_name: "merchant_order_id".to_string(),
+                        max_length: nexinets_constants::MAX_PAYMENT_REFERENCE_ID_LENGTH,
+                        received_length: item.connector_request_reference_id.len(),
+                    })
+                }
+            }?,
             _ => None,
         };
         Ok(Self {
@@ -369,9 +386,12 @@ impl<F, T> TryFrom<ResponseRouterData<F, NexinetsPreAuthOrDebitResponse, T, Paym
                 mandate_reference: Box::new(mandate_reference),
                 connector_metadata: Some(connector_metadata),
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: Some(item.response.order_id),
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -449,9 +469,12 @@ impl<F, T> TryFrom<ResponseRouterData<F, NexinetsPaymentResponse, T, PaymentsRes
                 mandate_reference: Box::new(None),
                 connector_metadata: Some(connector_metadata),
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: Some(item.response.order.order_id),
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -604,11 +627,10 @@ fn get_payment_details_and_product(
             | BankRedirectData::Trustly { .. }
             | BankRedirectData::OnlineBankingFpx { .. }
             | BankRedirectData::OnlineBankingThailand { .. }
-            | BankRedirectData::LocalBankRedirect {} => {
-                Err(errors::ConnectorError::NotImplemented(
-                    utils::get_unimplemented_payment_method_error_message("nexinets"),
-                ))?
-            }
+            | BankRedirectData::LocalBankRedirect {}
+            | BankRedirectData::OpenBanking { .. } => Err(errors::ConnectorError::NotImplemented(
+                utils::get_unimplemented_payment_method_error_message("nexinets"),
+            ))?,
         },
         PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::PayLater(_)
@@ -625,7 +647,12 @@ fn get_payment_details_and_product(
         | PaymentMethodData::OpenBanking(_)
         | PaymentMethodData::CardToken(_)
         | PaymentMethodData::NetworkToken(_)
-        | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
+        | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::CardWithOptionalCVC(_)
+        | PaymentMethodData::CardWithNetworkTokenDetails(_)
+        | PaymentMethodData::CardWithLimitedDetails(_)
+        | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => {
             Err(errors::ConnectorError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("nexinets"),
             ))?
@@ -710,6 +737,7 @@ fn get_wallet_details(
         | WalletData::AmazonPayRedirect(_)
         | WalletData::Paysera(_)
         | WalletData::Skrill(_)
+        | WalletData::Neteller(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::MomoRedirect(_)
         | WalletData::KakaoPayRedirect(_)
@@ -728,6 +756,7 @@ fn get_wallet_details(
         | WalletData::SamsungPay(_)
         | WalletData::TwintRedirect { .. }
         | WalletData::VippsRedirect { .. }
+        | WalletData::WeroRedirect { .. }
         | WalletData::TouchNGoRedirect(_)
         | WalletData::WeChatPayRedirect(_)
         | WalletData::WeChatPayQr(_)

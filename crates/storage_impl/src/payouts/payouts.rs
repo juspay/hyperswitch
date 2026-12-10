@@ -1,8 +1,11 @@
 #[cfg(feature = "olap")]
 use api_models::enums::PayoutConnectors;
-#[cfg(feature = "olap")]
-use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
-use common_utils::ext_traits::Encode;
+use common_utils::{
+    encryption::Encryption,
+    errors::{CustomResult, ValidationError},
+    ext_traits::Encode,
+    types::keymanager::{Identifier, KeyManagerState},
+};
 #[cfg(feature = "olap")]
 use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
 #[cfg(all(feature = "v1", feature = "olap"))]
@@ -14,7 +17,6 @@ use diesel_models::{
 };
 use diesel_models::{
     enums::MerchantStorageScheme,
-    kv,
     payouts::{
         Payouts as DieselPayouts, PayoutsNew as DieselPayoutsNew,
         PayoutsUpdate as DieselPayoutsUpdate,
@@ -28,14 +30,17 @@ use diesel_models::{
 use error_stack::ResultExt;
 #[cfg(feature = "olap")]
 use hyperswitch_domain_models::payouts::PayoutFetchConstraints;
-use hyperswitch_domain_models::payouts::{
-    payout_attempt::PayoutAttempt,
-    payouts::{Payouts, PayoutsInterface, PayoutsNew, PayoutsUpdate},
+use hyperswitch_domain_models::{
+    merchant_key_store::MerchantKeyStore,
+    payouts::{
+        payout_attempt::PayoutAttempt,
+        payouts::{Payouts, PayoutsInterface, PayoutsNew, PayoutsUpdate},
+    },
+    type_encryption::{crypto_operation, CryptoOperation, EncryptedJsonType},
 };
+use hyperswitch_masking::{PeekInterface, Secret};
 use redis_interface::HsetnxReply;
-#[cfg(feature = "olap")]
-use router_env::logger;
-use router_env::{instrument, tracing};
+use router_env::instrument;
 
 #[cfg(feature = "olap")]
 use crate::connection;
@@ -45,11 +50,12 @@ use crate::store::schema::{
     payout_attempt::all_columns as poa_all_columns, payouts::all_columns as po_all_columns,
 };
 use crate::{
+    behaviour::{Conversion, ReverseConversion},
     diesel_error_to_data_error,
     errors::{RedisErrorExt, StorageError},
     kv_router_store::KVRouterStore,
     redis::kv_store::{decide_storage_scheme, kv_wrapper, KvOperation, Op, PartitionKey},
-    utils::{self, pg_connection_read, pg_connection_write},
+    utils::{self, pg_connection_read, pg_connection_read_replica, pg_connection_write},
     DataModelExt, DatabaseStore,
 };
 
@@ -60,6 +66,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
     async fn insert_payout(
         &self,
         new: PayoutsNew,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, StorageError> {
         let storage_scheme = Box::pin(decide_storage_scheme::<_, DieselPayouts>(
@@ -70,7 +77,9 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         .await;
         match storage_scheme {
             MerchantStorageScheme::PostgresOnly => {
-                self.router_store.insert_payout(new, storage_scheme).await
+                self.router_store
+                    .insert_payout(new, merchant_key_store, storage_scheme)
+                    .await
             }
             MerchantStorageScheme::RedisKv => {
                 let merchant_id = new.merchant_id.clone();
@@ -97,6 +106,9 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
                     return_url: new.return_url.clone(),
                     entity_type: new.entity_type,
                     metadata: new.metadata.clone(),
+                    funds_transfer_type: new.funds_transfer_type,
+                    purpose: new.purpose,
+                    sender_details: new.sender_details.clone(),
                     created_at: new.created_at,
                     last_modified_at: new.last_modified_at,
                     profile_id: new.profile_id.clone(),
@@ -106,20 +118,26 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
                     payout_link_id: new.payout_link_id.clone(),
                     client_secret: new.client_secret.clone(),
                     priority: new.priority,
+                    organization_id: new.organization_id.clone(),
+                    processor_merchant_id: new.processor_merchant_id.clone(),
+                    created_by: new.created_by.clone(),
+                    billing_descriptor: new.billing_descriptor.clone(),
                 };
 
-                let redis_entry = kv::TypedSql {
-                    op: kv::DBOperation::Insert {
-                        insertable: Box::new(kv::Insertable::Payouts(new.to_storage_model())),
-                    },
-                };
+                let mut query_gen_conn = pg_connection_write(self).await?;
+                let drainer_query = new
+                    .to_storage_model()
+                    .generate_drainer_insert_query(&mut query_gen_conn)
+                    .await
+                    .change_context(StorageError::KVError)
+                    .attach_printable("Failed to generate payouts insert query")?;
 
                 match Box::pin(kv_wrapper::<DieselPayouts, _, _>(
                     self,
                     KvOperation::<DieselPayouts>::HSetNx(
                         &field,
                         &created_payout.clone().to_storage_model(),
-                        redis_entry,
+                        drainer_query,
                     ),
                     key,
                 ))
@@ -145,6 +163,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         this: &Payouts,
         payout_update: PayoutsUpdate,
         payout_attempt: &PayoutAttempt,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, StorageError> {
         let key = PartitionKey::MerchantIdPayoutId {
@@ -161,7 +180,13 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         match storage_scheme {
             MerchantStorageScheme::PostgresOnly => {
                 self.router_store
-                    .update_payout(this, payout_update, payout_attempt, storage_scheme)
+                    .update_payout(
+                        this,
+                        payout_update,
+                        payout_attempt,
+                        merchant_key_store,
+                        storage_scheme,
+                    )
                     .await
             }
             MerchantStorageScheme::RedisKv => {
@@ -179,18 +204,21 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
                     .encode_to_string_of_json()
                     .change_context(StorageError::SerializationFailed)?;
 
-                let redis_entry = kv::TypedSql {
-                    op: kv::DBOperation::Update {
-                        updatable: Box::new(kv::Updateable::PayoutsUpdate(kv::PayoutsUpdateMems {
-                            orig: origin_diesel_payout,
-                            update_data: diesel_payout_update,
-                        })),
-                    },
-                };
+                let mut query_gen_conn = pg_connection_write(self).await?;
+                let drainer_query = diesel_payout_update
+                    .clone()
+                    .generate_drainer_update_query(
+                        &mut query_gen_conn,
+                        this.payout_id.clone(),
+                        this.merchant_id.clone(),
+                    )
+                    .await
+                    .change_context(StorageError::KVError)
+                    .attach_printable("Failed to generate payouts update query")?;
 
                 Box::pin(kv_wrapper::<(), _, _>(
                     self,
-                    KvOperation::<DieselPayouts>::Hset((&field, redis_value), redis_entry),
+                    KvOperation::<DieselPayouts>::Hset((&field, redis_value), drainer_query),
                     key,
                 ))
                 .await
@@ -198,7 +226,15 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
                 .try_into_hset()
                 .change_context(StorageError::KVError)?;
 
-                Ok(Payouts::from_storage_model(diesel_payout))
+                diesel_payout
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        merchant_key_store.key.get_inner(),
+                        Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+                    )
+                    .await
+                    .change_context(StorageError::DecryptionError)
             }
         }
     }
@@ -208,6 +244,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         payout_id: &common_utils::id_type::PayoutId,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, StorageError> {
         let database_call = || async {
@@ -225,7 +262,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
             Op::Find,
         ))
         .await;
-        match storage_scheme {
+        let storage_model = match storage_scheme {
             MerchantStorageScheme::PostgresOnly => database_call().await,
             MerchantStorageScheme::RedisKv => {
                 let key = PartitionKey::MerchantIdPayoutId {
@@ -247,8 +284,16 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
                 ))
                 .await
             }
-        }
-        .map(Payouts::from_storage_model)
+        }?;
+        storage_model
+            .convert(
+                self.get_keymanager_state()
+                    .attach_printable("Missing KeyManagerState")?,
+                merchant_key_store.key.get_inner(),
+                Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+            )
+            .await
+            .change_context(StorageError::DecryptionError)
     }
 
     #[instrument(skip_all)]
@@ -256,6 +301,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         payout_id: &common_utils::id_type::PayoutId,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Option<Payouts>, StorageError> {
         let database_call = || async {
@@ -273,10 +319,10 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
             Op::Find,
         ))
         .await;
-        match storage_scheme {
+        let maybe_payouts = match storage_scheme {
             MerchantStorageScheme::PostgresOnly => {
                 let maybe_payouts = database_call().await?;
-                Ok(maybe_payouts.filter(|payout| &payout.payout_id == payout_id))
+                maybe_payouts.filter(|payout| &payout.payout_id == payout_id)
             }
             MerchantStorageScheme::RedisKv => {
                 let key = PartitionKey::MerchantIdPayoutId {
@@ -297,10 +343,23 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
                     },
                     database_call,
                 ))
-                .await
+                .await?
             }
+        };
+        match maybe_payouts {
+            Some(storage_model) => Ok(Some(
+                storage_model
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        merchant_key_store.key.get_inner(),
+                        Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+                    )
+                    .await
+                    .change_context(StorageError::DecryptionError)?,
+            )),
+            None => Ok(None),
         }
-        .map(|payout| payout.map(Payouts::from_storage_model))
     }
 
     #[cfg(feature = "olap")]
@@ -309,10 +368,11 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         filters: &PayoutFetchConstraints,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Vec<Payouts>, StorageError> {
         self.router_store
-            .filter_payouts_by_constraints(merchant_id, filters, storage_scheme)
+            .filter_payouts_by_constraints(merchant_id, filters, merchant_key_store, storage_scheme)
             .await
     }
 
@@ -322,6 +382,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         filters: &PayoutFetchConstraints,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<
         Vec<(
@@ -333,7 +394,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         StorageError,
     > {
         self.router_store
-            .filter_payouts_and_attempts(merchant_id, filters, storage_scheme)
+            .filter_payouts_and_attempts(merchant_id, filters, merchant_key_store, storage_scheme)
             .await
     }
 
@@ -343,10 +404,16 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         time_range: &common_utils::types::TimeRange,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Vec<Payouts>, StorageError> {
         self.router_store
-            .filter_payouts_by_time_range_constraints(merchant_id, time_range, storage_scheme)
+            .filter_payouts_by_time_range_constraints(
+                merchant_id,
+                time_range,
+                merchant_key_store,
+                storage_scheme,
+            )
             .await
     }
 
@@ -355,6 +422,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         active_payout_ids: &[common_utils::id_type::PayoutId],
+        profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
         connector: Option<Vec<PayoutConnectors>>,
         currency: Option<Vec<storage_enums::Currency>>,
         status: Option<Vec<storage_enums::PayoutStatus>>,
@@ -364,6 +432,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
             .get_total_count_of_filtered_payouts(
                 merchant_id,
                 active_payout_ids,
+                profile_id_list,
                 connector,
                 currency,
                 status,
@@ -382,6 +451,18 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
             .filter_active_payout_ids_by_constraints(merchant_id, constraints)
             .await
     }
+
+    #[cfg(feature = "olap")]
+    async fn get_payout_intent_status_with_count(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
+        time_range: &common_utils::types::TimeRange,
+    ) -> error_stack::Result<Vec<(common_enums::PayoutStatus, i64)>, StorageError> {
+        self.router_store
+            .get_payout_intent_status_with_count(merchant_id, profile_id_list, time_range)
+            .await
+    }
 }
 
 #[async_trait::async_trait]
@@ -391,17 +472,23 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
     async fn insert_payout(
         &self,
         new: PayoutsNew,
+        merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, StorageError> {
         let conn = pg_connection_write(self).await?;
-        new.to_storage_model()
-            .insert(&conn)
+        let storage_model = new.to_storage_model().insert(&conn).await.map_err(|er| {
+            let new_err = diesel_error_to_data_error(*er.current_context());
+            er.change_context(new_err)
+        })?;
+        storage_model
+            .convert(
+                self.get_keymanager_state()
+                    .attach_printable("Missing KeyManagerState")?,
+                merchant_key_store.key.get_inner(),
+                Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+            )
             .await
-            .map_err(|er| {
-                let new_err = diesel_error_to_data_error(*er.current_context());
-                er.change_context(new_err)
-            })
-            .map(Payouts::from_storage_model)
+            .change_context(StorageError::DecryptionError)
     }
 
     #[instrument(skip_all)]
@@ -410,18 +497,28 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         this: &Payouts,
         payout: PayoutsUpdate,
         _payout_attempt: &PayoutAttempt,
+        merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, StorageError> {
         let conn = pg_connection_write(self).await?;
-        this.clone()
+        let storage_model = this
+            .clone()
             .to_storage_model()
             .update(&conn, payout.to_storage_model())
             .await
             .map_err(|er| {
                 let new_err = diesel_error_to_data_error(*er.current_context());
                 er.change_context(new_err)
-            })
-            .map(Payouts::from_storage_model)
+            })?;
+        storage_model
+            .convert(
+                self.get_keymanager_state()
+                    .attach_printable("Missing KeyManagerState")?,
+                merchant_key_store.key.get_inner(),
+                Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+            )
+            .await
+            .change_context(StorageError::DecryptionError)
     }
 
     #[instrument(skip_all)]
@@ -429,16 +526,26 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         payout_id: &common_utils::id_type::PayoutId,
+        merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, StorageError> {
         let conn = pg_connection_read(self).await?;
-        DieselPayouts::find_by_merchant_id_payout_id(&conn, merchant_id, payout_id)
+        let storage_model =
+            DieselPayouts::find_by_merchant_id_payout_id(&conn, merchant_id, payout_id)
+                .await
+                .map_err(|er| {
+                    let new_err = diesel_error_to_data_error(*er.current_context());
+                    er.change_context(new_err)
+                })?;
+        storage_model
+            .convert(
+                self.get_keymanager_state()
+                    .attach_printable("Missing KeyManagerState")?,
+                merchant_key_store.key.get_inner(),
+                Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+            )
             .await
-            .map(Payouts::from_storage_model)
-            .map_err(|er| {
-                let new_err = diesel_error_to_data_error(*er.current_context());
-                er.change_context(new_err)
-            })
+            .change_context(StorageError::DecryptionError)
     }
 
     #[instrument(skip_all)]
@@ -446,16 +553,31 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         payout_id: &common_utils::id_type::PayoutId,
+        merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Option<Payouts>, StorageError> {
         let conn = pg_connection_read(self).await?;
-        DieselPayouts::find_optional_by_merchant_id_payout_id(&conn, merchant_id, payout_id)
-            .await
-            .map(|x| x.map(Payouts::from_storage_model))
-            .map_err(|er| {
-                let new_err = diesel_error_to_data_error(*er.current_context());
-                er.change_context(new_err)
-            })
+        let maybe_payouts =
+            DieselPayouts::find_optional_by_merchant_id_payout_id(&conn, merchant_id, payout_id)
+                .await
+                .map_err(|er| {
+                    let new_err = diesel_error_to_data_error(*er.current_context());
+                    er.change_context(new_err)
+                })?;
+        match maybe_payouts {
+            Some(storage_model) => Ok(Some(
+                storage_model
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        merchant_key_store.key.get_inner(),
+                        Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+                    )
+                    .await
+                    .change_context(StorageError::DecryptionError)?,
+            )),
+            None => Ok(None),
+        }
     }
 
     #[cfg(feature = "olap")]
@@ -464,27 +586,24 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         filters: &PayoutFetchConstraints,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Vec<Payouts>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
-        let conn = async_bb8_diesel::Connection::as_async_conn(&conn);
 
         //[#350]: Replace this with Boxable Expression and pass it into generic filter
         // when https://github.com/rust-lang/rust/issues/52662 becomes stable
-        let mut query = <DieselPayouts as HasTable>::table()
-            .filter(po_dsl::merchant_id.eq(merchant_id.to_owned()))
-            .order(po_dsl::created_at.desc())
-            .into_boxed();
+        let mut query = diesel_models::boxed_list_query!(
+            DieselPayouts,
+            scope = po_dsl::merchant_id.eq(merchant_id.to_owned()),
+            order = po_dsl::created_at.desc()
+        );
 
         match filters {
             PayoutFetchConstraints::Single { payout_id } => {
                 query = query.filter(po_dsl::payout_id.eq(payout_id.to_owned()));
             }
             PayoutFetchConstraints::List(params) => {
-                if let Some(limit) = params.limit {
-                    query = query.limit(limit.into());
-                }
-
                 if let Some(customer_id) = &params.customer_id {
                     query = query.filter(po_dsl::customer_id.eq(customer_id.clone()));
                 }
@@ -500,6 +619,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                             .find_payout_by_merchant_id_payout_id(
                                 merchant_id,
                                 starting_after_id,
+                                merchant_key_store,
                                 storage_scheme,
                             )
                             .await?
@@ -517,6 +637,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                             .find_payout_by_merchant_id_payout_id(
                                 merchant_id,
                                 ending_before_id,
+                                merchant_key_store,
                                 storage_scheme,
                             )
                             .await?
@@ -526,8 +647,6 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                     (None, None) => query,
                 };
 
-                query = query.offset(params.offset.into());
-
                 if let Some(currency) = &params.currency {
                     query = query.filter(po_dsl::destination_currency.eq_any(currency.clone()));
                 }
@@ -535,29 +654,37 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                 if let Some(status) = &params.status {
                     query = query.filter(po_dsl::status.eq_any(status.clone()));
                 }
+
+                query = diesel_models::list::apply_pagination(query, params.limit, params.offset);
             }
         }
 
-        logger::debug!(query = %diesel::debug_query::<diesel::pg::Pg,_>(&query).to_string());
-
-        db_metrics::track_database_call::<<DieselPayouts as HasTable>::Table, _, _>(
-            query.get_results_async::<DieselPayouts>(conn),
-            db_metrics::DatabaseOperation::Filter,
-        )
-        .await
-        .map(|payouts| {
-            payouts
-                .into_iter()
-                .map(Payouts::from_storage_model)
-                .collect::<Vec<Payouts>>()
-        })
-        .map_err(|er| {
-            StorageError::DatabaseError(
-                error_stack::report!(diesel_models::errors::DatabaseError::from(er))
-                    .attach_printable("Error filtering payout records"),
+        let storage_models = conn
+            .track_get_results::<<DieselPayouts as HasTable>::Table, _, DieselPayouts>(
+                db_metrics::DatabaseOperation::Filter,
+                query,
             )
-            .into()
-        })
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payout records")
+            })?;
+
+        let mut payouts = Vec::with_capacity(storage_models.len());
+        for storage_model in storage_models.into_iter() {
+            payouts.push(
+                storage_model
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        merchant_key_store.key.get_inner(),
+                        Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+                    )
+                    .await
+                    .change_context(StorageError::DecryptionError)?,
+            );
+        }
+        Ok(payouts)
     }
 
     #[cfg(all(feature = "v1", feature = "olap"))]
@@ -566,6 +693,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         filters: &PayoutFetchConstraints,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<
         Vec<(
@@ -577,34 +705,30 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         StorageError,
     > {
         let conn = connection::pg_connection_read(self).await?;
-        let conn = async_bb8_diesel::Connection::as_async_conn(&conn);
-        let mut query = DieselPayouts::table()
-            .inner_join(
-                diesel_models::schema::payout_attempt::table
-                    .on(poa_dsl::payout_id.eq(po_dsl::payout_id)),
-            )
-            .left_join(
-                diesel_models::schema::customers::table
-                    .on(cust_dsl::customer_id.nullable().eq(po_dsl::customer_id)),
-            )
-            .filter(cust_dsl::merchant_id.eq(merchant_id.to_owned()))
-            .left_outer_join(
-                diesel_models::schema::address::table
-                    .on(add_dsl::address_id.nullable().eq(po_dsl::address_id)),
-            )
-            .filter(po_dsl::merchant_id.eq(merchant_id.to_owned()))
-            .order(po_dsl::created_at.desc())
-            .into_boxed();
+        let mut query = diesel_models::list::into_boxed_list(
+            DieselPayouts::table()
+                .inner_join(
+                    diesel_models::schema::payout_attempt::table
+                        .on(poa_dsl::payout_id.eq(po_dsl::payout_id)),
+                )
+                .left_join(
+                    diesel_models::schema::customers::table
+                        .on(cust_dsl::customer_id.nullable().eq(po_dsl::customer_id)),
+                )
+                .filter(cust_dsl::merchant_id.eq(merchant_id.to_owned()))
+                .left_outer_join(
+                    diesel_models::schema::address::table
+                        .on(add_dsl::address_id.nullable().eq(po_dsl::address_id)),
+                )
+                .filter(po_dsl::merchant_id.eq(merchant_id.to_owned()))
+                .order(po_dsl::created_at.desc()),
+        );
 
         query = match filters {
             PayoutFetchConstraints::Single { payout_id } => {
                 query.filter(po_dsl::payout_id.eq(payout_id.to_owned()))
             }
             PayoutFetchConstraints::List(params) => {
-                if let Some(limit) = params.limit {
-                    query = query.limit(limit.into());
-                }
-
                 if let Some(customer_id) = &params.customer_id {
                     query = query.filter(po_dsl::customer_id.eq(customer_id.clone()));
                 }
@@ -629,6 +753,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                             .find_payout_by_merchant_id_payout_id(
                                 merchant_id,
                                 starting_after_id,
+                                merchant_key_store,
                                 storage_scheme,
                             )
                             .await?
@@ -645,6 +770,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                             .find_payout_by_merchant_id_payout_id(
                                 merchant_id,
                                 ending_before_id,
+                                merchant_key_store,
                                 storage_scheme,
                             )
                             .await?
@@ -653,8 +779,6 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                     }
                     (None, None) => query,
                 };
-
-                query = query.offset(params.offset.into());
 
                 if let Some(currency) = &params.currency {
                     query = query.filter(po_dsl::destination_currency.eq_any(currency.clone()));
@@ -686,46 +810,48 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                     _ => query,
                 };
 
-                query
+                diesel_models::list::apply_pagination(query, params.limit, params.offset)
             }
         };
 
-        logger::debug!(filter = %diesel::debug_query::<diesel::pg::Pg,_>(&query).to_string());
-
-        query
-            .select((
-                po_all_columns,
-                poa_all_columns,
-                cust_all_columns.nullable(),
-                addr_all_columns.nullable(),
-            ))
-            .get_results_async::<(
+        let results = conn
+            .track_get_results::<<DieselPayouts as HasTable>::Table, _, (
                 DieselPayouts,
                 DieselPayoutAttempt,
                 Option<DieselCustomer>,
                 Option<DieselAddress>,
-            )>(conn)
+            )>(
+                db_metrics::DatabaseOperation::Filter,
+                query.select((
+                    po_all_columns,
+                    poa_all_columns,
+                    cust_all_columns.nullable(),
+                    addr_all_columns.nullable(),
+                )),
+            )
             .await
-            .map(|results| {
-                results
-                    .into_iter()
-                    .map(|(pi, pa, c, add)| {
-                        (
-                            Payouts::from_storage_model(pi),
-                            PayoutAttempt::from_storage_model(pa),
-                            c,
-                            add,
-                        )
-                    })
-                    .collect()
-            })
             .map_err(|er| {
-                StorageError::DatabaseError(
-                    error_stack::report!(diesel_models::errors::DatabaseError::from(er))
-                        .attach_printable("Error filtering payout records"),
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payout records")
+            })?;
+
+        let mut payouts_and_attempts = Vec::with_capacity(results.len());
+        for (pi, pa, c, add) in results.into_iter() {
+            payouts_and_attempts.push((
+                pi.convert(
+                    self.get_keymanager_state()
+                        .attach_printable("Missing KeyManagerState")?,
+                    merchant_key_store.key.get_inner(),
+                    Identifier::Merchant(merchant_key_store.merchant_id.clone()),
                 )
-                .into()
-            })
+                .await
+                .change_context(StorageError::DecryptionError)?,
+                PayoutAttempt::from_storage_model(pa),
+                c,
+                add,
+            ));
+        }
+        Ok(payouts_and_attempts)
     }
 
     #[cfg(all(feature = "olap", feature = "v2"))]
@@ -734,6 +860,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         _merchant_id: &common_utils::id_type::MerchantId,
         _filters: &PayoutFetchConstraints,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<
         Vec<(
@@ -753,11 +880,17 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         time_range: &common_utils::types::TimeRange,
+        merchant_key_store: &MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Vec<Payouts>, StorageError> {
         let payout_filters = (*time_range).into();
-        self.filter_payouts_by_constraints(merchant_id, &payout_filters, storage_scheme)
-            .await
+        self.filter_payouts_by_constraints(
+            merchant_id,
+            &payout_filters,
+            merchant_key_store,
+            storage_scheme,
+        )
+        .await
     }
 
     #[cfg(feature = "olap")]
@@ -766,17 +899,13 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
         active_payout_ids: &[common_utils::id_type::PayoutId],
+        profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
         connector: Option<Vec<PayoutConnectors>>,
         currency: Option<Vec<storage_enums::Currency>>,
         status: Option<Vec<storage_enums::PayoutStatus>>,
         payout_type: Option<Vec<storage_enums::PayoutType>>,
     ) -> error_stack::Result<i64, StorageError> {
-        let conn = self
-            .db_store
-            .get_replica_pool()
-            .get()
-            .await
-            .change_context(StorageError::DatabaseConnectionError)?;
+        let conn = pg_connection_read_replica(self).await?;
         let connector_strings = connector.as_ref().map(|connectors| {
             connectors
                 .iter()
@@ -787,6 +916,7 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
             &conn,
             merchant_id,
             active_payout_ids,
+            profile_id_list,
             connector_strings,
             currency,
             status,
@@ -807,21 +937,21 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         constraints: &PayoutFetchConstraints,
     ) -> error_stack::Result<Vec<common_utils::id_type::PayoutId>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
-        let conn = async_bb8_diesel::Connection::as_async_conn(&conn);
-        let mut query = DieselPayouts::table()
-            .inner_join(
-                diesel_models::schema::payout_attempt::table
-                    .on(poa_dsl::payout_id.eq(po_dsl::payout_id)),
-            )
-            .left_join(
-                diesel_models::schema::customers::table
-                    .on(cust_dsl::customer_id.nullable().eq(po_dsl::customer_id)),
-            )
-            .select(po_dsl::payout_id)
-            .filter(cust_dsl::merchant_id.eq(merchant_id.to_owned()))
-            .filter(po_dsl::merchant_id.eq(merchant_id.to_owned()))
-            .order(po_dsl::created_at.desc())
-            .into_boxed();
+        let mut query = diesel_models::list::into_boxed_list(
+            DieselPayouts::table()
+                .inner_join(
+                    diesel_models::schema::payout_attempt::table
+                        .on(poa_dsl::payout_id.eq(po_dsl::payout_id)),
+                )
+                .left_join(
+                    diesel_models::schema::customers::table
+                        .on(cust_dsl::customer_id.nullable().eq(po_dsl::customer_id)),
+                )
+                .select(po_dsl::payout_id)
+                .filter(cust_dsl::merchant_id.eq(merchant_id.to_owned()))
+                .filter(po_dsl::merchant_id.eq(merchant_id.to_owned()))
+                .order(po_dsl::created_at.desc()),
+        );
 
         query = match constraints {
             PayoutFetchConstraints::Single { payout_id } => {
@@ -861,18 +991,14 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
             }
         };
 
-        logger::debug!(filter = %diesel::debug_query::<diesel::pg::Pg,_>(&query).to_string());
-
-        db_metrics::track_database_call::<<DieselPayouts as HasTable>::Table, _, _>(
-            query.get_results_async::<String>(conn),
+        conn.track_get_results::<<DieselPayouts as HasTable>::Table, _, String>(
             db_metrics::DatabaseOperation::Filter,
+            query,
         )
         .await
         .map_err(|er| {
-            StorageError::DatabaseError(
-                error_stack::report!(diesel_models::errors::DatabaseError::from(er))
-                    .attach_printable("Error filtering payout records"),
-            )
+            error_stack::report!(StorageError::from(er))
+                .attach_printable("Error filtering payout records")
         })?
         .into_iter()
         .map(|s| {
@@ -891,6 +1017,118 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         _constraints: &PayoutFetchConstraints,
     ) -> error_stack::Result<Vec<common_utils::id_type::PayoutId>, StorageError> {
         todo!()
+    }
+
+    #[cfg(feature = "olap")]
+    #[instrument(skip_all)]
+    async fn get_payout_intent_status_with_count(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
+        time_range: &common_utils::types::TimeRange,
+    ) -> error_stack::Result<Vec<(common_enums::PayoutStatus, i64)>, StorageError> {
+        let conn = connection::pg_connection_read(self).await?;
+
+        let mut query = diesel_models::list::into_boxed_list(
+            <DieselPayouts as HasTable>::table()
+                .group_by(po_dsl::status)
+                .select((po_dsl::status, diesel::dsl::count_star()))
+                .filter(po_dsl::merchant_id.eq(merchant_id.to_owned())),
+        );
+
+        if let Some(profile_id) = profile_id_list {
+            query = query.filter(po_dsl::profile_id.eq_any(profile_id));
+        }
+
+        query = query.filter(po_dsl::created_at.ge(time_range.start_time));
+
+        query = match time_range.end_time {
+            Some(ending_at) => query.filter(po_dsl::created_at.le(ending_at)),
+            None => query,
+        };
+
+        conn.track_get_results::<<DieselPayouts as HasTable>::Table, _, (common_enums::PayoutStatus, i64)>(
+            db_metrics::DatabaseOperation::Filter,
+            query,
+        )
+        .await
+        .map_err(|er| {
+            error_stack::report!(StorageError::from(er))
+                .attach_printable("Error filtering payout records")
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl Conversion for Payouts {
+    type DstType = DieselPayouts;
+    type NewDstType = DieselPayoutsNew;
+
+    async fn convert(self) -> CustomResult<Self::DstType, ValidationError> {
+        Ok(self.to_storage_model())
+    }
+
+    async fn convert_back(
+        state: &KeyManagerState,
+        other: Self::DstType,
+        key: &Secret<Vec<u8>>,
+        key_manager_identifier: Identifier,
+    ) -> CustomResult<Self, ValidationError> {
+        let sender_details = crypto_operation::<
+            EncryptedJsonType<api_models::sender::SenderDetails>,
+            hyperswitch_masking::WithType,
+        >(
+            state,
+            common_utils::type_name!(DieselPayouts),
+            CryptoOperation::DecryptOptional(other.sender_details.clone()),
+            key_manager_identifier,
+            key.peek(),
+        )
+        .await
+        .and_then(|val| val.try_into_optionaloperation())
+        .change_context(ValidationError::InvalidValue {
+            message: "Failed while decrypting payouts sender_details".to_string(),
+        })?;
+
+        let mut payouts = Self::from_storage_model(other);
+        payouts.sender_details = sender_details;
+        Ok(payouts)
+    }
+
+    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+        Ok(DieselPayoutsNew {
+            payout_id: self.payout_id,
+            merchant_id: self.merchant_id,
+            customer_id: self.customer_id,
+            address_id: self.address_id,
+            payout_type: self.payout_type,
+            payout_method_id: self.payout_method_id,
+            amount: self.amount,
+            destination_currency: self.destination_currency,
+            source_currency: self.source_currency,
+            description: self.description,
+            recurring: self.recurring,
+            auto_fulfill: self.auto_fulfill,
+            return_url: self.return_url,
+            entity_type: self.entity_type,
+            metadata: self.metadata,
+            funds_transfer_type: self.funds_transfer_type,
+            purpose: self.purpose,
+            sender_details: self.sender_details.map(Encryption::from),
+            created_at: self.created_at,
+            last_modified_at: self.last_modified_at,
+            profile_id: self.profile_id,
+            status: self.status,
+            attempt_count: self.attempt_count,
+            confirm: self.confirm,
+            payout_link_id: self.payout_link_id,
+            client_secret: self.client_secret,
+            priority: self.priority,
+            organization_id: self.organization_id,
+            processor_merchant_id: self.processor_merchant_id,
+            created_by: self.created_by.map(|created_by| created_by.to_string()),
+            billing_descriptor: self.billing_descriptor,
+        })
     }
 }
 
@@ -914,6 +1152,9 @@ impl DataModelExt for Payouts {
             return_url: self.return_url,
             entity_type: self.entity_type,
             metadata: self.metadata,
+            funds_transfer_type: self.funds_transfer_type,
+            purpose: self.purpose,
+            sender_details: self.sender_details.map(Encryption::from),
             created_at: self.created_at,
             last_modified_at: self.last_modified_at,
             profile_id: self.profile_id,
@@ -923,6 +1164,10 @@ impl DataModelExt for Payouts {
             payout_link_id: self.payout_link_id,
             client_secret: self.client_secret,
             priority: self.priority,
+            organization_id: self.organization_id,
+            processor_merchant_id: self.processor_merchant_id,
+            created_by: self.created_by.map(|created_by| created_by.to_string()),
+            billing_descriptor: self.billing_descriptor,
         }
     }
 
@@ -943,6 +1188,11 @@ impl DataModelExt for Payouts {
             return_url: storage_model.return_url,
             entity_type: storage_model.entity_type,
             metadata: storage_model.metadata,
+            funds_transfer_type: storage_model.funds_transfer_type,
+            purpose: storage_model.purpose,
+            // `sender_details` holds ciphertext in storage; it is populated by the
+            // async decryption step in the `PayoutsInterface` implementations.
+            sender_details: None,
             created_at: storage_model.created_at,
             last_modified_at: storage_model.last_modified_at,
             profile_id: storage_model.profile_id,
@@ -952,6 +1202,12 @@ impl DataModelExt for Payouts {
             payout_link_id: storage_model.payout_link_id,
             client_secret: storage_model.client_secret,
             priority: storage_model.priority,
+            organization_id: storage_model.organization_id,
+            processor_merchant_id: storage_model.processor_merchant_id,
+            created_by: storage_model
+                .created_by
+                .and_then(|created_by| created_by.parse::<common_utils::types::CreatedBy>().ok()),
+            billing_descriptor: storage_model.billing_descriptor,
         }
     }
 }
@@ -975,6 +1231,9 @@ impl DataModelExt for PayoutsNew {
             return_url: self.return_url,
             entity_type: self.entity_type,
             metadata: self.metadata,
+            funds_transfer_type: self.funds_transfer_type,
+            purpose: self.purpose,
+            sender_details: self.sender_details.map(Encryption::from),
             created_at: self.created_at,
             last_modified_at: self.last_modified_at,
             profile_id: self.profile_id,
@@ -984,6 +1243,10 @@ impl DataModelExt for PayoutsNew {
             payout_link_id: self.payout_link_id,
             client_secret: self.client_secret,
             priority: self.priority,
+            organization_id: self.organization_id,
+            processor_merchant_id: self.processor_merchant_id,
+            created_by: self.created_by.map(|created_by| created_by.to_string()),
+            billing_descriptor: self.billing_descriptor,
         }
     }
 
@@ -1004,6 +1267,11 @@ impl DataModelExt for PayoutsNew {
             return_url: storage_model.return_url,
             entity_type: storage_model.entity_type,
             metadata: storage_model.metadata,
+            funds_transfer_type: storage_model.funds_transfer_type,
+            purpose: storage_model.purpose,
+            // `sender_details` holds ciphertext in storage; it is populated by the
+            // async decryption step in the `PayoutsInterface` implementations.
+            sender_details: None,
             created_at: storage_model.created_at,
             last_modified_at: storage_model.last_modified_at,
             profile_id: storage_model.profile_id,
@@ -1013,6 +1281,12 @@ impl DataModelExt for PayoutsNew {
             payout_link_id: storage_model.payout_link_id,
             client_secret: storage_model.client_secret,
             priority: storage_model.priority,
+            organization_id: storage_model.organization_id,
+            processor_merchant_id: storage_model.processor_merchant_id,
+            created_by: storage_model
+                .created_by
+                .and_then(|created_by| created_by.parse::<common_utils::types::CreatedBy>().ok()),
+            billing_descriptor: storage_model.billing_descriptor,
         }
     }
 }
@@ -1030,12 +1304,16 @@ impl DataModelExt for PayoutsUpdate {
                 return_url,
                 entity_type,
                 metadata,
+                funds_transfer_type,
+                purpose,
+                sender_details,
                 profile_id,
                 status,
                 confirm,
                 payout_type,
                 address_id,
                 customer_id,
+                billing_descriptor,
             } => DieselPayoutsUpdate::Update {
                 amount,
                 destination_currency,
@@ -1046,12 +1324,16 @@ impl DataModelExt for PayoutsUpdate {
                 return_url,
                 entity_type,
                 metadata,
+                funds_transfer_type,
+                purpose,
+                sender_details,
                 profile_id,
                 status,
                 confirm,
                 payout_type,
                 address_id,
                 customer_id,
+                billing_descriptor,
             },
             Self::PayoutMethodIdUpdate { payout_method_id } => {
                 DieselPayoutsUpdate::PayoutMethodIdUpdate { payout_method_id }
@@ -1063,6 +1345,10 @@ impl DataModelExt for PayoutsUpdate {
                 DieselPayoutsUpdate::AttemptCountUpdate { attempt_count }
             }
             Self::StatusUpdate { status } => DieselPayoutsUpdate::StatusUpdate { status },
+            Self::StatusAndMetadataUpdate { status, metadata } => {
+                DieselPayoutsUpdate::StatusAndMetadataUpdate { status, metadata }
+            }
+            Self::ManualUpdate { status } => DieselPayoutsUpdate::ManualUpdate { status },
         }
     }
 

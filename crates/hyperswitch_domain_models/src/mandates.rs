@@ -3,18 +3,19 @@ use std::collections::HashMap;
 use api_models::payments::{
     MandateAmountData as ApiMandateAmountData, MandateData as ApiMandateData, MandateType,
 };
-use common_enums::Currency;
+use common_enums::{AttemptStatus, Currency};
 use common_types::payments as common_payments_types;
 use common_utils::{
     date_time,
     errors::{CustomResult, ParsingError},
-    pii,
+    id_type, pii,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
-use crate::router_data::RecurringMandatePaymentData;
+use crate::{payments::payment_attempt::PaymentAttempt, router_data::RecurringMandatePaymentData};
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -56,7 +57,7 @@ pub struct MandateAmountData {
 
 // The fields on this struct are optional, as we want to allow the merchant to provide partial
 // information about creating mandates
-#[derive(Default, Eq, PartialEq, Debug, Clone)]
+#[derive(Default, Eq, PartialEq, Debug, Clone, serde::Serialize)]
 pub struct MandateData {
     /// A way to update the mandate's payment method details
     pub update_mandate_id: Option<String>,
@@ -147,6 +148,66 @@ impl From<ApiMandateData> for MandateData {
     }
 }
 
+impl MandateDataType {
+    /// Convert to the API `MandateData` wrapper (used in `intent_data.mandate_payment`).
+    pub fn to_api_mandate_data(&self) -> ApiMandateData {
+        match self {
+            Self::SingleUse(single_use_mandate_data) => ApiMandateData {
+                mandate_type: Some(MandateType::SingleUse(ApiMandateAmountData {
+                    amount: single_use_mandate_data.amount,
+                    currency: single_use_mandate_data.currency,
+                    start_date: single_use_mandate_data.start_date,
+                    end_date: single_use_mandate_data.end_date,
+                    metadata: single_use_mandate_data.metadata.clone(),
+                })),
+                customer_acceptance: None,
+                update_mandate_id: None,
+            },
+            Self::MultiUse(Some(multi_use_mandate_data)) => ApiMandateData {
+                mandate_type: Some(MandateType::MultiUse(Some(ApiMandateAmountData {
+                    amount: multi_use_mandate_data.amount,
+                    currency: multi_use_mandate_data.currency,
+                    start_date: multi_use_mandate_data.start_date,
+                    end_date: multi_use_mandate_data.end_date,
+                    metadata: multi_use_mandate_data.metadata.clone(),
+                }))),
+                customer_acceptance: None,
+                update_mandate_id: None,
+            },
+            Self::MultiUse(None) => ApiMandateData {
+                mandate_type: Some(MandateType::MultiUse(None)),
+                customer_acceptance: None,
+                update_mandate_id: None,
+            },
+        }
+    }
+
+    /// Convert to the bare API `MandateType` (used in top-level response `mandate_payment` field).
+    pub fn to_api_mandate_type(&self) -> MandateType {
+        match self {
+            Self::SingleUse(single_use_mandate_data) => {
+                MandateType::SingleUse(ApiMandateAmountData {
+                    amount: single_use_mandate_data.amount,
+                    currency: single_use_mandate_data.currency,
+                    start_date: single_use_mandate_data.start_date,
+                    end_date: single_use_mandate_data.end_date,
+                    metadata: single_use_mandate_data.metadata.clone(),
+                })
+            }
+            Self::MultiUse(Some(multi_use_mandate_data)) => {
+                MandateType::MultiUse(Some(ApiMandateAmountData {
+                    amount: multi_use_mandate_data.amount,
+                    currency: multi_use_mandate_data.currency,
+                    start_date: multi_use_mandate_data.start_date,
+                    end_date: multi_use_mandate_data.end_date,
+                    metadata: multi_use_mandate_data.metadata.clone(),
+                }))
+            }
+            Self::MultiUse(None) => MandateType::MultiUse(None),
+        }
+    }
+}
+
 impl MandateAmountData {
     pub fn get_end_date(
         &self,
@@ -174,6 +235,7 @@ pub struct PaymentsMandateReferenceRecord {
     pub mandate_metadata: Option<pii::SecretSerdeValue>,
     pub connector_mandate_status: Option<common_enums::ConnectorMandateStatus>,
     pub connector_mandate_request_reference_id: Option<String>,
+    pub connector_customer_id: Option<String>,
 }
 
 #[cfg(feature = "v1")]
@@ -190,7 +252,6 @@ impl From<&PaymentsMandateReferenceRecord> for RecurringMandatePaymentData {
     }
 }
 
-#[cfg(feature = "v2")]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ConnectorTokenReferenceRecord {
     pub connector_token: String,
@@ -200,21 +261,22 @@ pub struct ConnectorTokenReferenceRecord {
     pub metadata: Option<pii::SecretSerdeValue>,
     pub connector_token_status: common_enums::ConnectorTokenStatus,
     pub connector_token_request_reference_id: Option<String>,
+    pub connector_customer_id: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PayoutsMandateReferenceRecord {
     pub transfer_method_id: Option<String>,
+    pub connector_customer_id: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PayoutsMandateReference(
-    pub HashMap<common_utils::id_type::MerchantConnectorAccountId, PayoutsMandateReferenceRecord>,
+    pub HashMap<id_type::MerchantConnectorAccountId, PayoutsMandateReferenceRecord>,
 );
 
 impl std::ops::Deref for PayoutsMandateReference {
-    type Target =
-        HashMap<common_utils::id_type::MerchantConnectorAccountId, PayoutsMandateReferenceRecord>;
+    type Target = HashMap<id_type::MerchantConnectorAccountId, PayoutsMandateReferenceRecord>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -227,22 +289,33 @@ impl std::ops::DerefMut for PayoutsMandateReference {
     }
 }
 
-#[cfg(feature = "v2")]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PaymentsTokenReference(
-    pub HashMap<common_utils::id_type::MerchantConnectorAccountId, ConnectorTokenReferenceRecord>,
+    pub HashMap<id_type::MerchantConnectorAccountId, ConnectorTokenReferenceRecord>,
 );
 
 #[cfg(feature = "v1")]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PaymentsMandateReference(
-    pub HashMap<common_utils::id_type::MerchantConnectorAccountId, PaymentsMandateReferenceRecord>,
+    pub HashMap<id_type::MerchantConnectorAccountId, PaymentsMandateReferenceRecord>,
 );
 
 #[cfg(feature = "v1")]
+impl PaymentsMandateReference {
+    pub fn is_active_connector_mandate_available(&self) -> bool {
+        self.clone().0.into_iter().any(|detail| {
+            detail
+                .1
+                .connector_mandate_status
+                .map(|connector_mandate_status| connector_mandate_status.is_active())
+                .unwrap_or(false)
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
 impl std::ops::Deref for PaymentsMandateReference {
-    type Target =
-        HashMap<common_utils::id_type::MerchantConnectorAccountId, PaymentsMandateReferenceRecord>;
+    type Target = HashMap<id_type::MerchantConnectorAccountId, PaymentsMandateReferenceRecord>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -256,17 +329,14 @@ impl std::ops::DerefMut for PaymentsMandateReference {
     }
 }
 
-#[cfg(feature = "v2")]
 impl std::ops::Deref for PaymentsTokenReference {
-    type Target =
-        HashMap<common_utils::id_type::MerchantConnectorAccountId, ConnectorTokenReferenceRecord>;
+    type Target = HashMap<id_type::MerchantConnectorAccountId, ConnectorTokenReferenceRecord>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
     }
 }
 
-#[cfg(feature = "v2")]
 impl std::ops::DerefMut for PaymentsTokenReference {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
@@ -314,7 +384,7 @@ impl CommonMandateReference {
     /// Insert a new payment token reference for the given connector_id
     pub fn insert_payment_token_reference_record(
         &mut self,
-        connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+        connector_id: &id_type::MerchantConnectorAccountId,
         record: ConnectorTokenReferenceRecord,
     ) {
         match self.payments {
@@ -428,6 +498,7 @@ impl From<diesel_models::PayoutsMandateReferenceRecord> for PayoutsMandateRefere
     fn from(value: diesel_models::PayoutsMandateReferenceRecord) -> Self {
         Self {
             transfer_method_id: value.transfer_method_id,
+            connector_customer_id: value.connector_customer_id,
         }
     }
 }
@@ -436,6 +507,7 @@ impl From<PayoutsMandateReferenceRecord> for diesel_models::PayoutsMandateRefere
     fn from(value: PayoutsMandateReferenceRecord) -> Self {
         Self {
             transfer_method_id: value.transfer_method_id,
+            connector_customer_id: value.connector_customer_id,
         }
     }
 }
@@ -451,6 +523,7 @@ impl From<diesel_models::ConnectorTokenReferenceRecord> for ConnectorTokenRefere
             metadata,
             connector_token_status,
             connector_token_request_reference_id,
+            connector_customer_id,
         } = value;
         Self {
             connector_token,
@@ -460,6 +533,7 @@ impl From<diesel_models::ConnectorTokenReferenceRecord> for ConnectorTokenRefere
             metadata,
             connector_token_status,
             connector_token_request_reference_id,
+            connector_customer_id,
         }
     }
 }
@@ -475,6 +549,7 @@ impl From<diesel_models::PaymentsMandateReferenceRecord> for PaymentsMandateRefe
             mandate_metadata: value.mandate_metadata,
             connector_mandate_status: value.connector_mandate_status,
             connector_mandate_request_reference_id: value.connector_mandate_request_reference_id,
+            connector_customer_id: value.connector_customer_id,
         }
     }
 }
@@ -490,6 +565,7 @@ impl From<ConnectorTokenReferenceRecord> for diesel_models::ConnectorTokenRefere
             metadata,
             connector_token_status,
             connector_token_request_reference_id,
+            connector_customer_id,
         } = value;
         Self {
             connector_token,
@@ -499,6 +575,7 @@ impl From<ConnectorTokenReferenceRecord> for diesel_models::ConnectorTokenRefere
             metadata,
             connector_token_status,
             connector_token_request_reference_id,
+            connector_customer_id,
         }
     }
 }
@@ -514,6 +591,281 @@ impl From<PaymentsMandateReferenceRecord> for diesel_models::PaymentsMandateRefe
             mandate_metadata: value.mandate_metadata,
             connector_mandate_status: value.connector_mandate_status,
             connector_mandate_request_reference_id: value.connector_mandate_request_reference_id,
+            connector_customer_id: value.connector_customer_id,
         }
     }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Eq, PartialEq, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum MandateTransactionType {
+    NewMandateTransaction,
+    RecurringMandateTransaction,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum MandateActivation {
+    /// The connector issued a mandate identifier but the customer's action is still pending
+    Pending,
+    /// The payment succeeded and the connector mandate can be treated as active
+    Successful,
+    /// The mandate could not be activated (non-success status)
+    Failed,
+}
+
+#[cfg(feature = "v1")]
+impl From<&PaymentAttempt> for MandateActivation {
+    fn from(payment_attempt: &PaymentAttempt) -> Self {
+        let has_connector_mandate_id = payment_attempt
+            .connector_mandate_detail
+            .as_ref()
+            .and_then(|cmr| cmr.connector_mandate_id.as_ref())
+            .is_some();
+
+        match (has_connector_mandate_id, payment_attempt.status) {
+            (true, AttemptStatus::AuthenticationPending) => Self::Pending,
+            (
+                true,
+                AttemptStatus::Charged
+                | AttemptStatus::Authorized
+                | AttemptStatus::PartiallyAuthorized,
+            ) => Self::Successful,
+            _ => Self::Failed,
+        }
+    }
+}
+
+#[derive(Default, Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone)]
+pub struct MandateIds {
+    pub mandate_id: Option<String>,
+    pub mandate_reference_id: Option<MandateReferenceId>,
+}
+
+impl MandateIds {
+    pub fn is_network_transaction_id_flow(&self) -> bool {
+        matches!(
+            self.mandate_reference_id,
+            Some(MandateReferenceId::NetworkMandateId(_))
+        )
+    }
+
+    pub fn get_connector_mandate_id(&self) -> Option<String> {
+        match &self.mandate_reference_id {
+            Some(MandateReferenceId::ConnectorMandateId(data)) => data.connector_mandate_id.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn get_connector_mandate_metadata(&self) -> Option<pii::SecretSerdeValue> {
+        match &self.mandate_reference_id {
+            Some(MandateReferenceId::ConnectorMandateId(data)) => data.mandate_metadata.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn get_updated_mandate_details_of_connector_mandate_id(
+        &self,
+    ) -> Option<UpdatedMandateDetails> {
+        match &self.mandate_reference_id {
+            Some(MandateReferenceId::ConnectorMandateId(data)) => {
+                data.updated_mandate_details.clone()
+            }
+            _ => None,
+        }
+    }
+}
+
+impl MandateIds {
+    pub fn new(mandate_id: String) -> Self {
+        Self {
+            mandate_id: Some(mandate_id),
+            mandate_reference_id: None,
+        }
+    }
+}
+
+#[derive(Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone)]
+pub enum MandateReferenceId {
+    ConnectorMandateId(ConnectorMandateReferenceId), // mandate_id send by connector
+    NetworkMandateId(NetworkMandateIdRef), // network_txns_id send by Issuer to connector, Used for PG agnostic mandate txns along with card data
+    NetworkTokenWithNTI(NetworkTokenWithNTIRef), // network_txns_id send by Issuer to connector, Used for PG agnostic mandate txns along with network token data
+    CardWithLimitedData(CardWithLimitedDataRef), // indicates the recurring transaction is done by card data only
+}
+
+impl MandateReferenceId {
+    pub fn is_network_mandate_id(&self) -> bool {
+        matches!(self, Self::NetworkMandateId(_))
+    }
+}
+
+/// Scheme-level identifiers for PSP-agnostic MIT flows (raw card path).
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, Eq, PartialEq)]
+pub struct NetworkMandateIdRef {
+    pub network_transaction_id: String,
+    /// The Mastercard Transaction Link Identifier (TLID) provided by the card network during a CIT (Customer Initiated Transaction),
+    /// when `setup_future_usage` is set to `off_session`.
+    pub transaction_link_id: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, Eq, PartialEq)]
+pub struct NetworkTokenWithNTIRef {
+    pub network_transaction_id: String,
+    /// The Mastercard Transaction Link Identifier (TLID) provided by the card network during a CIT (Customer Initiated Transaction),
+    /// when `setup_future_usage` is set to `off_session`.
+    pub transaction_link_id: Option<String>,
+    pub token_exp_month: Option<Secret<String>>,
+    pub token_exp_year: Option<Secret<String>>,
+}
+
+#[derive(Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone)]
+pub struct CardWithLimitedDataRef {
+    pub network_transaction_id: Option<String>,
+    /// The Mastercard Transaction Link Identifier (TLID) provided by the card network during a CIT (Customer Initiated Transaction),
+    /// when `setup_future_usage` is set to `off_session`.
+    pub transaction_link_id: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, Eq, PartialEq)]
+pub struct ConnectorMandateReferenceId {
+    connector_mandate_id: Option<String>,
+    payment_method_id: Option<String>,
+    update_history: Option<Vec<UpdateHistory>>,
+    mandate_metadata: Option<pii::SecretSerdeValue>,
+    connector_mandate_request_reference_id: Option<String>,
+    updated_mandate_details: Option<UpdatedMandateDetails>,
+    additional_mandate_details: Option<Box<api_models::mandates::ProcessorPaymentTokenDetails>>,
+}
+
+impl ConnectorMandateReferenceId {
+    pub fn new(
+        connector_mandate_id: Option<String>,
+        payment_method_id: Option<String>,
+        update_history: Option<Vec<UpdateHistory>>,
+        mandate_metadata: Option<pii::SecretSerdeValue>,
+        connector_mandate_request_reference_id: Option<String>,
+        updated_mandate_details: Option<UpdatedMandateDetails>,
+    ) -> Self {
+        Self {
+            connector_mandate_id,
+            payment_method_id,
+            update_history,
+            mandate_metadata,
+            connector_mandate_request_reference_id,
+            updated_mandate_details,
+            additional_mandate_details: None,
+        }
+    }
+
+    pub fn get_connector_mandate_id(&self) -> Option<String> {
+        self.connector_mandate_id.clone()
+    }
+    pub fn get_payment_method_id(&self) -> Option<String> {
+        self.payment_method_id.clone()
+    }
+    pub fn get_additional_mandate_details(
+        &self,
+    ) -> Option<api_models::mandates::ProcessorPaymentTokenDetails> {
+        self.additional_mandate_details.as_deref().cloned()
+    }
+    pub fn get_mandate_metadata(&self) -> Option<pii::SecretSerdeValue> {
+        self.mandate_metadata.clone()
+    }
+    pub fn get_connector_mandate_request_reference_id(&self) -> Option<String> {
+        self.connector_mandate_request_reference_id.clone()
+    }
+
+    pub fn update(
+        &mut self,
+        connector_mandate_id: Option<String>,
+        payment_method_id: Option<String>,
+        update_history: Option<Vec<UpdateHistory>>,
+        mandate_metadata: Option<pii::SecretSerdeValue>,
+        connector_mandate_request_reference_id: Option<String>,
+    ) {
+        self.connector_mandate_id = connector_mandate_id.or(self.connector_mandate_id.clone());
+        self.payment_method_id = payment_method_id.or(self.payment_method_id.clone());
+        self.update_history = update_history.or(self.update_history.clone());
+        self.mandate_metadata = mandate_metadata.or(self.mandate_metadata.clone());
+        self.connector_mandate_request_reference_id = connector_mandate_request_reference_id
+            .or(self.connector_mandate_request_reference_id.clone());
+    }
+}
+
+impl From<&api_models::mandates::ProcessorPaymentToken> for ConnectorMandateReferenceId {
+    fn from(token: &api_models::mandates::ProcessorPaymentToken) -> Self {
+        Self {
+            connector_mandate_id: Some(token.processor_payment_token.clone()),
+            payment_method_id: None,
+            update_history: None,
+            mandate_metadata: None,
+            connector_mandate_request_reference_id: None,
+            updated_mandate_details: None,
+            additional_mandate_details: token.processor_payment_token_details.clone().map(Box::new), // note: this is not persisted in payment_attempt table
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq)]
+pub struct UpdatedMandateDetails {
+    pub card_network: Option<common_enums::CardNetwork>,
+    pub card_exp_month: Option<Secret<String>>,
+    pub card_exp_year: Option<Secret<String>>,
+    pub card_isin: Option<String>,
+}
+
+impl From<api_models::payments::AdditionalCardInfo> for UpdatedMandateDetails {
+    fn from(card_info: api_models::payments::AdditionalCardInfo) -> Self {
+        Self {
+            card_network: card_info.card_network,
+            card_exp_month: card_info.card_exp_month,
+            card_exp_year: card_info.card_exp_year,
+            card_isin: card_info.card_isin,
+        }
+    }
+}
+
+impl From<&UpdatedMandateDetails> for api_models::payments::AdditionalCardInfo {
+    fn from(card_info: &UpdatedMandateDetails) -> Self {
+        Self {
+            card_network: card_info.card_network.clone(),
+            card_exp_month: card_info.card_exp_month.clone(),
+            card_exp_year: card_info.card_exp_year.clone(),
+            card_isin: card_info.card_isin.clone(),
+            card_issuer: None,
+            card_type: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_issuing_country: None,
+            card_issuing_country_code: None,
+            bank_code: None,
+            last4: None,
+            card_extended_bin: None,
+            card_holder_name: None,
+            payment_checks: None,
+            authentication_data: None,
+            is_regulated: None,
+            signature_network: None,
+            auth_code: None,
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq)]
+pub struct UpdateHistory {
+    pub connector_mandate_id: Option<String>,
+    pub payment_method_id: String,
+    pub original_payment_id: Option<id_type::PaymentId>,
 }

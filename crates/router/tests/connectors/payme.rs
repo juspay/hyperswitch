@@ -3,7 +3,7 @@ use std::str::FromStr;
 use common_utils::{pii::Email, types::MinorUnit};
 use diesel_models::types::OrderDetailsWithAmount;
 use hyperswitch_domain_models::address::{Address, AddressDetails};
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use router::types::{self, domain, storage::enums, PaymentAddress};
 
 use crate::{
@@ -99,8 +99,11 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
             unit_of_measure: None,
             total_amount: None,
             unit_discount_amount: None,
+            discount_name: None,
+            discount_percentage: None,
+            discount_type: None,
         }]),
-        router_return_url: Some("https://hyperswitch.io".to_string()),
+        router_return_url: Some("https://hyperswitch.io".to_string().into()),
         webhook_url: Some("https://hyperswitch.io".to_string()),
         email: Some(Email::from_str("test@gmail.com").unwrap()),
         payment_method_data: domain::PaymentMethodData::Card(domain::Card {
@@ -409,8 +412,11 @@ async fn should_fail_payment_for_incorrect_cvc() {
                     unit_of_measure: None,
                     total_amount: None,
                     unit_discount_amount: None,
+                    discount_name: None,
+                    discount_percentage: None,
+                    discount_type: None,
                 }]),
-                router_return_url: Some("https://hyperswitch.io".to_string()),
+                router_return_url: Some("https://hyperswitch.io".to_string().into()),
                 webhook_url: Some("https://hyperswitch.io".to_string()),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
                 ..PaymentAuthorizeType::default().0
@@ -458,8 +464,11 @@ async fn should_fail_payment_for_invalid_exp_month() {
                     unit_of_measure: None,
                     total_amount: None,
                     unit_discount_amount: None,
+                    discount_name: None,
+                    discount_percentage: None,
+                    discount_type: None,
                 }]),
-                router_return_url: Some("https://hyperswitch.io".to_string()),
+                router_return_url: Some("https://hyperswitch.io".to_string().into()),
                 webhook_url: Some("https://hyperswitch.io".to_string()),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
                 ..PaymentAuthorizeType::default().0
@@ -507,8 +516,11 @@ async fn should_fail_payment_for_incorrect_expiry_year() {
                     unit_of_measure: None,
                     total_amount: None,
                     unit_discount_amount: None,
+                    discount_name: None,
+                    discount_percentage: None,
+                    discount_type: None,
                 }]),
-                router_return_url: Some("https://hyperswitch.io".to_string()),
+                router_return_url: Some("https://hyperswitch.io".to_string().into()),
                 webhook_url: Some("https://hyperswitch.io".to_string()),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
                 ..PaymentAuthorizeType::default().0

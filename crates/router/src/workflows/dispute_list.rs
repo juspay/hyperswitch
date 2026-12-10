@@ -1,11 +1,11 @@
 use std::ops::Deref;
 
-use common_utils::ext_traits::{StringExt, ValueExt};
+use common_utils::ext_traits::ValueExt;
 use diesel_models::process_tracker::business_status;
 use error_stack::ResultExt;
 use router_env::{logger, tracing::Instrument};
 use scheduler::{
-    consumer::{self, types::process_data, workflows::ProcessTrackerWorkflow},
+    consumer::{self, workflows::ProcessTrackerWorkflow},
     errors as sch_errors, utils as scheduler_utils,
 };
 
@@ -44,33 +44,47 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
             .tracking_data
             .clone()
             .parse_value("ProcessDisputePTData")?;
-        let key_manager_state = &state.into();
-        let key_store = db
+
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let provider_key_store = state
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(
-                key_manager_state,
                 &tracking_data.merchant_id,
-                &db.get_master_key().to_vec().into(),
+                &key_store_master_key,
             )
             .await?;
-
-        let merchant_account = db
-            .find_merchant_account_by_merchant_id(
-                key_manager_state,
-                &tracking_data.merchant_id.clone(),
-                &key_store,
-            )
+        let provider_account = state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(&tracking_data.merchant_id, &provider_key_store)
             .await?;
 
-        let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(domain::Context(
-            merchant_account.clone(),
-            key_store.clone(),
-        )));
+        let processor_merchant_id = tracking_data
+            .processor_merchant_id
+            .as_ref()
+            .unwrap_or(&tracking_data.merchant_id);
+        let key_store_master_key = db.get_master_key().to_vec().into();
+        let processor_key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(processor_merchant_id, &key_store_master_key)
+            .await?;
+
+        let processor_account = state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(processor_merchant_id, &processor_key_store)
+            .await?;
+
+        let platform = domain::Platform::new(
+            provider_account,
+            provider_key_store,
+            processor_account,
+            processor_key_store,
+            None,
+        );
 
         let business_profile = state
-            .store
+            .accounts_store
             .find_business_profile_by_profile_id(
-                &(state).into(),
-                merchant_context.get_merchant_key_store(),
+                platform.get_processor().get_key_store(),
                 &tracking_data.profile_id,
             )
             .await?;
@@ -82,6 +96,7 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
                 .dispute_polling_interval
                 .unwrap_or_default()
                 .deref();
+            let application_source = state.conf.application_source;
 
             tokio::spawn(
                 async move {
@@ -89,6 +104,7 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
                         &*m_db,
                         &m_tracking_data,
                         dispute_polling_interval,
+                        application_source,
                     )
                     .await
                     .map_err(|error| {
@@ -103,7 +119,8 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
 
         let response = Box::pin(disputes::fetch_disputes_from_connector(
             state.clone(),
-            merchant_context,
+            platform,
+            None,
             tracking_data.merchant_connector_id,
             hyperswitch_domain_models::router_request_types::FetchDisputesRequestData {
                 created_from: tracking_data.created_from,
@@ -116,8 +133,11 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
         if response.is_err() {
             retry_sync_task(
                 db,
+                state.superposition_service.as_ref(),
                 tracking_data.connector_name,
-                tracking_data.merchant_id,
+                tracking_data
+                    .processor_merchant_id
+                    .unwrap_or_else(|| tracking_data.merchant_id.clone()),
                 process,
             )
             .await?;
@@ -144,30 +164,14 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
 
 pub async fn get_sync_process_schedule_time(
     db: &dyn StorageInterface,
-    connector: &str,
-    merchant_id: &common_utils::id_type::MerchantId,
+    superposition_client: &external_services::superposition::SuperpositionClient,
+    dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorMerchantIdAndConnector,
     retry_count: i32,
 ) -> Result<Option<time::PrimitiveDateTime>, errors::ProcessTrackerError> {
-    let mapping: common_utils::errors::CustomResult<
-        process_data::ConnectorPTMapping,
-        errors::StorageError,
-    > = db
-        .find_config_by_key(&format!("pt_mapping_{connector}"))
-        .await
-        .map(|value| value.config)
-        .and_then(|config| {
-            config
-                .parse_struct("ConnectorPTMapping")
-                .change_context(errors::StorageError::DeserializationFailed)
-        });
-    let mapping = match mapping {
-        Ok(x) => x,
-        Err(error) => {
-            logger::info!(?error, "Redis Mapping Error");
-            process_data::ConnectorPTMapping::default()
-        }
-    };
-    let time_delta = scheduler_utils::get_schedule_time(mapping, merchant_id, retry_count);
+    let mapping = dimensions
+        .get_pt_mapping_dispute_sync(db, superposition_client, None)
+        .await;
+    let time_delta = scheduler_utils::get_schedule_time(mapping, retry_count);
 
     Ok(scheduler_utils::get_time_from_delta(time_delta))
 }
@@ -177,12 +181,20 @@ pub async fn get_sync_process_schedule_time(
 /// Returns bool which indicates whether this was the last retry or not
 pub async fn retry_sync_task(
     db: &dyn StorageInterface,
+    superposition_client: &external_services::superposition::SuperpositionClient,
     connector: String,
-    merchant_id: common_utils::id_type::MerchantId,
+    processor_merchant_id: common_utils::id_type::MerchantId,
     pt: storage::ProcessTracker,
 ) -> Result<bool, sch_errors::ProcessTrackerError> {
+    let connector_enum = connector
+        .parse::<common_enums::connector_enums::Connector>()
+        .map_err(|_| sch_errors::ProcessTrackerError::UnexpectedFlow)?;
+    let dimensions = crate::core::configs::dimension_state::Dimensions::new()
+        .with_processor_merchant_id(processor_merchant_id.into())
+        .with_connector(connector_enum);
     let schedule_time: Option<time::PrimitiveDateTime> =
-        get_sync_process_schedule_time(db, &connector, &merchant_id, pt.retry_count + 1).await?;
+        get_sync_process_schedule_time(db, superposition_client, &dimensions, pt.retry_count + 1)
+            .await?;
 
     match schedule_time {
         Some(s_time) => {
@@ -203,6 +215,7 @@ pub async fn schedule_next_dispute_list_task(
     db: &dyn StorageInterface,
     tracking_data: &api::DisputeListPTData,
     dispute_polling_interval: i32,
+    application_source: common_enums::ApplicationSource,
 ) -> Result<(), errors::ProcessTrackerError> {
     let new_created_till = tracking_data
         .created_till
@@ -214,13 +227,20 @@ pub async fn schedule_next_dispute_list_task(
         created_till: new_created_till,
     };
 
+    let processor_merchant_id = tracking_data
+        .processor_merchant_id
+        .clone()
+        .unwrap_or_else(|| tracking_data.merchant_id.clone());
+
     disputes::add_dispute_list_task_to_pt(
         db,
         &tracking_data.connector_name,
         tracking_data.merchant_id.clone(),
+        processor_merchant_id,
         tracking_data.merchant_connector_id.clone(),
         tracking_data.profile_id.clone(),
         fetch_request,
+        application_source,
     )
     .await?;
     Ok(())

@@ -7,6 +7,7 @@ use crate::{
     },
 };
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait ReverseLookupInterface {
     async fn insert_reverse_lookup(
@@ -24,7 +25,7 @@ pub trait ReverseLookupInterface {
 #[cfg(not(feature = "kv_store"))]
 mod storage {
     use error_stack::report;
-    use router_env::{instrument, tracing};
+    use router_env::instrument;
 
     use super::{ReverseLookupInterface, Store};
     use crate::{
@@ -68,7 +69,7 @@ mod storage {
 mod storage {
     use error_stack::{report, ResultExt};
     use redis_interface::SetnxReply;
-    use router_env::{instrument, tracing};
+    use router_env::instrument;
     use storage_impl::redis::kv_store::{
         decide_storage_scheme, kv_wrapper, KvOperation, Op, PartitionKey,
     };
@@ -79,7 +80,7 @@ mod storage {
         core::errors::utils::RedisErrorExt,
         errors::{self, CustomResult},
         types::storage::{
-            enums, kv,
+            enums,
             reverse_lookup::{ReverseLookup, ReverseLookupNew},
         },
         utils::db_utils,
@@ -114,19 +115,20 @@ mod storage {
                         source: new.source.clone(),
                         updated_by: storage_scheme.to_string(),
                     };
-                    let redis_entry = kv::TypedSql {
-                        op: kv::DBOperation::Insert {
-                            insertable: Box::new(kv::Insertable::ReverseLookUp(new)),
-                        },
-                    };
+                    let mut query_gen_conn = connection::pg_connection_write(self).await?;
+                    let drainer_query = new
+                        .generate_drainer_insert_query(&mut query_gen_conn)
+                        .await
+                        .change_context(errors::StorageError::KVError)
+                        .attach_printable("Failed to generate reverse lookup insert query")?;
 
                     match Box::pin(kv_wrapper::<ReverseLookup, _, _>(
                         self,
-                        KvOperation::SetNx(&created_rev_lookup, redis_entry),
+                        KvOperation::SetNx(&created_rev_lookup, drainer_query),
                         PartitionKey::CombinationKey {
                             combination: &format!(
                                 "reverse_lookup_{}",
-                                &created_rev_lookup.lookup_id
+                                created_rev_lookup.lookup_id
                             ),
                         },
                     ))

@@ -1,7 +1,6 @@
-use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
 use diesel_models::ConfigNew;
 use error_stack::ResultExt;
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 
 use super::{MockDb, Store};
 use crate::{
@@ -10,6 +9,7 @@ use crate::{
     types::storage,
 };
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait HealthCheckDbInterface {
     async fn health_check_db(&self) -> CustomResult<(), errors::HealthCheckDBError>;
@@ -23,12 +23,18 @@ impl HealthCheckDbInterface for Store {
             .await
             .change_context(errors::HealthCheckDBError::DBError)?;
 
-        conn.transaction_async(|conn| async move {
+        conn.transaction_async(move |conn| async move {
             let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1 + 1"));
-            let _x: i32 = query.get_result_async(&conn).await.map_err(|err| {
-                logger::error!(read_err=?err,"Error while reading element in the database");
-                errors::HealthCheckDBError::DBReadError
-            })?;
+            let _x: i32 = conn
+                .track_get_result::<(), _, i32>(
+                    diesel_models::query::generics::db_metrics::DatabaseOperation::FindOne,
+                    query,
+                )
+                .await
+                .map_err(|err| {
+                    logger::error!(read_err=?err,"Error while reading element in the database");
+                    errors::HealthCheckDBError::DBReadError
+                })?;
 
             logger::debug!("Database read was successful");
 
@@ -37,14 +43,14 @@ impl HealthCheckDbInterface for Store {
                 config: "test_value".to_string(),
             };
 
-            config.insert(&conn).await.map_err(|err| {
+            config.insert(conn).await.map_err(|err| {
                 logger::error!(write_err=?err,"Error while writing to database");
                 errors::HealthCheckDBError::DBWriteError
             })?;
 
             logger::debug!("Database write was successful");
 
-            storage::Config::delete_by_key(&conn, "test_key")
+            storage::Config::delete_by_key(conn, "test_key")
                 .await
                 .map_err(|err| {
                     logger::error!(delete_err=?err,"Error while deleting element in the database");

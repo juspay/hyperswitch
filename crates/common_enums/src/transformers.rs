@@ -4,9 +4,13 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "payouts")]
 use crate::enums::PayoutStatus;
-use crate::enums::{
-    AttemptStatus, Country, CountryAlpha2, CountryAlpha3, DisputeStatus, EventType, IntentStatus,
-    MandateStatus, PaymentMethod, PaymentMethodType, RefundStatus,
+use crate::{
+    enums::{
+        AttemptStatus, Country, CountryAlpha2, CountryAlpha3, DisputeStatus, EventType,
+        IntentStatus, MandateStatus, PaymentMethod, PaymentMethodType, RefundStatus,
+        SubscriptionStatus,
+    },
+    InvoiceStatus,
 };
 
 impl Display for NumericCountryCodeParseError {
@@ -1804,6 +1808,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::AmazonPay => Self::Wallet,
             PaymentMethodType::Paysera => Self::Wallet,
             PaymentMethodType::Skrill => Self::Wallet,
+            PaymentMethodType::Neteller => Self::Wallet,
             PaymentMethodType::ApplePay => Self::Wallet,
             PaymentMethodType::Bacs => Self::BankDebit,
             PaymentMethodType::BancontactCard => Self::BankRedirect,
@@ -1831,6 +1836,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::Fps => Self::RealTimePayment,
             PaymentMethodType::DuitNow => Self::RealTimePayment,
             PaymentMethodType::Eft => Self::BankRedirect,
+            PaymentMethodType::EftDebitOrder => Self::BankDebit,
             PaymentMethodType::Eps => Self::BankRedirect,
             PaymentMethodType::Evoucher => Self::Reward,
             PaymentMethodType::Giropay => Self::BankRedirect,
@@ -1839,6 +1845,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::Gcash => Self::Wallet,
             PaymentMethodType::Mifinity => Self::Wallet,
             PaymentMethodType::Ideal => Self::BankRedirect,
+            PaymentMethodType::Qris => Self::RealTimePayment,
             PaymentMethodType::Klarna => Self::PayLater,
             PaymentMethodType::KakaoPay => Self::Wallet,
             PaymentMethodType::Knet => Self::CardRedirect,
@@ -1863,6 +1870,13 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::Paze => Self::Wallet,
             PaymentMethodType::PermataBankTransfer => Self::BankTransfer,
             PaymentMethodType::Pix => Self::BankTransfer,
+            PaymentMethodType::PixKey => Self::BankTransfer,
+            PaymentMethodType::PixEmv | PaymentMethodType::PixQr => Self::BankTransfer,
+            PaymentMethodType::PixAutomaticoPush => Self::BankTransfer,
+            PaymentMethodType::PixAutomaticoQr => Self::BankTransfer,
+            PaymentMethodType::Payshap => Self::BankTransfer,
+            PaymentMethodType::PayshapProxy => Self::BankTransfer,
+            PaymentMethodType::Ted => Self::BankTransfer,
             PaymentMethodType::Pse => Self::BankTransfer,
             PaymentMethodType::LocalBankTransfer => Self::BankTransfer,
             PaymentMethodType::PayBright => Self::PayLater,
@@ -1872,6 +1886,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::PromptPay => Self::RealTimePayment,
             PaymentMethodType::SamsungPay => Self::Wallet,
             PaymentMethodType::Sepa => Self::BankDebit,
+            PaymentMethodType::SepaGuarenteedDebit => Self::BankDebit,
             PaymentMethodType::SepaBankTransfer => Self::BankTransfer,
             PaymentMethodType::Sofort => Self::BankRedirect,
             PaymentMethodType::Swish => Self::BankRedirect,
@@ -1879,6 +1894,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::Twint => Self::Wallet,
             PaymentMethodType::UpiCollect => Self::Upi,
             PaymentMethodType::UpiIntent => Self::Upi,
+            PaymentMethodType::UpiQr => Self::Upi,
             PaymentMethodType::Vipps => Self::Wallet,
             PaymentMethodType::Venmo => Self::Wallet,
             PaymentMethodType::VietQr => Self::RealTimePayment,
@@ -1886,6 +1902,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::WeChatPay => Self::Wallet,
             PaymentMethodType::TouchNGo => Self::Wallet,
             PaymentMethodType::Atome => Self::PayLater,
+            PaymentMethodType::Payjustnow => Self::PayLater,
             PaymentMethodType::Boleto => Self::Voucher,
             PaymentMethodType::Efecty => Self::Voucher,
             PaymentMethodType::PagoEfectivo => Self::Voucher,
@@ -1905,7 +1922,10 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::OpenBankingPIS => Self::OpenBanking,
             PaymentMethodType::DirectCarrierBilling => Self::MobilePayment,
             PaymentMethodType::RevolutPay => Self::Wallet,
+            PaymentMethodType::Wero => Self::Wallet,
             PaymentMethodType::IndonesianBankTransfer => Self::BankTransfer,
+            PaymentMethodType::OpenBanking => Self::BankRedirect,
+            PaymentMethodType::NetworkToken => Self::NetworkToken,
         }
     }
 }
@@ -2127,6 +2147,7 @@ impl From<AttemptStatus> for IntentStatus {
             AttemptStatus::VoidedPostCharge => Self::CancelledPostCapture,
             AttemptStatus::Expired => Self::Expired,
             AttemptStatus::PartiallyAuthorized => Self::PartiallyAuthorizedAndRequiresCapture,
+            AttemptStatus::CaptureReview => Self::Review,
         }
     }
 }
@@ -2136,10 +2157,13 @@ impl From<IntentStatus> for Option<EventType> {
         match value {
             IntentStatus::Succeeded => Some(EventType::PaymentSucceeded),
             IntentStatus::Failed => Some(EventType::PaymentFailed),
-            IntentStatus::Processing => Some(EventType::PaymentProcessing),
+            IntentStatus::Processing | IntentStatus::PartiallyCapturedAndProcessing => {
+                Some(EventType::PaymentProcessing)
+            }
             IntentStatus::RequiresMerchantAction
             | IntentStatus::RequiresCustomerAction
-            | IntentStatus::Conflicted => Some(EventType::ActionRequired),
+            | IntentStatus::Conflicted
+            | IntentStatus::Review => Some(EventType::ActionRequired),
             IntentStatus::Cancelled => Some(EventType::PaymentCancelled),
             IntentStatus::CancelledPostCapture => Some(EventType::PaymentCancelledPostCapture),
             IntentStatus::Expired => Some(EventType::PaymentExpired),
@@ -2160,9 +2184,8 @@ impl From<RefundStatus> for Option<EventType> {
         match value {
             RefundStatus::Success => Some(EventType::RefundSucceeded),
             RefundStatus::Failure => Some(EventType::RefundFailed),
-            RefundStatus::ManualReview
-            | RefundStatus::Pending
-            | RefundStatus::TransactionFailure => None,
+            RefundStatus::ManualReview => Some(EventType::RefundReview),
+            RefundStatus::Pending | RefundStatus::TransactionFailure => None,
         }
     }
 }
@@ -2177,6 +2200,10 @@ impl From<PayoutStatus> for Option<EventType> {
             PayoutStatus::Initiated => Some(EventType::PayoutInitiated),
             PayoutStatus::Expired => Some(EventType::PayoutExpired),
             PayoutStatus::Reversed => Some(EventType::PayoutReversed),
+            // Terminal refusal (e.g. VoP no-match) Contrast with `Ineligible` below,
+            // which is non-terminal and intentionally emits no webhook.
+            PayoutStatus::NotPermitted => Some(EventType::PayoutNotPermitted),
+            PayoutStatus::RequiresReview => Some(EventType::PayoutReviewRequired),
             PayoutStatus::Ineligible
             | PayoutStatus::Pending
             | PayoutStatus::RequiresCreation
@@ -2202,6 +2229,12 @@ impl From<DisputeStatus> for EventType {
     }
 }
 
+impl From<DisputeStatus> for Option<EventType> {
+    fn from(value: DisputeStatus) -> Self {
+        Some(EventType::from(value))
+    }
+}
+
 impl From<MandateStatus> for Option<EventType> {
     fn from(value: MandateStatus) -> Self {
         match value {
@@ -2212,10 +2245,33 @@ impl From<MandateStatus> for Option<EventType> {
     }
 }
 
+impl From<SubscriptionStatus> for Option<EventType> {
+    fn from(value: SubscriptionStatus) -> Self {
+        match value {
+            SubscriptionStatus::Active => Some(EventType::InvoicePaid),
+            _ => None,
+        }
+    }
+}
+
+impl From<InvoiceStatus> for Option<EventType> {
+    fn from(value: InvoiceStatus) -> Self {
+        match value {
+            InvoiceStatus::InvoicePaid => Some(EventType::InvoicePaid),
+            InvoiceStatus::InvoiceCreated
+            | InvoiceStatus::PaymentPending
+            | InvoiceStatus::PaymentPendingTimeout
+            | InvoiceStatus::PaymentSucceeded
+            | InvoiceStatus::PaymentFailed
+            | InvoiceStatus::PaymentCanceled
+            | InvoiceStatus::ManualReview
+            | InvoiceStatus::Voided => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
-
     use super::*;
 
     #[derive(serde::Serialize)]

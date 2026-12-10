@@ -4,7 +4,7 @@ use diesel_models::{
     role as storage,
 };
 use error_stack::report;
-use router_env::{instrument, tracing};
+use router_env::instrument;
 
 use super::MockDb;
 use crate::{
@@ -227,6 +227,7 @@ impl RoleInterface for MockDb {
             last_modified_by: role.last_modified_by,
             profile_id: role.profile_id,
             tenant_id: role.tenant_id,
+            merchant_product_type: role.merchant_product_type,
         };
         roles.push(role.clone());
         Ok(role)

@@ -14,6 +14,12 @@ pub enum AnalyticsError {
     AccessForbiddenError,
     #[error("Failed to fetch currency exchange rate")]
     ForexFetchFailed,
+    #[error("Missing email")]
+    MissingEmail,
+    #[error("Invalid URL scheme: {0}")]
+    InvalidReturnUrl(String),
+    #[error("Invalid report columns: {0}")]
+    InvalidReportColumns(String),
 }
 
 impl ErrorSwitch<ApiErrorResponse> for AnalyticsError {
@@ -38,6 +44,24 @@ impl ErrorSwitch<ApiErrorResponse> for AnalyticsError {
                 "HE",
                 0,
                 "Failed to fetch currency exchange rate",
+                None,
+            )),
+            Self::MissingEmail => ApiErrorResponse::BadRequest(ApiError::new(
+                "IR",
+                6,
+                "Missing or invalid merchant email address.",
+                None,
+            )),
+            Self::InvalidReturnUrl(invalid_url_err) => ApiErrorResponse::BadRequest(ApiError::new(
+                "IR",
+                6,
+                format!("Invalid return URL: {invalid_url_err}"),
+                None,
+            )),
+            Self::InvalidReportColumns(reason) => ApiErrorResponse::BadRequest(ApiError::new(
+                "IR",
+                6,
+                format!("Invalid report columns: {reason}"),
                 None,
             )),
         }

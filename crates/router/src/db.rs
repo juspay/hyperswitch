@@ -1,27 +1,29 @@
 pub mod address;
+pub mod analytics_report;
 pub mod api_keys;
 pub mod authentication;
 pub mod authorization;
+pub mod batch_blocklist_job;
 pub mod blocklist;
 pub mod blocklist_fingerprint;
 pub mod blocklist_lookup;
 pub mod business_profile;
 pub mod callback_mapper;
 pub mod capture;
+pub mod card_issuer;
+pub mod client_secret;
 pub mod configs;
 pub mod customers;
 pub mod dashboard_metadata;
 pub mod dispute;
 pub mod dynamic_routing_stats;
-pub mod ephemeral_key;
 pub mod events;
 pub mod file;
 pub mod fraud_check;
 pub mod generic_link;
 pub mod gsm;
 pub mod health_check;
-pub mod hyperswitch_ai_interaction;
-pub mod invoice;
+pub mod hierarchical_resource;
 pub mod kafka_store;
 pub mod locker_mock_up;
 pub mod mandate;
@@ -36,7 +38,6 @@ pub mod relay;
 pub mod reverse_lookup;
 pub mod role;
 pub mod routing_algorithm;
-pub mod subscription;
 pub mod unified_translations;
 pub mod user;
 pub mod user_authentication_method;
@@ -44,7 +45,7 @@ pub mod user_key_store;
 pub mod user_role;
 
 use ::payment_methods::state::PaymentMethodsStorageInterface;
-use common_utils::id_type;
+use common_utils::{id_type, types::keymanager::KeyManagerState};
 use diesel_models::{
     fraud_check::{FraudCheck, FraudCheckUpdate},
     organization::{Organization, OrganizationNew, OrganizationUpdate},
@@ -52,24 +53,36 @@ use diesel_models::{
 use error_stack::ResultExt;
 #[cfg(feature = "payouts")]
 use hyperswitch_domain_models::payouts::{
-    payout_attempt::PayoutAttemptInterface, payouts::PayoutsInterface,
+    payout_attempt::TrackedPayoutAttemptInterface, payouts::TrackedPayoutsInterface,
 };
 use hyperswitch_domain_models::{
-    cards_info::CardsInfoInterface,
-    payment_methods::PaymentMethodInterface,
-    payments::{payment_attempt::PaymentAttemptInterface, payment_intent::PaymentIntentInterface},
+    authentication::TrackedAuthenticationInterface,
+    card_issuer::TrackedCardIssuersInterface,
+    cards_info::TrackedCardsInfoInterface,
+    master_key::MasterKeyInterface,
+    payment_methods::TrackedPaymentMethodInterface,
+    payments::{
+        payment_attempt::TrackedPaymentAttemptInterface,
+        payment_intent::TrackedPaymentIntentInterface,
+    },
 };
 #[cfg(not(feature = "payouts"))]
 use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
-use masking::PeekInterface;
 use redis_interface::errors::RedisError;
 use router_env::logger;
+#[cfg(feature = "v2")]
+use storage_impl::revenue_recovery_retry_stats;
 use storage_impl::{
-    errors::StorageError, redis::kv_store::RedisConnInterface, tokenization, MockDb,
+    errors::StorageError,
+    redis::{cache::CacheInterface, kv_store::RedisConnInterface},
+    tokenization, MockDb,
 };
 
 pub use self::kafka_store::KafkaStore;
-use self::{fraud_check::FraudCheckInterface, organization::OrganizationInterface};
+use self::{
+    fraud_check::FraudCheckInterface,
+    organization::{OrganizationInterface, TrackedOrganizationInterface},
+};
 pub use crate::{
     core::errors::{self, ProcessTrackerError},
     errors::CustomResult,
@@ -77,11 +90,7 @@ pub use crate::{
         kafka::{KafkaError, KafkaProducer, MQResult},
         Store,
     },
-    types::{
-        domain,
-        storage::{self},
-        AccessToken,
-    },
+    types::{domain, storage, AccessToken},
 };
 
 #[derive(PartialEq, Eq)]
@@ -96,66 +105,73 @@ pub trait StorageInterface:
     Send
     + Sync
     + dyn_clone::DynClone
-    + address::AddressInterface
-    + api_keys::ApiKeyInterface
-    + blocklist_lookup::BlocklistLookupInterface
-    + configs::ConfigInterface
-    + capture::CaptureInterface
-    + customers::CustomerInterface<Error = StorageError>
-    + dashboard_metadata::DashboardMetadataInterface
-    + dispute::DisputeInterface
-    + ephemeral_key::EphemeralKeyInterface
-    + ephemeral_key::ClientSecretInterface
-    + events::EventInterface
-    + file::FileMetadataInterface
-    + FraudCheckInterface
-    + locker_mock_up::LockerMockUpInterface
-    + mandate::MandateInterface
-    + merchant_account::MerchantAccountInterface
+    + address::TrackedAddressInterface
+    + api_keys::TrackedApiKeyInterface
+    + blocklist_lookup::TrackedBlocklistLookupInterface
+    + hyperswitch_domain_models::configs::TrackedConfigInterface<Error = StorageError>
+    + capture::TrackedCaptureInterface
+    + hyperswitch_domain_models::customer::TrackedCustomerInterface<Error = StorageError>
+    + dispute::TrackedDisputeInterface
+    + client_secret::TrackedClientSecretInterface
+    + events::TrackedEventInterface
+    + file::TrackedFileMetadataInterface
+    + fraud_check::TrackedFraudCheckInterface
+    + locker_mock_up::TrackedLockerMockUpInterface
+    + mandate::TrackedMandateInterface
     + merchant_connector_account::ConnectorAccessToken
-    + merchant_connector_account::MerchantConnectorAccountInterface
-    + PaymentAttemptInterface<Error = StorageError>
-    + PaymentIntentInterface<Error = StorageError>
-    + PaymentMethodInterface<Error = StorageError>
-    + blocklist::BlocklistInterface
-    + blocklist_fingerprint::BlocklistFingerprintInterface
-    + dynamic_routing_stats::DynamicRoutingStatsInterface
+    + TrackedPaymentAttemptInterface<Error = StorageError>
+    + TrackedPaymentIntentInterface<Error = StorageError>
+    + TrackedPaymentMethodInterface<Error = StorageError>
+    + analytics_report::TrackedAnalyticsReportInterface
+    + blocklist::TrackedBlocklistInterface
+    + blocklist_fingerprint::TrackedBlocklistFingerprintInterface
+    + batch_blocklist_job::TrackedBatchBlocklistJobInterface
+    + TrackedCardIssuersInterface<Error = StorageError>
+    + dynamic_routing_stats::TrackedDynamicRoutingStatsInterface
     + scheduler::SchedulerInterface
-    + PayoutAttemptInterface<Error = StorageError>
-    + PayoutsInterface<Error = StorageError>
-    + refund::RefundInterface
-    + reverse_lookup::ReverseLookupInterface
-    + CardsInfoInterface<Error = StorageError>
-    + merchant_key_store::MerchantKeyStoreInterface
+    + TrackedPayoutAttemptInterface<Error = StorageError>
+    + TrackedPayoutsInterface<Error = StorageError>
+    + refund::TrackedRefundInterface
+    + reverse_lookup::TrackedReverseLookupInterface
+    + TrackedCardsInfoInterface<Error = StorageError>
     + MasterKeyInterface
-    + payment_link::PaymentLinkInterface
+    + payment_link::TrackedPaymentLinkInterface
     + RedisConnInterface
+    + CacheInterface
     + RequestIdStore
-    + business_profile::ProfileInterface
-    + routing_algorithm::RoutingAlgorithmInterface
-    + gsm::GsmInterface
-    + unified_translations::UnifiedTranslationsInterface
-    + authorization::AuthorizationInterface
-    + user::sample_data::BatchSampleDataInterface
-    + health_check::HealthCheckDbInterface
-    + user_authentication_method::UserAuthenticationMethodInterface
-    + hyperswitch_ai_interaction::HyperswitchAiInteractionInterface
-    + authentication::AuthenticationInterface
-    + generic_link::GenericLinkInterface
-    + relay::RelayInterface
-    + user::theme::ThemeInterface
-    + payment_method_session::PaymentMethodsSessionInterface
-    + tokenization::TokenizationInterface
-    + callback_mapper::CallbackMapperInterface
-    + subscription::SubscriptionInterface
-    + invoice::InvoiceInterface
+    + routing_algorithm::TrackedRoutingAlgorithmInterface
+    + gsm::TrackedGsmInterface
+    + unified_translations::TrackedUnifiedTranslationsInterface
+    + authorization::TrackedAuthorizationInterface
+    + user::sample_data::TrackedBatchSampleDataInterface
+    + health_check::TrackedHealthCheckDbInterface
+    + user_authentication_method::TrackedUserAuthenticationMethodInterface
+    + TrackedAuthenticationInterface<Error = StorageError>
+    + generic_link::TrackedGenericLinkInterface
+    + relay::TrackedRelayInterface
+    + user::theme::TrackedThemeInterface
+    + payment_method_session::TrackedPaymentMethodsSessionInterface
+    + tokenization::TrackedTokenizationInterface
+    + callback_mapper::TrackedCallbackMapperInterface
+    + hyperswitch_domain_models::subscription::TrackedSubscriptionInterface<Error = StorageError>
+    + hyperswitch_domain_models::invoice::TrackedInvoiceInterface<Error = StorageError>
     + 'static
 {
     fn get_scheduler_db(&self) -> Box<dyn scheduler::SchedulerInterface>;
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_retry_stats_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface<Error = StorageError>,
+    >;
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface>;
-    fn get_cache_store(&self) -> Box<(dyn RedisConnInterface + Send + Sync + 'static)>;
+    fn get_subscription_store(&self)
+        -> Box<dyn subscriptions::state::SubscriptionStorageInterface>;
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static>;
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState);
 }
 
+#[cfg(feature = "deja")]
 #[async_trait::async_trait]
 pub trait GlobalStorageInterface:
     Send
@@ -166,24 +182,67 @@ pub trait GlobalStorageInterface:
     + user_key_store::UserKeyStoreInterface
     + role::RoleInterface
     + RedisConnInterface
+    + CacheInterface
+    + RequestIdStore
     + 'static
 {
-    fn get_cache_store(&self) -> Box<(dyn RedisConnInterface + Send + Sync + 'static)>;
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static>;
 }
 
+#[cfg(not(feature = "deja"))]
+#[async_trait::async_trait]
+pub trait GlobalStorageInterface:
+    Send
+    + Sync
+    + dyn_clone::DynClone
+    + user::UserInterface
+    + user_role::UserRoleInterface
+    + user_key_store::UserKeyStoreInterface
+    + role::RoleInterface
+    + RedisConnInterface
+    + CacheInterface
+    + RequestIdStore
+    + 'static
+{
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static>;
+}
+
+#[cfg(feature = "deja")]
 #[async_trait::async_trait]
 pub trait AccountsStorageInterface:
     Send
     + Sync
     + dyn_clone::DynClone
-    + OrganizationInterface
-    + merchant_account::MerchantAccountInterface
-    + business_profile::ProfileInterface
-    + merchant_connector_account::MerchantConnectorAccountInterface
-    + merchant_key_store::MerchantKeyStoreInterface
-    + dashboard_metadata::DashboardMetadataInterface
+    + TrackedOrganizationInterface
+    + merchant_account::TrackedMerchantAccountInterface<Error = StorageError>
+    + business_profile::TrackedProfileInterface<Error = StorageError>
+    + merchant_connector_account::TrackedMerchantConnectorAccountInterface<Error = StorageError>
+    + merchant_key_store::TrackedMerchantKeyStoreInterface<Error = StorageError>
+    + hierarchical_resource::TrackedHierarchicalResourceInterface<Error = StorageError>
+    + dashboard_metadata::TrackedDashboardMetadataInterface
+    + RequestIdStore
     + 'static
 {
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState);
+}
+
+#[cfg(not(feature = "deja"))]
+#[async_trait::async_trait]
+pub trait AccountsStorageInterface:
+    Send
+    + Sync
+    + dyn_clone::DynClone
+    + TrackedOrganizationInterface
+    + merchant_account::TrackedMerchantAccountInterface<Error = StorageError>
+    + business_profile::TrackedProfileInterface<Error = StorageError>
+    + merchant_connector_account::TrackedMerchantConnectorAccountInterface<Error = StorageError>
+    + merchant_key_store::TrackedMerchantKeyStoreInterface<Error = StorageError>
+    + hierarchical_resource::TrackedHierarchicalResourceInterface<Error = StorageError>
+    + dashboard_metadata::TrackedDashboardMetadataInterface
+    + RequestIdStore
+    + 'static
+{
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState);
 }
 
 pub trait CommonStorageInterface:
@@ -197,71 +256,95 @@ pub trait CommonStorageInterface:
     fn get_accounts_storage_interface(&self) -> Box<dyn AccountsStorageInterface>;
 }
 
-pub trait MasterKeyInterface {
-    fn get_master_key(&self) -> &[u8];
-}
-
-impl MasterKeyInterface for Store {
-    fn get_master_key(&self) -> &[u8] {
-        self.master_key().peek()
-    }
-}
-
-/// Default dummy key for MockDb
-impl MasterKeyInterface for MockDb {
-    fn get_master_key(&self) -> &[u8] {
-        &[
-            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-            25, 26, 27, 28, 29, 30, 31, 32,
-        ]
-    }
-}
-
 #[async_trait::async_trait]
 impl StorageInterface for Store {
     fn get_scheduler_db(&self) -> Box<dyn scheduler::SchedulerInterface> {
+        Box::new(self.clone())
+    }
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_retry_stats_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface<Error = StorageError>,
+    > {
         Box::new(self.clone())
     }
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface> {
         Box::new(self.clone())
     }
 
-    fn get_cache_store(&self) -> Box<(dyn RedisConnInterface + Send + Sync + 'static)> {
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
         Box::new(self.clone())
+    }
+
+    fn get_subscription_store(
+        &self,
+    ) -> Box<dyn subscriptions::state::SubscriptionStorageInterface> {
+        Box::new(self.clone())
+    }
+
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
+        self.key_manager_state = Some(key_manager_state.clone());
+        #[cfg(feature = "kv_store")]
+        self.router_store.set_key_manager_state(key_manager_state);
     }
 }
 
 #[async_trait::async_trait]
 impl GlobalStorageInterface for Store {
-    fn get_cache_store(&self) -> Box<(dyn RedisConnInterface + Send + Sync + 'static)> {
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
         Box::new(self.clone())
     }
 }
 
-impl AccountsStorageInterface for Store {}
+impl AccountsStorageInterface for Store {
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
+        StorageInterface::set_key_manager_state(self, key_manager_state);
+    }
+}
 
 #[async_trait::async_trait]
 impl StorageInterface for MockDb {
     fn get_scheduler_db(&self) -> Box<dyn scheduler::SchedulerInterface> {
         Box::new(self.clone())
     }
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_retry_stats_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface<Error = StorageError>,
+    > {
+        Box::new(self.clone())
+    }
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface> {
         Box::new(self.clone())
     }
 
-    fn get_cache_store(&self) -> Box<(dyn RedisConnInterface + Send + Sync + 'static)> {
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
         Box::new(self.clone())
+    }
+    fn get_subscription_store(
+        &self,
+    ) -> Box<dyn subscriptions::state::SubscriptionStorageInterface> {
+        Box::new(self.clone())
+    }
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
+        self.key_manager_state = Some(key_manager_state);
     }
 }
 
 #[async_trait::async_trait]
 impl GlobalStorageInterface for MockDb {
-    fn get_cache_store(&self) -> Box<(dyn RedisConnInterface + Send + Sync + 'static)> {
+    fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
         Box::new(self.clone())
     }
 }
 
-impl AccountsStorageInterface for MockDb {}
+impl AccountsStorageInterface for MockDb {
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
+        StorageInterface::set_key_manager_state(self, key_manager_state);
+    }
+}
 
 impl CommonStorageInterface for MockDb {
     fn get_global_storage_interface(&self) -> Box<dyn GlobalStorageInterface> {
@@ -293,17 +376,67 @@ pub trait RequestIdStore {
     fn get_request_id(&self) -> Option<String> {
         None
     }
+
+    /// Hand this store the session's read ledger, so what it reads is weighed
+    /// against what the session already read. One ledger per session, attached
+    /// to each of its stores.
+    fn attach_read_ledger(
+        &mut self,
+        _read_ledger: std::sync::Arc<common_utils::read_ledger::ReadLedger>,
+    ) {
+    }
+
+    fn get_read_ledger(&self) -> Option<std::sync::Arc<common_utils::read_ledger::ReadLedger>> {
+        None
+    }
 }
 
 impl RequestIdStore for MockDb {}
 
 impl RequestIdStore for Store {
     fn add_request_id(&mut self, request_id: String) {
-        self.request_id = Some(request_id)
+        // During deja replay, also stamp the inner RouterStore in KV builds because
+        // PostgresOnly-delegated operations route through it.
+        #[cfg(all(feature = "kv_store", feature = "deja"))]
+        {
+            self.router_store.request_id = Some(request_id.clone());
+        }
+        self.request_id = Some(request_id.clone());
+        #[cfg(feature = "kv_store")]
+        {
+            self.router_store.request_id = Some(request_id.clone());
+        }
+        self.update_key_manager_request_id(request_id);
     }
 
     fn get_request_id(&self) -> Option<String> {
         self.request_id.clone()
+    }
+
+    fn attach_read_ledger(
+        &mut self,
+        read_ledger: std::sync::Arc<common_utils::read_ledger::ReadLedger>,
+    ) {
+        // Both direct and KV-delegated reads use the ledger in `RouterStore`.
+        #[cfg(feature = "kv_store")]
+        {
+            self.router_store.read_ledger = Some(read_ledger);
+        }
+        #[cfg(not(feature = "kv_store"))]
+        {
+            self.read_ledger = Some(read_ledger);
+        }
+    }
+
+    fn get_read_ledger(&self) -> Option<std::sync::Arc<common_utils::read_ledger::ReadLedger>> {
+        #[cfg(feature = "kv_store")]
+        {
+            self.router_store.read_ledger.clone()
+        }
+        #[cfg(not(feature = "kv_store"))]
+        {
+            self.read_ledger.clone()
+        }
     }
 }
 
@@ -331,6 +464,17 @@ impl RequestIdStore for KafkaStore {
     fn add_request_id(&mut self, request_id: String) {
         self.diesel_store.add_request_id(request_id)
     }
+
+    fn attach_read_ledger(
+        &mut self,
+        read_ledger: std::sync::Arc<common_utils::read_ledger::ReadLedger>,
+    ) {
+        self.diesel_store.attach_read_ledger(read_ledger)
+    }
+
+    fn get_read_ledger(&self) -> Option<std::sync::Arc<common_utils::read_ledger::ReadLedger>> {
+        self.diesel_store.get_read_ledger()
+    }
 }
 
 #[async_trait::async_trait]
@@ -349,14 +493,14 @@ impl FraudCheckInterface for KafkaStore {
         }
         Ok(frm)
     }
-    async fn update_fraud_check_response_with_attempt_id(
+    async fn update_fraud_check_response_with_frm_id(
         &self,
         this: FraudCheck,
         fraud_check: FraudCheckUpdate,
     ) -> CustomResult<FraudCheck, StorageError> {
         let frm = self
             .diesel_store
-            .update_fraud_check_response_with_attempt_id(this, fraud_check)
+            .update_fraud_check_response_with_frm_id(this, fraud_check)
             .await?;
         if let Err(er) = self
             .kafka_producer
@@ -367,42 +511,17 @@ impl FraudCheckInterface for KafkaStore {
         }
         Ok(frm)
     }
-    async fn find_fraud_check_by_payment_id(
+    async fn find_fraud_check_by_frm_id(
         &self,
-        payment_id: id_type::PaymentId,
-        merchant_id: id_type::MerchantId,
+        frm_id: String,
     ) -> CustomResult<FraudCheck, StorageError> {
-        let frm = self
-            .diesel_store
-            .find_fraud_check_by_payment_id(payment_id, merchant_id)
-            .await?;
+        let frm = self.diesel_store.find_fraud_check_by_frm_id(frm_id).await?;
         if let Err(er) = self
             .kafka_producer
             .log_fraud_check(&frm, None, self.tenant_id.clone())
             .await
         {
             logger::error!(message="Failed to log analytics event for fraud check {frm:?}", error_message=?er)
-        }
-        Ok(frm)
-    }
-    async fn find_fraud_check_by_payment_id_if_present(
-        &self,
-        payment_id: id_type::PaymentId,
-        merchant_id: id_type::MerchantId,
-    ) -> CustomResult<Option<FraudCheck>, StorageError> {
-        let frm = self
-            .diesel_store
-            .find_fraud_check_by_payment_id_if_present(payment_id, merchant_id)
-            .await?;
-
-        if let Some(fraud_check) = frm.clone() {
-            if let Err(er) = self
-                .kafka_producer
-                .log_fraud_check(&fraud_check, None, self.tenant_id.clone())
-                .await
-            {
-                logger::error!(message="Failed to log analytics event for frm {frm:?}", error_message=?er);
-            }
         }
         Ok(frm)
     }
@@ -414,13 +533,13 @@ impl OrganizationInterface for KafkaStore {
         &self,
         organization: OrganizationNew,
     ) -> CustomResult<Organization, StorageError> {
-        self.diesel_store.insert_organization(organization).await
+        OrganizationInterface::insert_organization(&self.diesel_store, organization).await
     }
     async fn find_organization_by_org_id(
         &self,
         org_id: &id_type::OrganizationId,
     ) -> CustomResult<Organization, StorageError> {
-        self.diesel_store.find_organization_by_org_id(org_id).await
+        OrganizationInterface::find_organization_by_org_id(&self.diesel_store, org_id).await
     }
 
     async fn update_organization_by_org_id(
@@ -428,8 +547,7 @@ impl OrganizationInterface for KafkaStore {
         org_id: &id_type::OrganizationId,
         update: OrganizationUpdate,
     ) -> CustomResult<Organization, StorageError> {
-        self.diesel_store
-            .update_organization_by_org_id(org_id, update)
+        OrganizationInterface::update_organization_by_org_id(&self.diesel_store, org_id, update)
             .await
     }
 }

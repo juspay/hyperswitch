@@ -7,6 +7,7 @@ use time::PrimitiveDateTime;
 
 use crate::{metrics, scheduler::Store};
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait ProcessTrackerInterface: Send + Sync + 'static {
     async fn reinitialize_limbo_processes(
@@ -53,6 +54,13 @@ pub trait ProcessTrackerInterface: Send + Sync + 'static {
         &self,
         this: storage::ProcessTracker,
         business_status: &'static str,
+    ) -> CustomResult<(), errors::StorageError>;
+
+    /// Finish a process while updating any other columns in the same write.
+    async fn finish_process_with_update(
+        &self,
+        this: storage::ProcessTracker,
+        update: storage::ProcessTrackerUpdate,
     ) -> CustomResult<(), errors::StorageError>;
 
     async fn find_processes_by_time_status(
@@ -133,7 +141,8 @@ impl ProcessTrackerInterface for Store {
         this: storage::ProcessTracker,
         schedule_time: PrimitiveDateTime,
     ) -> CustomResult<(), errors::StorageError> {
-        self.update_process(
+        ProcessTrackerInterface::update_process(
+            self,
             this,
             storage::ProcessTrackerUpdate::StatusRetryUpdate {
                 status: storage_enums::ProcessTrackerStatus::New,
@@ -152,7 +161,8 @@ impl ProcessTrackerInterface for Store {
     ) -> CustomResult<(), errors::StorageError> {
         metrics::TASK_RETRIED.add(1, &[]);
         let retry_count = this.retry_count + 1;
-        self.update_process(
+        ProcessTrackerInterface::update_process(
+            self,
             this,
             storage::ProcessTrackerUpdate::StatusRetryUpdate {
                 status: storage_enums::ProcessTrackerStatus::Pending,
@@ -169,7 +179,8 @@ impl ProcessTrackerInterface for Store {
         this: storage::ProcessTracker,
         business_status: &'static str,
     ) -> CustomResult<(), errors::StorageError> {
-        self.update_process(
+        ProcessTrackerInterface::update_process(
+            self,
             this,
             storage::ProcessTrackerUpdate::StatusUpdate {
                 status: storage_enums::ProcessTrackerStatus::Finish,
@@ -178,6 +189,18 @@ impl ProcessTrackerInterface for Store {
         )
         .await
         .attach_printable("Failed to update business status of process")?;
+        metrics::TASK_FINISHED.add(1, &[]);
+        Ok(())
+    }
+
+    async fn finish_process_with_update(
+        &self,
+        this: storage::ProcessTracker,
+        update: storage::ProcessTrackerUpdate,
+    ) -> CustomResult<(), errors::StorageError> {
+        ProcessTrackerInterface::update_process(self, this, update)
+            .await
+            .attach_printable("Failed to finish process with update")?;
         metrics::TASK_FINISHED.add(1, &[]);
         Ok(())
     }
@@ -250,6 +273,7 @@ impl ProcessTrackerInterface for MockDb {
             created_at: new.created_at,
             updated_at: new.updated_at,
             version: new.version,
+            application_source: new.application_source,
         };
         processes.push(process.clone());
         Ok(process)
@@ -286,6 +310,15 @@ impl ProcessTrackerInterface for MockDb {
         &self,
         _this: storage::ProcessTracker,
         _business_status: &'static str,
+    ) -> CustomResult<(), errors::StorageError> {
+        // [#172]: Implement function for `MockDb`
+        Err(errors::StorageError::MockDbError)?
+    }
+
+    async fn finish_process_with_update(
+        &self,
+        _this: storage::ProcessTracker,
+        _update: storage::ProcessTrackerUpdate,
     ) -> CustomResult<(), errors::StorageError> {
         // [#172]: Implement function for `MockDb`
         Err(errors::StorageError::MockDbError)?

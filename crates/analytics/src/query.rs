@@ -14,8 +14,8 @@ use api_models::{
         Granularity,
     },
     enums::{
-        AttemptStatus, AuthenticationType, Connector, Currency, DisputeStage, IntentStatus,
-        PaymentMethod, PaymentMethodType, RoutingApproach,
+        AttemptStatus, AuthenticationType, Connector, Currency, DisputeStage, FutureUsage,
+        IntentStatus, PaymentMethod, PaymentMethodType, RoutingApproach,
     },
     refunds::RefundStatus,
 };
@@ -370,12 +370,13 @@ impl<T: AnalyticsDataSource> ToSql<T> for FilterCombinator {
 #[derive(Debug, Clone)]
 pub enum Filter {
     Plain(String, FilterTypes, String),
-    NestedFilter(FilterCombinator, Vec<Filter>),
+    In(String, Vec<String>),
+    Nested(FilterCombinator, Vec<Self>),
 }
 
 impl Default for Filter {
     fn default() -> Self {
-        Self::NestedFilter(FilterCombinator::default(), Vec::new())
+        Self::Nested(FilterCombinator::default(), Vec::new())
     }
 }
 
@@ -383,7 +384,15 @@ impl<T: AnalyticsDataSource> ToSql<T> for Filter {
     fn to_sql(&self, table_engine: &TableEngine) -> error_stack::Result<String, ParsingError> {
         Ok(match self {
             Self::Plain(l, op, r) => filter_type_to_sql(l, *op, r),
-            Self::NestedFilter(operator, filters) => {
+            Self::In(l, values) => format!(
+                "{l} IN ({})",
+                values
+                    .iter()
+                    .map(|value| sanitize_sql_string_literal(value))
+                    .collect::<Vec<String>>()
+                    .join(", ")
+            ),
+            Self::Nested(operator, filters) => {
                 format!(
                     "( {} )",
                     filters
@@ -454,6 +463,12 @@ impl<T: AnalyticsDataSource> ToSql<T> for &common_utils::id_type::PaymentId {
     }
 }
 
+impl<T: AnalyticsDataSource> ToSql<T> for &common_utils::id_type::PayoutId {
+    fn to_sql(&self, _table_engine: &TableEngine) -> error_stack::Result<String, ParsingError> {
+        Ok(self.get_string_repr().to_owned())
+    }
+}
+
 impl<T: AnalyticsDataSource> ToSql<T> for common_utils::id_type::CustomerId {
     fn to_sql(&self, _table_engine: &TableEngine) -> error_stack::Result<String, ParsingError> {
         Ok(self.get_string_repr().to_owned())
@@ -515,7 +530,8 @@ impl_to_sql_for_to_string!(
     &u64,
     u64,
     Order,
-    RoutingApproach
+    RoutingApproach,
+    FutureUsage
 );
 
 impl_to_sql_for_to_string!(
@@ -537,7 +553,6 @@ pub enum FilterTypes {
     Equal,
     NotEqual,
     EqualBool,
-    In,
     Gte,
     Lte,
     Gt,
@@ -546,17 +561,31 @@ pub enum FilterTypes {
     IsNotNull,
 }
 
+/// Escapes `\` and `'` so the value stays inside a single-quoted SQL literal.
+/// Spaces are kept so values match as stored.
+pub fn sanitize_sql_string_literal(raw: &str) -> String {
+    let sanitized = raw.replace('\\', "\\\\").replace('\'', "''");
+    format!("'{sanitized}'")
+}
+
 pub fn filter_type_to_sql(l: &str, op: FilterTypes, r: &str) -> String {
+    let str = || r.replace('\\', "\\\\").replace('\'', "''");
+    let num = || {
+        if r.parse::<i64>().is_ok() {
+            r.to_owned()
+        } else {
+            sanitize_sql_string_literal(r)
+        }
+    };
     match op {
-        FilterTypes::EqualBool => format!("{l} = {r}"),
-        FilterTypes::Equal => format!("{l} = '{r}'"),
-        FilterTypes::NotEqual => format!("{l} != '{r}'"),
-        FilterTypes::In => format!("{l} IN ({r})"),
-        FilterTypes::Gte => format!("{l} >= '{r}'"),
-        FilterTypes::Gt => format!("{l} > {r}"),
-        FilterTypes::Lte => format!("{l} <= '{r}'"),
-        FilterTypes::Like => format!("{l} LIKE '%{r}%'"),
-        FilterTypes::NotLike => format!("{l} NOT LIKE '%{r}%'"),
+        FilterTypes::EqualBool => format!("{l} = {}", num()),
+        FilterTypes::Equal => format!("{l} = '{}'", str()),
+        FilterTypes::NotEqual => format!("{l} != '{}'", str()),
+        FilterTypes::Gte => format!("{l} >= '{}'", str()),
+        FilterTypes::Gt => format!("{l} > {}", num()),
+        FilterTypes::Lte => format!("{l} <= '{}'", str()),
+        FilterTypes::Like => format!("{l} LIKE '%{}%'", str()),
+        FilterTypes::NotLike => format!("{l} NOT LIKE '%{}%'", str()),
         FilterTypes::IsNotNull => format!("{l} IS NOT NULL"),
     }
 }
@@ -684,9 +713,9 @@ where
     }
     pub fn add_nested_filter_clause(&mut self, filter: Filter) {
         match &mut self.filters {
-            Filter::NestedFilter(_, ref mut filters) => filters.push(filter),
-            f @ Filter::Plain(_, _, _) => {
-                self.filters = Filter::NestedFilter(FilterCombinator::And, vec![f.clone(), filter]);
+            Filter::Nested(_, ref mut filters) => filters.push(filter),
+            f @ (Filter::Plain(_, _, _) | Filter::In(_, _)) => {
+                self.filters = Filter::Nested(FilterCombinator::And, vec![f.clone(), filter]);
             }
         }
     }
@@ -696,20 +725,18 @@ where
         key: impl ToSql<T>,
         values: &[impl ToSql<T>],
     ) -> QueryResult<()> {
-        let list = values
+        let key = key
+            .to_sql(&self.table_engine)
+            .change_context(QueryBuildingError::SqlSerializeError)
+            .attach_printable("Error serializing filter key")?;
+        let values = values
             .iter()
-            .map(|i| {
-                // trimming whitespaces from the filter values received in request, to prevent a possibility of an SQL injection
-                i.to_sql(&self.table_engine).map(|s| {
-                    let trimmed_str = s.replace(' ', "");
-                    format!("'{trimmed_str}'")
-                })
-            })
+            .map(|i| i.to_sql(&self.table_engine))
             .collect::<error_stack::Result<Vec<String>, ParsingError>>()
             .change_context(QueryBuildingError::SqlSerializeError)
-            .attach_printable("Error serializing range filter value")?
-            .join(", ");
-        self.add_custom_filter_clause(key, list, FilterTypes::In)
+            .attach_printable("Error serializing range filter value")?;
+        self.add_nested_filter_clause(Filter::In(key, values));
+        Ok(())
     }
 
     pub fn add_group_by_clause(&mut self, column: impl ToSql<T>) -> QueryResult<()> {
@@ -898,7 +925,7 @@ where
         if !self.outer_select.is_empty() {
             query.insert_str(
                 0,
-                format!("SELECT {} FROM (", &self.get_outer_select_clause()).as_str(),
+                format!("SELECT {} FROM (", self.get_outer_select_clause()).as_str(),
             );
             query.push_str(") _");
         }
@@ -946,6 +973,7 @@ where
             Self::MerchantLevel {
                 org_id,
                 merchant_ids,
+                processor_merchant_ids,
             } => {
                 builder
                     .add_filter_clause("organization_id", org_id)
@@ -953,11 +981,17 @@ where
                 builder
                     .add_filter_in_range_clause("merchant_id", merchant_ids)
                     .attach_printable("Error adding merchant_id filter")?;
+                if let Some(processor_mids) = processor_merchant_ids {
+                    builder
+                        .add_filter_in_range_clause("processor_merchant_id", processor_mids)
+                        .attach_printable("Error adding processor_merchant_id filter")?;
+                }
             }
             Self::ProfileLevel {
                 org_id,
                 merchant_id,
                 profile_ids,
+                processor_merchant_id,
             } => {
                 builder
                     .add_filter_clause("organization_id", org_id)
@@ -968,6 +1002,11 @@ where
                 builder
                     .add_filter_in_range_clause("profile_id", profile_ids)
                     .attach_printable("Error adding profile_id filter")?;
+                if let Some(processor_mid) = processor_merchant_id {
+                    builder
+                        .add_filter_clause("processor_merchant_id", processor_mid)
+                        .attach_printable("Error adding processor_merchant_id filter")?;
+                }
             }
         }
         Ok(())

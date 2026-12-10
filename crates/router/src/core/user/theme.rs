@@ -5,13 +5,13 @@ use common_utils::{
     types::user::ThemeLineage,
 };
 use diesel_models::user::theme::{ThemeNew, ThemeUpdate};
-use error_stack::ResultExt;
+use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::api::ApplicationResponse;
-use masking::ExposeInterface;
+use hyperswitch_masking::ExposeInterface;
 use rdkafka::message::ToBytes;
-use uuid::Uuid;
 
 use crate::{
+    consts::user::REDIS_THEME_CONFIG_VERSION_TTL_IN_SECS as redis_theme_config_ttl,
     core::errors::{StorageErrorExt, UserErrors, UserResponse},
     routes::SessionState,
     services::authentication::UserFromToken,
@@ -100,6 +100,8 @@ pub async fn upload_file_to_theme_storage(
         .await
         .to_not_found_response(UserErrors::ThemeNotFound)?;
 
+    theme_utils::validate_asset_name(&request.asset_name)?;
+
     theme_utils::upload_file_to_theme_bucket(
         &state,
         &theme_utils::get_specific_file_key(&db_theme.theme_id, &request.asset_name),
@@ -126,7 +128,7 @@ pub async fn create_theme(
     };
 
     let new_theme = ThemeNew::new(
-        Uuid::new_v4().to_string(),
+        common_utils::generate_uuid_v4().to_string(),
         request.theme_name,
         request.lineage,
         email_config,
@@ -257,6 +259,24 @@ pub async fn create_user_theme(
             .email_config
             .unwrap_or(state.conf.theme.email_config.clone())
     };
+
+    let user_entity_type = user_from_token
+        .get_role_info_from_db(&state)
+        .await
+        .attach_printable("Invalid role_id in JWT")?
+        .get_entity_type();
+
+    if request.entity_type > user_entity_type {
+        Err(
+            report!(UserErrors::InvalidThemeLineage("entity_type".to_string())).attach_printable(
+                format!(
+                    "User with entity type {user_entity_type} cannot create theme at {} lineage",
+                    request.entity_type
+                ),
+            ),
+        )?;
+    }
+
     let lineage = theme_utils::get_theme_lineage_from_user_token(
         &user_from_token,
         &state,
@@ -264,7 +284,7 @@ pub async fn create_user_theme(
     )
     .await?;
     let new_theme = ThemeNew::new(
-        Uuid::new_v4().to_string(),
+        common_utils::generate_uuid_v4().to_string(),
         request.theme_name,
         lineage,
         email_config,
@@ -333,6 +353,10 @@ pub async fn delete_user_theme(
         .delete_theme_by_theme_id(theme_id.clone())
         .await
         .to_not_found_response(UserErrors::ThemeNotFound)?;
+
+    // Delete from Redis cache
+    theme_utils::delete_theme_version_from_redis(&state, &theme_id).await?;
+
     // TODO (#6717): Delete theme folder from the theme storage.
     // Currently there is no simple or easy way to delete a whole folder from S3.
     // So, we are not deleting the theme folder from the theme storage.
@@ -382,6 +406,14 @@ pub async fn update_user_theme(
                 .attach_printable("Failed to parse ThemeData")?,
         )
         .await?;
+        state
+            .store
+            .update_theme_by_theme_id(theme_id.clone(), ThemeUpdate::ThemeConfig)
+            .await
+            .change_context(UserErrors::InternalServerError)?;
+
+        // Invalidate Redis cache after updating theme config
+        theme_utils::delete_theme_version_from_redis(&state, &theme_id).await?;
     }
 
     let file = theme_utils::retrieve_file_from_theme_bucket(
@@ -427,6 +459,7 @@ pub async fn upload_file_to_user_theme_storage(
     let user_entity_type = user_role_info.get_entity_type();
 
     theme_utils::can_user_access_theme(&user_from_token, &user_entity_type, &db_theme).await?;
+    theme_utils::validate_asset_name(&request.asset_name)?;
     theme_utils::upload_file_to_theme_bucket(
         &state,
         &theme_utils::get_specific_file_key(&db_theme.theme_id, &request.asset_name),
@@ -570,5 +603,38 @@ pub async fn get_user_theme_using_lineage(
         merchant_id: theme.merchant_id,
         profile_id: theme.profile_id,
         theme_data: parsed_data,
+    }))
+}
+
+pub async fn get_user_theme_config_version(
+    state: SessionState,
+    theme_id: String,
+) -> UserResponse<theme_api::ThemeVersionResponse> {
+    let version_from_redis = theme_utils::get_theme_version_from_redis(&state, &theme_id).await;
+
+    if let Ok(Some(cached_version)) = version_from_redis {
+        return Ok(ApplicationResponse::Json(theme_api::ThemeVersionResponse {
+            theme_id: theme_id.clone(),
+            theme_config_version: cached_version,
+        }));
+    }
+
+    let theme = state
+        .store
+        .find_theme_by_theme_id(theme_id.clone())
+        .await
+        .to_not_found_response(UserErrors::ThemeNotFound)?;
+
+    theme_utils::set_theme_version_in_redis(
+        &state,
+        &theme_id,
+        theme.theme_config_version.clone(),
+        redis_theme_config_ttl,
+    )
+    .await?;
+
+    Ok(ApplicationResponse::Json(theme_api::ThemeVersionResponse {
+        theme_id: theme.theme_id,
+        theme_config_version: theme.theme_config_version,
     }))
 }

@@ -15,12 +15,12 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     types::{RefundsResponseRouterData, ResponseRouterData},
-    utils::{self},
+    utils,
 };
 
 //TODO: Fill the struct with respective fields
@@ -51,7 +51,7 @@ pub struct PaymentInitiation {
     pub amount: Amount,
     pub local_instrument: LocalInstrument,
     pub creditor: Creditor,
-    pub callback_url: Option<String>,
+    pub callback_url: Option<Secret<String>>,
     pub flow_type: FlowType,
 }
 
@@ -445,6 +445,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, TokenioPaymentsResponse, T, PaymentsRes
                         status_code: item.http_code,
                         attempt_status: None,
                         connector_transaction_id: Some(payment.id.clone()),
+                        connector_response_reference_id: None,
                         network_advice_code: None,
                         network_decline_code: None,
                         network_error_message: None,
@@ -457,7 +458,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, TokenioPaymentsResponse, T, PaymentsRes
                             match auth {
                                 Authentication::RedirectUrl { redirect_url } => {
                                     RedirectForm::Form {
-                                        endpoint: redirect_url.to_string(),
+                                        endpoint: redirect_url.to_string().into(),
                                         method: Method::Get,
                                         form_fields: HashMap::new(),
                                     }
@@ -467,9 +468,12 @@ impl<F, T> TryFrom<ResponseRouterData<F, TokenioPaymentsResponse, T, PaymentsRes
                         mandate_reference: Box::new(None),
                         connector_metadata: None,
                         network_txn_id: None,
+                        network_txn_link_id: None,
                         connector_response_reference_id: None,
                         incremental_authorization_allowed: None,
+                        authentication_data: None,
                         charges: None,
+                        payment_account_reference: None,
                     })
                 }
             }
@@ -480,6 +484,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, TokenioPaymentsResponse, T, PaymentsRes
                 status_code: item.http_code,
                 attempt_status: None,
                 connector_transaction_id: None,
+                connector_response_reference_id: None,
                 network_advice_code: None,
                 network_decline_code: None,
                 network_error_message: None,

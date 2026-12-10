@@ -15,12 +15,13 @@ release = ["payouts"]
 dummy_connector = ["kgraph_utils/dummy_connector", "connector_configs/dummy_connector"]
 production = ["connector_configs/production"]
 sandbox = ["connector_configs/sandbox"]
-payouts = ["api_models/payouts", "common_enums/payouts", "euclid/payouts"]
+payouts = ["api_models/payouts", "common_enums/payouts", "connector_configs/payouts", "euclid/payouts"]
 v1 = ["api_models/v1", "kgraph_utils/v1", "payouts"]
 v2 = []
 
 [dependencies]
 api_models = { version = "0.1.0", path = "../api_models", package = "api_models" }
+card_metadata = { version = "0.1.0", path = "../card_metadata" }
 common_enums = { version = "0.1.0", path = "../common_enums" }
 common_types = { version = "0.1.0", path = "../common_types" }
 connector_configs = { version = "0.1.0", path = "../connector_configs" }
@@ -30,7 +31,7 @@ hyperswitch_constraint_graph = { version = "0.1.0", path = "../hyperswitch_const
 kgraph_utils = { version = "0.1.0", path = "../kgraph_utils" }
 
 # Third party crates
-getrandom = { version = "0.2.16", features = ["js"] }
+getrandom = { version = "0.3", features = ["wasm_js"] }
 ron-parser = "0.1.4"
 serde = { version = "1.0", features = [] }
 serde-wasm-bindgen = "0.6.5"

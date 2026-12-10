@@ -8,7 +8,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -46,7 +46,7 @@ pub struct BitpayPaymentsRequest {
     price: FloatMajorUnit,
     currency: String,
     #[serde(rename = "redirectURL")]
-    redirect_url: String,
+    redirect_url: Secret<String>,
     #[serde(rename = "notificationURL")]
     notification_url: String,
     transaction_speed: TransactionSpeed,
@@ -129,7 +129,7 @@ pub struct BitpayPaymentResponseData {
     pub low_fee_detected: Option<bool>,
     pub display_amount_paid: Option<String>,
     pub exception_status: ExceptionStatus,
-    pub redirect_url: Option<String>,
+    pub redirect_url: Option<Secret<String>>,
     pub refund_address_request_pending: Option<bool>,
     pub merchant_name: Option<Secret<String>>,
     pub token: Option<Secret<String>>,
@@ -163,13 +163,16 @@ impl<F, T> TryFrom<ResponseRouterData<F, BitpayPaymentsResponse, T, PaymentsResp
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: item
                     .response
                     .data
                     .order_id
                     .or(Some(item.response.data.id)),
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })

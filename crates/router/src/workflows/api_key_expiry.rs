@@ -31,22 +31,18 @@ impl ProcessTrackerWorkflow<SessionState> for ApiKeyExpiryWorkflow {
             .tracking_data
             .clone()
             .parse_value("ApiKeyExpiryTrackingData")?;
-        let key_manager_satte = &state.into();
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let key_store = state
-            .store
+            .accounts_store
             .get_merchant_key_store_by_merchant_id(
-                key_manager_satte,
                 &tracking_data.merchant_id,
-                &state.store.get_master_key().to_vec().into(),
+                &key_store_master_key,
             )
             .await?;
 
-        let merchant_account = db
-            .find_merchant_account_by_merchant_id(
-                key_manager_satte,
-                &tracking_data.merchant_id,
-                &key_store,
-            )
+        let merchant_account = state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(&tracking_data.merchant_id, &key_store)
             .await?;
 
         let email_id = merchant_account
@@ -56,7 +52,7 @@ impl ProcessTrackerWorkflow<SessionState> for ApiKeyExpiryWorkflow {
             .primary_email
             .ok_or(errors::ProcessTrackerError::EValidationError(
                 ValidationError::MissingRequiredField {
-                    field_name: "email".to_string(),
+                    field_name: "email".into(),
                 }
                 .into(),
             ))?;

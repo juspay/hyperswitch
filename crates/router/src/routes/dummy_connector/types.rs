@@ -1,7 +1,7 @@
 use api_models::enums::Currency;
 use common_utils::{errors::CustomResult, generate_id_with_default_len, pii};
 use error_stack::report;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use router_env::types::FlowMetric;
 use strum::Display;
 use time::PrimitiveDateTime;
@@ -93,7 +93,7 @@ impl DummyConnectorPaymentAttempt {
         self,
         status: DummyConnectorStatus,
         next_action: Option<DummyConnectorNextAction>,
-        return_url: Option<String>,
+        return_url: Option<Secret<String>>,
     ) -> DummyConnectorPaymentData {
         DummyConnectorPaymentData {
             attempt_id: self.attempt_id,
@@ -116,7 +116,7 @@ pub struct DummyConnectorPaymentRequest {
     pub amount: i64,
     pub currency: Currency,
     pub payment_method_data: DummyConnectorPaymentMethodData,
-    pub return_url: Option<String>,
+    pub return_url: Option<Secret<String>>,
     pub connector: DummyConnectors,
 }
 
@@ -295,7 +295,7 @@ pub struct DummyConnectorPaymentData {
     pub payment_method_type: DummyConnectorPaymentMethodType,
     pub connector: DummyConnectors,
     pub next_action: Option<DummyConnectorNextAction>,
-    pub return_url: Option<String>,
+    pub return_url: Option<Secret<String>>,
 }
 
 impl DummyConnectorPaymentData {

@@ -1,10 +1,9 @@
-use api_models;
 use common_enums::{enums, Currency};
 use common_utils::{ext_traits::OptionExt as _, pii::Email};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::types::{PayoutsResponseData, PayoutsRouterData};
 use hyperswitch_interfaces::errors;
-use masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use super::ErrorDetails;
@@ -84,10 +83,58 @@ pub struct StripeConnectReversalResponse {
     source_refund: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PayoutAccountType {
+    Custom,
+    Express,
+    Standard,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PayoutBusinessType {
+    Company,
+    Individual,
+}
+
+impl TryFrom<&str> for PayoutAccountType {
+    type Error = Error;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "custom" => Ok(Self::Custom),
+            "express" => Ok(Self::Express),
+            "standard" => Ok(Self::Standard),
+            _ => Err(error_stack::report!(
+                errors::ConnectorError::InvalidDataFormat {
+                    field_name: "vendor_details.account_type".into(),
+                }
+            )),
+        }
+    }
+}
+
+impl TryFrom<&str> for PayoutBusinessType {
+    type Error = Error;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "company" => Ok(Self::Company),
+            "individual" => Ok(Self::Individual),
+            _ => Err(error_stack::report!(
+                errors::ConnectorError::InvalidDataFormat {
+                    field_name: "business_type".into(),
+                }
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct StripeConnectRecipientCreateRequest {
     #[serde(rename = "type")]
-    account_type: String,
+    account_type: PayoutAccountType,
     country: Option<enums::CountryAlpha2>,
     email: Option<Email>,
     #[serde(rename = "capabilities[card_payments][requested]")]
@@ -98,7 +145,7 @@ pub struct StripeConnectRecipientCreateRequest {
     tos_acceptance_date: Option<i64>,
     #[serde(rename = "tos_acceptance[ip]")]
     tos_acceptance_ip: Option<Secret<String>>,
-    business_type: String,
+    business_type: PayoutBusinessType,
     #[serde(rename = "business_profile[mcc]")]
     business_profile_mcc: Option<i32>,
     #[serde(rename = "business_profile[url]")]
@@ -196,7 +243,7 @@ pub struct RecipientBankAccountRequest {
     #[serde(rename = "external_account[account_number]")]
     external_account_account_number: Secret<String>,
     #[serde(rename = "external_account[account_holder_type]")]
-    external_account_account_holder_type: String,
+    external_account_account_holder_type: PayoutBusinessType,
     #[serde(rename = "external_account[routing_number]")]
     external_account_routing_number: Secret<String>,
 }
@@ -239,6 +286,8 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, StripeConnectPayoutCreateResponse>>
                 should_add_next_step_to_process_tracker: false,
                 error_code: None,
                 error_message: None,
+                payout_connector_metadata: None,
+                connector_eligibility_reference_id: None,
             }),
             ..item.data
         })
@@ -275,6 +324,8 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, StripeConnectPayoutFulfillResponse>
                 should_add_next_step_to_process_tracker: false,
                 error_code: None,
                 error_message: None,
+                payout_connector_metadata: None,
+                connector_eligibility_reference_id: None,
             }),
             ..item.data
         })
@@ -307,6 +358,8 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, StripeConnectReversalResponse>>
                 should_add_next_step_to_process_tracker: false,
                 error_code: None,
                 error_message: None,
+                payout_connector_metadata: None,
+                connector_eligibility_reference_id: None,
             }),
             ..item.data
         })
@@ -326,15 +379,19 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientCreateRequest {
             payout_vendor_details.vendor_details,
             payout_vendor_details.individual_details,
         );
+        let date_of_birth = individual_details
+            .date_of_birth
+            .as_ref()
+            .map(|date| date.peek());
         Ok(Self {
-            account_type: vendor_details.account_type,
+            account_type: PayoutAccountType::try_from(vendor_details.account_type.as_str())?,
             country: address.country,
             email: Some(customer_email.clone()),
             capabilities_card_payments: vendor_details.capabilities_card_payments,
             capabilities_transfers: vendor_details.capabilities_transfers,
             tos_acceptance_date: individual_details.tos_acceptance_date,
             tos_acceptance_ip: individual_details.tos_acceptance_ip,
-            business_type: vendor_details.business_type,
+            business_type: PayoutBusinessType::try_from(vendor_details.business_type.as_str())?,
             business_profile_mcc: vendor_details.business_profile_mcc,
             business_profile_url: vendor_details.business_profile_url,
             business_profile_name: vendor_details.business_profile_name.clone(),
@@ -349,9 +406,15 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientCreateRequest {
             company_owners_provided: vendor_details.company_owners_provided,
             individual_first_name: address.first_name,
             individual_last_name: address.last_name,
-            individual_dob_day: individual_details.individual_dob_day,
-            individual_dob_month: individual_details.individual_dob_month,
-            individual_dob_year: individual_details.individual_dob_year,
+            individual_dob_day: date_of_birth
+                .map(|date| Secret::new(date.day().to_string()))
+                .or(individual_details.individual_dob_day),
+            individual_dob_month: date_of_birth
+                .map(|date| Secret::new(u8::from(date.month()).to_string()))
+                .or(individual_details.individual_dob_month),
+            individual_dob_year: date_of_birth
+                .map(|date| Secret::new(date.year().to_string()))
+                .or(individual_details.individual_dob_year),
             individual_address_line1: address.line1,
             individual_address_line2: address.line2,
             individual_address_postal_code: address.zip,
@@ -382,6 +445,8 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, StripeConnectRecipientCreateRespons
                 should_add_next_step_to_process_tracker: true,
                 error_code: None,
                 error_message: None,
+                payout_connector_metadata: None,
+                connector_eligibility_reference_id: None,
             }),
             ..item.data
         })
@@ -403,45 +468,113 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientAccountCreateRe
                     external_account: "tok_visa_debit".to_string(),
                 }))
             }
-            api_models::payouts::PayoutMethodData::Bank(bank) => match bank {
-                api_models::payouts::Bank::Ach(bank_details) => {
+            api_models::payouts::PayoutMethodData::BankTransfer(bank) => match bank {
+                api_models::payouts::BankTransfer::Ach(bank_details) => {
                     Ok(Self::Bank(RecipientBankAccountRequest {
                         external_account_object: "bank_account".to_string(),
                         external_account_country: bank_details
                             .bank_country_code
                             .get_required_value("bank_country_code")
                             .change_context(errors::ConnectorError::MissingRequiredField {
-                                field_name: "bank_country_code",
+                                field_name: "bank_country_code".into(),
                             })?,
                         external_account_currency: request.destination_currency.to_owned(),
                         external_account_account_holder_name: customer_name,
-                        external_account_account_holder_type: payout_vendor_details
-                            .individual_details
-                            .get_external_account_account_holder_type()?,
+                        external_account_account_holder_type: PayoutBusinessType::try_from(
+                            payout_vendor_details
+                                .individual_details
+                                .get_external_account_account_holder_type()?
+                                .as_str(),
+                        )?,
                         external_account_account_number: bank_details.bank_account_number,
                         external_account_routing_number: bank_details.bank_routing_number,
                     }))
                 }
-                api_models::payouts::Bank::Bacs(_) => Err(errors::ConnectorError::NotSupported {
-                    message: "BACS payouts are not supported".to_string(),
-                    connector: "stripe",
+                api_models::payouts::BankTransfer::Bacs(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "BACS payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
                 }
-                .into()),
-                api_models::payouts::Bank::Sepa(_) => Err(errors::ConnectorError::NotSupported {
-                    message: "SEPA payouts are not supported".to_string(),
-                    connector: "stripe",
+                api_models::payouts::BankTransfer::Sepa(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "SEPA payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
                 }
-                .into()),
-                api_models::payouts::Bank::Pix(_) => Err(errors::ConnectorError::NotSupported {
-                    message: "PIX payouts are not supported".to_string(),
-                    connector: "stripe",
+                api_models::payouts::BankTransfer::Pix(_)
+                | api_models::payouts::BankTransfer::PixKey(_)
+                | api_models::payouts::BankTransfer::PixEmv(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "PIX payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
                 }
-                .into()),
+                api_models::payouts::BankTransfer::OpenBanking(..) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "OpenBanking payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
+                }
+                api_models::payouts::BankTransfer::Trustly(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "Trustly payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
+                }
+                api_models::payouts::BankTransfer::Payshap(_)
+                | api_models::payouts::BankTransfer::PayshapProxy(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "PayShap payouts are not supported".to_string(),
+                        connector: "stripe".into(),
+                    }
+                    .into())
+                }
+                api_models::payouts::BankTransfer::Ted(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "TED payouts are not supported".to_string(),
+                        connector: std::borrow::Cow::Borrowed("stripe"),
+                    }
+                    .into())
+                }
             },
             api_models::payouts::PayoutMethodData::Wallet(_) => {
                 Err(errors::ConnectorError::NotSupported {
                     message: "Payouts via wallets are not supported".to_string(),
-                    connector: "stripe",
+                    connector: "stripe".into(),
+                }
+                .into())
+            }
+            api_models::payouts::PayoutMethodData::BankRedirect(_) => {
+                Err(errors::ConnectorError::NotSupported {
+                    message: "Payouts via BankRedirect are not supported".to_string(),
+                    connector: "stripe".into(),
+                }
+                .into())
+            }
+            api_models::payouts::PayoutMethodData::Passthrough(_) => {
+                Err(errors::ConnectorError::NotSupported {
+                    message: "Payouts via Passthrough are not supported".to_string(),
+                    connector: "stripe".into(),
+                }
+                .into())
+            }
+            api_models::payouts::PayoutMethodData::GiftCard(_) => {
+                Err(errors::ConnectorError::NotSupported {
+                    message: "Payouts via GiftCard are not supported".to_string(),
+                    connector: "stripe".into(),
+                }
+                .into())
+            }
+            api_models::payouts::PayoutMethodData::Bank(_) => {
+                Err(errors::ConnectorError::GenericError {
+                    error_message: "Payout method 'Bank' should have been normalized to 'BankTransfer'. This is an unexpected state.".to_string(),
+                    error_object: serde_json::Value::Null,
                 }
                 .into())
             }
@@ -465,6 +598,8 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, StripeConnectRecipientAccountCreate
                 should_add_next_step_to_process_tracker: false,
                 error_code: None,
                 error_message: None,
+                payout_connector_metadata: None,
+                connector_eligibility_reference_id: None,
             }),
             ..item.data
         })

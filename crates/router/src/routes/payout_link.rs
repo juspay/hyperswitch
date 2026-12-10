@@ -4,11 +4,7 @@ use router_env::Flow;
 
 use crate::{
     core::{api_locking, payout_link::*},
-    services::{
-        api,
-        authentication::{self as auth},
-    },
-    types::domain,
+    services::{api, authentication as auth},
     AppState,
 };
 #[cfg(feature = "v1")]
@@ -32,12 +28,7 @@ pub async fn render_payout_link(
         state,
         &req,
         payload.clone(),
-        |state, auth, req, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            initiate_payout_link(state, merchant_context, req, headers)
-        },
+        |state, auth, req, _| initiate_payout_link(state, auth.platform, req, headers),
         &auth::MerchantIdAuth(merchant_id),
         api_locking::LockAction::NotApplicable,
     ))

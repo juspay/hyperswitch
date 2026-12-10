@@ -1,7 +1,8 @@
 use common_enums::EntityType;
+use common_types::{primitive_wrappers::SafeString, user::theme::EmailThemeConfig};
 use common_utils::{
     date_time, id_type,
-    types::user::{EmailThemeConfig, ThemeLineage},
+    types::{user::ThemeLineage, Url},
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use router_derive::DebugAsDisplay;
@@ -10,6 +11,7 @@ use time::PrimitiveDateTime;
 use crate::schema::themes;
 
 #[derive(Clone, Debug, Identifiable, Queryable, Selectable)]
+#[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 #[diesel(table_name = themes, primary_key(theme_id), check_for_backend(diesel::pg::Pg))]
 pub struct Theme {
     pub theme_id: String,
@@ -20,12 +22,13 @@ pub struct Theme {
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
     pub entity_type: EntityType,
-    pub theme_name: String,
-    pub email_primary_color: String,
-    pub email_foreground_color: String,
-    pub email_background_color: String,
-    pub email_entity_name: String,
-    pub email_entity_logo_url: String,
+    pub theme_name: SafeString,
+    pub email_primary_color: SafeString,
+    pub email_foreground_color: SafeString,
+    pub email_background_color: SafeString,
+    pub email_entity_name: SafeString,
+    pub email_entity_logo_url: Url,
+    pub theme_config_version: String,
 }
 
 #[derive(Clone, Debug, Insertable, DebugAsDisplay)]
@@ -39,23 +42,24 @@ pub struct ThemeNew {
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
     pub entity_type: EntityType,
-    pub theme_name: String,
-    pub email_primary_color: String,
-    pub email_foreground_color: String,
-    pub email_background_color: String,
-    pub email_entity_name: String,
-    pub email_entity_logo_url: String,
+    pub theme_name: SafeString,
+    pub email_primary_color: SafeString,
+    pub email_foreground_color: SafeString,
+    pub email_background_color: SafeString,
+    pub email_entity_name: SafeString,
+    pub email_entity_logo_url: Url,
+    pub theme_config_version: String,
 }
 
 impl ThemeNew {
     pub fn new(
         theme_id: String,
-        theme_name: String,
+        theme_name: SafeString,
         lineage: ThemeLineage,
         email_config: EmailThemeConfig,
     ) -> Self {
         let now = date_time::now();
-
+        let theme_config_version = now.assume_utc().unix_timestamp().to_string();
         Self {
             theme_id,
             theme_name,
@@ -71,6 +75,7 @@ impl ThemeNew {
             email_background_color: email_config.background_color,
             email_entity_name: email_config.entity_name,
             email_entity_logo_url: email_config.entity_logo_url,
+            theme_config_version,
         }
     }
 }
@@ -87,23 +92,28 @@ impl Theme {
     }
 }
 
-#[derive(Clone, Debug, Default, AsChangeset, DebugAsDisplay)]
+#[derive(Clone, Debug, AsChangeset, DebugAsDisplay)]
 #[diesel(table_name = themes)]
 pub struct ThemeUpdateInternal {
-    pub email_primary_color: Option<String>,
-    pub email_foreground_color: Option<String>,
-    pub email_background_color: Option<String>,
-    pub email_entity_name: Option<String>,
-    pub email_entity_logo_url: Option<String>,
+    pub email_primary_color: Option<SafeString>,
+    pub email_foreground_color: Option<SafeString>,
+    pub email_background_color: Option<SafeString>,
+    pub email_entity_name: Option<SafeString>,
+    pub email_entity_logo_url: Option<Url>,
+    pub last_modified_at: PrimitiveDateTime,
+    pub theme_config_version: Option<String>,
 }
 
 #[derive(Clone)]
 pub enum ThemeUpdate {
     EmailConfig { email_config: EmailThemeConfig },
+    ThemeConfig,
 }
 
 impl From<ThemeUpdate> for ThemeUpdateInternal {
     fn from(value: ThemeUpdate) -> Self {
+        let now = date_time::now();
+        let theme_config_version = now.assume_utc().unix_timestamp().to_string();
         match value {
             ThemeUpdate::EmailConfig { email_config } => Self {
                 email_primary_color: Some(email_config.primary_color),
@@ -111,6 +121,17 @@ impl From<ThemeUpdate> for ThemeUpdateInternal {
                 email_background_color: Some(email_config.background_color),
                 email_entity_name: Some(email_config.entity_name),
                 email_entity_logo_url: Some(email_config.entity_logo_url),
+                last_modified_at: now,
+                theme_config_version: None,
+            },
+            ThemeUpdate::ThemeConfig => Self {
+                email_primary_color: None,
+                email_foreground_color: None,
+                email_background_color: None,
+                email_entity_name: None,
+                email_entity_logo_url: None,
+                last_modified_at: now,
+                theme_config_version: Some(theme_config_version),
             },
         }
     }

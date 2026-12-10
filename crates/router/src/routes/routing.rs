@@ -6,31 +6,51 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::{
     enums,
-    routing::{
-        self as routing_types, RoutingEvaluateRequest, RoutingEvaluateResponse,
-        RoutingRetrieveQuery,
-    },
+    routing::{self as routing_types, RoutingRetrieveQuery},
 };
-use error_stack::ResultExt;
-use hyperswitch_domain_models::merchant_context::MerchantKeyStore;
-use payment_methods::core::errors::ApiErrorResponse;
-use router_env::{
-    tracing::{self, instrument},
-    Flow,
-};
+use router_env::{tracing::instrument, Flow};
 
 use crate::{
-    core::{
-        api_locking, conditional_config,
-        payments::routing::utils::{DecisionEngineApiHandler, EuclidApiClient},
-        routing, surcharge_decision_config,
-    },
-    db::errors::StorageErrorExt,
+    core::{api_locking, conditional_config, routing, surcharge_decision_config},
     routes::AppState,
     services,
     services::{api as oss_api, authentication as auth, authorization::permissions::Permission},
-    types::domain,
 };
+
+/// Dashboard routing entry: returns the profile's routing source and, with `?target`, a DE deep-link.
+#[cfg(all(feature = "olap", feature = "v1"))]
+#[instrument(skip_all)]
+pub async fn routing_entry(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    query: web::Query<routing_types::RoutingEntryRequest>,
+) -> impl Responder {
+    let flow = Flow::DecisionEngineSsoRedirect;
+    let target = query.into_inner().target;
+    Box::pin(oss_api::server_wrap(
+        flow,
+        state,
+        &req,
+        (),
+        // The user is carried alongside so the handoff can be scoped to what their Hyperswitch role
+        // actually reaches.
+        move |state, (auth, user): auth::AuthenticationDataWithUser, _, _| {
+            let platform = auth.platform;
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
+            routing::routing_entry(state, platform, user, profile_id, target)
+        },
+        // Dashboard-only: the response is a deep link for a browser to follow, so there is no
+        // API-key caller to serve — and the handoff is scoped by the user's role, which a service
+        // credential does not have.
+        &auth::JWTAuth {
+            permission: Permission::ProfileRoutingRead,
+            allow_connected: true,
+            allow_platform: false,
+        },
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
 #[cfg(all(feature = "olap", feature = "v1"))]
 #[instrument(skip_all)]
 pub async fn routing_create_config(
@@ -46,13 +66,11 @@ pub async fn routing_create_config(
         &req,
         json_payload.into_inner(),
         |state, auth: auth::AuthenticationData, payload, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
             routing::create_routing_algorithm_under_profile(
                 state,
-                merchant_context,
-                auth.profile_id,
+                auth.platform,
+                profile_id,
                 payload.clone(),
                 transaction_type
                     .or(payload.transaction_type)
@@ -61,11 +79,13 @@ pub async fn routing_create_config(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -82,38 +102,48 @@ pub async fn routing_create_config(
     json_payload: web::Json<routing_types::RoutingConfigRequest>,
     transaction_type: enums::TransactionType,
 ) -> impl Responder {
+    let payload = json_payload.into_inner();
+    let profile_id = payload.profile_id.clone();
     let flow = Flow::RoutingCreateConfig;
     Box::pin(oss_api::server_wrap(
         flow,
         state,
         &req,
-        json_payload.into_inner(),
-        |state, auth: auth::AuthenticationData, payload, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+        payload,
+        |state, auth: auth::AuthenticationData, payload, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(payload.profile_id.clone()),
+                &auth.profile,
+            )?;
             routing::create_routing_algorithm_under_profile(
                 state,
-                merchant_context,
-                Some(auth.profile.get_id().clone()),
+                auth.platform,
+                None,
                 payload,
                 transaction_type,
             )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
-            &auth::JWTAuth {
-                permission: Permission::ProfileRoutingWrite,
+            &auth::JWTAuthProfileFromRoute {
+                profile_id: profile_id.clone(),
+                required_permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
-        &auth::JWTAuth {
-            permission: Permission::ProfileRoutingWrite,
+        &auth::JWTAuthProfileFromRoute {
+            profile_id: profile_id.clone(),
+            required_permission: Permission::ProfileRoutingWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -136,13 +166,11 @@ pub async fn routing_link_config(
         &req,
         path.into_inner(),
         |state, auth: auth::AuthenticationData, algorithm, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
             routing::link_routing_config(
                 state,
-                merchant_context,
-                auth.profile_id,
+                auth.platform.clone(),
+                profile_id,
                 algorithm,
                 transaction_type
                     .or(json_payload.transaction_type)
@@ -151,11 +179,13 @@ pub async fn routing_link_config(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -184,27 +214,31 @@ pub async fn routing_link_config(
         state,
         &req,
         wrapper.clone(),
-        |state, auth: auth::AuthenticationData, wrapper, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+        |state, auth: auth::AuthenticationData, wrapper, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(wrapper.profile_id.clone()),
+                &auth.profile,
+            )?;
             routing::link_routing_config_under_profile(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 wrapper.profile_id,
                 wrapper.algorithm_id.routing_algorithm_id,
                 transaction_type,
             )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
             &auth::JWTAuthProfileFromRoute {
                 profile_id: wrapper.profile_id,
                 required_permission: Permission::MerchantRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -212,6 +246,8 @@ pub async fn routing_link_config(
         &auth::JWTAuthProfileFromRoute {
             profile_id: wrapper.profile_id,
             required_permission: Permission::MerchantRoutingWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -233,23 +269,23 @@ pub async fn routing_retrieve_config(
         &req,
         algorithm_id,
         |state, auth: auth::AuthenticationData, algorithm_id, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
             routing::retrieve_routing_algorithm_from_algorithm_id(
                 state,
-                merchant_context,
-                auth.profile_id,
+                auth.platform.clone(),
+                profile_id,
                 algorithm_id,
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -273,12 +309,9 @@ pub async fn routing_retrieve_config(
         &req,
         algorithm_id,
         |state, auth: auth::AuthenticationData, algorithm_id, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::retrieve_routing_algorithm_from_algorithm_id(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 Some(auth.profile.get_id().clone()),
                 algorithm_id,
             )
@@ -286,17 +319,21 @@ pub async fn routing_retrieve_config(
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::ProfileRoutingRead,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -318,12 +355,9 @@ pub async fn list_routing_configs(
         &req,
         query.into_inner(),
         |state, auth: auth::AuthenticationData, query_params, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::retrieve_merchant_routing_dictionary(
                 state,
-                merchant_context,
+                auth.platform.clone(),
                 None,
                 query_params.clone(),
                 transaction_type
@@ -333,11 +367,13 @@ pub async fn list_routing_configs(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -361,13 +397,10 @@ pub async fn list_routing_configs_for_profile(
         &req,
         query.into_inner(),
         |state, auth: auth::AuthenticationData, query_params, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::retrieve_merchant_routing_dictionary(
                 state,
-                merchant_context,
-                auth.profile_id.map(|profile_id| vec![profile_id]),
+                auth.platform.clone(),
+                auth.profile.map(|profile| vec![profile.get_id().clone()]),
                 query_params.clone(),
                 transaction_type
                     .or(query_params.transaction_type)
@@ -376,11 +409,13 @@ pub async fn list_routing_configs_for_profile(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -404,26 +439,30 @@ pub async fn routing_unlink_config(
         state,
         &req,
         path.clone(),
-        |state, auth: auth::AuthenticationData, path, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+        |state, auth: auth::AuthenticationData, path, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(path.clone()),
+                &auth.profile,
+            )?;
             routing::unlink_routing_config_under_profile(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 path,
                 transaction_type,
             )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
             &auth::JWTAuthProfileFromRoute {
                 profile_id: path,
                 required_permission: Permission::MerchantRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -431,6 +470,8 @@ pub async fn routing_unlink_config(
         &auth::JWTAuthProfileFromRoute {
             profile_id: path,
             required_permission: Permission::MerchantRoutingWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -452,14 +493,12 @@ pub async fn routing_unlink_config(
         &req,
         payload.into_inner(),
         |state, auth: auth::AuthenticationData, payload_req, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
             routing::unlink_routing_config(
                 state,
-                merchant_context,
+                auth.platform.clone(),
                 payload_req.clone(),
-                auth.profile_id,
+                profile_id,
                 transaction_type
                     .or(payload_req.transaction_type)
                     .unwrap_or(enums::TransactionType::Payment),
@@ -467,11 +506,13 @@ pub async fn routing_unlink_config(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -488,8 +529,9 @@ pub async fn routing_update_default_config(
     path: web::Path<common_utils::id_type::ProfileId>,
     json_payload: web::Json<Vec<routing_types::RoutableConnectorChoice>>,
 ) -> impl Responder {
+    let profile_id = path.into_inner();
     let wrapper = routing_types::ProfileDefaultRoutingConfig {
-        profile_id: path.into_inner(),
+        profile_id: profile_id.clone(),
         connectors: json_payload.into_inner(),
     };
     Box::pin(oss_api::server_wrap(
@@ -497,31 +539,39 @@ pub async fn routing_update_default_config(
         state,
         &req,
         wrapper,
-        |state, auth: auth::AuthenticationData, wrapper, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+        |state, auth: auth::AuthenticationData, wrapper, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(wrapper.profile_id.clone()),
+                &auth.profile,
+            )?;
             routing::update_default_fallback_routing(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 wrapper.profile_id,
                 wrapper.connectors,
             )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
-            &auth::JWTAuth {
-                permission: Permission::MerchantRoutingWrite,
+            &auth::JWTAuthProfileFromRoute {
+                profile_id: profile_id.clone(),
+                required_permission: Permission::MerchantRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
-        &auth::JWTAuth {
-            permission: Permission::MerchantRoutingWrite,
+        &auth::JWTAuthProfileFromRoute {
+            profile_id: profile_id.clone(),
+            required_permission: Permission::MerchantRoutingWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -542,23 +592,22 @@ pub async fn routing_update_default_config(
         &req,
         json_payload.into_inner(),
         |state, auth: auth::AuthenticationData, updated_config, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::update_default_routing_config(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 updated_config,
                 transaction_type,
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -580,25 +629,29 @@ pub async fn routing_retrieve_default_config(
         state,
         &req,
         path.clone(),
-        |state, auth: auth::AuthenticationData, profile_id, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+        |state, auth: auth::AuthenticationData, profile_id, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(profile_id.clone()),
+                &auth.profile,
+            )?;
             routing::retrieve_default_fallback_algorithm_for_profile(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 profile_id,
             )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
             &auth::JWTAuthProfileFromRoute {
                 profile_id: path,
                 required_permission: Permission::MerchantRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -606,6 +659,8 @@ pub async fn routing_retrieve_default_config(
         &auth::JWTAuthProfileFromRoute {
             profile_id: path,
             required_permission: Permission::MerchantRoutingRead,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -625,23 +680,23 @@ pub async fn routing_retrieve_default_config(
         &req,
         (),
         |state, auth: auth::AuthenticationData, _, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
             routing::retrieve_default_routing_config(
                 state,
-                auth.profile_id,
-                merchant_context,
+                profile_id,
+                auth.platform.get_processor().clone(),
                 transaction_type,
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::ProfileRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -664,29 +719,30 @@ pub async fn upsert_surcharge_decision_manager_config(
         &req,
         json_payload.into_inner(),
         |state, auth: auth::AuthenticationData, update_decision, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             surcharge_decision_config::upsert_surcharge_decision_config(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 update_decision,
             )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantSurchargeDecisionManagerWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::MerchantSurchargeDecisionManagerWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -705,25 +761,29 @@ pub async fn delete_surcharge_decision_manager_config(
         &req,
         (),
         |state, auth: auth::AuthenticationData, (), _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            surcharge_decision_config::delete_surcharge_decision_config(state, merchant_context)
+            surcharge_decision_config::delete_surcharge_decision_config(
+                state,
+                auth.platform.get_processor().clone(),
+            )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantSurchargeDecisionManagerWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::MerchantSurchargeDecisionManagerWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -743,25 +803,29 @@ pub async fn retrieve_surcharge_decision_manager_config(
         &req,
         (),
         |state, auth: auth::AuthenticationData, _, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            surcharge_decision_config::retrieve_surcharge_decision_config(state, merchant_context)
+            surcharge_decision_config::retrieve_surcharge_decision_config(
+                state,
+                auth.platform.get_processor().clone(),
+            )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantSurchargeDecisionManagerRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::MerchantSurchargeDecisionManagerRead,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -782,25 +846,30 @@ pub async fn upsert_decision_manager_config(
         &req,
         json_payload.into_inner(),
         |state, auth: auth::AuthenticationData, update_decision, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            conditional_config::upsert_conditional_config(state, merchant_context, update_decision)
+            conditional_config::upsert_conditional_config(
+                state,
+                auth.platform.get_processor().clone(),
+                update_decision,
+            )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantThreeDsDecisionManagerWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::MerchantThreeDsDecisionManagerWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -812,8 +881,10 @@ pub async fn upsert_decision_manager_config(
 pub async fn upsert_decision_manager_config(
     state: web::Data<AppState>,
     req: HttpRequest,
+    path: web::Path<common_utils::id_type::ProfileId>,
     json_payload: web::Json<api_models::conditional_configs::DecisionManagerRequest>,
 ) -> impl Responder {
+    let profile_id = path.into_inner();
     let flow = Flow::DecisionManagerUpsertConfig;
     Box::pin(oss_api::server_wrap(
         flow,
@@ -821,27 +892,46 @@ pub async fn upsert_decision_manager_config(
         &req,
         json_payload.into_inner(),
         |state, auth: auth::AuthenticationData, update_decision, _| {
-            conditional_config::upsert_conditional_config(
-                state,
-                auth.key_store,
-                update_decision,
-                auth.profile,
-            )
+            let profile_id = profile_id.clone();
+            async move {
+                crate::core::utils::validate_profile_id_from_auth_layer(
+                    Some(profile_id),
+                    &auth.profile,
+                )?;
+                conditional_config::upsert_conditional_config(
+                    state,
+                    auth.platform
+                        .get_processor()
+                        .clone()
+                        .get_key_store()
+                        .inner()
+                        .clone(),
+                    update_decision,
+                    auth.profile,
+                )
+                .await
+            }
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
-            &auth::JWTAuth {
-                permission: Permission::ProfileThreeDsDecisionManagerWrite,
+            &auth::JWTAuthProfileFromRoute {
+                profile_id: profile_id.clone(),
+                required_permission: Permission::ProfileThreeDsDecisionManagerWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
-        &auth::JWTAuth {
-            permission: Permission::ProfileThreeDsDecisionManagerWrite,
+        &auth::JWTAuthProfileFromRoute {
+            profile_id: profile_id.clone(),
+            required_permission: Permission::ProfileThreeDsDecisionManagerWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -861,25 +951,29 @@ pub async fn delete_decision_manager_config(
         &req,
         (),
         |state, auth: auth::AuthenticationData, (), _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            conditional_config::delete_conditional_config(state, merchant_context)
+            conditional_config::delete_conditional_config(
+                state,
+                auth.platform.get_processor().clone(),
+            )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantThreeDsDecisionManagerWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::MerchantThreeDsDecisionManagerWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -892,30 +986,52 @@ pub async fn delete_decision_manager_config(
 pub async fn retrieve_decision_manager_config(
     state: web::Data<AppState>,
     req: HttpRequest,
+    path: web::Path<common_utils::id_type::ProfileId>,
 ) -> impl Responder {
+    let profile_id = path.into_inner();
     let flow = Flow::DecisionManagerRetrieveConfig;
     Box::pin(oss_api::server_wrap(
         flow,
         state,
         &req,
-        (),
-        |state, auth: auth::AuthenticationData, _, _| {
-            conditional_config::retrieve_conditional_config(state, auth.key_store, auth.profile)
+        profile_id.clone(),
+        |state, auth: auth::AuthenticationData, profile_id, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(profile_id),
+                &auth.profile,
+            )?;
+            conditional_config::retrieve_conditional_config(
+                state,
+                auth.platform
+                    .get_processor()
+                    .clone()
+                    .get_key_store()
+                    .inner()
+                    .clone(),
+                auth.profile,
+            )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
-            &auth::JWTAuth {
-                permission: Permission::ProfileThreeDsDecisionManagerWrite,
+            &auth::JWTAuthProfileFromRoute {
+                profile_id: profile_id.clone(),
+                required_permission: Permission::ProfileThreeDsDecisionManagerWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
-        &auth::JWTAuth {
-            permission: Permission::ProfileThreeDsDecisionManagerWrite,
+        &auth::JWTAuthProfileFromRoute {
+            profile_id: profile_id.clone(),
+            required_permission: Permission::ProfileThreeDsDecisionManagerWrite,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -936,25 +1052,29 @@ pub async fn retrieve_decision_manager_config(
         &req,
         (),
         |state, auth: auth::AuthenticationData, _, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            conditional_config::retrieve_conditional_config(state, merchant_context)
+            conditional_config::retrieve_conditional_config(
+                state,
+                auth.platform.get_processor().clone(),
+            )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantThreeDsDecisionManagerRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         &auth::JWTAuth {
             permission: Permission::MerchantThreeDsDecisionManagerRead,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -979,13 +1099,11 @@ pub async fn routing_retrieve_linked_config(
             &req,
             query.clone(),
             |state, auth: AuthenticationData, query_params, _| {
-                let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                    domain::Context(auth.merchant_account, auth.key_store),
-                ));
+                let profile_id = auth.profile.map(|profile| profile.get_id().clone());
                 routing::retrieve_linked_routing_config(
                     state,
-                    merchant_context,
-                    auth.profile_id,
+                    auth.platform.clone(),
+                    profile_id,
                     query_params,
                     transaction_type
                         .or(query.transaction_type)
@@ -994,12 +1112,14 @@ pub async fn routing_retrieve_linked_config(
             },
             auth::auth_type(
                 &auth::HeaderAuth(auth::ApiKeyAuth {
-                    is_connected_allowed: false,
-                    is_platform_allowed: false,
+                    allow_connected_scope_operation: true,
+                    allow_platform_self_operation: false,
                 }),
                 &auth::JWTAuthProfileFromRoute {
                     profile_id,
                     required_permission: Permission::ProfileRoutingRead,
+                    allow_connected: true,
+                    allow_platform: false,
                 },
                 req.headers(),
             ),
@@ -1013,13 +1133,11 @@ pub async fn routing_retrieve_linked_config(
             &req,
             query.clone(),
             |state, auth: AuthenticationData, query_params, _| {
-                let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                    domain::Context(auth.merchant_account, auth.key_store),
-                ));
+                let profile_id = auth.profile.map(|profile| profile.get_id().clone());
                 routing::retrieve_linked_routing_config(
                     state,
-                    merchant_context,
-                    auth.profile_id,
+                    auth.platform.clone(),
+                    profile_id,
                     query_params,
                     transaction_type
                         .or(query.transaction_type)
@@ -1028,11 +1146,13 @@ pub async fn routing_retrieve_linked_config(
             },
             auth::auth_type(
                 &auth::HeaderAuth(auth::ApiKeyAuth {
-                    is_connected_allowed: false,
-                    is_platform_allowed: false,
+                    allow_connected_scope_operation: true,
+                    allow_platform_self_operation: false,
                 }),
                 &auth::JWTAuth {
                     permission: Permission::ProfileRoutingRead,
+                    allow_connected: true,
+                    allow_platform: false,
                 },
                 req.headers(),
             ),
@@ -1062,27 +1182,31 @@ pub async fn routing_retrieve_linked_config(
         state,
         &req,
         wrapper.clone(),
-        |state, auth: AuthenticationData, wrapper, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
+        |state, auth: AuthenticationData, wrapper, _| async move {
+            crate::core::utils::validate_profile_id_from_auth_layer(
+                Some(wrapper.profile_id.clone()),
+                &auth.profile,
+            )?;
             routing::retrieve_routing_config_under_profile(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 wrapper.routing_query,
                 wrapper.profile_id,
                 transaction_type,
             )
+            .await
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::V2ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             },
             &auth::JWTAuthProfileFromRoute {
                 profile_id: wrapper.profile_id,
                 required_permission: Permission::ProfileRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1090,6 +1214,8 @@ pub async fn routing_retrieve_linked_config(
         &auth::JWTAuthProfileFromRoute {
             profile_id: wrapper.profile_id,
             required_permission: Permission::ProfileRoutingRead,
+            allow_connected: true,
+            allow_platform: false,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -1109,34 +1235,35 @@ pub async fn routing_retrieve_default_config_for_profiles(
         &req,
         (),
         |state, auth: auth::AuthenticationData, _, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::retrieve_default_routing_config_for_profiles(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 transaction_type,
             )
         },
         #[cfg(not(feature = "release"))]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
         #[cfg(feature = "release")]
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuth {
                 permission: Permission::MerchantRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1164,12 +1291,9 @@ pub async fn routing_update_default_config_for_profile(
         &req,
         routing_payload_wrapper.clone(),
         |state, auth: auth::AuthenticationData, wrapper, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::update_default_routing_config_for_profile(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 wrapper.updated_config,
                 wrapper.profile_id,
                 transaction_type,
@@ -1177,61 +1301,14 @@ pub async fn routing_update_default_config_for_profile(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuthProfileFromRoute {
                 profile_id: routing_payload_wrapper.profile_id,
                 required_permission: Permission::ProfileRoutingWrite,
-            },
-            req.headers(),
-        ),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn toggle_success_based_routing(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    query: web::Query<api_models::routing::ToggleDynamicRoutingQuery>,
-    path: web::Path<routing_types::ToggleDynamicRoutingPath>,
-) -> impl Responder {
-    let flow = Flow::ToggleDynamicRouting;
-    let wrapper = routing_types::ToggleDynamicRoutingWrapper {
-        feature_to_enable: query.into_inner().enable,
-        profile_id: path.into_inner().profile_id,
-    };
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        wrapper.clone(),
-        |state,
-         auth: auth::AuthenticationData,
-         wrapper: routing_types::ToggleDynamicRoutingWrapper,
-         _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            routing::toggle_specific_dynamic_routing(
-                state,
-                merchant_context,
-                wrapper.feature_to_enable,
-                wrapper.profile_id,
-                api_models::routing::DynamicRoutingType::SuccessRateBasedRouting,
-            )
-        },
-        auth::auth_type(
-            &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
-            }),
-            &auth::JWTAuthProfileFromRoute {
-                profile_id: wrapper.profile_id,
-                required_permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1247,15 +1324,17 @@ pub async fn create_success_based_routing(
     req: HttpRequest,
     query: web::Query<api_models::routing::CreateDynamicRoutingQuery>,
     path: web::Path<routing_types::ToggleDynamicRoutingPath>,
-    success_based_config: web::Json<routing_types::SuccessBasedRoutingConfig>,
+    success_based_config: Option<web::Json<routing_types::SuccessBasedRoutingConfig>>,
 ) -> impl Responder {
     let flow = Flow::CreateDynamicRoutingConfig;
+    let payload = success_based_config.map(|config| {
+        api_models::routing::DynamicRoutingPayload::SuccessBasedRoutingPayload(config.into_inner())
+    });
+
     let wrapper = routing_types::CreateDynamicRoutingWrapper {
         feature_to_enable: query.into_inner().enable,
         profile_id: path.into_inner().profile_id,
-        payload: api_models::routing::DynamicRoutingPayload::SuccessBasedRoutingPayload(
-            success_based_config.into_inner(),
-        ),
+        payload,
     };
     Box::pin(oss_api::server_wrap(
         flow,
@@ -1266,12 +1345,9 @@ pub async fn create_success_based_routing(
          auth: auth::AuthenticationData,
          wrapper: routing_types::CreateDynamicRoutingWrapper,
          _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::create_specific_dynamic_routing(
                 state,
-                merchant_context,
+                auth.platform,
                 wrapper.feature_to_enable,
                 wrapper.profile_id,
                 api_models::routing::DynamicRoutingType::SuccessRateBasedRouting,
@@ -1280,100 +1356,14 @@ pub async fn create_success_based_routing(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuthProfileFromRoute {
                 profile_id: wrapper.profile_id,
                 required_permission: Permission::ProfileRoutingWrite,
-            },
-            req.headers(),
-        ),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn success_based_routing_update_configs(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    path: web::Path<routing_types::DynamicRoutingUpdateConfigQuery>,
-    json_payload: web::Json<routing_types::SuccessBasedRoutingConfig>,
-) -> impl Responder {
-    let flow = Flow::UpdateDynamicRoutingConfigs;
-    let routing_payload_wrapper = routing_types::SuccessBasedRoutingPayloadWrapper {
-        updated_config: json_payload.into_inner(),
-        algorithm_id: path.clone().algorithm_id,
-        profile_id: path.clone().profile_id,
-    };
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        routing_payload_wrapper.clone(),
-        |state, _, wrapper: routing_types::SuccessBasedRoutingPayloadWrapper, _| async {
-            Box::pin(routing::success_based_routing_update_configs(
-                state,
-                wrapper.updated_config,
-                wrapper.algorithm_id,
-                wrapper.profile_id,
-            ))
-            .await
-        },
-        auth::auth_type(
-            &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
-            }),
-            &auth::JWTAuthProfileFromRoute {
-                profile_id: routing_payload_wrapper.profile_id,
-                required_permission: Permission::ProfileRoutingWrite,
-            },
-            req.headers(),
-        ),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn elimination_routing_update_configs(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    path: web::Path<routing_types::DynamicRoutingUpdateConfigQuery>,
-    json_payload: web::Json<routing_types::EliminationRoutingConfig>,
-) -> impl Responder {
-    let flow = Flow::UpdateDynamicRoutingConfigs;
-    let routing_payload_wrapper = routing_types::EliminationRoutingPayloadWrapper {
-        updated_config: json_payload.into_inner(),
-        algorithm_id: path.clone().algorithm_id,
-        profile_id: path.clone().profile_id,
-    };
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        routing_payload_wrapper.clone(),
-        |state, _, wrapper: routing_types::EliminationRoutingPayloadWrapper, _| async {
-            Box::pin(routing::elimination_routing_update_configs(
-                state,
-                wrapper.updated_config,
-                wrapper.algorithm_id,
-                wrapper.profile_id,
-            ))
-            .await
-        },
-        auth::auth_type(
-            &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
-            }),
-            &auth::JWTAuthProfileFromRoute {
-                profile_id: routing_payload_wrapper.profile_id,
-                required_permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1406,12 +1396,9 @@ pub async fn contract_based_routing_setup_config(
          auth: auth::AuthenticationData,
          wrapper: routing_types::ContractBasedRoutingSetupPayloadWrapper,
          _| async move {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             Box::pin(routing::contract_based_dynamic_routing_setup(
                 state,
-                merchant_context,
+                auth.platform,
                 wrapper.profile_id,
                 wrapper.features_to_enable,
                 wrapper.config,
@@ -1420,111 +1407,13 @@ pub async fn contract_based_routing_setup_config(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuthProfileFromRoute {
+                allow_connected: true,
+                allow_platform: false,
                 profile_id: routing_payload_wrapper.profile_id,
-                required_permission: Permission::ProfileRoutingWrite,
-            },
-            req.headers(),
-        ),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn contract_based_routing_update_configs(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    path: web::Path<routing_types::DynamicRoutingUpdateConfigQuery>,
-    json_payload: web::Json<routing_types::ContractBasedRoutingConfig>,
-) -> impl Responder {
-    let flow = Flow::UpdateDynamicRoutingConfigs;
-    let routing_payload_wrapper = routing_types::ContractBasedRoutingPayloadWrapper {
-        updated_config: json_payload.into_inner(),
-        algorithm_id: path.algorithm_id.clone(),
-        profile_id: path.profile_id.clone(),
-    };
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        routing_payload_wrapper.clone(),
-        |state,
-         auth: auth::AuthenticationData,
-         wrapper: routing_types::ContractBasedRoutingPayloadWrapper,
-         _| async {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            Box::pin(routing::contract_based_routing_update_configs(
-                state,
-                wrapper.updated_config,
-                merchant_context,
-                wrapper.algorithm_id,
-                wrapper.profile_id,
-            ))
-            .await
-        },
-        auth::auth_type(
-            &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
-            }),
-            &auth::JWTAuthProfileFromRoute {
-                profile_id: routing_payload_wrapper.profile_id,
-                required_permission: Permission::ProfileRoutingWrite,
-            },
-            req.headers(),
-        ),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn toggle_elimination_routing(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    query: web::Query<api_models::routing::ToggleDynamicRoutingQuery>,
-    path: web::Path<routing_types::ToggleDynamicRoutingPath>,
-) -> impl Responder {
-    let flow = Flow::ToggleDynamicRouting;
-    let wrapper = routing_types::ToggleDynamicRoutingWrapper {
-        feature_to_enable: query.into_inner().enable,
-        profile_id: path.into_inner().profile_id,
-    };
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        wrapper.clone(),
-        |state,
-         auth: auth::AuthenticationData,
-         wrapper: routing_types::ToggleDynamicRoutingWrapper,
-         _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            routing::toggle_specific_dynamic_routing(
-                state,
-                merchant_context,
-                wrapper.feature_to_enable,
-                wrapper.profile_id,
-                api_models::routing::DynamicRoutingType::EliminationRouting,
-            )
-        },
-        auth::auth_type(
-            &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
-            }),
-            &auth::JWTAuthProfileFromRoute {
-                profile_id: wrapper.profile_id,
                 required_permission: Permission::ProfileRoutingWrite,
             },
             req.headers(),
@@ -1541,15 +1430,17 @@ pub async fn create_elimination_routing(
     req: HttpRequest,
     query: web::Query<api_models::routing::CreateDynamicRoutingQuery>,
     path: web::Path<routing_types::ToggleDynamicRoutingPath>,
-    elimination_config: web::Json<routing_types::EliminationRoutingConfig>,
+    elimination_config: Option<web::Json<routing_types::EliminationRoutingConfig>>,
 ) -> impl Responder {
     let flow = Flow::CreateDynamicRoutingConfig;
+    let payload = elimination_config.map(|config| {
+        api_models::routing::DynamicRoutingPayload::EliminationRoutingPayload(config.into_inner())
+    });
+
     let wrapper = routing_types::CreateDynamicRoutingWrapper {
         feature_to_enable: query.into_inner().enable,
         profile_id: path.into_inner().profile_id,
-        payload: api_models::routing::DynamicRoutingPayload::EliminationRoutingPayload(
-            elimination_config.into_inner(),
-        ),
+        payload,
     };
     Box::pin(oss_api::server_wrap(
         flow,
@@ -1560,12 +1451,9 @@ pub async fn create_elimination_routing(
          auth: auth::AuthenticationData,
          wrapper: routing_types::CreateDynamicRoutingWrapper,
          _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::create_specific_dynamic_routing(
                 state,
-                merchant_context,
+                auth.platform,
                 wrapper.feature_to_enable,
                 wrapper.profile_id,
                 api_models::routing::DynamicRoutingType::EliminationRouting,
@@ -1574,12 +1462,14 @@ pub async fn create_elimination_routing(
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuthProfileFromRoute {
                 profile_id: wrapper.profile_id,
                 required_permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1615,24 +1505,23 @@ pub async fn set_dynamic_routing_volume_split(
          auth: auth::AuthenticationData,
          payload: api_models::routing::RoutingVolumeSplitWrapper,
          _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::configure_dynamic_routing_volume_split(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 payload.profile_id,
                 payload.routing_info,
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuthProfileFromRoute {
                 profile_id: payload.profile_id,
                 required_permission: Permission::ProfileRoutingWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1657,23 +1546,22 @@ pub async fn get_dynamic_routing_volume_split(
         &req,
         payload.clone(),
         |state, auth: auth::AuthenticationData, payload, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
             routing::retrieve_dynamic_routing_volume_split(
                 state,
-                merchant_context,
+                auth.platform.get_processor().clone(),
                 payload.profile_id,
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: false,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
             &auth::JWTAuthProfileFromRoute {
                 profile_id: payload.profile_id,
                 required_permission: Permission::ProfileRoutingRead,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -1681,74 +1569,24 @@ pub async fn get_dynamic_routing_volume_split(
     ))
     .await
 }
-const EUCLID_API_TIMEOUT: u64 = 5;
-#[cfg(all(feature = "olap", feature = "v1"))]
-#[instrument(skip_all)]
-pub async fn evaluate_routing_rule(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    json_payload: web::Json<RoutingEvaluateRequest>,
-) -> impl Responder {
-    let json_payload = json_payload.into_inner();
-    let flow = Flow::RoutingEvaluateRule;
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        json_payload.clone(),
-        |state, _auth: auth::AuthenticationData, payload, _| async move {
-            let euclid_response: RoutingEvaluateResponse =
-                EuclidApiClient::send_decision_engine_request(
-                    &state,
-                    services::Method::Post,
-                    "routing/evaluate",
-                    Some(payload),
-                    Some(EUCLID_API_TIMEOUT),
-                    None,
-                )
-                .await
-                .change_context(ApiErrorResponse::InternalServerError)?
-                .response
-                .ok_or(ApiErrorResponse::InternalServerError)
-                .attach_printable("Failed to evaluate routing rule")?;
-
-            Ok(services::ApplicationResponse::Json(euclid_response))
-        },
-        &auth::ApiKeyAuth {
-            is_connected_allowed: false,
-            is_platform_allowed: false,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
 use actix_web::HttpResponse;
-#[instrument(skip_all, fields(flow = ?Flow::DecisionEngineRuleMigration))]
-pub async fn migrate_routing_rules_for_profile(
+
+/// Where every profile holding a routing rule stands in the migration, a page at a time.
+/// Read-only; paging bounds the work.
+#[instrument(skip_all, fields(flow = ?Flow::DecisionEngineMigrationStatus))]
+pub async fn routing_migration_status(
     state: web::Data<AppState>,
     req: HttpRequest,
-    query: web::Query<routing_types::RuleMigrationQuery>,
-) -> HttpResponse {
-    let flow = Flow::DecisionEngineRuleMigration;
-
+    query: web::Query<routing_types::RoutingMigrationStatusQuery>,
+) -> impl Responder {
+    let flow = Flow::DecisionEngineMigrationStatus;
     Box::pin(oss_api::server_wrap(
         flow,
         state,
         &req,
         query.into_inner(),
         |state, _, query_params, _| async move {
-            let merchant_id = query_params.merchant_id.clone();
-            let (key_store, merchant_account) = get_merchant_account(&state, &merchant_id).await?;
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(merchant_account, key_store),
-            ));
-            let res = Box::pin(routing::migrate_rules_for_profile(
-                state,
-                merchant_context,
-                query_params,
-            ))
-            .await?;
+            let res = Box::pin(routing::routing_migration_status(state, query_params)).await?;
             Ok(services::ApplicationResponse::Json(res))
         },
         &auth::AdminApiAuth,
@@ -1757,73 +1595,24 @@ pub async fn migrate_routing_rules_for_profile(
     .await
 }
 
-async fn get_merchant_account(
-    state: &super::SessionState,
-    merchant_id: &common_utils::id_type::MerchantId,
-) -> common_utils::errors::CustomResult<(MerchantKeyStore, domain::MerchantAccount), ApiErrorResponse>
-{
-    let key_manager_state = &state.into();
-    let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            key_manager_state,
-            merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
-        .await
-        .to_not_found_response(ApiErrorResponse::MerchantAccountNotFound)?;
-
-    let merchant_account = state
-        .store
-        .find_merchant_account_by_merchant_id(key_manager_state, merchant_id, &key_store)
-        .await
-        .to_not_found_response(ApiErrorResponse::MerchantAccountNotFound)?;
-    Ok((key_store, merchant_account))
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn call_decide_gateway_open_router(
+#[instrument(skip_all, fields(flow = ?Flow::DecisionEngineRuleMigration))]
+pub async fn migrate_routing_rules(
     state: web::Data<AppState>,
     req: HttpRequest,
-    payload: web::Json<api_models::open_router::OpenRouterDecideGatewayRequest>,
-) -> impl Responder {
-    let flow = Flow::DecisionEngineDecideGatewayCall;
+    json_payload: web::Json<routing_types::RuleMigrationRequest>,
+) -> HttpResponse {
+    let flow = Flow::DecisionEngineRuleMigration;
+
     Box::pin(oss_api::server_wrap(
         flow,
         state,
         &req,
-        payload.clone(),
-        |state, _auth, payload, _| routing::decide_gateway_open_router(state.clone(), payload),
-        &auth::ApiKeyAuth {
-            is_connected_allowed: false,
-            is_platform_allowed: false,
+        json_payload.into_inner(),
+        |state, _, payload, _| async move {
+            let res = Box::pin(routing::migrate_rules_for_profiles(state, payload)).await?;
+            Ok(services::ApplicationResponse::Json(res))
         },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "olap", feature = "v1", feature = "dynamic_routing"))]
-#[instrument(skip_all)]
-pub async fn call_update_gateway_score_open_router(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    payload: web::Json<api_models::open_router::UpdateScorePayload>,
-) -> impl Responder {
-    let flow = Flow::DecisionEngineGatewayFeedbackCall;
-    Box::pin(oss_api::server_wrap(
-        flow,
-        state,
-        &req,
-        payload.clone(),
-        |state, _auth, payload, _| {
-            routing::update_gateway_score_open_router(state.clone(), payload)
-        },
-        &auth::ApiKeyAuth {
-            is_connected_allowed: false,
-            is_platform_allowed: false,
-        },
+        &auth::AdminApiAuth,
         api_locking::LockAction::NotApplicable,
     ))
     .await

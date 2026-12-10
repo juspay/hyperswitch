@@ -3,11 +3,11 @@ const keyPrefixes = {
     publishable_key: "pk_dev_",
     key_id: "dev_",
   },
-  integ: {
-    publishable_key: "pk_snd_",
-    key_id: "snd_",
+  "host.docker.internal": {
+    publishable_key: "pk_dev_",
+    key_id: "dev_",
   },
-  sandbox: {
+  hyperswitch: {
     publishable_key: "pk_snd_",
     key_id: "snd_",
   },
@@ -41,6 +41,15 @@ export const setMerchantId = (merchantCreateBody, merchantId) => {
   merchantCreateBody["merchant_id"] = merchantId;
 };
 
+// The API returns only the first four characters of a merchant's
+// payment_response_hash_key, so the tests create merchants with a key they know.
+// The key must be at least 32 characters. CYPRESS_PAYMENT_RESPONSE_HASH_KEY overrides it.
+const DEFAULT_PAYMENT_RESPONSE_HASH_KEY =
+  "cypress_payment_response_hash_key_0123456789";
+
+export const getPaymentResponseHashKey = () =>
+  Cypress.env("PAYMENT_RESPONSE_HASH_KEY") || DEFAULT_PAYMENT_RESPONSE_HASH_KEY;
+
 export function isoTimeTomorrow() {
   const now = new Date();
 
@@ -73,6 +82,16 @@ export function validateEnv(baseUrl, keyIdType) {
   }
 
   return prefix;
+}
+
+export function isLocalhost(baseUrl) {
+  if (!baseUrl) {
+    return false;
+  }
+
+  return ["localhost", "127.0.0.1", "host.docker.internal", "::1"].some(
+    (host) => baseUrl.includes(host)
+  );
 }
 
 /**

@@ -22,6 +22,7 @@ pub struct KafkaPayout<'a> {
     pub return_url: Option<&'a String>,
     pub entity_type: storage_enums::PayoutEntityType,
     pub metadata: Option<pii::SecretSerdeValue>,
+    pub purpose: Option<storage_enums::PayoutPurpose>,
     #[serde(with = "time::serde::timestamp")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::timestamp")]
@@ -38,6 +39,9 @@ pub struct KafkaPayout<'a> {
     pub business_country: Option<storage_enums::CountryAlpha2>,
     pub business_label: Option<&'a String>,
     pub merchant_connector_id: Option<&'a id_type::MerchantConnectorAccountId>,
+    pub organization_id: Option<&'a id_type::OrganizationId>,
+    pub processor_merchant_id: Option<&'a id_type::MerchantId>,
+    pub created_by: Option<&'a common_utils::types::CreatedBy>,
 }
 
 impl<'a> KafkaPayout<'a> {
@@ -60,6 +64,7 @@ impl<'a> KafkaPayout<'a> {
             return_url: payouts.return_url.as_ref(),
             entity_type: payouts.entity_type,
             metadata: payouts.metadata.clone(),
+            purpose: payouts.purpose,
             created_at: payouts.created_at.assume_utc(),
             last_modified_at: payouts.last_modified_at.assume_utc(),
             attempt_count: payouts.attempt_count,
@@ -73,6 +78,9 @@ impl<'a> KafkaPayout<'a> {
             business_country: payout_attempt.business_country,
             business_label: payout_attempt.business_label.as_ref(),
             merchant_connector_id: payout_attempt.merchant_connector_id.as_ref(),
+            organization_id: payouts.organization_id.as_ref(),
+            processor_merchant_id: payout_attempt.processor_merchant_id.as_ref(),
+            created_by: payout_attempt.created_by.as_ref(),
         }
     }
 }

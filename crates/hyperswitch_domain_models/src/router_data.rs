@@ -1,5 +1,8 @@
 use std::{collections::HashMap, marker::PhantomData};
 
+use api_models::customers::CustomerDocumentDetails;
+use cards::NetworkToken;
+use common_enums::WalletDecryptedToken;
 use common_types::{payments as common_payment_types, primitive_wrappers};
 use common_utils::{
     errors::IntegrityCheckError,
@@ -8,11 +11,12 @@ use common_utils::{
     types::MinorUnit,
 };
 use error_stack::ResultExt;
-use masking::{ExposeInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, Secret};
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    network_tokenization::NetworkTokenNumber, payment_address::PaymentAddress, payment_method_data,
-    payments,
+    address::AddressDetails, payment_address::PaymentAddress, payment_method_data, payments,
+    router_response_types, transformers::ForeignFrom,
 };
 #[cfg(feature = "v2")]
 use crate::{
@@ -20,10 +24,10 @@ use crate::{
         payment_attempt::{ErrorDetails, PaymentAttemptUpdate},
         payment_intent::PaymentIntentUpdate,
     },
-    router_flow_types, router_request_types, router_response_types,
+    router_flow_types, router_request_types,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct RouterData<Flow, Request, Response> {
     pub flow: PhantomData<Flow>,
     pub merchant_id: id_type::MerchantId,
@@ -37,6 +41,7 @@ pub struct RouterData<Flow, Request, Response> {
     pub tenant_id: id_type::TenantId,
     pub status: common_enums::enums::AttemptStatus,
     pub payment_method: common_enums::enums::PaymentMethod,
+    pub payment_method_type: Option<common_enums::enums::PaymentMethodType>,
     pub connector_auth_type: ConnectorAuthType,
     pub description: Option<String>,
     pub address: PaymentAddress,
@@ -83,6 +88,7 @@ pub struct RouterData<Flow, Request, Response> {
 
     pub dispute_id: Option<String>,
     pub refund_id: Option<String>,
+    pub payout_id: Option<String>,
 
     /// This field is used to store various data regarding the response from connector
     pub connector_response: Option<ConnectorResponseData>,
@@ -92,7 +98,15 @@ pub struct RouterData<Flow, Request, Response> {
     pub minor_amount_captured: Option<MinorUnit>,
     pub minor_amount_capturable: Option<MinorUnit>,
 
+    // stores the authorized amount in case of partial authorization
+    pub authorized_amount: Option<MinorUnit>,
+
     pub integrity_check: Result<(), IntegrityCheckError>,
+
+    /// Whether a connector-reported amount that differs from the requested amount should be
+    /// accepted by the integrity check, resolved from the `payments.accept_payment_amount_mismatch`
+    /// config for the processor merchant and payment method type
+    pub accept_amount_mismatch: Option<primitive_wrappers::AcceptAmountMismatchBool>,
 
     pub additional_merchant_data: Option<api_models::admin::AdditionalMerchantData>,
 
@@ -100,7 +114,7 @@ pub struct RouterData<Flow, Request, Response> {
 
     pub connector_mandate_request_reference_id: Option<String>,
 
-    pub l2_l3_data: Option<L2L3Data>,
+    pub l2_l3_data: Option<Box<L2L3Data>>,
 
     pub authentication_id: Option<id_type::AuthenticationId>,
     /// Contains the type of sca exemption required for the transaction
@@ -112,31 +126,294 @@ pub struct RouterData<Flow, Request, Response> {
     /// Indicates whether the payment ID was provided by the merchant (true),
     /// or generated internally by Hyperswitch (false)
     pub is_payment_id_from_merchant: Option<bool>,
+
+    // Document details of the customer consisting of document number and type
+    pub customer_document_details: Option<CustomerDocumentDetails>,
+    /// The customer's date of birth.
+    pub customer_date_of_birth: Option<Secret<time::Date>>,
+    // feature related data
+    pub feature_data: Option<FeatureData>,
+    /// A connector-specific identifier representing the stored payment instrument
+    pub sender_payment_instrument_id: Option<String>,
+
+    /// Payment method details returned by the connector
+    pub connector_returned_payment_method_details: Option<payment_method_data::PaymentMethodData>,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum FeatureData {
+    PaypalReturningCustomer(Box<PaypalReturningCustomerData>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaypalReturningCustomerData {
+    pub paypal_vault_customer_id: Option<Secret<String>>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct L2L3Data {
+    pub order_info: Option<OrderInfo>,
+    pub tax_info: Option<TaxInfo>,
+    pub customer_info: Option<CustomerInfo>,
+    pub shipping_details: Option<AddressDetails>,
+    pub billing_details: Option<BillingDetails>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderInfo {
     pub order_date: Option<time::PrimitiveDateTime>,
-    pub tax_status: Option<common_enums::TaxStatus>,
-    pub customer_tax_registration_id: Option<Secret<String>>,
     pub order_details: Option<Vec<api_models::payments::OrderDetailsWithAmount>>,
+    pub merchant_order_reference_id: Option<String>,
     pub discount_amount: Option<MinorUnit>,
     pub shipping_cost: Option<MinorUnit>,
-    pub shipping_amount_tax: Option<MinorUnit>,
     pub duty_amount: Option<MinorUnit>,
-    pub order_tax_amount: Option<MinorUnit>,
-    pub merchant_order_reference_id: Option<String>,
-    pub customer_id: Option<id_type::CustomerId>,
-    pub shipping_origin_zip: Option<Secret<String>>,
-    pub shipping_state: Option<Secret<String>>,
-    pub shipping_country: Option<common_enums::CountryAlpha2>,
-    pub shipping_destination_zip: Option<Secret<String>>,
-    pub billing_address_city: Option<String>,
-    pub merchant_tax_registration_id: Option<Secret<String>>,
+    pub order_commodity_code: Option<String>,
 }
 
+impl OrderInfo {
+    /// True when no order-info field carries data. Destructures the struct so
+    /// a newly added field forces this check to be revisited by the compiler.
+    pub fn is_empty(&self) -> bool {
+        let Self {
+            order_date,
+            order_details,
+            merchant_order_reference_id,
+            discount_amount,
+            shipping_cost,
+            duty_amount,
+            order_commodity_code,
+        } = self;
+        order_date.is_none()
+            && order_details
+                .as_ref()
+                .is_none_or(|details| details.is_empty())
+            && merchant_order_reference_id.is_none()
+            && discount_amount.is_none()
+            && shipping_cost.is_none()
+            && duty_amount.is_none()
+            && order_commodity_code.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaxInfo {
+    pub tax_status: Option<common_enums::TaxStatus>,
+    pub customer_tax_registration_id: Option<Secret<String>>,
+    pub merchant_tax_registration_id: Option<Secret<String>>,
+    pub merchant_vat_registration_id: Option<Secret<String>>,
+    pub shipping_amount_tax: Option<MinorUnit>,
+    pub order_tax_amount: Option<MinorUnit>,
+    pub value_added_tax_amount: Option<MinorUnit>,
+    /// A percentage between 0 and 100 — 2.5 means 2.5%.
+    pub value_added_tax_percent: Option<f64>,
+    pub vat_invoice_reference_number: Option<String>,
+}
+
+impl TaxInfo {
+    /// True when no tax-info field carries data. Destructures the struct so a
+    /// newly added field forces this check to be revisited by the compiler.
+    pub fn is_empty(&self) -> bool {
+        let Self {
+            tax_status,
+            customer_tax_registration_id,
+            merchant_tax_registration_id,
+            merchant_vat_registration_id,
+            shipping_amount_tax,
+            order_tax_amount,
+            value_added_tax_amount,
+            value_added_tax_percent,
+            vat_invoice_reference_number,
+        } = self;
+        tax_status.is_none()
+            && customer_tax_registration_id.is_none()
+            && merchant_tax_registration_id.is_none()
+            && merchant_vat_registration_id.is_none()
+            && shipping_amount_tax.is_none()
+            && order_tax_amount.is_none()
+            && value_added_tax_amount.is_none()
+            && value_added_tax_percent.is_none()
+            && vat_invoice_reference_number.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomerInfo {
+    pub customer_id: Option<id_type::CustomerId>,
+    pub customer_email: Option<common_utils::pii::Email>,
+    pub customer_name: Option<Secret<String>>,
+    pub customer_phone_number: Option<Secret<String>>,
+    pub customer_phone_country_code: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BillingDetails {
+    pub address_city: Option<String>,
+}
+impl L2L3Data {
+    pub fn get_shipping_country(&self) -> Option<common_enums::enums::CountryAlpha2> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.country)
+    }
+
+    pub fn get_shipping_city(&self) -> Option<String> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.city.clone())
+    }
+
+    pub fn get_shipping_state(&self) -> Option<Secret<String>> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.state.clone())
+    }
+
+    pub fn get_shipping_origin_zip(&self) -> Option<Secret<String>> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.origin_zip.clone())
+    }
+
+    pub fn get_shipping_zip(&self) -> Option<Secret<String>> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.zip.clone())
+    }
+
+    pub fn get_shipping_address_line1(&self) -> Option<Secret<String>> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.line1.clone())
+    }
+
+    pub fn get_shipping_address_line2(&self) -> Option<Secret<String>> {
+        self.shipping_details
+            .as_ref()
+            .and_then(|address| address.line2.clone())
+    }
+
+    pub fn get_order_date(&self) -> Option<time::PrimitiveDateTime> {
+        self.order_info.as_ref().and_then(|order| order.order_date)
+    }
+
+    pub fn get_order_details(&self) -> Option<Vec<api_models::payments::OrderDetailsWithAmount>> {
+        self.order_info
+            .as_ref()
+            .and_then(|order| order.order_details.clone())
+    }
+
+    pub fn get_merchant_order_reference_id(&self) -> Option<String> {
+        self.order_info
+            .as_ref()
+            .and_then(|order| order.merchant_order_reference_id.clone())
+    }
+
+    pub fn get_discount_amount(&self) -> Option<MinorUnit> {
+        self.order_info
+            .as_ref()
+            .and_then(|order| order.discount_amount)
+    }
+
+    pub fn get_shipping_cost(&self) -> Option<MinorUnit> {
+        self.order_info
+            .as_ref()
+            .and_then(|order| order.shipping_cost)
+    }
+
+    pub fn get_duty_amount(&self) -> Option<MinorUnit> {
+        self.order_info.as_ref().and_then(|order| order.duty_amount)
+    }
+
+    pub fn get_order_commodity_code(&self) -> Option<String> {
+        self.order_info
+            .as_ref()
+            .and_then(|order| order.order_commodity_code.clone())
+    }
+
+    pub fn get_tax_status(&self) -> Option<common_enums::TaxStatus> {
+        self.tax_info.as_ref().and_then(|tax| tax.tax_status)
+    }
+
+    pub fn get_customer_tax_registration_id(&self) -> Option<Secret<String>> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.customer_tax_registration_id.clone())
+    }
+
+    pub fn get_merchant_tax_registration_id(&self) -> Option<Secret<String>> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.merchant_tax_registration_id.clone())
+    }
+
+    pub fn get_merchant_vat_registration_id(&self) -> Option<Secret<String>> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.merchant_vat_registration_id.clone())
+    }
+
+    pub fn get_shipping_amount_tax(&self) -> Option<MinorUnit> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.shipping_amount_tax)
+    }
+
+    pub fn get_value_added_tax_amount(&self) -> Option<MinorUnit> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.value_added_tax_amount)
+    }
+
+    pub fn get_value_added_tax_percent(&self) -> Option<f64> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.value_added_tax_percent)
+    }
+
+    pub fn get_vat_invoice_reference_number(&self) -> Option<String> {
+        self.tax_info
+            .as_ref()
+            .and_then(|tax| tax.vat_invoice_reference_number.clone())
+    }
+
+    pub fn get_order_tax_amount(&self) -> Option<MinorUnit> {
+        self.tax_info.as_ref().and_then(|tax| tax.order_tax_amount)
+    }
+
+    pub fn get_customer_id(&self) -> Option<id_type::CustomerId> {
+        self.customer_info
+            .as_ref()
+            .and_then(|customer| customer.customer_id.clone())
+    }
+
+    pub fn get_customer_email(&self) -> Option<common_utils::pii::Email> {
+        self.customer_info
+            .as_ref()
+            .and_then(|customer| customer.customer_email.clone())
+    }
+
+    pub fn get_customer_name(&self) -> Option<Secret<String>> {
+        self.customer_info
+            .as_ref()
+            .and_then(|customer| customer.customer_name.clone())
+    }
+
+    pub fn get_customer_phone_number(&self) -> Option<Secret<String>> {
+        self.customer_info
+            .as_ref()
+            .and_then(|customer| customer.customer_phone_number.clone())
+    }
+
+    pub fn get_customer_phone_country_code(&self) -> Option<String> {
+        self.customer_info
+            .as_ref()
+            .and_then(|customer| customer.customer_phone_country_code.clone())
+    }
+    pub fn get_billing_city(&self) -> Option<String> {
+        self.billing_details
+            .as_ref()
+            .and_then(|billing| billing.address_city.clone())
+    }
+}
 // Different patterns of authentication.
-#[derive(Default, Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Default, Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "auth_type")]
 pub enum ConnectorAuthType {
     TemporaryAuth,
@@ -259,19 +536,19 @@ impl ConnectorAuthType {
     }
 }
 
-#[derive(serde::Deserialize, serde::Serialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct AccessTokenAuthenticationResponse {
     pub code: Secret<String>,
     pub expires: i64,
 }
 
-#[derive(serde::Deserialize, serde::Serialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct AccessToken {
     pub token: Secret<String>,
     pub expires: i64,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub enum PaymentMethodToken {
     Token(Secret<String>),
     ApplePayDecrypt(Box<common_payment_types::ApplePayPredecryptData>),
@@ -279,7 +556,171 @@ pub enum PaymentMethodToken {
     PazeDecrypt(Box<PazeDecryptedData>),
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+impl ForeignFrom<(Option<&PaymentMethodToken>, bool)> for WalletDecryptedToken {
+    fn foreign_from(
+        (from, should_save_walled_decrypted_token): (Option<&PaymentMethodToken>, bool),
+    ) -> Self {
+        if should_save_walled_decrypted_token {
+            match from {
+                Some(PaymentMethodToken::ApplePayDecrypt(_)) => Self::ApplePay,
+                Some(PaymentMethodToken::GooglePayDecrypt(_)) => Self::GooglePay,
+                Some(PaymentMethodToken::PazeDecrypt(_))
+                | Some(PaymentMethodToken::Token(_))
+                | None => Self::None,
+            }
+        } else {
+            Self::None
+        }
+    }
+}
+impl PaymentMethodToken {
+    pub fn get_payment_method_token(&self) -> Option<Secret<String>> {
+        match self {
+            Self::Token(secret_token) => Some(secret_token.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn get_google_pay_decrypt_data(&self) -> Option<common_payment_types::GPayPredecryptData> {
+        match self {
+            Self::GooglePayDecrypt(data) => Some((**data).clone()),
+            Self::ApplePayDecrypt(_) | Self::PazeDecrypt(_) | Self::Token(_) => None,
+        }
+    }
+
+    pub fn get_apple_pay_decrypt_data(
+        &self,
+    ) -> Option<common_payment_types::ApplePayPredecryptData> {
+        match self {
+            Self::ApplePayDecrypt(data) => Some((**data).clone()),
+            Self::GooglePayDecrypt(_) | Self::PazeDecrypt(_) | Self::Token(_) => None,
+        }
+    }
+
+    pub fn is_apple_pay_decrypt(&self) -> bool {
+        matches!(self, Self::ApplePayDecrypt(_))
+    }
+
+    pub fn is_google_pay_decrypt(&self) -> bool {
+        matches!(self, Self::GooglePayDecrypt(_))
+    }
+
+    pub fn is_decrypted_flow(&self) -> bool {
+        self.is_apple_pay_decrypt() || self.is_google_pay_decrypt()
+    }
+}
+
+impl TryFrom<(api_models::payments::PaymentMethodData, PaymentMethodToken)>
+    for payment_method_data::PaymentMethodData
+{
+    type Error = common_utils::errors::ValidationError;
+    fn try_from(
+        data: (api_models::payments::PaymentMethodData, PaymentMethodToken),
+    ) -> Result<Self, Self::Error> {
+        let (api_model_payment_method_data, payment_method_token) = data;
+        match api_model_payment_method_data {
+            // modified flow for decrypted wallet data
+            api_models::payments::PaymentMethodData::Wallet(wallet_data) => Ok(Self::Wallet(
+                TryFrom::try_from((wallet_data, payment_method_token))?,
+            )),
+            // existing flow
+            _ => Ok(Self::from(api_model_payment_method_data)),
+        }
+    }
+}
+
+impl TryFrom<(api_models::payments::WalletData, PaymentMethodToken)>
+    for payment_method_data::WalletData
+{
+    type Error = common_utils::errors::ValidationError;
+    fn try_from(
+        data: (api_models::payments::WalletData, PaymentMethodToken),
+    ) -> Result<Self, Self::Error> {
+        let (wallet_data, payment_method_token) = data;
+        match wallet_data {
+            // modified flow for decrypted Applepay data
+            api_models::payments::WalletData::ApplePay(apple_pay_data) => Ok(Self::ApplePay(
+                TryFrom::try_from((apple_pay_data, payment_method_token))?,
+            )),
+            // modified flow for decrypted GooglePay data
+            api_models::payments::WalletData::GooglePay(google_pay_data) => Ok(Self::GooglePay(
+                TryFrom::try_from((google_pay_data, payment_method_token))?,
+            )),
+            // existing flow
+            _ => Ok(Self::from(wallet_data)),
+        }
+    }
+}
+
+impl TryFrom<(api_models::payments::ApplePayWalletData, PaymentMethodToken)>
+    for payment_method_data::ApplePayWalletData
+{
+    type Error = common_utils::errors::ValidationError;
+    fn try_from(
+        data: (api_models::payments::ApplePayWalletData, PaymentMethodToken),
+    ) -> Result<Self, Self::Error> {
+        let (value, payment_method_token) = data;
+
+        let apple_pay_decrypt_data = payment_method_token.get_apple_pay_decrypt_data().ok_or(
+            common_utils::errors::ValidationError::MissingRequiredField {
+                field_name: "ApplePayDecrypt".to_string(),
+            },
+        )?;
+        Ok(Self {
+            payment_data: common_payment_types::ApplePayPaymentData::Decrypted(
+                apple_pay_decrypt_data,
+            ),
+            payment_method: payment_method_data::ApplepayPaymentMethod {
+                display_name: value.payment_method.display_name,
+                network: value.payment_method.network,
+                pm_type: value.payment_method.pm_type,
+            },
+            transaction_identifier: value.transaction_identifier,
+        })
+    }
+}
+
+impl
+    TryFrom<(
+        api_models::payments::GooglePayWalletData,
+        PaymentMethodToken,
+    )> for payment_method_data::GooglePayWalletData
+{
+    type Error = common_utils::errors::ValidationError;
+    fn try_from(
+        data: (
+            api_models::payments::GooglePayWalletData,
+            PaymentMethodToken,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let (value, payment_method_token) = data;
+        let gpay_pay_decrypt_data = payment_method_token.get_google_pay_decrypt_data().ok_or(
+            common_utils::errors::ValidationError::MissingRequiredField {
+                field_name: "GPayPredecryptData".to_string(),
+            },
+        )?;
+        Ok(Self {
+            pm_type: value.pm_type,
+            description: value.description,
+            info: payment_method_data::GooglePayPaymentMethodInfo {
+                card_network: value.info.card_network,
+                card_details: value.info.card_details,
+                assurance_details: value.info.assurance_details.map(|info| {
+                    payment_method_data::GooglePayAssuranceDetails {
+                        card_holder_authenticated: info.card_holder_authenticated,
+                        account_verified: info.account_verified,
+                    }
+                }),
+                card_funding_source: value.info.card_funding_source,
+            },
+            tokenization_data: common_payment_types::GpayTokenizationData::Decrypted(
+                gpay_pay_decrypt_data,
+            ),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplePayPredecryptDataInternal {
     pub application_primary_account_number: cards::CardNumber,
@@ -291,7 +732,7 @@ pub struct ApplePayPredecryptDataInternal {
     pub payment_data: ApplePayCryptogramDataInternal,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplePayCryptogramDataInternal {
     pub online_payment_cryptogram: Secret<String>,
@@ -309,6 +750,7 @@ impl TryFrom<ApplePayPredecryptDataInternal> for common_payment_types::ApplePayP
             application_expiration_month,
             application_expiration_year,
             payment_data: data.payment_data.into(),
+            device_manufacturer_identifier: Some(data.device_manufacturer_identifier),
         })
     }
 }
@@ -316,6 +758,7 @@ impl TryFrom<ApplePayPredecryptDataInternal> for common_payment_types::ApplePayP
 impl From<GooglePayPredecryptDataInternal> for common_payment_types::GPayPredecryptData {
     fn from(data: GooglePayPredecryptDataInternal) -> Self {
         Self {
+            auth_method: Some(data.payment_method_details.auth_method),
             card_exp_month: Secret::new(data.payment_method_details.expiration_month.two_digits()),
             card_exp_year: Secret::new(data.payment_method_details.expiration_year.four_digits()),
             application_primary_account_number: data.payment_method_details.pan.clone(),
@@ -361,17 +804,20 @@ impl ApplePayPredecryptDataInternal {
     }
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GooglePayPredecryptDataInternal {
     pub message_expiration: String,
     pub message_id: String,
+    /// Present when the card was tokenized for a gateway, carrying the `gateway_merchant_id` that
+    /// was sent to Google in the session response. Absent for `DIRECT` tokenization.
+    pub gateway_merchant_id: Option<String>,
     #[serde(rename = "paymentMethod")]
     pub payment_method_type: String,
     pub payment_method_details: GooglePayPaymentMethodDetails,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GooglePayPaymentMethodDetails {
     pub auth_method: common_enums::enums::GooglePayAuthMethod,
@@ -383,7 +829,7 @@ pub struct GooglePayPaymentMethodDetails {
     pub card_network: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PazeDecryptedData {
     pub client_id: Secret<String>,
@@ -396,16 +842,16 @@ pub struct PazeDecryptedData {
     pub eci: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PazeToken {
-    pub payment_token: NetworkTokenNumber,
+    pub payment_token: NetworkToken,
     pub token_expiration_month: Secret<String>,
     pub token_expiration_year: Secret<String>,
     pub payment_account_reference: Secret<String>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PazeDynamicData {
     pub dynamic_data_value: Option<Secret<String>>,
@@ -413,7 +859,7 @@ pub struct PazeDynamicData {
     pub dynamic_data_expiration: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PazeAddress {
     pub name: Option<Secret<String>>,
@@ -426,7 +872,7 @@ pub struct PazeAddress {
     pub country_code: Option<common_enums::enums::CountryAlpha2>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PazeConsumer {
     // This is consumer data not customer data.
@@ -439,14 +885,14 @@ pub struct PazeConsumer {
     pub language_code: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PazePhoneNumber {
     pub country_code: Secret<String>,
     pub phone_number: Secret<String>,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct RecurringMandatePaymentData {
     pub payment_method_type: Option<common_enums::enums::PaymentMethodType>, //required for making recurring payment using saved payment method through stripe
     pub original_payment_authorized_amount: Option<i64>,
@@ -454,20 +900,72 @@ pub struct RecurringMandatePaymentData {
     pub mandate_metadata: Option<common_utils::pii::SecretSerdeValue>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PaymentMethodBalance {
     pub amount: MinorUnit,
     pub currency: common_enums::enums::Currency,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectorResponseData {
     pub additional_payment_method_data: Option<AdditionalPaymentMethodConnectorResponse>,
     extended_authorization_response_data: Option<ExtendedAuthorizationResponseData>,
     is_overcapture_enabled: Option<primitive_wrappers::OvercaptureEnabledBool>,
+    pub mandate_reference: Option<router_response_types::MandateReference>,
 }
 
 impl ConnectorResponseData {
+    pub fn with_auth_code(auth_code: String, pmt: common_enums::PaymentMethodType) -> Self {
+        let additional_payment_method_data = match pmt {
+            common_enums::PaymentMethodType::GooglePay => {
+                AdditionalPaymentMethodConnectorResponse::GooglePay {
+                    auth_code: Some(auth_code),
+                    payment_checks: None,
+                    device_pan_bin: None,
+                    card_bin: None,
+                    card_subtype: None,
+                    card_segment_type: None,
+                    funding_source: None,
+                    card_type: None,
+                    issuer_name: None,
+                    issuer_country: None,
+                }
+            }
+            common_enums::PaymentMethodType::ApplePay => {
+                AdditionalPaymentMethodConnectorResponse::ApplePay {
+                    auth_code: Some(auth_code),
+                    payment_checks: None,
+                    device_pan_bin: None,
+                    card_bin: None,
+                    card_subtype: None,
+                    card_segment_type: None,
+                    funding_source: None,
+                    issuer_name: None,
+                    issuer_country: None,
+                }
+            }
+            _ => AdditionalPaymentMethodConnectorResponse::Card {
+                authentication_data: None,
+                payment_checks: None,
+                card_network: None,
+                domestic_network: None,
+                auth_code: Some(auth_code),
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
+            },
+        };
+        Self {
+            additional_payment_method_data: Some(additional_payment_method_data),
+            extended_authorization_response_data: None,
+            is_overcapture_enabled: None,
+            mandate_reference: None,
+        }
+    }
     pub fn with_additional_payment_method_data(
         additional_payment_method_data: AdditionalPaymentMethodConnectorResponse,
     ) -> Self {
@@ -475,17 +973,20 @@ impl ConnectorResponseData {
             additional_payment_method_data: Some(additional_payment_method_data),
             extended_authorization_response_data: None,
             is_overcapture_enabled: None,
+            mandate_reference: None,
         }
     }
     pub fn new(
         additional_payment_method_data: Option<AdditionalPaymentMethodConnectorResponse>,
         is_overcapture_enabled: Option<primitive_wrappers::OvercaptureEnabledBool>,
         extended_authorization_response_data: Option<ExtendedAuthorizationResponseData>,
+        mandate_reference: Option<router_response_types::MandateReference>,
     ) -> Self {
         Self {
             additional_payment_method_data,
             extended_authorization_response_data,
             is_overcapture_enabled,
+            mandate_reference,
         }
     }
 
@@ -500,7 +1001,7 @@ impl ConnectorResponseData {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AdditionalPaymentMethodConnectorResponse {
     Card {
         /// Details regarding the authentication details of the connector, if this is a 3ds payment.
@@ -511,25 +1012,107 @@ pub enum AdditionalPaymentMethodConnectorResponse {
         card_network: Option<String>,
         /// Domestic(Co-Branded) Card network returned by the processor
         domestic_network: Option<String>,
+        /// auth code returned by the processor
+        auth_code: Option<String>,
+        /// The card's network, as returned by the connector, normalized to a `CardNetwork`. Distinct
+        /// from `card_network`, which carries a connector-specific spelling that a connector relays
+        /// to its own later call and need not match a `CardNetwork` variant.
+        processor_card_network: Option<common_enums::CardNetwork>,
+        /// The card's product/subtype, as returned by the connector
+        card_subtype: Option<String>,
+        /// The card's segment (e.g. consumer, commercial), as returned by the connector
+        card_segment_type: Option<common_enums::CardSegmentType>,
+        /// The card's funding source (e.g. credit, debit), as returned by the connector
+        funding_source: Option<common_enums::FundingSource>,
+        /// The card's type (e.g. credit, debit), as returned by the connector
+        card_type: Option<common_enums::CardType>,
+        /// The name of the card issuer, as returned by the connector
+        issuer_name: Option<String>,
+        /// The country of the card issuer, as returned by the connector
+        issuer_country: Option<common_enums::CountryAlpha2>,
     },
     PayLater {
         klarna_sdk: Option<KlarnaSdkResponse>,
     },
+    BankRedirect {
+        interac: Option<InteracCustomerInfo>,
+    },
+    Upi {
+        /// UPI mode detected from the connector response
+        upi_mode: Option<payment_method_data::UpiSource>,
+    },
+    GooglePay {
+        auth_code: Option<String>,
+        /// Various payment checks that are done for a payment
+        payment_checks: Option<serde_json::Value>,
+        /// Bin of the DPAN (device PAN), as returned by the connector
+        device_pan_bin: Option<String>,
+        /// Bin of the underlying card, as returned by the connector
+        card_bin: Option<String>,
+        /// The card's product/subtype, as returned by the connector
+        card_subtype: Option<String>,
+        /// The card's segment (e.g. consumer, commercial), as returned by the connector
+        card_segment_type: Option<common_enums::CardSegmentType>,
+        /// The card's funding source (e.g. credit, debit), as returned by the connector
+        funding_source: Option<common_enums::FundingSource>,
+        /// The card's type (e.g. credit, debit), as returned by the connector
+        card_type: Option<common_enums::CardType>,
+        /// The name of the card issuer, as returned by the connector
+        issuer_name: Option<String>,
+        /// The country of the card issuer, as returned by the connector
+        issuer_country: Option<common_enums::CountryAlpha2>,
+    },
+    ApplePay {
+        auth_code: Option<String>,
+        /// Various payment checks that are done for a payment
+        payment_checks: Option<serde_json::Value>,
+        /// Bin of the DPAN (device PAN), as returned by the connector
+        device_pan_bin: Option<String>,
+        /// Bin of the underlying card, as returned by the connector
+        card_bin: Option<String>,
+        /// The card's product/subtype, as returned by the connector
+        card_subtype: Option<String>,
+        /// The card's segment (e.g. consumer, commercial), as returned by the connector
+        card_segment_type: Option<common_enums::CardSegmentType>,
+        /// The card's funding source (e.g. credit, debit), as returned by the connector
+        funding_source: Option<common_enums::FundingSource>,
+        /// The name of the card issuer, as returned by the connector
+        issuer_name: Option<String>,
+        /// The country of the card issuer, as returned by the connector
+        issuer_country: Option<common_enums::CountryAlpha2>,
+    },
+    Paypal {
+        /// Email address associated with the payer's PayPal account
+        email: Option<common_utils::pii::Email>,
+        /// Unique identifier of the payer in PayPal
+        payer_id: Option<Secret<String>>,
+    },
+    SepaBankTransfer {
+        debitor_iban: Option<Secret<String>>,
+        debitor_bic: Option<Secret<String>>,
+        debitor_name: Option<Secret<String>>,
+        debitor_email: Option<Secret<String>>,
+    },
 }
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtendedAuthorizationResponseData {
     pub extended_authentication_applied:
         Option<primitive_wrappers::ExtendedAuthorizationAppliedBool>,
+    pub extended_authorization_last_applied_at: Option<time::PrimitiveDateTime>,
     pub capture_before: Option<time::PrimitiveDateTime>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KlarnaSdkResponse {
     pub payment_type: Option<String>,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InteracCustomerInfo {
+    pub customer_info: Option<common_payment_types::InteracCustomerInfoDetails>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct ErrorResponse {
     pub code: String,
     pub message: String,
@@ -537,6 +1120,7 @@ pub struct ErrorResponse {
     pub status_code: u16,
     pub attempt_status: Option<common_enums::enums::AttemptStatus>,
     pub connector_transaction_id: Option<String>,
+    pub connector_response_reference_id: Option<String>,
     pub network_decline_code: Option<String>,
     pub network_advice_code: Option<String>,
     pub network_error_message: Option<String>,
@@ -552,6 +1136,7 @@ impl Default for ErrorResponse {
             status_code: http::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
             attempt_status: None,
             connector_transaction_id: None,
+            connector_response_reference_id: None,
             network_decline_code: None,
             network_advice_code: None,
             network_error_message: None,
@@ -569,6 +1154,7 @@ impl ErrorResponse {
             status_code: http::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
             attempt_status: None,
             connector_transaction_id: None,
+            connector_response_reference_id: None,
             network_decline_code: None,
             network_advice_code: None,
             network_error_message: None,
@@ -590,6 +1176,7 @@ pub trait TrackerPostUpdateObjects<Flow, FlowRequest, D> {
         &self,
         payment_data: &D,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate;
 
     /// Get the amount that can be captured for the payment
@@ -597,6 +1184,19 @@ pub trait TrackerPostUpdateObjects<Flow, FlowRequest, D> {
 
     /// Get the amount that has been captured for the payment
     fn get_captured_amount(&self, payment_data: &D) -> Option<MinorUnit>;
+
+    /// Get the intent status based on parameters like captured amount and amount capturable
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &D,
+    ) -> common_enums::enums::IntentStatus;
+
+    /// Get the intent error response status based on parameters like captured amount and amount capturable
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &D,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus;
 
     /// Get the attempt status based on parameters like captured amount and amount capturable
     fn get_attempt_status_for_db_update(
@@ -624,6 +1224,11 @@ impl
         storage_scheme: common_enums::MerchantStorageScheme,
     ) -> PaymentIntentUpdate {
         let amount_captured = self.get_captured_amount(payment_data);
+        let intent_amount_captured = payment_data
+            .payment_intent
+            .amount_captured
+            .map(|amount| amount + amount_captured.unwrap_or(MinorUnit::zero()))
+            .or(amount_captured);
         let updated_feature_metadata =
             payment_data
                 .payment_intent
@@ -633,43 +1238,38 @@ impl
                     if let Some(ref mut payment_revenue_recovery_metadata) =
                         feature_metadata.payment_revenue_recovery_metadata
                     {
-                        payment_revenue_recovery_metadata.payment_connector_transmission = if self
-                            .response
-                            .is_ok()
-                        {
-                            common_enums::PaymentConnectorTransmission::ConnectorCallSucceeded
-                        } else {
-                            common_enums::PaymentConnectorTransmission::ConnectorCallUnsuccessful
-                        };
+                        payment_revenue_recovery_metadata.payment_connector_transmission = match &self.response {
+                            Ok(_) => common_enums::enums::PaymentConnectorTransmission::ConnectorCallSucceeded,
+                            Err(error_response) =>  match &error_response.status_code {
+                                        500..=511 => common_enums::enums::PaymentConnectorTransmission::ConnectorCallUnsuccessful,
+                                        _ => common_enums::enums::PaymentConnectorTransmission::ConnectorCallSucceeded,
+                                }
+                        }
                     }
                     Box::new(feature_metadata)
                 });
 
         match self.response {
-            Ok(ref _response) => PaymentIntentUpdate::ConfirmIntentPostUpdate {
-                status: common_enums::IntentStatus::from(
-                    self.get_attempt_status_for_db_update(payment_data),
-                ),
-                amount_captured,
-                updated_by: storage_scheme.to_string(),
-                feature_metadata: updated_feature_metadata,
-            },
-            Err(ref error) => PaymentIntentUpdate::ConfirmIntentPostUpdate {
-                status: {
-                    let attempt_status = match error.attempt_status {
-                        // Use the status sent by connector in error_response if it's present
-                        Some(status) => status,
-                        None => match error.status_code {
-                            500..=511 => common_enums::enums::AttemptStatus::Pending,
-                            _ => common_enums::enums::AttemptStatus::Failure,
-                        },
-                    };
-                    common_enums::IntentStatus::from(attempt_status)
-                },
-                amount_captured,
-                updated_by: storage_scheme.to_string(),
-                feature_metadata: updated_feature_metadata,
-            },
+            Ok(ref _response) => {
+                let status = self.get_intent_status_for_db_update(payment_data);
+
+                PaymentIntentUpdate::ConfirmIntentPostUpdate {
+                    status,
+                    amount_captured: intent_amount_captured,
+                    updated_by: storage_scheme.to_string(),
+                    feature_metadata: updated_feature_metadata,
+                }
+            }
+            Err(ref error) => {
+                let status = self
+                    .get_intent_error_response_status_for_db_update(payment_data, error.clone());
+                PaymentIntentUpdate::ConfirmIntentPostUpdate {
+                    status,
+                    amount_captured: intent_amount_captured,
+                    updated_by: storage_scheme.to_string(),
+                    feature_metadata: updated_feature_metadata,
+                }
+            }
         }
     }
 
@@ -677,8 +1277,10 @@ impl
         &self,
         payment_data: &payments::PaymentConfirmData<router_flow_types::Authorize>,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate {
         let amount_capturable = self.get_amount_capturable(payment_data);
+        let amount_captured = self.get_captured_amount(payment_data);
 
         match self.response {
             Ok(ref response_router_data) => match response_router_data {
@@ -717,6 +1319,11 @@ impl
                                 ),
                             connector_response_reference_id: connector_response_reference_id
                                 .clone(),
+                            amount_captured,
+                            payment_method_data: payment_data
+                                .payment_attempt
+                                .payment_method_data
+                                .clone(),
                         },
                     ))
                 }
@@ -752,6 +1359,9 @@ impl
                 router_response_types::PaymentsResponseData::PaymentsCreateOrderResponse {
                     ..
                 } => todo!(),
+                router_response_types::PaymentsResponseData::PostCaptureVoidResponse { .. } => {
+                    todo!()
+                }
             },
             Err(ref error_response) => {
                 let ErrorResponse {
@@ -761,6 +1371,7 @@ impl
                     status_code: _,
                     attempt_status: _,
                     connector_transaction_id,
+                    connector_response_reference_id,
                     network_decline_code,
                     network_advice_code,
                     network_error_message,
@@ -779,19 +1390,22 @@ impl
                     code,
                     message,
                     reason,
-                    unified_code: None,
-                    unified_message: None,
+                    unified_code: gsm_record.and_then(|gsm| gsm.unified_code.clone()),
+                    unified_message: gsm_record.and_then(|gsm| gsm.unified_message.clone()),
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
+                    standardised_code: gsm_record.and_then(|gsm| gsm.standardised_code),
                 };
 
                 PaymentAttemptUpdate::ErrorUpdate {
                     status: attempt_status,
-                    error: error_details,
+                    error: Box::new(error_details),
                     amount_capturable,
                     connector_payment_id: connector_transaction_id,
+                    connector_response_reference_id,
                     updated_by: storage_scheme.to_string(),
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
                 }
             }
         }
@@ -799,11 +1413,100 @@ impl
 
     fn get_attempt_status_for_db_update(
         &self,
-        _payment_data: &payments::PaymentConfirmData<router_flow_types::Authorize>,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::Authorize>,
     ) -> common_enums::AttemptStatus {
-        // For this step, consider whatever status was given by the connector module
-        // We do not need to check for amount captured or amount capturable here because we are authorizing the whole amount
-        self.status
+        match self.status {
+            common_enums::AttemptStatus::Charged => {
+                let amount_captured = self
+                    .get_captured_amount(payment_data)
+                    .unwrap_or(MinorUnit::zero());
+                let total_amount = payment_data.payment_attempt.amount_details.get_net_amount();
+
+                if amount_captured == total_amount {
+                    common_enums::AttemptStatus::Charged
+                } else {
+                    common_enums::AttemptStatus::PartialCharged
+                }
+            }
+            _ => self.status,
+        }
+    }
+
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::Authorize>,
+    ) -> common_enums::IntentStatus {
+        let base_status =
+            common_enums::IntentStatus::from(self.get_attempt_status_for_db_update(payment_data));
+
+        let amount_captured = self.get_captured_amount(payment_data);
+        let intent_amount_captured = payment_data
+            .payment_intent
+            .amount_captured
+            .map(|amount| amount + amount_captured.unwrap_or(MinorUnit::zero()))
+            .or(amount_captured);
+
+        let has_captured_amount = intent_amount_captured
+            .map(|amt| amt > MinorUnit::zero())
+            .unwrap_or(false);
+
+        // If it's a partial authorization flow, we need to adjust the intent status accordingly
+        if *payment_data.payment_intent.enable_partial_authorization && has_captured_amount {
+            match self.status {
+                common_enums::enums::AttemptStatus::Pending => {
+                    common_enums::IntentStatus::PartiallyCapturedAndProcessing
+                }
+                status if status.is_payment_terminal_failure() => {
+                    common_enums::IntentStatus::PartiallyCaptured
+                }
+                _ => base_status,
+            }
+        } else {
+            base_status
+        }
+    }
+
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::Authorize>,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus {
+        // Step 1: Determine attempt_status using existing logic
+        let attempt_status = match error.attempt_status {
+            // Use the status sent by connector in error_response if it's present
+            Some(status) => status,
+            None => match error.status_code {
+                500..=511 => common_enums::enums::AttemptStatus::Pending,
+                _ => common_enums::enums::AttemptStatus::Failure,
+            },
+        };
+        // Step 2: Check if amount was captured
+        let amount_captured = self.get_captured_amount(payment_data);
+        let intent_amount_captured = payment_data
+            .payment_intent
+            .amount_captured
+            .map(|amount| amount + amount_captured.unwrap_or(MinorUnit::zero()))
+            .or(amount_captured);
+
+        let has_captured_amount = intent_amount_captured
+            .map(|amt| amt > MinorUnit::zero())
+            .unwrap_or(false);
+
+        // Step 3: Map to intent status based on both attempt_status and amount_captured
+
+        if *payment_data.payment_intent.enable_partial_authorization && has_captured_amount {
+            match self.status {
+                common_enums::enums::AttemptStatus::Pending => {
+                    common_enums::IntentStatus::PartiallyCapturedAndProcessing
+                }
+                status if status.is_payment_terminal_failure() => {
+                    common_enums::IntentStatus::PartiallyCaptured
+                }
+                _ => common_enums::IntentStatus::from(attempt_status),
+            }
+        } else {
+            common_enums::IntentStatus::from(attempt_status)
+        }
     }
 
     fn get_amount_capturable(
@@ -812,7 +1515,7 @@ impl
     ) -> Option<MinorUnit> {
         // Based on the status of the response, we can determine the amount capturable
         let intent_status = common_enums::IntentStatus::from(self.status);
-        match intent_status {
+        let amount_capturable_from_intent_status = match intent_status {
             // If the status is already succeeded / failed we cannot capture any more amount
             // So set the amount capturable to zero
             common_enums::IntentStatus::Succeeded
@@ -824,7 +1527,9 @@ impl
             // For these statuses, update the capturable amount when it reaches terminal / capturable state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation
@@ -838,8 +1543,12 @@ impl
             }
             // Invalid statues for this flow, after doing authorization this state is invalid
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
-        }
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
+        };
+        self.minor_amount_capturable
+            .or(amount_capturable_from_intent_status)
+            .or(Some(payment_data.payment_attempt.get_total_amount()))
     }
 
     fn get_captured_amount(
@@ -863,10 +1572,13 @@ impl
             // For these statuses, update the amount captured when it reaches terminal state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => Some(MinorUnit::zero()),
+
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
-            | common_enums::IntentStatus::RequiresConfirmation => None,
+            | common_enums::IntentStatus::RequiresConfirmation
+            | common_enums::IntentStatus::Review => None,
             // No amount has been captured yet
             common_enums::IntentStatus::RequiresCapture
             | common_enums::IntentStatus::PartiallyAuthorizedAndRequiresCapture => {
@@ -874,11 +1586,12 @@ impl
             }
             // Invalid statues for this flow
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => {
+                self.minor_amount_captured
+            }
         }
     }
 }
-
 #[cfg(feature = "v2")]
 impl
     TrackerPostUpdateObjects<
@@ -900,27 +1613,42 @@ impl
         let amount_captured = self.get_captured_amount(payment_data);
         match self.response {
             Ok(ref _response) => PaymentIntentUpdate::CaptureUpdate {
-                status: common_enums::IntentStatus::from(
-                    self.get_attempt_status_for_db_update(payment_data),
-                ),
+                status: self.get_intent_status_for_db_update(payment_data),
                 amount_captured,
                 updated_by: storage_scheme.to_string(),
             },
             Err(ref error) => PaymentIntentUpdate::CaptureUpdate {
-                status: error
-                    .attempt_status
-                    .map(common_enums::IntentStatus::from)
-                    .unwrap_or(common_enums::IntentStatus::Failed),
+                status: self
+                    .get_intent_error_response_status_for_db_update(payment_data, error.clone()),
                 amount_captured,
                 updated_by: storage_scheme.to_string(),
             },
         }
     }
 
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentCaptureData<router_flow_types::Capture>,
+    ) -> common_enums::enums::IntentStatus {
+        common_enums::IntentStatus::from(self.get_attempt_status_for_db_update(payment_data))
+    }
+
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentCaptureData<router_flow_types::Capture>,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus {
+        error
+            .attempt_status
+            .map(common_enums::IntentStatus::from)
+            .unwrap_or(common_enums::IntentStatus::Failed)
+    }
+
     fn get_payment_attempt_update(
         &self,
         payment_data: &payments::PaymentCaptureData<router_flow_types::Capture>,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate {
         let amount_capturable = self.get_amount_capturable(payment_data);
 
@@ -967,6 +1695,9 @@ impl
                 router_response_types::PaymentsResponseData::PaymentsCreateOrderResponse {
                     ..
                 } => todo!(),
+                router_response_types::PaymentsResponseData::PostCaptureVoidResponse { .. } => {
+                    todo!()
+                }
             },
             Err(ref error_response) => {
                 let ErrorResponse {
@@ -976,6 +1707,7 @@ impl
                     status_code: _,
                     attempt_status,
                     connector_transaction_id,
+                    connector_response_reference_id,
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
@@ -987,19 +1719,22 @@ impl
                     code,
                     message,
                     reason,
-                    unified_code: None,
-                    unified_message: None,
+                    unified_code: gsm_record.and_then(|gsm| gsm.unified_code.clone()),
+                    unified_message: gsm_record.and_then(|gsm| gsm.unified_message.clone()),
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
+                    standardised_code: gsm_record.and_then(|gsm| gsm.standardised_code),
                 };
 
                 PaymentAttemptUpdate::ErrorUpdate {
                     status: attempt_status,
-                    error: error_details,
+                    error: Box::new(error_details),
                     amount_capturable,
                     connector_payment_id: connector_transaction_id,
+                    connector_response_reference_id,
                     updated_by: storage_scheme.to_string(),
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
                 }
             }
         }
@@ -1043,7 +1778,9 @@ impl
             // For these statuses, update the capturable amount when it reaches terminal / capturable state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
@@ -1054,7 +1791,8 @@ impl
             }
             // Invalid statues for this flow
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
         }
     }
 
@@ -1090,13 +1828,16 @@ impl
             // For these statuses, update the amount captured when it reaches terminal state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
             // Invalid statues for this flow
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => {
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => {
                 todo!()
             }
         }
@@ -1122,29 +1863,105 @@ impl
         storage_scheme: common_enums::MerchantStorageScheme,
     ) -> PaymentIntentUpdate {
         let amount_captured = self.get_captured_amount(payment_data);
+        let updated_amount_captured_in_db = payment_data
+            .payment_intent
+            .amount_captured
+            .map(|amount| amount + amount_captured.unwrap_or(MinorUnit::zero()))
+            .or(amount_captured);
+
         match self.response {
-            Ok(ref _response) => PaymentIntentUpdate::SyncUpdate {
-                status: common_enums::IntentStatus::from(
-                    self.get_attempt_status_for_db_update(payment_data),
-                ),
-                amount_captured,
-                updated_by: storage_scheme.to_string(),
+            Ok(ref _response) => {
+                let status = self.get_intent_status_for_db_update(payment_data);
+                PaymentIntentUpdate::SyncUpdate {
+                    status,
+                    amount_captured: updated_amount_captured_in_db,
+                    updated_by: storage_scheme.to_string(),
+                }
+            }
+            Err(ref error) => {
+                let status = self
+                    .get_intent_error_response_status_for_db_update(payment_data, error.clone());
+                PaymentIntentUpdate::SyncUpdate {
+                    status,
+                    amount_captured: updated_amount_captured_in_db,
+                    updated_by: storage_scheme.to_string(),
+                }
+            }
+        }
+    }
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentStatusData<router_flow_types::PSync>,
+    ) -> common_enums::IntentStatus {
+        // Calculate base status from attempt
+        let base_status =
+            common_enums::IntentStatus::from(self.get_attempt_status_for_db_update(payment_data));
+
+        let amount_captured = self.get_captured_amount(payment_data);
+        let intent_amount_captured = payment_data
+            .payment_intent
+            .amount_captured
+            .map(|amount| amount + amount_captured.unwrap_or(MinorUnit::zero()))
+            .or(amount_captured);
+
+        let has_captured_amount = intent_amount_captured
+            .map(|amt| amt > MinorUnit::zero())
+            .unwrap_or(false);
+
+        // If it's a partial authorization flow, we need to adjust the intent status accordingly
+        if *payment_data.payment_intent.enable_partial_authorization && has_captured_amount {
+            match self.status {
+                common_enums::enums::AttemptStatus::Pending => {
+                    common_enums::IntentStatus::PartiallyCapturedAndProcessing
+                }
+                status if status.is_payment_terminal_failure() => {
+                    common_enums::IntentStatus::PartiallyCaptured
+                }
+                _ => base_status,
+            }
+        } else {
+            base_status
+        }
+    }
+
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentStatusData<router_flow_types::PSync>,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus {
+        // Step 1: Determine attempt_status using existing logic
+        let attempt_status = match error.attempt_status {
+            // Use the status sent by connector in error_response if it's present
+            Some(status) => status,
+            None => match error.status_code {
+                200..=299 => common_enums::enums::AttemptStatus::Failure,
+                _ => self.status,
             },
-            Err(ref error) => PaymentIntentUpdate::SyncUpdate {
-                status: {
-                    let attempt_status = match error.attempt_status {
-                        // Use the status sent by connector in error_response if it's present
-                        Some(status) => status,
-                        None => match error.status_code {
-                            200..=299 => common_enums::enums::AttemptStatus::Failure,
-                            _ => self.status,
-                        },
-                    };
-                    common_enums::IntentStatus::from(attempt_status)
-                },
-                amount_captured,
-                updated_by: storage_scheme.to_string(),
-            },
+        };
+
+        // Step 2: Check if amount was captured
+        let amount_captured = self.get_captured_amount(payment_data);
+        let intent_amount_captured = payment_data
+            .payment_intent
+            .amount_captured
+            .map(|amount| amount + amount_captured.unwrap_or(MinorUnit::zero()))
+            .or(amount_captured);
+        let has_captured_amount = intent_amount_captured
+            .map(|amt| amt > MinorUnit::zero())
+            .unwrap_or(false);
+        // Step 3: Map to intent status based on both attempt_status and amount_captured
+        if *payment_data.payment_intent.enable_partial_authorization && has_captured_amount {
+            match self.status {
+                common_enums::enums::AttemptStatus::Pending => {
+                    common_enums::IntentStatus::PartiallyCapturedAndProcessing
+                }
+                status if status.is_payment_terminal_failure() => {
+                    common_enums::IntentStatus::PartiallyCaptured
+                }
+                _ => common_enums::IntentStatus::from(attempt_status),
+            }
+        } else {
+            common_enums::IntentStatus::from(attempt_status)
         }
     }
 
@@ -1152,18 +1969,29 @@ impl
         &self,
         payment_data: &payments::PaymentStatusData<router_flow_types::PSync>,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate {
         let amount_capturable = self.get_amount_capturable(payment_data);
+        let amount_captured = self.get_captured_amount(payment_data);
 
         match self.response {
             Ok(ref response_router_data) => match response_router_data {
                 router_response_types::PaymentsResponseData::TransactionResponse { .. } => {
                     let attempt_status = self.get_attempt_status_for_db_update(payment_data);
 
+                    // Extract payment_method_data from payment_attempt (already updated with connector response data in PostUpdateTracker)
+                    let payment_method_data = payment_data
+                        .payment_attempt
+                        .payment_method_data
+                        .as_ref()
+                        .map(|data| data.clone().expose());
+
                     PaymentAttemptUpdate::SyncUpdate {
                         status: attempt_status,
                         amount_capturable,
                         updated_by: storage_scheme.to_string(),
+                        amount_captured,
+                        payment_method_data,
                     }
                 }
                 router_response_types::PaymentsResponseData::MultipleCaptureResponse { .. } => {
@@ -1198,6 +2026,9 @@ impl
                 router_response_types::PaymentsResponseData::PaymentsCreateOrderResponse {
                     ..
                 } => todo!(),
+                router_response_types::PaymentsResponseData::PostCaptureVoidResponse { .. } => {
+                    todo!()
+                }
             },
             Err(ref error_response) => {
                 let ErrorResponse {
@@ -1207,6 +2038,7 @@ impl
                     status_code: _,
                     attempt_status: _,
                     connector_transaction_id,
+                    connector_response_reference_id,
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
@@ -1226,19 +2058,22 @@ impl
                     code,
                     message,
                     reason,
-                    unified_code: None,
-                    unified_message: None,
+                    unified_code: gsm_record.and_then(|gsm| gsm.unified_code.clone()),
+                    unified_message: gsm_record.and_then(|gsm| gsm.unified_message.clone()),
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
+                    standardised_code: gsm_record.and_then(|gsm| gsm.standardised_code),
                 };
 
                 PaymentAttemptUpdate::ErrorUpdate {
                     status: attempt_status,
-                    error: error_details,
+                    error: Box::new(error_details),
                     amount_capturable,
                     connector_payment_id: connector_transaction_id,
+                    connector_response_reference_id,
                     updated_by: storage_scheme.to_string(),
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
                 }
             }
         }
@@ -1285,18 +2120,18 @@ impl
             // For these statuses, update the capturable amount when it reaches terminal / capturable state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
             common_enums::IntentStatus::RequiresCapture
-            | common_enums::IntentStatus::PartiallyAuthorizedAndRequiresCapture => {
-                let total_amount = payment_attempt.amount_details.get_net_amount();
-                Some(total_amount)
-            }
+            | common_enums::IntentStatus::PartiallyAuthorizedAndRequiresCapture
+            | common_enums::IntentStatus::PartiallyCaptured => self.minor_amount_capturable,
             // Invalid statues for this flow
-            common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
         }
     }
 
@@ -1308,7 +2143,7 @@ impl
 
         // Based on the status of the response, we can determine the amount capturable
         let intent_status = common_enums::IntentStatus::from(self.status);
-        match intent_status {
+        let amount_captured_from_intent_status = match intent_status {
             // If the status is succeeded then we have captured the whole amount or amount_to_capture
             common_enums::IntentStatus::Succeeded | common_enums::IntentStatus::Conflicted => {
                 let amount_to_capture = payment_attempt.amount_details.get_amount_to_capture();
@@ -1326,19 +2161,23 @@ impl
             // For these statuses, update the amount captured when it reaches terminal state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => Some(MinorUnit::zero()),
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
-            | common_enums::IntentStatus::RequiresConfirmation => None,
+            | common_enums::IntentStatus::RequiresConfirmation
+            | common_enums::IntentStatus::Review => None,
+
             common_enums::IntentStatus::RequiresCapture
             | common_enums::IntentStatus::PartiallyAuthorizedAndRequiresCapture => {
-                let total_amount = payment_attempt.amount_details.get_net_amount();
-                Some(total_amount)
+                Some(MinorUnit::zero())
             }
             // Invalid statues for this flow
             common_enums::IntentStatus::PartiallyCaptured
             | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
-        }
+        };
+        self.minor_amount_captured
+            .or(amount_captured_from_intent_status)
     }
 }
 
@@ -1363,38 +2202,51 @@ impl
         let amount_captured = self.get_captured_amount(payment_data);
         match self.response {
             Ok(ref _response) => PaymentIntentUpdate::ConfirmIntentPostUpdate {
-                status: common_enums::IntentStatus::from(
-                    self.get_attempt_status_for_db_update(payment_data),
-                ),
+                status: self.get_intent_status_for_db_update(payment_data),
                 amount_captured,
                 updated_by: storage_scheme.to_string(),
                 feature_metadata: None,
             },
             Err(ref error) => PaymentIntentUpdate::ConfirmIntentPostUpdate {
-                status: {
-                    let attempt_status = match error.attempt_status {
-                        // Use the status sent by connector in error_response if it's present
-                        Some(status) => status,
-                        None => match error.status_code {
-                            500..=511 => common_enums::enums::AttemptStatus::Pending,
-                            _ => common_enums::enums::AttemptStatus::Failure,
-                        },
-                    };
-                    common_enums::IntentStatus::from(attempt_status)
-                },
+                status: self
+                    .get_intent_error_response_status_for_db_update(payment_data, error.clone()),
                 amount_captured,
                 updated_by: storage_scheme.to_string(),
                 feature_metadata: None,
             },
         }
     }
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::ExternalVaultProxy>,
+    ) -> common_enums::enums::IntentStatus {
+        common_enums::IntentStatus::from(self.get_attempt_status_for_db_update(payment_data))
+    }
+
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::ExternalVaultProxy>,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus {
+        let attempt_status = match error.attempt_status {
+            // Use the status sent by connector in error_response if it's present
+            Some(status) => status,
+            None => match error.status_code {
+                500..=511 => common_enums::enums::AttemptStatus::Pending,
+                _ => common_enums::enums::AttemptStatus::Failure,
+            },
+        };
+        common_enums::IntentStatus::from(attempt_status)
+    }
 
     fn get_payment_attempt_update(
         &self,
         payment_data: &payments::PaymentConfirmData<router_flow_types::ExternalVaultProxy>,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate {
         let amount_capturable = self.get_amount_capturable(payment_data);
+        let amount_captured = self.get_captured_amount(payment_data);
 
         match self.response {
             Ok(ref response_router_data) => match response_router_data {
@@ -1433,6 +2285,11 @@ impl
                                 ),
                             connector_response_reference_id: connector_response_reference_id
                                 .clone(),
+                            amount_captured,
+                            payment_method_data: payment_data
+                                .payment_attempt
+                                .payment_method_data
+                                .clone(),
                         },
                     ))
                 }
@@ -1468,6 +2325,9 @@ impl
                 router_response_types::PaymentsResponseData::PaymentsCreateOrderResponse {
                     ..
                 } => todo!(),
+                router_response_types::PaymentsResponseData::PostCaptureVoidResponse { .. } => {
+                    todo!()
+                }
             },
             Err(ref error_response) => {
                 let ErrorResponse {
@@ -1477,6 +2337,7 @@ impl
                     status_code: _,
                     attempt_status: _,
                     connector_transaction_id,
+                    connector_response_reference_id,
                     network_decline_code,
                     network_advice_code,
                     network_error_message,
@@ -1495,19 +2356,22 @@ impl
                     code,
                     message,
                     reason,
-                    unified_code: None,
-                    unified_message: None,
+                    unified_code: gsm_record.and_then(|gsm| gsm.unified_code.clone()),
+                    unified_message: gsm_record.and_then(|gsm| gsm.unified_message.clone()),
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
+                    standardised_code: gsm_record.and_then(|gsm| gsm.standardised_code),
                 };
 
                 PaymentAttemptUpdate::ErrorUpdate {
                     status: attempt_status,
-                    error: error_details,
+                    error: Box::new(error_details),
                     amount_capturable,
                     connector_payment_id: connector_transaction_id,
+                    connector_response_reference_id,
                     updated_by: storage_scheme.to_string(),
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
                 }
             }
         }
@@ -1537,7 +2401,9 @@ impl
             | common_enums::IntentStatus::Expired => Some(MinorUnit::zero()),
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
             common_enums::IntentStatus::RequiresCapture
@@ -1546,7 +2412,8 @@ impl
                 Some(total_amount)
             }
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
         }
     }
 
@@ -1567,13 +2434,16 @@ impl
             | common_enums::IntentStatus::Expired => Some(MinorUnit::zero()),
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
             common_enums::IntentStatus::RequiresCapture
             | common_enums::IntentStatus::CancelledPostCapture => Some(MinorUnit::zero()),
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
         }
     }
 }
@@ -1599,18 +2469,14 @@ impl
         let amount_captured = self.get_captured_amount(payment_data);
         match self.response {
             Ok(ref _response) => PaymentIntentUpdate::ConfirmIntentPostUpdate {
-                status: common_enums::IntentStatus::from(
-                    self.get_attempt_status_for_db_update(payment_data),
-                ),
+                status: self.get_intent_status_for_db_update(payment_data),
                 amount_captured,
                 updated_by: storage_scheme.to_string(),
                 feature_metadata: None,
             },
             Err(ref error) => PaymentIntentUpdate::ConfirmIntentPostUpdate {
-                status: error
-                    .attempt_status
-                    .map(common_enums::IntentStatus::from)
-                    .unwrap_or(common_enums::IntentStatus::Failed),
+                status: self
+                    .get_intent_error_response_status_for_db_update(payment_data, error.clone()),
                 amount_captured,
                 updated_by: storage_scheme.to_string(),
                 feature_metadata: None,
@@ -1618,12 +2484,32 @@ impl
         }
     }
 
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::SetupMandate>,
+    ) -> common_enums::enums::IntentStatus {
+        common_enums::IntentStatus::from(self.get_attempt_status_for_db_update(payment_data))
+    }
+
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentConfirmData<router_flow_types::SetupMandate>,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus {
+        error
+            .attempt_status
+            .map(common_enums::IntentStatus::from)
+            .unwrap_or(common_enums::IntentStatus::Failed)
+    }
+
     fn get_payment_attempt_update(
         &self,
         payment_data: &payments::PaymentConfirmData<router_flow_types::SetupMandate>,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate {
         let amount_capturable = self.get_amount_capturable(payment_data);
+        let amount_captured = self.get_captured_amount(payment_data);
 
         match self.response {
             Ok(ref response_router_data) => match response_router_data {
@@ -1660,6 +2546,11 @@ impl
                                         }),
                                 ),
                             connector_response_reference_id: None,
+                            amount_captured,
+                            payment_method_data: payment_data
+                                .payment_attempt
+                                .payment_method_data
+                                .clone(),
                         },
                     ))
                 }
@@ -1695,6 +2586,9 @@ impl
                 router_response_types::PaymentsResponseData::PaymentsCreateOrderResponse {
                     ..
                 } => todo!(),
+                router_response_types::PaymentsResponseData::PostCaptureVoidResponse { .. } => {
+                    todo!()
+                }
             },
             Err(ref error_response) => {
                 let ErrorResponse {
@@ -1704,6 +2598,7 @@ impl
                     status_code: _,
                     attempt_status,
                     connector_transaction_id,
+                    connector_response_reference_id,
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
@@ -1715,19 +2610,22 @@ impl
                     code,
                     message,
                     reason,
-                    unified_code: None,
-                    unified_message: None,
+                    unified_code: gsm_record.and_then(|gsm| gsm.unified_code.clone()),
+                    unified_message: gsm_record.and_then(|gsm| gsm.unified_message.clone()),
                     network_advice_code,
                     network_decline_code,
                     network_error_message,
+                    standardised_code: gsm_record.and_then(|gsm| gsm.standardised_code),
                 };
 
                 PaymentAttemptUpdate::ErrorUpdate {
                     status: attempt_status,
-                    error: error_details,
+                    error: Box::new(error_details),
                     amount_capturable,
                     connector_payment_id: connector_transaction_id,
+                    connector_response_reference_id,
                     updated_by: storage_scheme.to_string(),
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
                 }
             }
         }
@@ -1760,7 +2658,9 @@ impl
             // For these statuses, update the capturable amount when it reaches terminal / capturable state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
@@ -1774,7 +2674,8 @@ impl
             }
             // Invalid statues for this flow, after doing authorization this state is invalid
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
         }
     }
 
@@ -1799,7 +2700,9 @@ impl
             // For these statuses, update the amount captured when it reaches terminal state
             common_enums::IntentStatus::RequiresCustomerAction
             | common_enums::IntentStatus::RequiresMerchantAction
-            | common_enums::IntentStatus::Processing => None,
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Review => None,
             // Invalid states for this flow
             common_enums::IntentStatus::RequiresPaymentMethod
             | common_enums::IntentStatus::RequiresConfirmation => None,
@@ -1810,7 +2713,8 @@ impl
             }
             // Invalid statues for this flow
             common_enums::IntentStatus::PartiallyCaptured
-            | common_enums::IntentStatus::PartiallyCapturedAndCapturable => None,
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing => None,
         }
     }
 }
@@ -1830,25 +2734,92 @@ impl
 {
     fn get_payment_intent_update(
         &self,
-        _payment_data: &payments::PaymentCancelData<router_flow_types::Void>,
+        payment_data: &payments::PaymentCancelData<router_flow_types::Void>,
         storage_scheme: common_enums::MerchantStorageScheme,
     ) -> PaymentIntentUpdate {
-        let intent_status = common_enums::IntentStatus::from(self.status);
+        let intent_status = self.get_intent_status_for_db_update(payment_data);
         PaymentIntentUpdate::VoidUpdate {
             status: intent_status,
             updated_by: storage_scheme.to_string(),
         }
+    }
+    fn get_intent_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentCancelData<router_flow_types::Void>,
+    ) -> common_enums::enums::IntentStatus {
+        common_enums::IntentStatus::from(self.get_attempt_status_for_db_update(payment_data))
+    }
+
+    fn get_intent_error_response_status_for_db_update(
+        &self,
+        payment_data: &payments::PaymentCancelData<router_flow_types::Void>,
+        error: ErrorResponse,
+    ) -> common_enums::enums::IntentStatus {
+        error
+            .attempt_status
+            .map(common_enums::IntentStatus::from)
+            .unwrap_or(common_enums::IntentStatus::Failed)
     }
 
     fn get_payment_attempt_update(
         &self,
         payment_data: &payments::PaymentCancelData<router_flow_types::Void>,
         storage_scheme: common_enums::MerchantStorageScheme,
+        gsm_record: Option<&crate::gsm::GatewayStatusMap>,
     ) -> PaymentAttemptUpdate {
-        PaymentAttemptUpdate::VoidUpdate {
-            status: self.status,
-            cancellation_reason: payment_data.payment_attempt.cancellation_reason.clone(),
-            updated_by: storage_scheme.to_string(),
+        match &self.response {
+            Err(ref error_response) => {
+                let ErrorResponse {
+                    code,
+                    message,
+                    reason,
+                    status_code: _,
+                    attempt_status: _,
+                    connector_transaction_id,
+                    connector_response_reference_id,
+                    network_decline_code,
+                    network_advice_code,
+                    network_error_message,
+                    connector_metadata: _,
+                } = error_response.clone();
+
+                // Handle errors exactly
+                let status = match error_response.attempt_status {
+                    // Use the status sent by connector in error_response if it's present
+                    Some(status) => status,
+                    None => match error_response.status_code {
+                        500..=511 => common_enums::AttemptStatus::Pending,
+                        _ => common_enums::AttemptStatus::VoidFailed,
+                    },
+                };
+
+                let error_details = ErrorDetails {
+                    code,
+                    message,
+                    reason,
+                    unified_code: gsm_record.and_then(|gsm| gsm.unified_code.clone()),
+                    unified_message: gsm_record.and_then(|gsm| gsm.unified_message.clone()),
+                    network_advice_code,
+                    network_decline_code,
+                    network_error_message,
+                    standardised_code: gsm_record.and_then(|gsm| gsm.standardised_code),
+                };
+
+                PaymentAttemptUpdate::ErrorUpdate {
+                    status,
+                    amount_capturable: Some(MinorUnit::zero()),
+                    error: Box::new(error_details),
+                    updated_by: storage_scheme.to_string(),
+                    connector_payment_id: connector_transaction_id,
+                    connector_response_reference_id,
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
+                }
+            }
+            Ok(ref _response) => PaymentAttemptUpdate::VoidUpdate {
+                status: self.status,
+                cancellation_reason: payment_data.payment_attempt.cancellation_reason.clone(),
+                updated_by: storage_scheme.to_string(),
+            },
         }
     }
 
@@ -1872,7 +2843,16 @@ impl
         &self,
         _payment_data: &payments::PaymentCancelData<router_flow_types::Void>,
     ) -> common_enums::AttemptStatus {
-        // For void operations, return Voided status
-        common_enums::AttemptStatus::Voided
+        // For void operations, determine status based on response
+        match &self.response {
+            Err(ref error_response) => match error_response.attempt_status {
+                Some(status) => status,
+                None => match error_response.status_code {
+                    500..=511 => common_enums::AttemptStatus::Pending,
+                    _ => common_enums::AttemptStatus::VoidFailed,
+                },
+            },
+            Ok(ref _response) => self.status,
+        }
     }
 }

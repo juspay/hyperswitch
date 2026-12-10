@@ -55,8 +55,147 @@ export const connectorDetails = {
       },
     },
   },
+  real_time_payment_pm: {
+    PaymentIntent: {
+      Configs: {
+        CONNECTOR_CREDENTIAL: {
+          specName: ["realTimePayment"],
+          value: "connector_2",
+        },
+      },
+      Request: {
+        currency: "MYR",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    DuitNow: {
+      Configs: {
+        CONNECTOR_CREDENTIAL: {
+          specName: ["realTimePayment"],
+          value: "connector_2",
+        },
+      },
+      Request: {
+        payment_method: "real_time_payment",
+        payment_method_type: "duit_now",
+        payment_method_data: {
+          real_time_payment: {
+            duit_now: {},
+          },
+        },
+        billing: {
+          ...billingAddress,
+          address: {
+            ...billingAddress.address,
+            country: "MY",
+          },
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_customer_action",
+          net_amount: 6000,
+          amount_received: null,
+          amount: 6000,
+        },
+      },
+    },
+    DuitNowRetrieve: {
+      Configs: {
+        CONNECTOR_CREDENTIAL: {
+          specName: ["realTimePayment"],
+          value: "connector_2",
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount: 6000,
+          amount_received: 6000,
+          amount_capturable: 0,
+        },
+      },
+    },
+  },
   card_pm: {
+    // Auto fallback capture method flow (PR #14452) - iatapay does not support
+    // manual capture; with auto_fallback_capture_method enabled on the business
+    // profile, manual capture payments fall back to automatic capture.
+    AutoFallbackCaptureMethod: {
+      PaymentIntent: {
+        Request: {
+          currency: "INR",
+        },
+        Response: {
+          status: 200,
+          body: {
+            status: "requires_payment_method",
+            capture_method_applied: null,
+          },
+        },
+      },
+      AutoFallbackDisabled: {
+        Configs: {
+          skipBillingAssertion: true,
+        },
+        Request: {
+          payment_method: "upi",
+          payment_method_type: "upi_collect",
+          payment_method_data: {
+            upi: {
+              upi_collect: {
+                vpa_id: "successtest@iata",
+              },
+            },
+          },
+          billing: billingAddress,
+        },
+        Response: {
+          status: 400,
+          body: {
+            error: {
+              type: "invalid_request",
+              message: "Payment method type not supported",
+              code: "IR_19",
+              reason: "manual is not supported by iatapay",
+            },
+          },
+        },
+      },
+      AutoFallbackEnabled: {
+        Request: {
+          payment_method: "upi",
+          payment_method_type: "upi_collect",
+          payment_method_data: {
+            upi: {
+              upi_collect: {
+                vpa_id: "successtest@iata",
+              },
+            },
+          },
+          billing: billingAddress,
+        },
+        Response: {
+          status: 200,
+          body: {
+            status: "requires_customer_action",
+            capture_method: "manual",
+            capture_method_applied: "automatic",
+          },
+        },
+      },
+    },
     ZeroAuthMandate: {
+      Request: {
+        amount: 0,
+      },
       Response: {
         status: 501,
         body: {
@@ -84,6 +223,7 @@ export const connectorDetails = {
     },
     ZeroAuthConfirmPayment: {
       Request: {
+        amount: 0,
         payment_type: "setup_mandate",
         payment_method: "card",
         payment_method_type: "credit",

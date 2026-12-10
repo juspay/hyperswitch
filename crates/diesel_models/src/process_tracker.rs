@@ -5,7 +5,10 @@ use error_stack::ResultExt;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, errors, schema::process_tracker, StorageResult};
+use crate::{
+    enums as storage_enums, enums::ApplicationSource, errors, schema::process_tracker,
+    StorageResult,
+};
 
 #[derive(
     Clone,
@@ -40,6 +43,7 @@ pub struct ProcessTracker {
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub updated_at: PrimitiveDateTime,
     pub version: ApiVersion,
+    pub application_source: Option<ApplicationSource>,
 }
 
 impl ProcessTracker {
@@ -66,6 +70,7 @@ pub struct ProcessTrackerNew {
     pub created_at: PrimitiveDateTime,
     pub updated_at: PrimitiveDateTime,
     pub version: ApiVersion,
+    pub application_source: Option<ApplicationSource>,
 }
 
 impl ProcessTrackerNew {
@@ -79,6 +84,7 @@ impl ProcessTrackerNew {
         retry_count: Option<i32>,
         schedule_time: PrimitiveDateTime,
         api_version: ApiVersion,
+        application_source: ApplicationSource,
     ) -> StorageResult<Self>
     where
         T: Serialize + std::fmt::Debug,
@@ -102,6 +108,7 @@ impl ProcessTrackerNew {
             created_at: current_time,
             updated_at: current_time,
             version: api_version,
+            application_source: Some(application_source),
         })
     }
 }
@@ -198,7 +205,6 @@ impl From<ProcessTrackerUpdate> for ProcessTrackerUpdateInternal {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use common_utils::ext_traits::StringExt;
 
     use super::ProcessTrackerRunner;
@@ -232,6 +238,15 @@ pub mod business_status {
     /// The task was executed for the maximum possible number of times without a successful outcome.
     /// A task that reaches this status should not be retried (rescheduled for execution) later.
     pub const RETRIES_EXCEEDED: &str = "RETRIES_EXCEEDED";
+
+    /// The invoice behind the task was cancelled, so recovery must not continue.
+    /// A task that reaches this status should not be retried (rescheduled for execution) later.
+    pub const CANCELLED: &str = "CANCELLED";
+
+    /// A revenue recovery invoice reached the end of its grace window, so there is no legitimate
+    /// time left to schedule a retry at — whatever retry budget remains. Distinct from
+    /// `RETRIES_EXCEEDED`, which is the budget itself running out.
+    pub const GRACE_WINDOW_EXPIRED: &str = "GRACE_WINDOW_EXPIRED";
 
     /// The outgoing webhook was successfully delivered in the initial attempt.
     /// Further retries of the task are not required.
@@ -296,4 +311,41 @@ pub mod business_status {
 
     /// This status indicates the workflow has completed successfully when the invoice is paid
     pub const CALCULATE_WORKFLOW_COMPLETE: &str = "CALCULATE_WORKFLOW_COMPLETE";
+
+    /// A reported transaction was recorded and the next retry of its invoice is scheduled
+    pub const RECOVERY_REQUEST_RETRY_SCHEDULED: &str = "RECOVERY_REQUEST_RETRY_SCHEDULED";
+
+    /// A reported transaction was recorded and a limit of the profile stops the retries
+    pub const RECOVERY_REQUEST_LIMITS_EXHAUSTED: &str = "RECOVERY_REQUEST_LIMITS_EXHAUSTED";
+
+    /// A reported transaction was recorded and no retry follows, for a reason needing no webhook
+    pub const RECOVERY_REQUEST_NO_WEBHOOK: &str = "RECOVERY_REQUEST_NO_WEBHOOK";
+
+    /// A reported transaction made with the customer was recorded; it is not a retry
+    pub const RECOVERY_REQUEST_CUSTOMER_INITIATED: &str = "RECOVERY_REQUEST_CUSTOMER_INITIATED";
+
+    /// A reported transaction was recorded after a newer transaction of its invoice was applied
+    pub const RECOVERY_REQUEST_STALE: &str = "RECOVERY_REQUEST_STALE";
+
+    /// A reported transaction is recorded on its invoice, but not by this recovery request
+    pub const RECOVERY_REQUEST_DUPLICATE: &str = "RECOVERY_REQUEST_DUPLICATE";
+
+    /// A reported transaction was not recorded because its invoice is closed
+    pub const RECOVERY_REQUEST_INVOICE_CLOSED: &str = "RECOVERY_REQUEST_INVOICE_CLOSED";
+
+    /// A reported transaction's attempt is recorded, but its invoice does not show every attempt
+    /// recorded on it, so the recovery request is not decided and the invoice needs a manual check
+    pub const RECOVERY_REQUEST_INVOICE_OUT_OF_SYNC: &str = "RECOVERY_REQUEST_INVOICE_OUT_OF_SYNC";
+
+    /// The grace window of the invoice cannot be worked out, so no retry is decided
+    pub const RECOVERY_REQUEST_GRACE_WINDOW_UNRESOLVED: &str =
+        "RECOVERY_REQUEST_GRACE_WINDOW_UNRESOLVED";
+
+    /// A reported transaction was recorded and decided, but the merchant was not told: outgoing
+    /// webhooks are off, or the profile has no webhook URL
+    pub const RECOVERY_REQUEST_WEBHOOK_DISABLED: &str = "RECOVERY_REQUEST_WEBHOOK_DISABLED";
+
+    /// A reported transaction could not be recorded: its job failed for good, ran out of retries,
+    /// or waited too long for its invoice, or it has no card and its invoice is new
+    pub const RECOVERY_REQUEST_RECORDING_FAILED: &str = "RECOVERY_REQUEST_RECORDING_FAILED";
 }

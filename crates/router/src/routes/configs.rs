@@ -1,5 +1,5 @@
 use actix_web::{web, HttpRequest, Responder};
-use router_env::{instrument, tracing, Flow};
+use router_env::{instrument, Flow};
 
 use super::app::AppState;
 use crate::{
@@ -48,7 +48,7 @@ pub async fn config_key_retrieve(
         &req,
         &key,
         |state, _, key, _| configs::read_config(state, key),
-        &ADMIN_API_AUTH,
+        &auth::InternalApiKeyAuth(ADMIN_API_AUTH),
         api_locking::LockAction::NotApplicable,
     )
     .await

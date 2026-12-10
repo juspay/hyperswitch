@@ -71,6 +71,10 @@ pub async fn connector_create() {}
 #[utoipa::path(
     post,
     path = "/v2/connector-accounts",
+    params(
+        ("X-Merchant-Id" = String, Header, description = "Merchant ID of the connector account."),
+        ("X-Profile-Id" = String, Header, description = "Authenticated business profile. Must match profile_id in the request body."),
+    ),
     request_body(
         content = MerchantConnectorCreate,
         examples(
@@ -79,6 +83,7 @@ pub async fn connector_create() {}
                     value = json!({
                         "connector_type": "payment_processor",
                         "connector_name": "adyen",
+                        "profile_id": "{{profile_id}}",
                         "connector_account_details": {
                           "auth_type": "BodyKey",
                           "api_key": "{{adyen-api-key}}",
@@ -107,6 +112,7 @@ pub async fn connector_create() {}
                         "connector_type": "payment_processor",
                         "connector_name": "adyen",
                         "connector_label": "EU_adyen",
+                        "profile_id": "{{profile_id}}",
                         "connector_account_details": {
                           "auth_type": "BodyKey",
                           "api_key": "{{adyen-api-key}}",
@@ -119,11 +125,11 @@ pub async fn connector_create() {}
     ),
     responses(
         (status = 200, description = "Merchant Connector Created", body = MerchantConnectorResponse),
-        (status = 400, description = "Missing Mandatory fields"),
+        (status = 400, description = "Missing mandatory fields or profile_id does not match X-Profile-Id"),
     ),
     tag = "Merchant Connector Account",
     operation_id = "Create a Merchant Connector",
-    security(("admin_api_key" = []))
+    security(("admin_api_key" = []), ("jwt_key" = []))
 )]
 pub async fn connector_create() {}
 
@@ -327,3 +333,66 @@ pub async fn connector_delete() {}
     security(("admin_api_key" = []))
 )]
 pub async fn connector_delete() {}
+
+/// Configure Connector Webhook - Register
+///
+/// Setup webhook configuration for an existing Merchant at the connector.
+#[cfg(feature = "v1")]
+#[utoipa::path(
+    post,
+    path = "/account/{account_id}/webhooks/{merchant_connector_id}",
+    request_body(
+        content = ConnectorWebhookRegisterRequest,
+        examples(
+            (
+                "Register a standard webhook" = (
+                    value = json! ({
+                        "event_type": "standard",
+                })
+                )
+            ),
+            (
+                "Register  webhook for a specific event" = (
+                    value = json! ({
+                         "event_type": {
+                            "specific_event": "payment_succeeded"
+                        }
+                    })
+                )
+            )
+        ),
+    ),
+    params(
+        ("account_id" = String, Path, description = "The unique identifier for the merchant account"),
+        ("merchant_connector_id" = String, Path, description = "The unique identifier for the Merchant Connector")
+    ),
+    responses(
+        (status = 200, description = "Connector Webhook Registered", body = RegisterConnectorWebhookResponse),
+        (status = 401, description = "Unauthorized request")
+    ),
+    tag = "Merchant Connector Account",
+    operation_id = "Register a Connector Webhook",
+   security(("api_key" = []))
+)]
+pub async fn connector_webhook_register() {}
+
+/// Configure Connector Webhook - Register
+///
+/// List webhooks configured with hyperswitch at the connector
+#[cfg(feature = "v1")]
+#[utoipa::path(
+    get,
+    path = "/account/{account_id}/webhooks/{merchant_connector_id}",
+    params(
+        ("account_id" = String, Path, description = "The unique identifier for the merchant account"),
+        ("merchant_connector_id" = String, Path, description = "The unique identifier for the Merchant Connector")
+    ),
+      responses(
+        (status = 200, description = "List of webhooks configured with hyperswitch at the connector", body = ConnectorWebhookListResponse),
+        (status = 401, description = "Unauthorized request")
+    ),
+    tag = "Merchant Connector Account",
+    operation_id = "List Connector Webhooks",
+    security(("api_key" = []))
+)]
+pub async fn retrieve_connector_webhook() {}

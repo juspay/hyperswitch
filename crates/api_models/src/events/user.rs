@@ -4,25 +4,33 @@ use common_utils::events::{ApiEventMetric, ApiEventsType};
 use crate::user::sample_data::SampleDataRequest;
 #[cfg(feature = "control_center_theme")]
 use crate::user::theme::{
-    CreateThemeRequest, CreateUserThemeRequest, GetThemeResponse, UpdateThemeRequest,
-    UploadFileRequest,
+    CreateThemeRequest, CreateUserThemeRequest, GetThemeResponse, ThemeVersionResponse,
+    UpdateThemeRequest, UploadFileRequest,
 };
 use crate::user::{
     dashboard_metadata::{
         GetMetaDataRequest, GetMetaDataResponse, GetMultipleMetaDataPayload, SetMetaDataRequest,
     },
-    AcceptInviteFromEmailRequest, AuthSelectRequest, AuthorizeResponse, BeginTotpResponse,
-    ChangePasswordRequest, CloneConnectorRequest, ConnectAccountRequest, CreateInternalUserRequest,
-    CreateTenantUserRequest, CreateUserAuthenticationMethodRequest, ForgotPasswordRequest,
-    GetSsoAuthUrlRequest, GetUserAuthenticationMethodsRequest, GetUserDetailsResponse,
-    GetUserRoleDetailsRequest, GetUserRoleDetailsResponseV2, InviteUserRequest,
-    PlatformAccountCreateRequest, PlatformAccountCreateResponse, ReInviteUserRequest,
-    RecoveryCodes, ResetPasswordRequest, RotatePasswordRequest, SendVerifyEmailRequest,
-    SignUpRequest, SignUpWithMerchantIdRequest, SsoSignInRequest, SwitchMerchantRequest,
-    SwitchOrganizationRequest, SwitchProfileRequest, TokenResponse, TwoFactorAuthStatusResponse,
-    TwoFactorStatus, UpdateUserAccountDetailsRequest, UpdateUserAuthenticationMethodRequest,
-    UserFromEmailRequest, UserMerchantAccountResponse, UserMerchantCreate,
-    UserOrgMerchantCreateRequest, VerifyEmailRequest, VerifyRecoveryCodeRequest, VerifyTotpRequest,
+    user_auth::{
+        AuthConfigByOwnerNameResponse, AuthConfigResponse, AuthSelectV2Request,
+        GetAuthConfigByOwnerNameRequest, GetSsoAuthUrlV2Request, UpdateAuthConfigRequest,
+    },
+    AcceptInviteFromEmailRequest, AcceptInviteResponse, AuthSelectRequest, AuthorizeResponse,
+    AuthorizeTokenRequest, BeginTotpResponse, ChangePasswordRequest, CloneConnectorRequest,
+    ConnectAccountRequest, CreateInternalUserRequest, CreateTenantUserRequest,
+    CreateUserAuthenticationMethodRequest, CreateUserAuthenticationMethodResponse,
+    EmbeddedTokenInfoResponse, ForgotPasswordRequest, GetSsoAuthUrlRequest,
+    GetUserAuthenticationMethodResponse, GetUserAuthenticationMethodsRequest,
+    GetUserDetailsResponse, GetUserInternalDetailsResponse, GetUserRoleDetailsRequest,
+    GetUserRoleDetailsResponseV2, InviteUserRequest, IssueEmbeddedTokenResponse,
+    ListUsersInternalRequest, ListUsersInternalResponse, PlatformAccountCreateRequest,
+    PlatformAccountCreateResponse, ReInviteUserRequest, RecoveryCodes, ResetPasswordRequest,
+    RotatePasswordRequest, SendVerifyEmailRequest, SignUpRequest, SignUpWithMerchantIdRequest,
+    SsoSignInRequest, SwitchMerchantRequest, SwitchOrganizationRequest, SwitchProfileRequest,
+    TokenResponse, TwoFactorAuthStatusResponse, TwoFactorStatus, UpdateUserAccountDetailsRequest,
+    UpdateUserAuthenticationMethodRequest, UserFromEmailRequest, UserMerchantAccountResponse,
+    UserMerchantCreate, UserMerchantDetailsResponse, UserOrgMerchantCreateRequest,
+    VerifyEmailRequest, VerifyRecoveryCodeRequest, VerifyTotpRequest,
 };
 
 common_utils::impl_api_event_type!(
@@ -44,6 +52,7 @@ common_utils::impl_api_event_type!(
         PlatformAccountCreateResponse,
         UserOrgMerchantCreateRequest,
         UserMerchantAccountResponse,
+        UserMerchantDetailsResponse,
         UserMerchantCreate,
         AuthorizeResponse,
         ConnectAccountRequest,
@@ -60,6 +69,7 @@ common_utils::impl_api_event_type!(
         GetUserRoleDetailsRequest,
         GetUserRoleDetailsResponseV2,
         TokenResponse,
+        AcceptInviteResponse,
         TwoFactorAuthStatusResponse,
         TwoFactorStatus,
         UserFromEmailRequest,
@@ -69,11 +79,25 @@ common_utils::impl_api_event_type!(
         RecoveryCodes,
         GetUserAuthenticationMethodsRequest,
         CreateUserAuthenticationMethodRequest,
+        CreateUserAuthenticationMethodResponse,
         UpdateUserAuthenticationMethodRequest,
+        GetUserAuthenticationMethodResponse,
         GetSsoAuthUrlRequest,
+        GetSsoAuthUrlV2Request,
         SsoSignInRequest,
         AuthSelectRequest,
-        CloneConnectorRequest
+        AuthSelectV2Request,
+        UpdateAuthConfigRequest,
+        AuthConfigResponse,
+        AuthConfigByOwnerNameResponse,
+        GetAuthConfigByOwnerNameRequest,
+        CloneConnectorRequest,
+        IssueEmbeddedTokenResponse,
+        EmbeddedTokenInfoResponse,
+        GetUserInternalDetailsResponse,
+        ListUsersInternalRequest,
+        ListUsersInternalResponse,
+        AuthorizeTokenRequest
     )
 );
 
@@ -85,7 +109,8 @@ common_utils::impl_api_event_type!(
         UploadFileRequest,
         CreateThemeRequest,
         CreateUserThemeRequest,
-        UpdateThemeRequest
+        UpdateThemeRequest,
+        ThemeVersionResponse
     )
 );
 

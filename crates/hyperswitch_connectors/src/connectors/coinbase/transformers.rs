@@ -11,7 +11,7 @@ use hyperswitch_domain_models::{
     types::{self, PaymentsAuthorizeRouterData},
 };
 use hyperswitch_interfaces::errors;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -54,8 +54,8 @@ pub struct CoinbasePaymentsRequest {
     pub description: Option<String>,
     pub pricing_type: String,
     pub local_price: LocalPrice,
-    pub redirect_url: String,
-    pub cancel_url: String,
+    pub redirect_url: Secret<String>,
+    pub cancel_url: Secret<String>,
 }
 
 impl TryFrom<&CoinbaseRouterData<&PaymentsAuthorizeRouterData>> for CoinbasePaymentsRequest {
@@ -147,7 +147,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, CoinbasePaymentsResponse, T, PaymentsRe
     ) -> Result<Self, Self::Error> {
         let form_fields = HashMap::new();
         let redirection_data = RedirectForm::Form {
-            endpoint: item.response.data.hosted_url.to_string(),
+            endpoint: item.response.data.hosted_url.to_string().into(),
             method: Method::Get,
             form_fields,
         };
@@ -160,29 +160,31 @@ impl<F, T> TryFrom<ResponseRouterData<F, CoinbasePaymentsResponse, T, PaymentsRe
             .clone();
         let connector_id = ResponseId::ConnectorTransactionId(item.response.data.id.clone());
         let attempt_status = timeline.status.clone();
-        let response_data = timeline.context.map_or(
-            Ok(PaymentsResponseData::TransactionResponse {
+        let response_data = match timeline.context {
+            None => Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: connector_id.clone(),
                 redirection_data: Box::new(Some(redirection_data)),
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: Some(item.response.data.id.clone()),
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
-            |context| {
-                Ok(PaymentsResponseData::TransactionUnresolvedResponse{
+            Some(context) => Ok(PaymentsResponseData::TransactionUnresolvedResponse {
                 resource_id: connector_id,
                 reason: Some(api_models::enums::UnresolvedResponseReason {
-                code: context.to_string(),
-                message: "Please check the transaction in coinbase dashboard and resolve manually"
-                    .to_string(),
+                    code: context.to_string(),
+                    message:
+                        "Please check the transaction in coinbase dashboard and resolve manually"
+                            .to_string(),
                 }),
                 connector_response_reference_id: Some(item.response.data.id),
-            })
-            },
-        );
+            }),
+        };
         Ok(Self {
             status: enums::AttemptStatus::from(attempt_status),
             response: response_data,
@@ -353,7 +355,7 @@ pub enum WebhookEventType {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Redirects {
-    cancel_url: Option<String>,
+    cancel_url: Option<Secret<String>>,
     success_url: Option<String>,
     will_redirect_after_success: bool,
 }

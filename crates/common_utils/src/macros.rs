@@ -80,7 +80,7 @@ macro_rules! fallback_reverse_lookup_not_found {
                     _=> return Err(err)
                 }
             }
-        };
+        }
     };
 }
 
@@ -103,6 +103,7 @@ macro_rules! collect_missing_value_keys {
 
 /// Implements the `ToSql` and `FromSql` traits on a type to allow it to be serialized/deserialized
 /// to/from JSON data in the database.
+#[cfg(feature = "diesel")]
 #[macro_export]
 macro_rules! impl_to_sql_from_sql_json {
     ($type:ty, $diesel_type:ty) => {
@@ -150,16 +151,10 @@ mod id_type {
         ($type:ident, $doc:literal, $diesel_type:ty, $max_length:expr, $min_length:expr) => {
             #[doc = $doc]
             #[derive(
-                Clone,
-                Hash,
-                PartialEq,
-                Eq,
-                serde::Serialize,
-                serde::Deserialize,
-                diesel::expression::AsExpression,
-                utoipa::ToSchema,
+                Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema,
             )]
-            #[diesel(sql_type = $diesel_type)]
+            #[cfg_attr(feature = "diesel", derive(diesel::expression::AsExpression))]
+            #[cfg_attr(feature = "diesel", diesel(sql_type = $diesel_type))]
             #[schema(value_type = String)]
             pub struct $type($crate::id_type::LengthId<$max_length, $min_length>);
         };
@@ -180,17 +175,9 @@ mod id_type {
     macro_rules! global_id_type {
         ($type:ident, $doc:literal) => {
             #[doc = $doc]
-            #[derive(
-                Debug,
-                Clone,
-                Hash,
-                PartialEq,
-                Eq,
-                serde::Serialize,
-                serde::Deserialize,
-                diesel::expression::AsExpression,
-            )]
-            #[diesel(sql_type = diesel::sql_types::Text)]
+            #[derive(Debug, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+            #[cfg_attr(feature = "diesel", derive(diesel::expression::AsExpression))]
+            #[cfg_attr(feature = "diesel", diesel(sql_type = diesel::sql_types::Text))]
             pub struct $type($crate::id_type::global_id::GlobalId);
         };
     }
@@ -203,6 +190,12 @@ mod id_type {
                 /// Get the string representation of the ID type.
                 pub fn get_string_repr(&self) -> &str {
                     &self.0 .0 .0
+                }
+            }
+
+            impl $crate::id_type::TargetingKey for $type {
+                fn targeting_key_value(&self) -> &str {
+                    self.get_string_repr()
                 }
             }
         };
@@ -234,7 +227,7 @@ mod id_type {
 
                     let merchant_ref_id = $crate::id_type::LengthId::from(value).change_context(
                         $crate::errors::ValidationError::IncorrectValueProvided {
-                            field_name: $field_name,
+                            field_name: $field_name.into(),
                         },
                     )?;
 
@@ -272,11 +265,12 @@ mod id_type {
     #[macro_export]
     macro_rules! impl_serializable_secret_id_type {
         ($type:ty) => {
-            impl masking::SerializableSecret for $type {}
+            impl hyperswitch_masking::SerializableSecret for $type {}
         };
     }
 
     /// Implements the `ToSql` and `FromSql` traits on the specified ID type.
+    #[cfg(feature = "diesel")]
     #[macro_export]
     macro_rules! impl_to_sql_from_sql_id_type {
         ($type:ty, $diesel_type:ty, $max_length:expr, $min_length:expr) => {
@@ -315,7 +309,7 @@ mod id_type {
         };
     }
 
-    #[cfg(feature = "v2")]
+    #[cfg(all(feature = "v2", feature = "diesel"))]
     /// Implements the `ToSql` and `FromSql` traits on the specified Global ID type.
     #[macro_export]
     macro_rules! impl_to_sql_from_sql_global_id_type {
@@ -350,6 +344,7 @@ mod id_type {
     }
 
     /// Implements the `Queryable` trait on the specified ID type.
+    #[cfg(feature = "diesel")]
     #[macro_export]
     macro_rules! impl_queryable_id_type {
         ($type:ty, $diesel_type:ty) => {
@@ -434,7 +429,7 @@ macro_rules! type_name {
         std::any::type_name::<$type>()
             .rsplit("::")
             .nth(1)
-            .unwrap_or_default();
+            .unwrap_or_default()
     };
 }
 
@@ -587,11 +582,22 @@ macro_rules! impl_enum_str {
             fn from_str(s: &str) -> Result<Self, Self::Err> {
                 // Check for explicit "Invalid" string first
                 if s == "Invalid" {
+                    #[cfg(feature = "logs")]
+                    router_env::logger::warn!(
+                        "Failed to parse {} enum from 'Invalid': explicit Invalid variant encountered",
+                        stringify!($enum_name)
+                    );
                     return Ok(Self::Invalid);
                 }
 
                 let Some((tag, associated_data)) = s.split_once($tag_delim) else {
                     // Missing delimiter -> Invalid
+                    #[cfg(feature = "logs")]
+                    router_env::logger::warn!(
+                        "Failed to parse {} enum from '{}': missing delimiter",
+                        stringify!($enum_name),
+                        s
+                    );
                     return Ok(Self::Invalid);
                 };
 
@@ -606,13 +612,29 @@ macro_rules! impl_enum_str {
                                 },
                                 Err(_) => {
                                      // Field parse failure -> Invalid
+                                     #[cfg(feature = "logs")]
+                                     router_env::logger::warn!(
+                                         "Failed to parse {} enum from '{}': field parse failure for variant '{}'",
+                                         stringify!($enum_name),
+                                         s,
+                                         stringify!($variant)
+                                     );
                                      Self::Invalid
                                 }
                             }
                         }
                     ),*
                     // Unknown tag -> Invalid
-                    _ => Self::Invalid,
+                    _ => {
+                        #[cfg(feature = "logs")]
+                        router_env::logger::warn!(
+                            "Failed to parse {} enum from '{}': unknown variant tag '{}'",
+                            stringify!($enum_name),
+                            s,
+                            tag
+                        );
+                        Self::Invalid
+                    },
                 };
                 Ok(result) // Always Ok because failure modes return Self::Invalid
             }
@@ -688,17 +710,20 @@ macro_rules! impl_enum_str {
                 }
             }
         }
+
+        // Implement HasInvalidVariant trait
+        impl $crate::types::HasInvalidVariant for $enum_name {
+            fn is_invalid(&self) -> bool {
+                matches!(self, Self::Invalid)
+            }
+        }
     };
 }
 
 // --- Tests ---
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::panic, clippy::expect_used)]
-
     use serde_json::{json, Value as JsonValue};
-
-    use crate::impl_enum_str;
 
     impl_enum_str!(
         tag_delimiter = ":",

@@ -15,23 +15,23 @@ use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, RouterData},
     router_flow_types::refunds::{Execute, RSync},
     router_request_types::{
-        CompleteAuthorizeData, PaymentsAuthorizeData, PaymentsPreProcessingData, ResponseId,
+        CompleteAuthorizeData, PaymentsAuthorizeData, PaymentsPreAuthenticateData, ResponseId,
     },
     router_response_types::{PaymentsResponseData, RedirectForm, RefundsResponseData},
-    types::{PaymentsPreProcessingRouterData, RefundsRouterData},
+    types::{PaymentsPreAuthenticateRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{
     types::{
-        PaymentsPreprocessingResponseRouterData, RefundsResponseRouterData, ResponseRouterData,
+        PaymentsPreAuthenticateResponseRouterData, RefundsResponseRouterData, ResponseRouterData,
     },
     utils::{
         self, to_connector_meta, PaymentsAuthorizeRequestData,
-        PaymentsCompleteAuthorizeRequestData, PaymentsPreProcessingRequestData, RouterData as _,
+        PaymentsCompleteAuthorizeRequestData, PaymentsPreAuthenticateRequestData, RouterData as _,
     },
 };
 
@@ -39,9 +39,9 @@ type Error = error_stack::Report<errors::ConnectorError>;
 
 trait Shift4AuthorizePreprocessingCommon {
     fn is_automatic_capture(&self) -> Result<bool, Error>;
-    fn get_router_return_url(&self) -> Option<String>;
+    fn get_router_return_url(&self) -> Option<Secret<String>>;
     fn get_email_optional(&self) -> Option<pii::Email>;
-    fn get_complete_authorize_url(&self) -> Option<String>;
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>>;
     fn get_currency_required(&self) -> Result<enums::Currency, Error>;
     fn get_metadata(&self) -> Result<Option<serde_json::Value>, Error>;
     fn get_payment_method_data_required(&self) -> Result<PaymentMethodData, Error>;
@@ -67,7 +67,7 @@ impl Shift4AuthorizePreprocessingCommon for PaymentsAuthorizeData {
         self.email.clone()
     }
 
-    fn get_complete_authorize_url(&self) -> Option<String> {
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>> {
         self.complete_authorize_url.clone()
     }
 
@@ -86,7 +86,7 @@ impl Shift4AuthorizePreprocessingCommon for PaymentsAuthorizeData {
         self.is_auto_capture()
     }
 
-    fn get_router_return_url(&self) -> Option<String> {
+    fn get_router_return_url(&self) -> Option<Secret<String>> {
         self.router_return_url.clone()
     }
 
@@ -97,39 +97,46 @@ impl Shift4AuthorizePreprocessingCommon for PaymentsAuthorizeData {
     }
 }
 
-impl Shift4AuthorizePreprocessingCommon for PaymentsPreProcessingData {
+impl Shift4AuthorizePreprocessingCommon for PaymentsPreAuthenticateData {
     fn get_email_optional(&self) -> Option<pii::Email> {
         self.email.clone()
     }
 
-    fn get_complete_authorize_url(&self) -> Option<String> {
+    fn get_complete_authorize_url(&self) -> Option<Secret<String>> {
         self.complete_authorize_url.clone()
     }
 
-    fn get_currency_required(&self) -> Result<enums::Currency, Error> {
-        self.get_currency()
-    }
-    fn get_payment_method_data_required(&self) -> Result<PaymentMethodData, Error> {
-        self.payment_method_data.clone().ok_or(
+    fn get_currency_required(
+        &self,
+    ) -> Result<enums::Currency, error_stack::Report<errors::ConnectorError>> {
+        self.currency.ok_or(
             errors::ConnectorError::MissingRequiredField {
-                field_name: "payment_method_data",
+                field_name: "currency".into(),
             }
             .into(),
         )
     }
+    fn get_payment_method_data_required(
+        &self,
+    ) -> Result<PaymentMethodData, error_stack::Report<errors::ConnectorError>> {
+        Ok(self.payment_method_data.clone())
+    }
+
     fn is_automatic_capture(&self) -> Result<bool, Error> {
         self.is_auto_capture()
     }
 
-    fn get_router_return_url(&self) -> Option<String> {
+    fn get_router_return_url(&self) -> Option<Secret<String>> {
         self.router_return_url.clone()
     }
+
     fn get_metadata(
         &self,
     ) -> Result<Option<serde_json::Value>, error_stack::Report<errors::ConnectorError>> {
         Ok(None)
     }
 }
+
 #[derive(Debug, Serialize)]
 pub struct Shift4PaymentsRequest {
     amount: MinorUnit,
@@ -196,7 +203,7 @@ pub struct Cards3DSRequest {
     pub card_exp_month: Secret<String>,
     #[serde(rename = "card[expYear]")]
     pub card_exp_year: Secret<String>,
-    return_url: String,
+    return_url: Secret<String>,
 }
 
 #[serde_with::skip_serializing_none]
@@ -210,7 +217,7 @@ pub struct CardsNon3DSRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Flow {
-    pub return_url: String,
+    pub return_url: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -313,10 +320,13 @@ impl TryFrom<&PayLaterData> for PaymentMethodType {
             | PayLaterData::AtomeRedirect { .. }
             | PayLaterData::FlexitiRedirect { .. }
             | PayLaterData::KlarnaSdk { .. }
-            | PayLaterData::BreadpayRedirect { .. } => Err(errors::ConnectorError::NotImplemented(
-                utils::get_unimplemented_payment_method_error_message("Shift4"),
-            )
-            .into()),
+            | PayLaterData::BreadpayRedirect { .. }
+            | PayLaterData::PayjustnowRedirect { .. } => {
+                Err(errors::ConnectorError::NotImplemented(
+                    utils::get_unimplemented_payment_method_error_message("Shift4"),
+                )
+                .into())
+            }
         }
     }
 }
@@ -375,7 +385,12 @@ where
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::CardToken(_)
             | PaymentMethodData::NetworkToken(_)
-            | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
+            | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::CardWithOptionalCVC(_)
+            | PaymentMethodData::CardWithNetworkTokenDetails(_)
+            | PaymentMethodData::CardWithLimitedDetails(_)
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => {
                 Err(errors::ConnectorError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("Shift4"),
                 )
@@ -417,11 +432,13 @@ impl TryFrom<&WalletData> for PaymentMethodType {
             | WalletData::SamsungPay(_)
             | WalletData::TwintRedirect {}
             | WalletData::VippsRedirect {}
+            | WalletData::WeroRedirect {}
             | WalletData::TouchNGoRedirect(_)
             | WalletData::WeChatPayQr(_)
             | WalletData::CashappQr(_)
             | WalletData::SwishQr(_)
             | WalletData::Mifinity(_)
+            | WalletData::Neteller(_)
             | WalletData::RevolutPay(_) => Err(errors::ConnectorError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("Shift4"),
             )
@@ -468,6 +485,10 @@ impl TryFrom<&BankTransferData> for Shift4PaymentMethod {
             | BankTransferData::DanamonVaBankTransfer { .. }
             | BankTransferData::MandiriVaBankTransfer { .. }
             | BankTransferData::Pix { .. }
+            | BankTransferData::PixEmv {}
+            | BankTransferData::PixQr {}
+            | BankTransferData::PixAutomaticoPush { .. }
+            | BankTransferData::PixAutomaticoQr {}
             | BankTransferData::Pse {}
             | BankTransferData::InstantBankTransfer {}
             | BankTransferData::InstantBankTransferFinland { .. }
@@ -688,6 +709,13 @@ impl<T> TryFrom<&Shift4RouterData<&RouterData<T, CompleteAuthorizeData, Payments
             | Some(PaymentMethodData::CardToken(_))
             | Some(PaymentMethodData::NetworkToken(_))
             | Some(PaymentMethodData::CardDetailsForNetworkTransactionId(_))
+            | Some(
+                PaymentMethodData::CardWithOptionalCVC(_)
+                | PaymentMethodData::CardWithNetworkTokenDetails(_),
+            )
+            | Some(PaymentMethodData::CardWithLimitedDetails(_))
+            | Some(PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_))
+            | Some(PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_))
             | None => Err(errors::ConnectorError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("Shift4"),
             )
@@ -718,19 +746,18 @@ impl TryFrom<&BankRedirectData> for PaymentMethodType {
             | BankRedirectData::OpenBankingUk { .. }
             | BankRedirectData::OnlineBankingFpx { .. }
             | BankRedirectData::OnlineBankingThailand { .. }
-            | BankRedirectData::LocalBankRedirect {} => {
-                Err(errors::ConnectorError::NotImplemented(
-                    utils::get_unimplemented_payment_method_error_message("Shift4"),
-                )
-                .into())
-            }
+            | BankRedirectData::LocalBankRedirect {}
+            | BankRedirectData::OpenBanking { .. } => Err(errors::ConnectorError::NotImplemented(
+                utils::get_unimplemented_payment_method_error_message("Shift4"),
+            )
+            .into()),
         }
     }
 }
 
-impl TryFrom<Option<String>> for Flow {
+impl TryFrom<Option<Secret<String>>> for Flow {
     type Error = Error;
-    fn try_from(router_return_url: Option<String>) -> Result<Self, Self::Error> {
+    fn try_from(router_return_url: Option<Secret<String>>) -> Result<Self, Self::Error> {
         Ok(Self {
             return_url: router_return_url.ok_or(errors::ConnectorError::RequestEncodingFailed)?,
         })
@@ -935,12 +962,12 @@ pub struct Shift4CardToken {
     pub id: Secret<String>,
 }
 
-impl TryFrom<PaymentsPreprocessingResponseRouterData<Shift4ThreeDsResponse>>
-    for PaymentsPreProcessingRouterData
+impl TryFrom<PaymentsPreAuthenticateResponseRouterData<Shift4ThreeDsResponse>>
+    for PaymentsPreAuthenticateRouterData
 {
     type Error = Error;
     fn try_from(
-        item: PaymentsPreprocessingResponseRouterData<Shift4ThreeDsResponse>,
+        item: PaymentsPreAuthenticateResponseRouterData<Shift4ThreeDsResponse>,
     ) -> Result<Self, Self::Error> {
         let redirection_data = item
             .response
@@ -952,7 +979,7 @@ impl TryFrom<PaymentsPreprocessingResponseRouterData<Shift4ThreeDsResponse>>
             } else {
                 enums::AttemptStatus::Pending
             },
-            request: PaymentsPreProcessingData {
+            request: PaymentsPreAuthenticateData {
                 enrolled_for_3ds: item.response.enrolled,
                 ..item.data.request
             },
@@ -967,9 +994,12 @@ impl TryFrom<PaymentsPreprocessingResponseRouterData<Shift4ThreeDsResponse>>
                     .change_context(errors::ConnectorError::ResponseDeserializationFailed)?,
                 ),
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -1005,9 +1035,12 @@ impl<T, F> TryFrom<ResponseRouterData<F, Shift4NonThreeDsResponse, T, PaymentsRe
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: Some(item.response.id),
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -1099,9 +1132,14 @@ pub struct ErrorResponse {
 }
 
 #[derive(Default, Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename = "camelCase")]
 pub struct ApiErrorResponse {
     pub code: Option<String>,
     pub message: String,
+    pub issuer_decline_code: Option<String>,
+    pub advice_code: Option<String>,
+    pub network_advice_code: Option<String>,
+    pub charge_id: Option<String>,
 }
 
 pub fn is_transaction_event(event: &Shift4WebhookEvent) -> bool {

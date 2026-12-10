@@ -1,6 +1,8 @@
 pub mod transformers;
 use std::sync::LazyLock;
 
+#[cfg(feature = "payouts")]
+use api_models::webhooks::PayoutIdType;
 use api_models::{
     payments::PaymentIdType,
     webhooks::{IncomingWebhookEvent, RefundIdType},
@@ -19,19 +21,20 @@ use common_utils::{
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
-    payment_method_data::PaymentMethodData,
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
     router_flow_types::{
         access_token_auth::AccessTokenAuth,
         payments::{Authorize, Capture, PSync, PaymentMethodToken, Session, SetupMandate, Void},
         refunds::{Execute, RSync},
-        AuthorizeSessionToken, CompleteAuthorize, PostCaptureVoid, PreProcessing,
+        unified_authentication_service::PreAuthenticate,
+        AuthorizeSessionToken, CompleteAuthorize, PostCaptureVoid, PostCaptureVoidSync,
     },
     router_request_types::{
         AccessTokenRequestData, AuthorizeSessionTokenData, CompleteAuthorizeData,
         PaymentMethodTokenizationData, PaymentsAuthorizeData, PaymentsCancelData,
-        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsPreProcessingData,
-        PaymentsSessionData, PaymentsSyncData, RefundsData, SetupMandateRequestData,
+        PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData, PaymentsCaptureData,
+        PaymentsPreAuthenticateData, PaymentsSessionData, PaymentsSyncData, RefundsData,
+        SetupMandateRequestData,
     },
     router_response_types::{
         ConnectorInfo, PaymentMethodDetails, PaymentsResponseData, RefundsResponseData,
@@ -39,10 +42,15 @@ use hyperswitch_domain_models::{
     },
     types::{
         PaymentsAuthorizeRouterData, PaymentsAuthorizeSessionTokenRouterData,
-        PaymentsCancelPostCaptureRouterData, PaymentsCancelRouterData, PaymentsCaptureRouterData,
-        PaymentsCompleteAuthorizeRouterData, PaymentsPreProcessingRouterData,
-        PaymentsSyncRouterData, RefundsRouterData,
+        PaymentsCancelPostCaptureRouterData, PaymentsCancelPostCaptureSyncRouterData,
+        PaymentsCancelRouterData, PaymentsCaptureRouterData, PaymentsCompleteAuthorizeRouterData,
+        PaymentsPreAuthenticateRouterData, PaymentsSyncRouterData, RefundsRouterData,
     },
+};
+#[cfg(feature = "payouts")]
+use hyperswitch_domain_models::{
+    router_flow_types::payouts::PoFulfill, router_request_types::PayoutsData,
+    router_response_types::PayoutsResponseData, types::PayoutsRouterData,
 };
 use hyperswitch_interfaces::{
     api::{
@@ -53,16 +61,16 @@ use hyperswitch_interfaces::{
     disputes, errors,
     events::connector_api_logs::ConnectorEvent,
     types::{self, Response},
-    webhooks::{IncomingWebhook, IncomingWebhookRequestDetails},
+    webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use masking::ExposeInterface;
+use hyperswitch_masking::ExposeInterface;
 use transformers as nuvei;
 
 use crate::{
     connectors::nuvei::transformers::{NuveiPaymentsResponse, NuveiTransactionSyncResponse},
     constants::headers,
     types::ResponseRouterData,
-    utils::{self, is_mandate_supported, PaymentMethodDataType, RouterData as _},
+    utils::{self, PaymentsAuthorizeRequestData, PaymentsSetupMandateRequestData, RouterData as _},
 };
 
 #[derive(Clone)]
@@ -91,7 +99,8 @@ where
         &self,
         _req: &RouterData<Flow, Request, Response>,
         _connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         let headers = vec![(
             headers::CONTENT_TYPE.to_string(),
             self.get_content_type().to_string().into(),
@@ -116,26 +125,13 @@ impl ConnectorCommon for Nuvei {
     fn get_auth_header(
         &self,
         _auth_type: &ConnectorAuthType,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         Ok(vec![])
     }
 }
 
-impl ConnectorValidation for Nuvei {
-    fn validate_mandate_payment(
-        &self,
-        pm_type: Option<enums::PaymentMethodType>,
-        pm_data: PaymentMethodData,
-    ) -> CustomResult<(), errors::ConnectorError> {
-        let mandate_supported_pmd = std::collections::HashSet::from([
-            PaymentMethodDataType::Card,
-            PaymentMethodDataType::GooglePay,
-            PaymentMethodDataType::ApplePay,
-            PaymentMethodDataType::NetworkTransactionIdAndCardDetails,
-        ]);
-        is_mandate_supported(pm_data, pm_type, mandate_supported_pmd, self.id())
-    }
-}
+impl ConnectorValidation for Nuvei {}
 
 impl api::Payment for Nuvei {}
 
@@ -161,15 +157,99 @@ impl api::RefundExecute for Nuvei {}
 impl api::RefundSync for Nuvei {}
 impl api::PaymentsCompleteAuthorize for Nuvei {}
 impl api::ConnectorAccessToken for Nuvei {}
-impl api::PaymentsPreProcessing for Nuvei {}
 impl api::PaymentPostCaptureVoid for Nuvei {}
+impl api::PaymentPostCaptureVoidSync for Nuvei {}
+impl api::PaymentsPreAuthenticate for Nuvei {}
+
+impl api::Payouts for Nuvei {}
+#[cfg(feature = "payouts")]
+impl api::PayoutFulfill for Nuvei {}
+
+#[async_trait::async_trait]
+#[cfg(feature = "payouts")]
+impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Nuvei {
+    fn get_url(
+        &self,
+        _req: &PayoutsRouterData<PoFulfill>,
+        connectors: &Connectors,
+    ) -> CustomResult<String, errors::ConnectorError> {
+        Ok(format!(
+            "{}ppp/api/v1/payout.do",
+            ConnectorCommon::base_url(self, connectors)
+        ))
+    }
+
+    fn get_headers(
+        &self,
+        req: &PayoutsRouterData<PoFulfill>,
+        connectors: &Connectors,
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
+        self.build_headers(req, connectors)
+    }
+
+    fn get_request_body(
+        &self,
+        req: &PayoutsRouterData<PoFulfill>,
+        _connectors: &Connectors,
+    ) -> CustomResult<RequestContent, errors::ConnectorError> {
+        let connector_req = nuvei::NuveiPayoutRequest::try_from(req)?;
+        Ok(RequestContent::Json(Box::new(connector_req)))
+    }
+
+    fn build_request(
+        &self,
+        req: &PayoutsRouterData<PoFulfill>,
+        connectors: &Connectors,
+    ) -> CustomResult<Option<Request>, errors::ConnectorError> {
+        let request = RequestBuilder::new()
+            .method(Method::Post)
+            .url(&types::PayoutFulfillType::get_url(self, req, connectors)?)
+            .attach_default_headers()
+            .headers(types::PayoutFulfillType::get_headers(
+                self, req, connectors,
+            )?)
+            .set_body(types::PayoutFulfillType::get_request_body(
+                self, req, connectors,
+            )?)
+            .build();
+        Ok(Some(request))
+    }
+
+    fn handle_response(
+        &self,
+        data: &PayoutsRouterData<PoFulfill>,
+        event_builder: Option<&mut ConnectorEvent>,
+        res: Response,
+    ) -> CustomResult<PayoutsRouterData<PoFulfill>, errors::ConnectorError> {
+        let response: nuvei::NuveiPayoutResponse =
+            res.response.parse_struct("NuveiPayoutResponse").switch()?;
+        event_builder.map(|i| i.set_response_body(&response));
+        router_env::logger::info!(connector_response=?response);
+        RouterData::try_from(ResponseRouterData {
+            response,
+            data: data.clone(),
+            http_code: res.status_code,
+        })
+        .change_context(errors::ConnectorError::ResponseHandlingFailed)
+    }
+
+    fn get_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut ConnectorEvent>,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        self.build_error_response(res, event_builder)
+    }
+}
 
 impl ConnectorIntegration<SetupMandate, SetupMandateRequestData, PaymentsResponseData> for Nuvei {
     fn get_headers(
         &self,
         req: &RouterData<SetupMandate, SetupMandateRequestData, PaymentsResponseData>,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -252,7 +332,8 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Nu
         &self,
         req: &PaymentsCancelRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -333,7 +414,8 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
         &self,
         req: &PaymentsCompleteAuthorizeRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
     fn get_content_type(&self) -> &'static str {
@@ -415,7 +497,8 @@ impl ConnectorIntegration<PostCaptureVoid, PaymentsCancelPostCaptureData, Paymen
         &self,
         req: &PaymentsCancelPostCaptureRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -499,7 +582,8 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Nuv
         &self,
         req: &PaymentsSyncRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -576,12 +660,105 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Nuv
     }
 }
 
+impl
+    ConnectorIntegration<
+        PostCaptureVoidSync,
+        PaymentsCancelPostCaptureSyncData,
+        PaymentsResponseData,
+    > for Nuvei
+{
+    fn get_headers(
+        &self,
+        req: &PaymentsCancelPostCaptureSyncRouterData,
+        connectors: &Connectors,
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
+        self.build_headers(req, connectors)
+    }
+
+    fn get_content_type(&self) -> &'static str {
+        self.common_get_content_type()
+    }
+
+    fn get_url(
+        &self,
+        _req: &PaymentsCancelPostCaptureSyncRouterData,
+        connectors: &Connectors,
+    ) -> CustomResult<String, errors::ConnectorError> {
+        Ok(format!(
+            "{}ppp/api/v1/getTransactionDetails.do",
+            ConnectorCommon::base_url(self, connectors)
+        ))
+    }
+
+    fn get_request_body(
+        &self,
+        req: &PaymentsCancelPostCaptureSyncRouterData,
+        _connectors: &Connectors,
+    ) -> CustomResult<RequestContent, errors::ConnectorError> {
+        let connector_req = nuvei::NuveiPaymentSyncRequest::try_from(req)?;
+        Ok(RequestContent::Json(Box::new(connector_req)))
+    }
+    fn build_request(
+        &self,
+        req: &PaymentsCancelPostCaptureSyncRouterData,
+        connectors: &Connectors,
+    ) -> CustomResult<Option<Request>, errors::ConnectorError> {
+        Ok(Some(
+            RequestBuilder::new()
+                .method(Method::Post)
+                .url(&types::PaymentsPostCaptureVoidSyncType::get_url(
+                    self, req, connectors,
+                )?)
+                .attach_default_headers()
+                .headers(types::PaymentsPostCaptureVoidSyncType::get_headers(
+                    self, req, connectors,
+                )?)
+                .set_body(types::PaymentsPostCaptureVoidSyncType::get_request_body(
+                    self, req, connectors,
+                )?)
+                .build(),
+        ))
+    }
+
+    fn get_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut ConnectorEvent>,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        self.build_error_response(res, event_builder)
+    }
+
+    fn handle_response(
+        &self,
+        data: &PaymentsCancelPostCaptureSyncRouterData,
+        event_builder: Option<&mut ConnectorEvent>,
+        res: Response,
+    ) -> CustomResult<PaymentsCancelPostCaptureSyncRouterData, errors::ConnectorError> {
+        let response: NuveiTransactionSyncResponse = res
+            .response
+            .parse_struct("NuveiPaymentSyncResponse")
+            .switch()?;
+
+        event_builder.map(|i| i.set_response_body(&response));
+        router_env::logger::info!(connector_response=?response);
+
+        RouterData::try_from(ResponseRouterData {
+            response,
+            data: data.clone(),
+            http_code: res.status_code,
+        })
+        .change_context(errors::ConnectorError::ResponseHandlingFailed)
+    }
+}
+
 impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> for Nuvei {
     fn get_headers(
         &self,
         req: &PaymentsCaptureRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -666,7 +843,8 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         &self,
         req: &PaymentsAuthorizeRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -754,7 +932,8 @@ impl ConnectorIntegration<AuthorizeSessionToken, AuthorizeSessionTokenData, Paym
         &self,
         req: &PaymentsAuthorizeSessionTokenRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -832,14 +1011,15 @@ impl ConnectorIntegration<AuthorizeSessionToken, AuthorizeSessionTokenData, Paym
     }
 }
 
-impl ConnectorIntegration<PreProcessing, PaymentsPreProcessingData, PaymentsResponseData>
+impl ConnectorIntegration<PreAuthenticate, PaymentsPreAuthenticateData, PaymentsResponseData>
     for Nuvei
 {
     fn get_headers(
         &self,
-        req: &PaymentsPreProcessingRouterData,
+        req: &PaymentsPreAuthenticateRouterData,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -849,7 +1029,7 @@ impl ConnectorIntegration<PreProcessing, PaymentsPreProcessingData, PaymentsResp
 
     fn get_url(
         &self,
-        _req: &PaymentsPreProcessingRouterData,
+        _req: &PaymentsPreAuthenticateRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
         Ok(format!(
@@ -860,29 +1040,30 @@ impl ConnectorIntegration<PreProcessing, PaymentsPreProcessingData, PaymentsResp
 
     fn get_request_body(
         &self,
-        req: &PaymentsPreProcessingRouterData,
+        req: &PaymentsPreAuthenticateRouterData,
         _connectors: &Connectors,
     ) -> CustomResult<RequestContent, errors::ConnectorError> {
-        let connector_req = nuvei::NuveiPaymentsRequest::try_from((req, req.get_session_token()?))?;
+        let connector_req =
+            nuvei::NuveiThreeDSInitPaymentRequest::try_from((req, req.get_session_token()?))?;
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
     fn build_request(
         &self,
-        req: &PaymentsPreProcessingRouterData,
+        req: &PaymentsPreAuthenticateRouterData,
         connectors: &Connectors,
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         Ok(Some(
             RequestBuilder::new()
                 .method(Method::Post)
-                .url(&types::PaymentsPreProcessingType::get_url(
+                .url(&types::PaymentsPreAuthenticateType::get_url(
                     self, req, connectors,
                 )?)
                 .attach_default_headers()
-                .headers(types::PaymentsPreProcessingType::get_headers(
+                .headers(types::PaymentsPreAuthenticateType::get_headers(
                     self, req, connectors,
                 )?)
-                .set_body(types::PaymentsPreProcessingType::get_request_body(
+                .set_body(types::PaymentsPreAuthenticateType::get_request_body(
                     self, req, connectors,
                 )?)
                 .build(),
@@ -891,10 +1072,10 @@ impl ConnectorIntegration<PreProcessing, PaymentsPreProcessingData, PaymentsResp
 
     fn handle_response(
         &self,
-        data: &PaymentsPreProcessingRouterData,
+        data: &PaymentsPreAuthenticateRouterData,
         event_builder: Option<&mut ConnectorEvent>,
         res: Response,
-    ) -> CustomResult<PaymentsPreProcessingRouterData, errors::ConnectorError> {
+    ) -> CustomResult<PaymentsPreAuthenticateRouterData, errors::ConnectorError> {
         let response: NuveiPaymentsResponse = res
             .response
             .parse_struct("NuveiPaymentsResponse")
@@ -923,7 +1104,8 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Nuvei {
         &self,
         req: &RefundsRouterData<Execute>,
         connectors: &Connectors,
-    ) -> CustomResult<Vec<(String, masking::Maskable<String>)>, errors::ConnectorError> {
+    ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
+    {
         self.build_headers(req, connectors)
     }
 
@@ -1025,6 +1207,15 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Nuvei {
     }
 }
 
+fn has_payout_prefix(id_option: &Option<String>) -> bool {
+    // - Default value returns false if the Option is `None`.
+    // - The argument is a closure that runs if the Option is `Some`.
+    //   It takes the contained value (`s`) and its result is returned.
+    id_option
+        .as_deref()
+        .is_some_and(|s| s.starts_with("payout_"))
+}
+
 #[async_trait::async_trait]
 impl IncomingWebhook for Nuvei {
     fn get_webhook_source_verification_algorithm(
@@ -1106,34 +1297,54 @@ impl IncomingWebhook for Nuvei {
         let webhook = get_webhook_object_from_body(request.body)?;
         // Extract transaction ID from the webhook
         match &webhook {
-            nuvei::NuveiWebhook::PaymentDmn(notification) => match notification.transaction_type {
-                Some(nuvei::NuveiTransactionType::Auth)
-                | Some(nuvei::NuveiTransactionType::Sale)
-                | Some(nuvei::NuveiTransactionType::Settle)
-                | Some(nuvei::NuveiTransactionType::Void)
-                | Some(nuvei::NuveiTransactionType::Auth3D)
-                | Some(nuvei::NuveiTransactionType::InitAuth3D) => {
-                    Ok(api_models::webhooks::ObjectReferenceId::PaymentId(
-                        PaymentIdType::ConnectorTransactionId(
-                            notification
-                                .transaction_id
-                                .clone()
-                                .ok_or(errors::ConnectorError::MissingConnectorTransactionID)?,
-                        ),
-                    ))
+            nuvei::NuveiWebhook::PaymentDmn(notification) => {
+                // if prefix contains 'payout_' then it is a payout related webhook
+                if has_payout_prefix(&notification.client_request_id) {
+                    #[cfg(feature = "payouts")]
+                    {
+                        Ok(api_models::webhooks::ObjectReferenceId::PayoutId(
+                            PayoutIdType::PayoutAttemptId(
+                                notification
+                                    .client_request_id
+                                    .clone()
+                                    .ok_or(errors::ConnectorError::MissingConnectorTransactionID)?,
+                            ),
+                        ))
+                    }
+                    #[cfg(not(feature = "payouts"))]
+                    {
+                        Err(errors::ConnectorError::WebhookEventTypeNotFound.into())
+                    }
+                } else {
+                    match notification.transaction_type {
+                        Some(nuvei::NuveiTransactionType::Auth)
+                        | Some(nuvei::NuveiTransactionType::Sale)
+                        | Some(nuvei::NuveiTransactionType::Settle)
+                        | Some(nuvei::NuveiTransactionType::Void)
+                        | Some(nuvei::NuveiTransactionType::Auth3D)
+                        | Some(nuvei::NuveiTransactionType::InitAuth3D) => {
+                            Ok(api_models::webhooks::ObjectReferenceId::PaymentId(
+                                PaymentIdType::ConnectorTransactionId(
+                                    notification.transaction_id.clone().ok_or(
+                                        errors::ConnectorError::MissingConnectorTransactionID,
+                                    )?,
+                                ),
+                            ))
+                        }
+                        Some(nuvei::NuveiTransactionType::Credit) => {
+                            Ok(api_models::webhooks::ObjectReferenceId::RefundId(
+                                RefundIdType::ConnectorRefundId(
+                                    notification
+                                        .transaction_id
+                                        .clone()
+                                        .ok_or(errors::ConnectorError::MissingConnectorRefundID)?,
+                                ),
+                            ))
+                        }
+                        None => Err(errors::ConnectorError::WebhookEventTypeNotFound.into()),
+                    }
                 }
-                Some(nuvei::NuveiTransactionType::Credit) => {
-                    Ok(api_models::webhooks::ObjectReferenceId::RefundId(
-                        RefundIdType::ConnectorRefundId(
-                            notification
-                                .transaction_id
-                                .clone()
-                                .ok_or(errors::ConnectorError::MissingConnectorRefundID)?,
-                        ),
-                    ))
-                }
-                None => Err(errors::ConnectorError::WebhookEventTypeNotFound.into()),
-            },
+            }
             nuvei::NuveiWebhook::Chargeback(notification) => {
                 Ok(api_models::webhooks::ObjectReferenceId::PaymentId(
                     PaymentIdType::ConnectorTransactionId(
@@ -1147,6 +1358,7 @@ impl IncomingWebhook for Nuvei {
     fn get_webhook_event_type(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
+        _context: Option<&WebhookContext>,
     ) -> CustomResult<IncomingWebhookEvent, errors::ConnectorError> {
         // Parse the webhook payload
         let webhook = get_webhook_object_from_body(request.body)?;
@@ -1154,7 +1366,22 @@ impl IncomingWebhook for Nuvei {
         // Map webhook type to event type
         match webhook {
             nuvei::NuveiWebhook::PaymentDmn(notification) => {
-                if let Some((status, transaction_type)) =
+                if has_payout_prefix(&notification.client_request_id) {
+                    #[cfg(feature = "payouts")]
+                    {
+                        if let Some((status, transaction_type)) =
+                            notification.status.zip(notification.transaction_type)
+                        {
+                            nuvei::map_notification_to_event_for_payout(status, transaction_type)
+                        } else {
+                            Err(errors::ConnectorError::WebhookEventTypeNotFound.into())
+                        }
+                    }
+                    #[cfg(not(feature = "payouts"))]
+                    {
+                        Err(errors::ConnectorError::WebhookEventTypeNotFound.into())
+                    }
+                } else if let Some((status, transaction_type)) =
                     notification.status.zip(notification.transaction_type)
                 {
                     nuvei::map_notification_to_event(status, transaction_type)
@@ -1163,11 +1390,7 @@ impl IncomingWebhook for Nuvei {
                 }
             }
             nuvei::NuveiWebhook::Chargeback(notification) => {
-                if let Some(dispute_event) = notification.chargeback.dispute_unified_status_code {
-                    nuvei::map_dispute_notification_to_event(dispute_event)
-                } else {
-                    Err(errors::ConnectorError::WebhookEventTypeNotFound.into())
-                }
+                nuvei::map_dispute_notification_to_event(&notification.chargeback)
             }
         }
     }
@@ -1175,7 +1398,8 @@ impl IncomingWebhook for Nuvei {
     fn get_webhook_resource_object(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
-    ) -> CustomResult<Box<dyn masking::ErasedMaskSerialize>, errors::ConnectorError> {
+    ) -> CustomResult<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, errors::ConnectorError>
+    {
         let notification = get_webhook_object_from_body(request.body)?;
         Ok(Box::new(notification))
     }
@@ -1183,6 +1407,7 @@ impl IncomingWebhook for Nuvei {
     fn get_dispute_details(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
+        _context: Option<&WebhookContext>,
     ) -> CustomResult<disputes::DisputePayload, errors::ConnectorError> {
         let webhook = request
             .body
@@ -1208,18 +1433,18 @@ impl IncomingWebhook for Nuvei {
         let dispute_unified_status_code = webhook
             .chargeback
             .dispute_unified_status_code
+            .clone()
             .ok_or(errors::ConnectorError::WebhookEventTypeNotFound)?;
         let connector_dispute_id = webhook
             .chargeback
             .dispute_id
+            .clone()
             .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?;
 
         Ok(disputes::DisputePayload {
             amount,
             currency,
-            dispute_stage: api_models::enums::DisputeStage::from(
-                dispute_unified_status_code.clone(),
-            ),
+            dispute_stage: nuvei::get_dispute_stage(&webhook.chargeback)?,
             connector_dispute_id,
             connector_reason: webhook.chargeback.chargeback_reason,
             connector_reason_code: webhook.chargeback.chargeback_reason_category,
@@ -1227,6 +1452,7 @@ impl IncomingWebhook for Nuvei {
             connector_status: dispute_unified_status_code.to_string(),
             created_at: webhook.chargeback.date,
             updated_at: None,
+            additional_details: None,
         })
     }
 }
@@ -1260,20 +1486,42 @@ impl ConnectorRedirectResponse for Nuvei {
                 if let Some(payload) = json_payload {
                     let redirect_response: nuvei::NuveiRedirectionResponse =
                         payload.parse_value("NuveiRedirectionResponse").switch()?;
-                    let acs_response: nuvei::NuveiACSResponse =
-                        utils::base64_decode(redirect_response.cres.expose())?
-                            .as_slice()
-                            .parse_struct("NuveiACSResponse")
-                            .switch()?;
-                    match acs_response.trans_status {
-                        None | Some(nuvei::LiabilityShift::Failed) => {
+
+                    match redirect_response {
+                        nuvei::NuveiRedirectionResponse::Redirection(response) => {
+                            let acs_response: nuvei::NuveiACSResponse =
+                                utils::safe_base64_decode(response.cres.expose())?
+                                    .as_slice()
+                                    .parse_struct("NuveiACSResponse")
+                                    .switch()?;
+                            match acs_response.trans_status {
+                                None | Some(nuvei::LiabilityShift::Failed) => {
+                                    Ok(CallConnectorAction::StatusUpdate {
+                                        status: enums::AttemptStatus::AuthenticationFailed,
+                                        error_code: None,
+                                        error_message: Some(
+                                            "3ds Authentication failed".to_string(),
+                                        ),
+                                    })
+                                }
+                                _ => Ok(CallConnectorAction::Trigger),
+                            }
+                        }
+                        nuvei::NuveiRedirectionResponse::Error(error) => {
+                            let nuvei_error: nuvei::NuveiErrorResponse =
+                                utils::safe_base64_decode(error.error.expose())?
+                                    .as_slice()
+                                    .parse_struct("NuveiErrorResponse")
+                                    .switch()?;
+
                             Ok(CallConnectorAction::StatusUpdate {
                                 status: enums::AttemptStatus::AuthenticationFailed,
-                                error_code: None,
-                                error_message: Some("3ds Authentication failed".to_string()),
+                                error_code: nuvei_error.error_code,
+                                error_message: nuvei_error
+                                    .error_detail
+                                    .or(nuvei_error.error_message),
                             })
                         }
-                        _ => Ok(CallConnectorAction::Trigger),
                     }
                 } else {
                     Ok(CallConnectorAction::Trigger)
@@ -1432,6 +1680,16 @@ static NUVEI_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Lazy
             specific_features: None,
         },
     );
+    nuvei_supported_payment_methods.add(
+        enums::PaymentMethod::NetworkToken,
+        enums::PaymentMethodType::NetworkToken,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::Supported,
+            refunds: enums::FeatureStatus::Supported,
+            supported_capture_methods: supported_capture_methods.clone(),
+            specific_features: None,
+        },
+    );
     nuvei_supported_payment_methods
 });
 
@@ -1439,7 +1697,7 @@ static NUVEI_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
         display_name: "Nuvei",
         description: "Nuvei is the Canadian fintech company accelerating the business of clients around the world.",
         connector_type: enums::HyperswitchConnectorCategory::PaymentGateway,
-        integration_status: enums::ConnectorIntegrationStatus::Beta,
+        integration_status: enums::ConnectorIntegrationStatus::Live,
     };
 
 static NUVEI_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 2] =
@@ -1450,11 +1708,56 @@ impl ConnectorSpecifications for Nuvei {
         Some(&NUVEI_CONNECTOR_INFO)
     }
 
+    fn is_pre_authentication_flow_required(&self, current_flow: api::CurrentFlowInfo) -> bool {
+        match current_flow {
+            api::CurrentFlowInfo::Authorize {
+                auth_type,
+                request_data,
+                connector_meta_data: _,
+            } => auth_type.is_three_ds() && request_data.is_card(),
+            api::CurrentFlowInfo::CompleteAuthorize { .. } => false,
+            api::CurrentFlowInfo::SetupMandate {
+                auth_type,
+                request_data,
+            } => auth_type.is_three_ds() && request_data.is_card(),
+            api::CurrentFlowInfo::Psync { .. } => false,
+            api::CurrentFlowInfo::UpdatePostConfirm { .. } => false,
+            api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute => false,
+            api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
+        }
+    }
+
     fn get_supported_payment_methods(&self) -> Option<&'static SupportedPaymentMethods> {
         Some(&*NUVEI_SUPPORTED_PAYMENT_METHODS)
     }
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&NUVEI_SUPPORTED_WEBHOOK_FLOWS)
+    }
+
+    fn is_authorize_session_token_call_required(
+        &self,
+        _current_flow: Option<api::CurrentFlowInfo>,
+    ) -> bool {
+        true
+    }
+
+    #[cfg(feature = "v1")]
+    fn generate_connector_request_reference_id(
+        &self,
+        payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
+        payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+        is_config_enabled_to_send_payment_id_as_connector_request_id: bool,
+    ) -> String {
+        if is_config_enabled_to_send_payment_id_as_connector_request_id
+            && payment_intent.is_payment_id_from_merchant.unwrap_or(false)
+        {
+            payment_attempt.payment_id.get_string_repr().to_owned()
+        } else {
+            let max_payment_reference_id_length = nuvei::MAX_CLIENT_UNIQUE_ID_LENGTH;
+            common_utils::generate_nanoid_with_default_alphabet(max_payment_reference_id_length)
+        }
     }
 }

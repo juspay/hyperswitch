@@ -4,7 +4,7 @@ use common_utils::ext_traits::Encode;
 use hyperswitch_domain_models::payments::{
     payment_attempt::PaymentAttemptUpdate, payment_intent::PaymentIntentUpdate, HeaderPayload,
 };
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 
 use super::{Domain, FraudCheckOperation, GetTracker, UpdateTracker};
 use crate::{
@@ -54,7 +54,7 @@ where
     fn to_get_tracker(&self) -> RouterResult<&(dyn GetTracker<PaymentToFrmData> + Send + Sync)> {
         Ok(*self)
     }
-    fn to_domain(&self) -> RouterResult<&(dyn Domain<F, D>)> {
+    fn to_domain(&self) -> RouterResult<&dyn Domain<F, D>> {
         Ok(*self)
     }
     fn to_update_tracker(&self) -> RouterResult<&(dyn UpdateTracker<FrmData, F, D> + Send + Sync)> {
@@ -74,7 +74,7 @@ where
     fn to_get_tracker(&self) -> RouterResult<&(dyn GetTracker<PaymentToFrmData> + Send + Sync)> {
         Ok(self)
     }
-    fn to_domain(&self) -> RouterResult<&(dyn Domain<F, D>)> {
+    fn to_domain(&self) -> RouterResult<&dyn Domain<F, D>> {
         Ok(self)
     }
     fn to_update_tracker(&self) -> RouterResult<&(dyn UpdateTracker<FrmData, F, D> + Send + Sync)> {
@@ -107,20 +107,16 @@ impl GetTracker<PaymentToFrmData> for FraudCheckPost {
         let payment_details: Option<serde_json::Value> = PaymentDetails::from(payment_data.clone())
             .encode_to_value()
             .ok();
-        let existing_fraud_check = db
-            .find_fraud_check_by_payment_id_if_present(
-                payment_data.payment_intent.get_id().to_owned(),
-                payment_data.merchant_account.get_id().clone(),
-            )
-            .await
-            .ok();
-        let fraud_check = match existing_fraud_check {
-            Some(Some(fraud_check)) => Ok(fraud_check),
-            _ => {
+        let fraud_check = match payment_data.payment_attempt.active_frm_id.clone() {
+            Some(frm_id) => db.find_fraud_check_by_frm_id(frm_id).await,
+            None => {
                 db.insert_fraud_check_response(FraudCheckNew {
                     frm_id: utils::generate_id(consts::ID_LENGTH, "frm"),
-                    payment_id: payment_data.payment_intent.get_id().to_owned(),
+                    payment_id: Some(payment_data.payment_intent.get_id().to_owned()),
                     merchant_id: payment_data.merchant_account.get_id().clone(),
+                    processor_merchant_id: Some(
+                        payment_data.payment_intent.processor_merchant_id.clone(),
+                    ),
                     attempt_id: payment_data.payment_attempt.attempt_id.clone(),
                     created_at: common_utils::date_time::now(),
                     frm_name: frm_connector_details.connector_name,
@@ -135,6 +131,8 @@ impl GetTracker<PaymentToFrmData> for FraudCheckPost {
                     modified_at: common_utils::date_time::now(),
                     last_step: FraudCheckLastStep::Processing,
                     payment_capture_method: payment_data.payment_attempt.capture_method,
+                    created_by: None,
+                    payout_id: None,
                 })
                 .await
             }
@@ -151,6 +149,8 @@ impl GetTracker<PaymentToFrmData> for FraudCheckPost {
                     order_details: payment_data.order_details,
                     refund: None,
                     frm_metadata: payment_data.frm_metadata,
+                    payment_method_data: payment_data.payment_method_data,
+                    payment_method_token: payment_data.payment_method_token,
                 };
                 Ok(Some(frm_data))
             }
@@ -179,8 +179,7 @@ where
         _req_state: ReqState,
         payment_data: &mut D,
         frm_data: &mut FrmData,
-        merchant_context: &domain::MerchantContext,
-        customer: &Option<domain::Customer>,
+        platform: &domain::Platform,
     ) -> RouterResult<Option<FrmRouterData>> {
         if frm_data.fraud_check.last_step != FraudCheckLastStep::Processing {
             logger::debug!("post_flow::Sale Skipped");
@@ -190,8 +189,7 @@ where
             state,
             payment_data,
             &mut frm_data.to_owned(),
-            merchant_context,
-            customer,
+            platform,
         )
         .await?;
         frm_data.fraud_check.last_step = FraudCheckLastStep::CheckoutOrSale;
@@ -204,7 +202,13 @@ where
                 amount: router_data.request.amount,
                 order_details: router_data.request.order_details,
                 currency: router_data.request.currency,
+                gateway: router_data.request.gateway,
+                client_ip: router_data.request.client_ip,
+                customer_id: router_data.request.customer_id,
                 email: router_data.request.email,
+                phone: router_data.request.phone,
+                phone_country_code: router_data.request.phone_country_code,
+                payment_method_data: router_data.request.payment_method_data,
             }),
             response: FrmResponse::Sale(router_data.response),
         }))
@@ -217,11 +221,10 @@ where
         _state: &SessionState,
         _req_state: ReqState,
         _frm_data: &mut FrmData,
-        _merchant_context: &domain::MerchantContext,
+        _platform: &domain::Platform,
         _frm_configs: FrmConfigsObject,
         _frm_suggestion: &mut Option<FrmSuggestion>,
         _payment_data: &mut D,
-        _customer: &Option<domain::Customer>,
         _should_continue_capture: &mut bool,
     ) -> RouterResult<Option<FrmData>> {
         todo!()
@@ -234,11 +237,10 @@ where
         state: &SessionState,
         req_state: ReqState,
         frm_data: &mut FrmData,
-        merchant_context: &domain::MerchantContext,
+        platform: &domain::Platform,
         _frm_configs: FrmConfigsObject,
         frm_suggestion: &mut Option<FrmSuggestion>,
         payment_data: &mut D,
-        customer: &Option<domain::Customer>,
         _should_continue_capture: &mut bool,
     ) -> RouterResult<Option<FrmData>> {
         if matches!(frm_data.fraud_check.frm_status, FraudCheckStatus::Fraud)
@@ -253,6 +255,8 @@ where
                 payment_id: frm_data.payment_intent.get_id().to_owned(),
                 cancellation_reason: frm_data.fraud_check.frm_error.clone(),
                 merchant_connector_details: None,
+                all_keys_required: None,
+                payment_method_data: None,
             };
             let cancel_res = Box::pin(payments::payments_core::<
                 Void,
@@ -264,14 +268,16 @@ where
             >(
                 state.clone(),
                 req_state.clone(),
-                merchant_context.clone(),
+                platform.clone(),
                 None,
                 payments::PaymentCancel,
                 cancel_req,
                 api::AuthFlow::Merchant,
                 payments::CallConnectorAction::Trigger,
                 None,
+                None,
                 HeaderPayload::default(),
+                None,
             ))
             .await?;
             logger::debug!("payment_id : {:?} has been cancelled since it has been found fraudulent by configured frm connector",payment_data.get_payment_attempt().payment_id);
@@ -284,8 +290,7 @@ where
                 state,
                 payment_data,
                 &mut frm_data.to_owned(),
-                merchant_context,
-                customer,
+                platform,
             )
             .await?;
             frm_data.fraud_check.last_step = FraudCheckLastStep::TransactionOrRecordRefund;
@@ -301,6 +306,7 @@ where
             )
         {
             let capture_request = api_models::payments::PaymentsCaptureRequest {
+                feature_metadata: None,
                 payment_id: frm_data.payment_intent.get_id().to_owned(),
                 merchant_id: None,
                 amount_to_capture: None,
@@ -308,6 +314,8 @@ where
                 statement_descriptor_suffix: None,
                 statement_descriptor_prefix: None,
                 merchant_connector_details: None,
+                all_keys_required: None,
+                payment_method_data: None,
             };
             let capture_response = Box::pin(payments::payments_core::<
                 Capture,
@@ -319,14 +327,16 @@ where
             >(
                 state.clone(),
                 req_state.clone(),
-                merchant_context.clone(),
+                platform.clone(),
                 None,
                 payments::PaymentCapture,
                 capture_request,
                 api::AuthFlow::Merchant,
                 payments::CallConnectorAction::Trigger,
                 None,
+                None,
                 HeaderPayload::default(),
+                None,
             ))
             .await?;
             logger::debug!("payment_id : {:?} has been captured since it has been found legit by configured frm connector",payment_data.get_payment_attempt().payment_id);
@@ -345,15 +355,13 @@ where
         state: &'a SessionState,
         payment_data: &mut D,
         frm_data: &mut FrmData,
-        merchant_context: &domain::MerchantContext,
-        customer: &Option<domain::Customer>,
+        platform: &domain::Platform,
     ) -> RouterResult<FrmRouterData> {
         let router_data = frm_core::call_frm_service::<F, frm_api::Sale, _, D>(
             state,
             payment_data,
             &mut frm_data.to_owned(),
-            merchant_context,
-            customer,
+            platform,
         )
         .await?;
         Ok(FrmRouterData {
@@ -365,7 +373,13 @@ where
                 amount: router_data.request.amount,
                 order_details: router_data.request.order_details,
                 currency: router_data.request.currency,
+                gateway: router_data.request.gateway,
+                client_ip: router_data.request.client_ip,
+                customer_id: router_data.request.customer_id,
                 email: router_data.request.email,
+                phone: router_data.request.phone,
+                phone_country_code: router_data.request.phone_country_code,
+                payment_method_data: router_data.request.payment_method_data,
             }),
             response: FrmResponse::Sale(router_data.response),
         })
@@ -386,7 +400,7 @@ where
     async fn update_tracker<'b>(
         &'b self,
         state: &SessionState,
-        key_store: &domain::MerchantKeyStore,
+        processor: &domain::Processor,
         mut frm_data: FrmData,
         payment_data: &mut D,
         frm_suggestion: Option<FrmSuggestion>,
@@ -399,14 +413,13 @@ where
     async fn update_tracker<'b>(
         &'b self,
         state: &SessionState,
-        key_store: &domain::MerchantKeyStore,
+        processor: &domain::Processor,
         mut frm_data: FrmData,
         payment_data: &mut D,
         frm_suggestion: Option<FrmSuggestion>,
         frm_router_data: FrmRouterData,
     ) -> RouterResult<FrmData> {
         let db = &*state.store;
-        let key_manager_state = &state.into();
         let frm_check_update = match frm_router_data.response {
             FrmResponse::Sale(response) => match response {
                 Err(err) => Some(FraudCheckUpdate::ErrorUpdate {
@@ -583,7 +596,8 @@ where
                 .update_payment_attempt_with_attempt_id(
                     payment_data.get_payment_attempt().clone(),
                     payment_attempt_update,
-                    frm_data.merchant_account.storage_scheme,
+                    processor.get_storage_scheme(),
+                    processor.get_key_store(),
                 )
                 .await
                 .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -604,15 +618,14 @@ where
 
             let payment_intent = db
                 .update_payment_intent(
-                    key_manager_state,
                     payment_data.get_payment_intent().clone(),
                     PaymentIntentUpdate::RejectUpdate {
                         status: payment_intent_status,
                         merchant_decision,
                         updated_by: frm_data.merchant_account.storage_scheme.to_string(),
                     },
-                    key_store,
-                    frm_data.merchant_account.storage_scheme,
+                    processor.get_key_store(),
+                    processor.get_storage_scheme(),
                 )
                 .await
                 .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -621,12 +634,12 @@ where
         }
         frm_data.fraud_check = match frm_check_update {
             Some(fraud_check_update) => db
-                .update_fraud_check_response_with_attempt_id(
+                .update_fraud_check_response_with_frm_id(
                     frm_data.fraud_check.clone(),
                     fraud_check_update,
                 )
                 .await
-                .map_err(|error| error.change_context(errors::ApiErrorResponse::PaymentNotFound))?,
+                .to_not_found_response(errors::ApiErrorResponse::FraudCheckNotFound)?,
             None => frm_data.fraud_check.clone(),
         };
 

@@ -1,19 +1,16 @@
 use actix_web::{web, HttpRequest, Responder};
-use router_env::{instrument, tracing, Flow};
+use router_env::{instrument, Flow};
 
 use super::app::AppState;
 use crate::{
-    core::{
-        api_locking,
-        webhooks::{self, types},
-    },
+    core::{api_locking, webhooks},
+    events::api_logs::WebhookRequestPayload,
     services::{api, authentication as auth},
-    types::domain,
 };
 
 #[instrument(skip_all, fields(flow = ?Flow::IncomingWebhookReceive))]
 #[cfg(feature = "v1")]
-pub async fn receive_incoming_webhook<W: types::OutgoingWebhookType>(
+pub async fn receive_incoming_webhook(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Bytes,
@@ -23,20 +20,18 @@ pub async fn receive_incoming_webhook<W: types::OutgoingWebhookType>(
     let (merchant_id, connector_id_or_name) = path.into_inner();
 
     Box::pin(api::server_wrap(
-        flow.clone(),
+        flow,
         state,
         &req,
-        (),
+        WebhookRequestPayload {
+            connector: connector_id_or_name.clone(),
+        },
         |state, auth, _, req_state| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            webhooks::incoming_webhooks_wrapper::<W>(
-                &flow,
+            webhooks::incoming_webhooks_wrapper(
                 state.to_owned(),
                 req_state,
                 &req,
-                merchant_context,
+                auth.platform,
                 &connector_id_or_name,
                 body.clone(),
                 false,
@@ -50,7 +45,7 @@ pub async fn receive_incoming_webhook<W: types::OutgoingWebhookType>(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all, fields(flow = ?Flow::IncomingRelayWebhookReceive))]
-pub async fn receive_incoming_relay_webhook<W: types::OutgoingWebhookType>(
+pub async fn receive_incoming_relay_webhook(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Bytes,
@@ -64,20 +59,18 @@ pub async fn receive_incoming_relay_webhook<W: types::OutgoingWebhookType>(
     let is_relay_webhook = true;
 
     Box::pin(api::server_wrap(
-        flow.clone(),
+        flow,
         state,
         &req,
-        (),
+        WebhookRequestPayload {
+            connector: connector_id.get_string_repr().to_string(),
+        },
         |state, auth, _, req_state| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            webhooks::incoming_webhooks_wrapper::<W>(
-                &flow,
+            webhooks::incoming_webhooks_wrapper(
                 state.to_owned(),
                 req_state,
                 &req,
-                merchant_context,
+                auth.platform,
                 connector_id.get_string_repr(),
                 body.clone(),
                 is_relay_webhook,
@@ -91,7 +84,7 @@ pub async fn receive_incoming_relay_webhook<W: types::OutgoingWebhookType>(
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all, fields(flow = ?Flow::IncomingRelayWebhookReceive))]
-pub async fn receive_incoming_relay_webhook<W: types::OutgoingWebhookType>(
+pub async fn receive_incoming_relay_webhook(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Bytes,
@@ -106,20 +99,18 @@ pub async fn receive_incoming_relay_webhook<W: types::OutgoingWebhookType>(
     let is_relay_webhook = true;
 
     Box::pin(api::server_wrap(
-        flow.clone(),
+        flow,
         state,
         &req,
-        (),
+        WebhookRequestPayload {
+            connector: connector_id.clone(),
+        },
         |state, auth, _, req_state| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            webhooks::incoming_webhooks_wrapper::<W>(
-                &flow,
+            webhooks::incoming_webhooks_wrapper(
                 state.to_owned(),
                 req_state,
                 &req,
-                merchant_context,
+                auth.platform,
                 auth.profile,
                 &connector_id,
                 body.clone(),
@@ -137,7 +128,7 @@ pub async fn receive_incoming_relay_webhook<W: types::OutgoingWebhookType>(
 
 #[instrument(skip_all, fields(flow = ?Flow::IncomingWebhookReceive))]
 #[cfg(feature = "v2")]
-pub async fn receive_incoming_webhook<W: types::OutgoingWebhookType>(
+pub async fn receive_incoming_webhook(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Bytes,
@@ -151,20 +142,18 @@ pub async fn receive_incoming_webhook<W: types::OutgoingWebhookType>(
     let (merchant_id, profile_id, connector_id) = path.into_inner();
 
     Box::pin(api::server_wrap(
-        flow.clone(),
+        flow,
         state,
         &req,
-        (),
+        WebhookRequestPayload {
+            connector: connector_id.clone(),
+        },
         |state, auth, _, req_state| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth.merchant_account, auth.key_store),
-            ));
-            webhooks::incoming_webhooks_wrapper::<W>(
-                &flow,
+            webhooks::incoming_webhooks_wrapper(
                 state.to_owned(),
                 req_state,
                 &req,
-                merchant_context,
+                auth.platform,
                 auth.profile,
                 &connector_id,
                 body.clone(),
@@ -182,7 +171,7 @@ pub async fn receive_incoming_webhook<W: types::OutgoingWebhookType>(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all, fields(flow = ?Flow::IncomingNetworkTokenWebhookReceive))]
-pub async fn receive_network_token_requestor_incoming_webhook<W: types::OutgoingWebhookType>(
+pub async fn receive_network_token_requestor_incoming_webhook(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Bytes,
@@ -191,17 +180,12 @@ pub async fn receive_network_token_requestor_incoming_webhook<W: types::Outgoing
     let flow = Flow::IncomingNetworkTokenWebhookReceive;
 
     Box::pin(api::server_wrap(
-        flow.clone(),
+        flow,
         state,
         &req,
         (),
         |state, _: (), _, _| {
-            webhooks::network_token_incoming_webhooks_wrapper::<W>(
-                &flow,
-                state.to_owned(),
-                &req,
-                body.clone(),
-            )
+            webhooks::network_token_incoming_webhooks_wrapper(state.to_owned(), &req, body.clone())
         },
         &auth::NoAuth,
         api_locking::LockAction::NotApplicable,

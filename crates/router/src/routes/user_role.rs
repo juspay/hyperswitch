@@ -9,11 +9,7 @@ use crate::{
         api_locking,
         user_role::{self as user_role_core, role as role_core},
     },
-    services::{
-        api,
-        authentication::{self as auth},
-        authorization::permissions::Permission,
-    },
+    services::{api, authentication as auth, authorization::permissions::Permission},
 };
 
 // TODO: To be deprecated
@@ -32,6 +28,8 @@ pub async fn get_authorization_info(
         },
         &auth::JWTAuth {
             permission: Permission::MerchantUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -49,7 +47,10 @@ pub async fn get_role_from_token(state: web::Data<AppState>, req: HttpRequest) -
         |state, user, _, _| async move {
             role_core::get_role_from_token_with_groups(state, user).await
         },
-        &auth::DashboardNoPermissionAuth,
+        &auth::DashboardNoPermissionAuth {
+            allow_connected: true,
+            allow_platform: true,
+        },
         api_locking::LockAction::NotApplicable,
     ))
     .await
@@ -69,11 +70,38 @@ pub async fn get_groups_and_resources_for_role_from_token(
         |state, user, _, _| async move {
             role_core::get_groups_and_resources_for_role_from_token(state, user).await
         },
-        &auth::DashboardNoPermissionAuth,
+        &auth::DashboardNoPermissionAuth {
+            allow_connected: true,
+            allow_platform: true,
+        },
         api_locking::LockAction::NotApplicable,
     ))
     .await
 }
+
+pub async fn get_parent_groups_info_for_role_from_token(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+) -> HttpResponse {
+    let flow = Flow::GetParentGroupsInfoForRoleFromToken;
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        (),
+        |state, user, _, _| async move {
+            role_core::get_parent_groups_info_for_role_from_token(state, user).await
+        },
+        &auth::DashboardNoPermissionAuth {
+            allow_connected: true,
+            allow_platform: true,
+        },
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 // TODO: To be deprecated
 pub async fn create_role(
     state: web::Data<AppState>,
@@ -88,7 +116,9 @@ pub async fn create_role(
         json_payload.into_inner(),
         role_core::create_role,
         &auth::JWTAuth {
-            permission: Permission::MerchantUserWrite,
+            permission: Permission::ProfileUserWrite,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -108,7 +138,9 @@ pub async fn create_role_v2(
         json_payload.into_inner(),
         role_core::create_role_v2,
         &auth::JWTAuth {
-            permission: Permission::MerchantUserWrite,
+            permission: Permission::ProfileUserWrite,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -134,6 +166,8 @@ pub async fn get_role(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -159,6 +193,8 @@ pub async fn get_parent_info_for_role(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -181,7 +217,9 @@ pub async fn update_role(
         json_payload.into_inner(),
         |state, user, req, _| role_core::update_role(state, user, req, &role_id),
         &auth::JWTAuth {
-            permission: Permission::MerchantUserWrite,
+            permission: Permission::ProfileUserWrite,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -203,6 +241,8 @@ pub async fn update_user_role(
         user_role_core::update_user_role,
         &auth::JWTAuth {
             permission: Permission::ProfileUserWrite,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -222,7 +262,10 @@ pub async fn accept_invitations_v2(
         &req,
         payload,
         |state, user, req_body, _| user_role_core::accept_invitations_v2(state, user, req_body),
-        &auth::DashboardNoPermissionAuth,
+        &auth::DashboardNoPermissionAuth {
+            allow_connected: true,
+            allow_platform: true,
+        },
         api_locking::LockAction::NotApplicable,
     ))
     .await
@@ -263,6 +306,8 @@ pub async fn delete_user_role(
         user_role_core::delete_user_role,
         &auth::JWTAuth {
             permission: Permission::ProfileUserWrite,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -285,6 +330,8 @@ pub async fn get_role_information(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -308,6 +355,8 @@ pub async fn get_parent_group_info(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -329,7 +378,10 @@ pub async fn list_users_in_lineage(
         |state, user_from_token, request, _| {
             user_role_core::list_users_in_lineage(state, user_from_token, request)
         },
-        &auth::DashboardNoPermissionAuth,
+        &auth::DashboardNoPermissionAuth {
+            allow_connected: true,
+            allow_platform: true,
+        },
         api_locking::LockAction::NotApplicable,
     ))
     .await
@@ -352,6 +404,8 @@ pub async fn list_roles_with_info(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -380,6 +434,8 @@ pub async fn list_invitable_roles_at_entity_level(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))
@@ -408,6 +464,8 @@ pub async fn list_updatable_roles_at_entity_level(
         },
         &auth::JWTAuth {
             permission: Permission::ProfileUserRead,
+            allow_connected: true,
+            allow_platform: true,
         },
         api_locking::LockAction::NotApplicable,
     ))

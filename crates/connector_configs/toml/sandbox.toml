@@ -39,6 +39,12 @@ payment_method_type = "UnionPay"
 payment_method_type = "ali_pay"
 [[aci.wallet]]
 payment_method_type = "mb_way"
+[[aci.wallet]]
+payment_method_type = "apple_pay"
+[[aci.wallet]]
+payment_method_type = "google_pay"
+[[aci.wallet]]
+payment_method_type = "samsung_pay"
 [[aci.bank_redirect]]
 payment_method_type = "ideal"
 [[aci.bank_redirect]]
@@ -58,6 +64,150 @@ api_key = "API Key"
 key1 = "Entity ID"
 [aci.connector_webhook_details]
 merchant_secret = "Source verification key"
+[[aci.metadata.apple_pay]]
+name = "certificate"
+label = "Merchant Certificate (Base64 Encoded)"
+placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+required = true
+type = "Text"
+[[aci.metadata.apple_pay]]
+name = "certificate_keys"
+label = "Merchant PrivateKey (Base64 Encoded)"
+placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+required = true
+type = "Text"
+[[aci.metadata.apple_pay]]
+name = "merchant_identifier"
+label = "Apple Merchant Identifier"
+placeholder = "Enter Apple Merchant Identifier"
+required = true
+type = "Text"
+[[aci.metadata.apple_pay]]
+name = "display_name"
+label = "Display Name"
+placeholder = "Enter Display Name"
+required = true
+type = "Text"
+[[aci.metadata.apple_pay]]
+name = "initiative"
+label = "Domain"
+placeholder = "Enter Domain"
+required = true
+type = "Text"
+[[aci.metadata.apple_pay]]
+name = "initiative_context"
+label = "Domain Name"
+placeholder = "Enter Domain Name"
+required = true
+type = "Text"
+[[aci.metadata.apple_pay]]
+name = "merchant_business_country"
+label = "Merchant Business Country"
+placeholder = "Enter Merchant Business Country"
+required = true
+type = "Select"
+options = []
+[[aci.metadata.apple_pay]]
+name = "payment_processing_details_at"
+label = "Payment Processing Details At"
+placeholder = "Enter Payment Processing Details At"
+required = true
+type = "Radio"
+options = ["Connector", "Hyperswitch"]
+[[aci.metadata.google_pay]]
+name = "merchant_name"
+label = "Google Pay Merchant Name"
+placeholder = "Enter Google Pay Merchant Name"
+required = true
+type = "Text"
+[[aci.metadata.google_pay]]
+name = "merchant_id"
+label = "Google Pay Merchant Id"
+placeholder = "Enter Google Pay Merchant Id"
+required = true
+type = "Text"
+[[aci.metadata.google_pay]]
+name = "gateway_merchant_id"
+label = "Google Pay Merchant Key"
+placeholder = "Enter Google Pay Merchant Key"
+required = true
+type = "Text"
+[[aci.metadata.google_pay]]
+name = "allowed_auth_methods"
+label = "Allowed Auth Methods"
+placeholder = "Enter Allowed Auth Methods"
+required = true
+type = "MultiSelect"
+options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[[aci.connector_wallets_details.google_pay]]
+name = "merchant_name"
+label = "Google Pay Merchant Name"
+placeholder = "Enter Google Pay Merchant Name"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.google_pay]]
+name = "merchant_id"
+label = "Google Pay Merchant Id"
+placeholder = "Enter Google Pay Merchant Id"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.google_pay]]
+name = "gateway_merchant_id"
+label = "Google Pay Merchant Key"
+placeholder = "Enter Google Pay Merchant Key"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.google_pay]]
+name = "public_key"
+label = "Google Pay Public Key"
+placeholder = "Enter Google Pay Public Key"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.google_pay]]
+name = "private_key"
+label = "Google Pay Private Key"
+placeholder = "Enter Google Pay Private Key"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.google_pay]]
+name = "recipient_id"
+label = "Recipient Id"
+placeholder = "Enter Recipient Id"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.google_pay]]
+name = "allowed_auth_methods"
+label = "Allowed Auth Methods"
+placeholder = "Enter Allowed Auth Methods"
+required = true
+type = "MultiSelect"
+options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[[aci.connector_wallets_details.samsung_pay]]
+name = "service_id"
+label = "Samsung Pay Service Id"
+placeholder = "Enter Samsung Pay Service Id"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.samsung_pay]]
+name = "merchant_display_name"
+label = "Display Name"
+placeholder = "Enter Display Name"
+required = true
+type = "Text"
+[[aci.connector_wallets_details.samsung_pay]]
+name = "merchant_business_country"
+label = "Merchant Business Country"
+placeholder = "Enter Merchant Business Country"
+required = true
+type = "Select"
+options = []
+[[aci.connector_wallets_details.samsung_pay]]
+name = "allowed_brands"
+label = "Allowed Brands"
+placeholder = "Enter Allowed Brands"
+required = true
+type = "MultiSelect"
+options = ["visa", "masterCard", "amex", "discover"]
 
 
 [adyen]
@@ -364,6 +514,11 @@ placeholder = "Enter Live endpoint prefix"
 required = true
 type = "Text"
 
+[adyen.connector_webhook_register_details]
+label="Webhook Registration"
+webhook_auto_configuration_supported=true 
+scope_type="not_specific"
+
 [adyenplatform_payout]
 [[adyenplatform_payout.credit]]
 payment_method_type = "Mastercard"
@@ -526,10 +681,9 @@ payment_method_type = "Visa"
 payment_method_type = "Mastercard"
 [[authipay.debit]]
 payment_method_type = "Visa"
-[authipay.connector_auth.SignatureKey]
+[authipay.connector_auth.BodyKey]
 api_key = "API Key"
-api_secret = "API Secret"
-key1 = "Merchant ID"
+key1 = "API Secret"
 [authipay.connector_webhook_details]
 merchant_secret = "Source verification key"
 
@@ -1401,8 +1555,94 @@ payment_method_type = "CartesBancaires"
 payment_method_type = "UnionPay"
 [[braintree.debit]]
 payment_method_type = "UnionPay"
+[[braintree.wallet]]
+  payment_method_type = "apple_pay"
+[[braintree.wallet]]
+  payment_method_type = "google_pay"
+[[braintree.wallet]]
+  payment_method_type = "paypal"
 [braintree.connector_webhook_details]
 merchant_secret = "Source verification key"
+
+
+[braintree.metadata.acquirer_bin]
+name="acquirer_bin"
+label="Acquirer Bin"
+placeholder="Enter Acquirer Bin"
+required=false
+type="Text"
+[braintree.metadata.acquirer_merchant_id]
+name="acquirer_merchant_id"
+label="Acquirer Merchant ID"
+placeholder="Enter Acquirer Merchant ID"
+required=false
+type="Text"
+[braintree.metadata.acquirer_country_code]
+name="acquirer_country_code"
+label="Acquirer Country Code"
+placeholder="Enter Acquirer Country Code"
+required=false
+type="Text"
+
+
+[[braintree.metadata.apple_pay]]
+name="certificate"
+label="Merchant Certificate (Base64 Encoded)"
+placeholder="Enter Merchant Certificate (Base64 Encoded)"
+required=true
+type="Text"
+
+[[braintree.metadata.apple_pay]]
+name="certificate_keys"
+label="Merchant PrivateKey (Base64 Encoded)"
+placeholder="Enter Merchant PrivateKey (Base64 Encoded)"
+required=true
+type="Text"
+
+[[braintree.metadata.apple_pay]]
+name="merchant_identifier"
+label="Apple Merchant Identifier"
+placeholder="Enter Apple Merchant Identifier"
+required=true
+type="Text"
+
+[[braintree.metadata.apple_pay]]
+name="display_name"
+label="Display Name"
+placeholder="Enter Display Name"
+required=true
+type="Text"
+
+[[braintree.metadata.apple_pay]]
+name="initiative"
+label="Domain"
+placeholder="Enter Domain"
+required=true
+type="Select"
+options=["web","ios"]
+
+[[braintree.metadata.apple_pay]]
+name="initiative_context"
+label="Domain Name"
+placeholder="Enter Domain Name"
+required=true
+type="Text"
+
+[[braintree.metadata.apple_pay]]
+name="merchant_business_country"
+label="Merchant Business Country"
+placeholder="Enter Merchant Business Country"
+required=true
+type="Select"
+options=[]
+
+[[braintree.metadata.apple_pay]]
+name="payment_processing_details_at"
+label="Payment Processing Details At"
+placeholder="Enter Payment Processing Details At"
+required=true
+type="Radio"
+options=["Connector","Hyperswitch"]
 
 
 [braintree.connector_auth.SignatureKey]
@@ -1422,6 +1662,40 @@ placeholder = "Enter Currency"
 required = true
 type = "Select"
 options = []
+
+[[braintree.metadata.google_pay]]
+name = "merchant_name"
+label = "Google Pay Merchant Name"
+placeholder = "Enter Google Pay Merchant Name"
+required = true
+type = "Text"
+[[braintree.metadata.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=false
+type="Text"
+[[braintree.metadata.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=false
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[braintree.metadata.apple_pay]]
+name="display_name"
+label="Display Name"
+placeholder="Enter Display Name"
+required=true
+type="Text"
+
+[[braintree.metadata.paypal_sdk]]
+name="client_id"
+label="Client Id"
+placeholder="Enter Client Id"
+required=true
+type="Text"
 
 [cashtocode]
 [[cashtocode.reward]]
@@ -1547,6 +1821,20 @@ merchant_secret = "Source verification key"
 [celero.connector_auth.HeaderKey]
 api_key="Celero API Key"
 
+[chargebee]
+[chargebee.connector_auth.HeaderKey]
+api_key = "Chargebee API Key"
+
+[chargebee.connector_webhook_details]
+merchant_secret = "Webhook URL Username"
+additional_secret = "Webhook URL Password"
+
+[chargebee.metadata.site]
+name = "site"
+label = "Site"
+placeholder = "Enter chargebee site"
+required = true
+type = "Text"
 
 [checkbook]
 [[checkbook.bank_transfer]]
@@ -1654,7 +1942,7 @@ label = "Payment Processing Details At"
 placeholder = "Enter Payment Processing Details At"
 required = true
 type = "Radio"
-options = ["Connector"]
+options = ["Connector", "Hyperswitch"]
 
 [[checkout.metadata.google_pay]]
 name = "merchant_name"
@@ -1745,6 +2033,37 @@ label = "Acquirer Country Code"
 placeholder = "Enter Acquirer Country Code"
 required = false
 type = "Text"
+[checkout.metadata.connector_client_id]
+name = "connector_client_id"
+label = "Checkout Client ID (API Domain Prefix)"
+placeholder = "Enter Checkout Client ID (cli_...)"
+required = false
+type = "Text"
+
+[checkout_payout]
+[[checkout_payout.wallet]]
+payment_method_type = "apple_pay"
+[[checkout_payout.wallet]]
+payment_method_type = "google_pay"
+[checkout_payout.connector_auth.SignatureKey]
+api_key = "Checkout Public Key"
+key1 = "Processing Channel ID"
+api_secret = "Checkout API Secret Key"
+[checkout_payout.connector_webhook_details]
+merchant_secret = "Source verification key"
+[checkout_payout.metadata.connector_currency_account_id]
+name = "connector_currency_account_id"
+label = "Checkout Currency Account ID"
+placeholder = "Enter Checkout Currency Account ID (ca_...)"
+required = true
+type = "Text"
+[checkout_payout.metadata.connector_client_id]
+name = "connector_client_id"
+label = "Checkout Client ID"
+placeholder = "Enter Checkout Client ID (cli_...)"
+required = false
+type = "Text"
+
 
 [coinbase]
 [[coinbase.crypto]]
@@ -2120,6 +2439,26 @@ payment_method_type = "Discover"
 payment_method_type = "CartesBancaires"
 [[dlocal.debit]]
 payment_method_type = "UnionPay"
+[[dlocal.voucher]]
+  payment_method_type = "oxxo"
+[[dlocal.voucher]]
+  payment_method_type = "boleto"
+[[dlocal.voucher]]
+  payment_method_type = "efecty"
+[[dlocal.voucher]]
+  payment_method_type = "pago_efectivo"
+[[dlocal.voucher]]
+  payment_method_type = "red_pagos"
+[[dlocal.voucher]]
+  payment_method_type = "indomaret"
+[[dlocal.wallet]]
+  payment_method_type = "gcash"
+[[dlocal.wallet]]
+  payment_method_type = "dana"
+[[dlocal.bank_transfer]]
+  payment_method_type = "pix"
+[[dlocal.bank_transfer]]
+  payment_method_type = "pse"
 [dlocal.connector_auth.SignatureKey]
 api_key = "X Login"
 key1 = "X Trans Key"
@@ -2367,6 +2706,171 @@ payment_method_type = "UnionPay"
 [fiservemea.connector_auth.BodyKey]
 api_key = "API Key"
 key1 = "Secret Key"
+
+[fiservcommercehub]
+[[fiservcommercehub.credit]]
+  payment_method_type = "Mastercard"
+[[fiservcommercehub.credit]]
+  payment_method_type = "Visa"
+[[fiservcommercehub.credit]]
+  payment_method_type = "Interac"
+[[fiservcommercehub.credit]]
+  payment_method_type = "AmericanExpress"
+[[fiservcommercehub.credit]]
+  payment_method_type = "JCB"
+[[fiservcommercehub.credit]]
+  payment_method_type = "DinersClub"
+[[fiservcommercehub.credit]]
+  payment_method_type = "Discover"
+[[fiservcommercehub.credit]]
+  payment_method_type = "CartesBancaires"
+[[fiservcommercehub.credit]]
+  payment_method_type = "UnionPay"
+[[fiservcommercehub.debit]]
+  payment_method_type = "Mastercard"
+[[fiservcommercehub.debit]]
+  payment_method_type = "Visa"
+[[fiservcommercehub.debit]]
+  payment_method_type = "Interac"
+[[fiservcommercehub.debit]]
+  payment_method_type = "AmericanExpress"
+[[fiservcommercehub.debit]]
+  payment_method_type = "JCB"
+[[fiservcommercehub.debit]]
+  payment_method_type = "DinersClub"
+[[fiservcommercehub.debit]]
+  payment_method_type = "Discover"
+[[fiservcommercehub.debit]]
+  payment_method_type = "CartesBancaires"
+[[fiservcommercehub.debit]]
+  payment_method_type = "UnionPay"
+[[fiservcommercehub.wallet]]
+  payment_method_type = "apple_pay"
+[[fiservcommercehub.wallet]]
+  payment_method_type = "google_pay"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[fiservcommercehub.metadata.apple_pay]]
+  name = "payment_processing_details_at"
+  label = "Payment Processing Details At"
+  placeholder = "Enter Payment Processing Details At"
+  required = true
+  type = "Radio"
+  options = ["Hyperswitch"]
+[[fiservcommercehub.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[fiservcommercehub.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[fiservcommercehub.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[fiservcommercehub.connector_auth.MultiAuthKey]
+api_key="API Key"
+key1="Merchant ID"
+api_secret="API Secret"
+key2="Terminal ID"
 
 [forte]
 [[forte.credit]]
@@ -2645,9 +3149,62 @@ payment_method_type = "Discover"
 payment_method_type = "UnionPay"
 [[jpmorgan.debit]]
 payment_method_type = "Visa"
-[jpmorgan.connector_auth.BodyKey]
-api_key = "Access Token"
-key1 = "Client Secret"
+[[jpmorgan.wallet]]
+  payment_method_type = "apple_pay"
+[[jpmorgan.wallet]]
+  payment_method_type = "google_pay"
+[jpmorgan.connector_auth.MultiAuthKey]
+api_key = "Client ID"
+key1 = "Certificate Thumbprint"
+api_secret = "Private Key (Base64 encoded)"
+key2 = "Resource ID"
+[jpmorgan.metadata.company_name]
+name = "company_name"
+label = "Company Name"
+placeholder = "Enter the company name. Example: JPMC, Hyperswitch"
+required = true
+type = "Text"
+[jpmorgan.metadata.product_name]
+name = "product_name"
+label = "Product Name"
+placeholder = "Enter the product name (used for marketing purposes from a customer perspective)"
+required = true
+type = "Text"
+
+[jpmorgan.metadata.merchant_id.USD]
+name = "USD"
+label = "USD Merchant ID"
+placeholder = "Enter the JPMorgan Merchant ID for USD"
+required = true
+type = "Text"
+
+[jpmorgan.metadata.merchant_id.CAD]
+name = "CAD"
+label = "CAD Merchant ID"
+placeholder = "Enter the JPMorgan Merchant ID for CAD"
+required = true
+type = "Text"
+
+[jpmorgan.metadata.merchant_id.EUR]
+name = "EUR"
+label = "EUR Merchant ID"
+placeholder = "Enter the JPMorgan Merchant ID for EUR"
+required = true
+type = "Text"
+
+[jpmorgan.metadata.merchant_id.GBP]
+name = "GBP"
+label = "GBP Merchant ID"
+placeholder = "Enter the JPMorgan Merchant ID for GBP"
+required = true
+type = "Text"
+
+[jpmorgan.metadata.merchant_id.JPY]
+name = "JPY"
+label = "JPY Merchant ID"
+placeholder = "Enter the JPMorgan Merchant ID for JPY"
+required = true
+type = "Text"
 
 [klarna]
 [[klarna.pay_later]]
@@ -2670,6 +3227,8 @@ options = ["Europe", "NorthAmerica", "Oceania"]
 [mifinity]
 [[mifinity.wallet]]
 payment_method_type = "mifinity"
+[[mifinity.bank_redirect]]
+payment_method_type = "open_banking"
 [mifinity.connector_auth.HeaderKey]
 api_key = "key"
 [mifinity.metadata.brand_id]
@@ -2743,6 +3302,8 @@ payment_method_type = "przelewy24"
 payment_method_type = "bancontact_card"
 [[mollie.wallet]]
 payment_method_type = "paypal"
+[[mollie.pay_later]]
+  payment_method_type = "klarna"
 [mollie.connector_auth.BodyKey]
 api_key = "API Key"
 key1 = "Profile Token"
@@ -2786,10 +3347,133 @@ payment_method_type = "Discover"
 payment_method_type = "CartesBancaires"
 [[moneris.debit]]
 payment_method_type = "UnionPay"
+[[moneris.wallet]]
+  payment_method_type = "google_pay"
+[[moneris.wallet]]
+  payment_method_type = "apple_pay"
 [moneris.connector_auth.SignatureKey]
 api_key = "Client Secret"
 key1 = "Client Id"
 api_secret = "Merchant Id"
+[[moneris.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[moneris.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[moneris.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[moneris.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[moneris.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[moneris.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[moneris.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[moneris.metadata.apple_pay]]
+  name="payment_processing_details_at"
+  label="Payment Processing Details At"
+  placeholder="Enter Payment Processing Details At"
+  required=true
+  type="Radio"
+  options=["Hyperswitch"]
+[[moneris.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[moneris.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[moneris.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[moneris.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[moneris.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[moneris.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[moneris.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[moneris.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[moneris.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[moneris.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[moneris.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
 [multisafepay]
 [[multisafepay.credit]]
@@ -2906,7 +3590,18 @@ placeholder = "Enter Allowed Auth Methods"
 required = true
 type = "MultiSelect"
 options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
-
+[[multisafepay.bank_redirect]]
+payment_method_type = "trustly"
+[[multisafepay.bank_redirect]]
+payment_method_type = "eps"
+[[multisafepay.bank_redirect]]
+payment_method_type = "sofort"
+[[multisafepay.wallet]]
+payment_method_type = "ali_pay"
+[[multisafepay.wallet]]
+payment_method_type = "we_chat_pay"
+[[multisafepay.wallet]]
+payment_method_type = "mb_way"
 
 [nexinets]
 [[nexinets.credit]]
@@ -3132,7 +3827,7 @@ label = "Payment Processing Details At"
 placeholder = "Enter Payment Processing Details At"
 required = true
 type = "Radio"
-options = ["Connector"]
+options = ["Connector","Hyperswitch"]
 
 [[nmi.metadata.google_pay]]
 name = "merchant_name"
@@ -3257,6 +3952,14 @@ payment_method_type = "JCB"
 payment_method_type = "DinersClub"
 [[noon.debit]]
 payment_method_type = "Discover"
+
+[noon.metadata.region]
+name = "region"
+label = "Region of your Noon Merchant Account"
+placeholder = "Enter Region of your Noon Merchant Account"
+required = false
+type = "Select"
+options = ["Global", "Ksa", "Egypt"]
 [[noon.debit]]
 payment_method_type = "CartesBancaires"
 [[noon.debit]]
@@ -3439,6 +4142,10 @@ payment_method_type = "google_pay"
 payment_method_type = "paypal"
 [[novalnet.wallet]]
 payment_method_type = "apple_pay"
+[[novalnet.bank_debit]]
+  payment_method_type = "sepa"
+[[novalnet.bank_debit]]
+  payment_method_type = "sepa_guarenteed_debit"
 [novalnet.connector_auth.SignatureKey]
 api_key = "Product Activation Key"
 key1 = "Payment Access Key"
@@ -3680,7 +4387,7 @@ label = "Payment Processing Details At"
 placeholder = "Enter Payment Processing Details At"
 required = true
 type = "Radio"
-options = ["Connector","Hyperswitch"]
+options = ["Hyperswitch"]
 
 
 
@@ -3754,6 +4461,49 @@ required = true
 type = "MultiSelect"
 options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
+[nuvei_payout]
+[[nuvei_payout.credit]]
+  payment_method_type = "Mastercard"
+[[nuvei_payout.credit]]
+  payment_method_type = "Visa"
+[[nuvei_payout.credit]]
+  payment_method_type = "Interac"
+[[nuvei_payout.credit]]
+  payment_method_type = "AmericanExpress"
+[[nuvei_payout.credit]]
+  payment_method_type = "JCB"
+[[nuvei_payout.credit]]
+  payment_method_type = "DinersClub"
+[[nuvei_payout.credit]]
+  payment_method_type = "Discover"
+[[nuvei_payout.credit]]
+  payment_method_type = "CartesBancaires"
+[[nuvei_payout.credit]]
+  payment_method_type = "UnionPay"
+[[nuvei_payout.debit]]
+  payment_method_type = "Mastercard"
+[[nuvei_payout.debit]]
+  payment_method_type = "Visa"
+[[nuvei_payout.debit]]
+  payment_method_type = "Interac"
+[[nuvei_payout.debit]]
+  payment_method_type = "AmericanExpress"
+[[nuvei_payout.debit]]
+  payment_method_type = "JCB"
+[[nuvei_payout.debit]]
+  payment_method_type = "DinersClub"
+[[nuvei_payout.debit]]
+  payment_method_type = "Discover"
+[[nuvei_payout.debit]]
+  payment_method_type = "CartesBancaires"
+[[nuvei_payout.debit]]
+  payment_method_type = "UnionPay"
+[nuvei_payout.connector_auth.SignatureKey]
+api_key="Merchant ID"
+key1="Merchant Site ID"
+api_secret="Merchant Secret"
+[nuvei_payout.connector_webhook_details]
+merchant_secret="Source verification key"
 
 [opennode]
 [[opennode.crypto]]
@@ -3872,8 +4622,18 @@ api_key = "Client Secret"
 key1 = "Client ID"
 [paypal.connector_webhook_details]
 merchant_secret = "Source verification key"
-[paypal.metadata.paypal_sdk]
-client_id = "Client ID"
+[[paypal.metadata.paypal_sdk]]
+name="client_id"
+label="Client Id"
+placeholder="Enter Client Id"
+required=true
+type="Text"
+[paypal.metadata.enable_stc]
+name="enable_stc"
+label="Enable fraud risk assessment - Set Transaction Context (STC)"
+placeholder="Share sender profile data with PayPal's Risk-as-a-Service API so PayPal can evaluate transaction fraud risk when processing PayPal wallet payments"
+required=false
+type="Toggle"
 
 [paypal_payout]
 [[paypal_payout.wallet]]
@@ -4190,11 +4950,49 @@ payment_method_type = "CartesBancaires"
 payment_method_type = "UnionPay"
 [[rapyd.wallet]]
 payment_method_type = "apple_pay"
+[[rapyd.wallet]]
+payment_method_type = "google_pay"
+[[rapyd.network_token]]
+payment_method_type = "network_token"
 [rapyd.connector_auth.BodyKey]
 api_key = "Access Key"
 key1 = "API Secret"
 [rapyd.connector_webhook_details]
 merchant_secret = "Source verification key"
+
+[rapyd.metadata.country_of_incorporation]
+name = "country_of_incorporation"
+label = "Rapyd country of incorporation"
+placeholder = "Select the country assigned by Rapyd during onboarding"
+required = true
+type = "Select"
+options = ["AD", "AM", "AU", "AT", "BY", "BE", "BA", "BR", "BG", "CO", "HR", "CY", "CZ", "DK", "EE", "FO", "FI", "FR", "GE", "DE", "GI", "GR", "GL", "VA", "HU", "IS", "IN", "IE", "IM", "IL", "IT", "JP", "LV", "LI", "LT", "LU", "MO", "MK", "MY", "MT", "MX", "MD", "MC", "ME", "NL", "NO", "PL", "PT", "RO", "RU", "SM", "RS", "SG", "SK", "SI", "ES", "SE", "CH", "TH", "TR", "UA", "GB", "US"]
+
+[[rapyd.metadata.google_pay]]
+name = "merchant_name"
+label = "Google Pay Merchant Name"
+placeholder = "Enter Google Pay Merchant Name"
+required = true
+type = "Text"
+[[rapyd.metadata.google_pay]]
+name = "merchant_id"
+label = "Google Pay Merchant Id"
+placeholder = "Enter Google Pay Merchant Id"
+required = true
+type = "Text"
+[[rapyd.metadata.google_pay]]
+name = "gateway_merchant_id"
+label = "Rapyd Access Key"
+placeholder = "Enter Rapyd Access Key"
+required = true
+type = "Text"
+[[rapyd.metadata.google_pay]]
+name = "allowed_auth_methods"
+label = "Allowed Auth Methods"
+placeholder = "Select Allowed Auth Methods"
+required = true
+type = "MultiSelect"
+options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
 [[rapyd.metadata.apple_pay]]
 name = "certificate"
@@ -4304,6 +5102,10 @@ payment_method_type = "eps"
   payment_method_type = "paysera"
 [[shift4.wallet]]
   payment_method_type = "skrill"
+[[shift4.wallet]]
+  payment_method_type = "apple_pay"
+[[shift4.wallet]]
+  payment_method_type = "google_pay"
 [[shift4.pay_later]]
   payment_method_type = "klarna"
 [[shift4.voucher]]
@@ -4314,6 +5116,84 @@ payment_method_type = "eps"
 api_key = "API Key"
 [shift4.connector_webhook_details]
 merchant_secret = "Source verification key"
+
+[[shift4.metadata.apple_pay]]
+name = "certificate"
+label = "Merchant certificate (Base64 encoded)"
+placeholder = "Enter the merchant certificate (Base64 encoded)"
+required = true
+type = "Text"
+[[shift4.metadata.apple_pay]]
+name = "certificate_keys"
+label = "Merchant private key (Base64 encoded)"
+placeholder = "Enter the merchant private key (Base64 encoded)"
+required = true
+type = "Text"
+[[shift4.metadata.apple_pay]]
+name = "merchant_identifier"
+label = "Apple merchant identifier"
+placeholder = "Enter the Apple merchant identifier"
+required = true
+type = "Text"
+[[shift4.metadata.apple_pay]]
+name = "display_name"
+label = "Display name"
+placeholder = "Enter the display name"
+required = true
+type = "Text"
+[[shift4.metadata.apple_pay]]
+name = "initiative"
+label = "Initiative"
+placeholder = "Select the initiative"
+required = true
+type = "Select"
+options = ["web", "ios"]
+[[shift4.metadata.apple_pay]]
+name = "initiative_context"
+label = "Domain name"
+placeholder = "Enter the domain name"
+required = true
+type = "Text"
+[[shift4.metadata.apple_pay]]
+name = "merchant_business_country"
+label = "Merchant business country"
+placeholder = "Select the merchant business country"
+required = true
+type = "Select"
+options = []
+[[shift4.metadata.apple_pay]]
+name = "payment_processing_details_at"
+label = "Payment processing location"
+placeholder = "Select the payment processing location"
+required = true
+type = "Radio"
+options = ["Connector"]
+
+[[shift4.metadata.google_pay]]
+name = "merchant_name"
+label = "Google Pay merchant name"
+placeholder = "Enter the Google Pay merchant name"
+required = true
+type = "Text"
+[[shift4.metadata.google_pay]]
+name = "merchant_id"
+label = "Google Pay merchant ID"
+placeholder = "Enter the Google Pay merchant ID"
+required = true
+type = "Text"
+[[shift4.metadata.google_pay]]
+name = "gateway_merchant_id"
+label = "Gateway merchant ID"
+placeholder = "Enter the gateway merchant ID"
+required = true
+type = "Text"
+[[shift4.metadata.google_pay]]
+name = "allowed_auth_methods"
+label = "Allowed authentication methods"
+placeholder = "Select the allowed authentication methods"
+required = true
+type = "MultiSelect"
+options = ["CRYPTOGRAM_3DS"]
 
 [stripe]
 [[stripe.credit]]
@@ -4399,6 +5279,24 @@ payment_method_type = "cashapp"
 [[stripe.wallet]]
 payment_method_type = "revolut_pay"
 is_verifiable = true
+[stripe.pay_via_single_use_token.apple_pay]
+flows=["decrypt"]
+name="pay_via_single_use_token"
+label="Pay via single-use token"
+placeholder="Select"
+required=false
+type="Select"
+options=["default","enabled","disabled"]
+
+[stripe.pay_via_single_use_token.google_pay]
+flows=["decrypt"]
+name="pay_via_single_use_token"
+label="Pay via single-use token"
+placeholder="Select"
+required=false
+type="Select"
+options=["default","enabled","disabled"]
+
 [stripe.connector_auth.HeaderKey]
 api_key = "Secret Key"
 [stripe.connector_webhook_details]
@@ -4524,7 +5422,6 @@ placeholder = "Enter Allowed Auth Methods"
 required = true
 type = "MultiSelect"
 options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
-
 
 [stax]
 [[stax.credit]]
@@ -4845,9 +5742,65 @@ api_secret = "Developer Id"
 [tsys.connector_webhook_details]
 merchant_secret = "Source verification key"
 
+[tsys_transit]
+[[tsys_transit.credit]]
+payment_method_type = "Mastercard"
+[[tsys_transit.credit]]
+payment_method_type = "Visa"
+[[tsys_transit.credit]]
+payment_method_type = "AmericanExpress"
+[[tsys_transit.credit]]
+payment_method_type = "JCB"
+[[tsys_transit.credit]]
+payment_method_type = "DinersClub"
+[[tsys_transit.credit]]
+payment_method_type = "Discover"
+[[tsys_transit.credit]]
+payment_method_type = "UnionPay"
+[[tsys_transit.debit]]
+payment_method_type = "Mastercard"
+[[tsys_transit.debit]]
+payment_method_type = "Visa"
+[[tsys_transit.debit]]
+payment_method_type = "AmericanExpress"
+[[tsys_transit.debit]]
+payment_method_type = "JCB"
+[[tsys_transit.debit]]
+payment_method_type = "DinersClub"
+[[tsys_transit.debit]]
+payment_method_type = "Discover"
+[[tsys_transit.debit]]
+payment_method_type = "UnionPay"
+[tsys_transit.connector_auth.SignatureKey]
+api_key = "Device Id"
+key1 = "Transaction Key"
+api_secret = "Developer Id"
+[tsys_transit.connector_webhook_details]
+merchant_secret = "Source verification key"
+[tsys_transit.metadata.merchant_street_address]
+name="merchant_street_address"
+label="Merchant Street Address"
+placeholder="Enter street address"
+required=false
+type="Text"
+[tsys_transit.metadata.customer_service_phone_number]
+name="customer_service_phone_number"
+label="Customer Service Number"
+placeholder="Enter customer service phone number"
+required=false
+type="Text"
+[tsys_transit.metadata.merchant_url]
+name="merchant_url"
+label="Merchant Url"
+placeholder="Enter merchant url"
+required=false
+type="Text"
+
 [volt]
 [[volt.bank_redirect]]
 payment_method_type = "open_banking_uk"
+[[volt.bank_redirect]]
+  payment_method_type = "open_banking"
 [volt.connector_auth.MultiAuthKey]
 api_key = "Username"
 api_secret = "Password"
@@ -5079,6 +6032,20 @@ required = true
 type = "MultiSelect"
 options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
+[[worldpay_payout.wallet]]
+  payment_method_type = "apple_pay"
+[worldpay_payout.connector_auth.SignatureKey]
+key1="Username"
+api_key="Password"
+api_secret="Merchant Identifier"
+[worldpay_payout.connector_webhook_details]
+merchant_secret="Source verification key"
+[worldpay_payout.metadata.merchant_name]
+name="merchant_name"
+label="Name of the merchant to de displayed during 3DS challenge"
+placeholder="Enter Name of the merchant"
+required=true
+type="Text"
 
 [zen]
 [[zen.credit]]
@@ -5443,6 +6410,55 @@ key1 = "Wise Account Id"
 [wise_payout.connector_webhook_details]
 merchant_secret="Source verification key"
 
+[deutschebank_payout]
+[[deutschebank_payout.bank_transfer]]
+  payment_method_type = "sepa_bank_transfer"
+[deutschebank_payout.connector_auth.MultiAuthKey]
+api_key="Customer Identifier"
+key1="Key ID"
+api_secret="Signing Private Key (PEM)"
+key2="Client Certificate Bundle (PEM cert + key concatenated)"
+
+[itaubank_payout]
+[[itaubank_payout.bank_transfer]]
+  payment_method_type = "pix"
+[[itaubank_payout.bank_transfer]]
+  payment_method_type = "pix_key"
+[[itaubank_payout.bank_transfer]]
+  payment_method_type = "pix_emv"
+[itaubank_payout.connector_auth.BodyKey]
+key1="Client Id"
+api_key="Client Secret"
+
+[santander_payout]
+[[santander_payout.bank_transfer]]
+  payment_method_type = "pix"
+[[santander_payout.bank_transfer]]
+  payment_method_type = "pix_key"
+[[santander_payout.bank_transfer]]
+  payment_method_type = "pix_emv"
+[santander_payout.connector_auth.CertificateAuth]
+certificate="Certificate"
+private_key="Certificate Key"
+[santander_payout.metadata.client_id]
+name="client_id"
+label="Client Id"
+placeholder="Enter the client id"
+required=true
+type="Text"
+[santander_payout.metadata.client_secret]
+name="client_secret"
+label="Client Secret"
+placeholder="Enter the client secret"
+required=true
+type="Text"
+[santander_payout.metadata.workspace_id]
+name="workspace_id"
+label="Workspace Id"
+placeholder="Enter the workspace id"
+required=true
+type="Text"
+
 [threedsecureio]
 [threedsecureio.connector_auth.HeaderKey]
 api_key = "Api Key"
@@ -5495,12 +6511,6 @@ type = "Text"
 certificate = "Base64 encoded PEM formatted certificate chain"
 private_key = "Base64 encoded PEM formatted private key"
 
-[netcetera.metadata.endpoint_prefix]
-name = "endpoint_prefix"
-label = "Live endpoint prefix"
-placeholder = "string that will replace '{prefix}' in this base url 'https://{prefix}.3ds-server.prev.netcetera-cloud-payment.ch'"
-required = true
-type = "Text"
 [netcetera.metadata.mcc]
 name = "mcc"
 label = "MCC"
@@ -5633,27 +6643,150 @@ payment_method_type = "Discover"
 payment_method_type = "CartesBancaires"
 [[datatrans.debit]]
 payment_method_type = "UnionPay"
+[[datatrans.wallet]]
+  payment_method_type = "google_pay"
+[[datatrans.wallet]]
+  payment_method_type = "apple_pay"
 [datatrans.connector_auth.BodyKey]
 api_key = "Passcode"
 key1 = "datatrans MerchantId"
 [datatrans.metadata.acquirer_bin]
-name = "acquirer_bin"
-label = "Acquirer Bin"
-placeholder = "Enter Acquirer Bin"
-required = false
-type = "Text"
+name="acquirer_bin"
+label="Acquirer Bin"
+placeholder="Enter Acquirer Bin"
+required=false
+type="Text"
 [datatrans.metadata.acquirer_merchant_id]
-name = "acquirer_merchant_id"
-label = "Acquirer Merchant ID"
-placeholder = "Enter Acquirer Merchant ID"
-required = false
-type = "Text"
+name="acquirer_merchant_id"
+label="Acquirer Merchant ID"
+placeholder="Enter Acquirer Merchant ID"
+required=false
+type="Text"
 [datatrans.metadata.acquirer_country_code]
-name = "acquirer_country_code"
-label = "Acquirer Country Code"
-placeholder = "Enter Acquirer Country Code"
-required = false
-type = "Text"
+name="acquirer_country_code"
+label="Acquirer Country Code"
+placeholder="Enter Acquirer Country Code"
+required=false
+type="Text"
+[[datatrans.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[datatrans.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[datatrans.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[datatrans.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[datatrans.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[datatrans.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[datatrans.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[datatrans.metadata.apple_pay]]
+  name="payment_processing_details_at"
+  label="Payment Processing Details At"
+  placeholder="Enter Payment Processing Details At"
+  required=true
+  type="Radio"
+  options=["Connector"]
+[[datatrans.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[datatrans.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[datatrans.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[datatrans.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[datatrans.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
 
 [paybox]
@@ -6223,6 +7356,8 @@ payment_method_type = "Discover"
 payment_method_type = "CartesBancaires"
 [[xendit.debit]]
 payment_method_type = "UnionPay"
+[[xendit.real_time_payment]]
+payment_method_type = "qris"
 [xendit.connector_auth.HeaderKey]
 api_key = "API Key"
 [xendit.connector_webhook_details]
@@ -6248,10 +7383,33 @@ type = "Text"
 name = "three_ds_requestor_id"
 label = "ThreeDS request id"
 placeholder = "Enter ThreeDS request id"
-required = false
+required = true
 type = "Text"
 [juspaythreedsserver.connector_auth.NoKey]
-
+[juspaythreedsserver.metadata.merchant_category_code]
+name = "merchant_category_code"
+label = "merchant_category_code"
+placeholder = "Enter Merchant Category Code"
+required = true
+type = "Text"
+[juspaythreedsserver.metadata.merchant_country_code]
+name = "merchant_country_code"
+label = "merchant_country_code"
+placeholder = "Enter Merchant Country Code"
+required = true
+type = "Text"
+[juspaythreedsserver.metadata.merchant_name]
+name = "merchant_name"
+label = "merchant_name"
+placeholder = "Enter Merchant Name"
+required = true
+type = "Text"
+[juspaythreedsserver.metadata.pull_mechanism_for_external_3ds_enabled]
+name="pull_mechanism_for_external_3ds_enabled"
+label="Pull Mechanism Enabled"
+placeholder="Enter Pull Mechanism Enabled"
+required=true
+type="Toggle"
 
 [hipay]
 [[hipay.credit]]
@@ -6338,7 +7496,7 @@ type = "Text"
 name = "merchant_category_code"
 label = "Merchant Category Code"
 placeholder = "Enter Merchant Category Code"
-required = true
+required=false
 type = "Text"
 
 [ctp_visa.metadata.merchant_country_code]
@@ -6532,6 +7690,7 @@ type = "Text"
   type="Text"
 
 [worldpayxml]
+webhook_url_type="mtls"
 [[worldpayxml.credit]]
 payment_method_type = "Mastercard"
 [[worldpayxml.credit]]
@@ -6568,11 +7727,181 @@ payment_method_type = "Discover"
 payment_method_type = "CartesBancaires"
 [[worldpayxml.debit]]
 payment_method_type = "UnionPay"
+[[worldpayxml.wallet]]
+  payment_method_type = "google_pay"
+[[worldpayxml.wallet]]
+  payment_method_type = "apple_pay"
+
+[[worldpayxml.metadata.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[worldpayxml.metadata.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=true
+type="Text"
+[[worldpayxml.metadata.google_pay]]
+name="gateway_merchant_id"
+label="Google Pay Merchant Key"
+placeholder="Enter Google Pay Merchant Key"
+required=true
+type="Text"
+[[worldpayxml.metadata.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=true
+type="Text"
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="gateway_merchant_id"
+label="Google Pay Merchant Key"
+placeholder="Enter Google Pay Merchant Key"
+required=true
+type="Text"
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="public_key"
+label="Google Pay Public Key"
+placeholder="Enter Google Pay Public Key"
+required=true
+type="Text"
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="private_key"
+label="Google Pay Private Key"
+placeholder="Enter Google Pay Private Key"
+required=true
+type="Text"
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="recipient_id"
+label="Recipient Id"
+placeholder="Enter Recipient Id"
+required=true
+type="Text"
+[[worldpayxml.connector_wallets_details.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[worldpayxml.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[worldpayxml.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[worldpayxml.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[worldpayxml.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[worldpayxml.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[worldpayxml.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[worldpayxml.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[worldpayxml.metadata.apple_pay]]
+  name="payment_processing_details_at"
+  label="Payment Processing Details At"
+  placeholder="Enter Payment Processing Details At"
+  required=true
+  type="Radio"
+  options=["Connector","Hyperswitch"]
 
 [worldpayxml.connector_auth.SignatureKey]
 api_secret = "Merchant Code"
 api_key = "API Username"
 key1 = "API Password"
+[worldpayxml.metadata.organizational_unit_id]
+name="organizational_unit_id"
+label="Organizational Unit ID"
+placeholder="Enter your organizational unit ID for three ds payments"
+required=false
+type="Text"
+[worldpayxml.metadata.issuer_id]
+name="issuer_id"
+label="Issuer Identifier"
+placeholder="Enter your issuer identifier for three ds payments"
+required=false
+type="Text"
+[worldpayxml.metadata.jwt_mac_key]
+name="jwt_mac_key"
+label="JWT MAC KEY"
+placeholder="Enter your JWT MAC Key"
+required=false
+type="Text"
+
+[worldpayxml_payout]
+webhook_url_type="mtls"
+[[worldpayxml_payout.wallet]]
+  payment_method_type = "apple_pay"
+[[worldpayxml_payout.wallet]]
+  payment_method_type = "google_pay"
+[[worldpayxml_payout.credit]]
+  payment_method_type = "Visa"
+[[worldpayxml_payout.credit]]
+  payment_method_type = "Mastercard"
+[[worldpayxml_payout.debit]]
+  payment_method_type = "Visa"
+[[worldpayxml_payout.debit]]
+  payment_method_type = "Mastercard"
+[worldpayxml_payout.metadata.purpose_of_payment]
+name="purpose_of_payment"
+label="Purpose of Payment"
+placeholder="Select the purpose of payment"
+required=false
+type="Select"
+options=["Account management", "Transaction is the payment of allowance", "Settlement of annuity", "Unemployment disability benefit", "Business expenses", "Bonus payment", "Bus transport related business", "Cash management transfer", "Payment of cable TV bill", "Government institute issued related to cash compensation, helplessness, and disability", "Credit card payment", "Payment of credit card bill", "Payment for charity reasons", "Collection payment", "Commercial payment", "Commission", "Compensation relating to interest loss/value date adjustment and can include fees", "Payment of copyright", "Related to a debit card payment", "Payment of a deposit", "Payment of dividend", "Payment of study/tuition fees", "Energies", "General fees", "Payment for ferry related business", "Foreign exchange", "Payment of gas bill", "Compensation to unemployed persons during insolvency procedures", "Government payment", "Health insurance", "Reimbursement of credit card payment", "Reimbursement of debit card payment", "Payment of car insurance premium", "Transaction is related to the payment of an insurance claim", "Installment", "Insurance premium", "Payment of mutual funds, investment products and shares", "Intra company payment", "Interest", "Income tax", "Investment", "Labor insurance", "License fee", "Life insurance", "Loan", "Medical services" ,"Mobile P2B payment", "Mobile P2P payment", "Mobile top up", "Not otherwise specified", "Other", "Transaction is related to a payment of other telecom related bill", "Payroll", "Contribution to pension fund", "Pension payment", "Payment of telephone bill", "Property insurance", "Transaction is for general rental/lease", "The payment of rent", "Payment for railway transport related business", "Royalties", "Salary payment", "Payment to savings/retirement account", "Securities", "Social security benefit", "Study", "Subscription", "Supplier payment", "Refund of a tax payment or obligation", "Tax payment", "Transaction is related to a payment of telecommunications related bill", "Trade services operation", "Treasury payment", "Payment for travel", "Utility bill payment", "Value added tax payment", "With holding", "Payment of water bill"]
+
+[worldpayxml_payout.connector_auth.SignatureKey]
+api_secret="Merchant Code"
+api_key="API Username"
+key1="API Password"
 
 [worldpayvantiv]
 [[worldpayvantiv.credit]]
@@ -6625,63 +7954,189 @@ type = "Select"
 options = []
 
 [santander]
-[[santander.voucher]]
-  payment_method_type = "boleto"
 [[santander.bank_transfer]]
-  payment_method_type = "pix"
-
-[santander.connector_auth.BodyKey]
-api_key = "Client ID"
-key1 = "Client Secret"
-
-[santander.metadata.pix_key]
-name = "pix_key"
-label = "Chave Key"
-placeholder = "Enter your Chave/Pix Key"
-required = true
-type = "Text"
-
-[santander.metadata.expiration_time]
-name = "expiration_time"
-label = "Expiration Time"
-placeholder = "Enter your Pix QR Code Expiration Time"
-required = true
-type = "Number"
-
-[santander.metadata.cpf]
-name = "cpf"
-label = "Cpf"
-placeholder = "Enter your cpf number"
-required = true
-type = "Text"
-
-[santander.metadata.merchant_city]
-name = "merchant_city"
-label = "Merchant City"
-placeholder = "Enter the city the merchant is based in"
-required = true
-type = "Text"
-
-[santander.metadata.merchant_name]
-name = "merchant_name"
-label = "Merchant Name"
-placeholder = "Enter the merchant name"
-required = true
-type = "Text"
-
-[santander.metadata.workspace_id]
-name="workspace_id"
-label="Workspace Id"
-placeholder="Enter the workspace id"
+payment_method_type = "pix_qr"
+[[santander.bank_transfer]]
+payment_method_type = "pix_automatico_push"
+[[santander.bank_transfer]]
+payment_method_type = "pix_automatico_qr"
+[[santander.voucher]]
+payment_method_type = "boleto"
+[santander.connector_auth.CertificateAuth]
+certificate="Base64 encoded PEM formatted certificate chain"
+private_key="Base64 encoded PEM formatted private key"
+  
+[[santander.metadata.pix_qr]]
+name="client_id"
+label="Client ID"
+placeholder="Enter your Client Id"
+required=true
+type="Text"
+[[santander.metadata.pix_qr]]
+name="client_secret"
+label="Client Secret"
+placeholder="Enter your Client Secret"
+required=true
+type="Text"
+[[santander.metadata.pix_qr]]
+name="pix_key_type"
+label="Chave Key Type"
+placeholder="Enter your Chave/Pix Key Type"
+required=true
+type="Select"
+options=["CPF", "CNPJ", "EMAIL", "CELLULAR", "EVP"]
+[[santander.metadata.pix_qr]]
+name="pix_key_value"
+label="Chave Key"
+placeholder="Enter your Chave/Pix Key"
+required=true
+type="Text"
+[[santander.metadata.pix_qr]]
+name="merchant_city"
+label="Merchant City"
+placeholder="Enter the city the merchant is based in"
+required=true
+type="Text"
+[[santander.metadata.pix_qr]]
+name="merchant_name"
+label="Merchant Name"
+placeholder="Enter the merchant name"
 required=true
 type="Text"
 
-[santander.metadata.covenant_code]
+[[santander.metadata.pix_automatico_push]]
+name="client_id"
+label="Client ID"
+placeholder="Enter your Client Id"
+required=true
+type="Text"
+[[santander.metadata.pix_automatico_push]]
+name="client_secret"
+label="Client Secret"
+placeholder="Enter your Client Secret"
+required=true
+type="Text"
+[[santander.metadata.pix_automatico_push]]
+name="pix_key_type"
+label="Chave Key Type"
+placeholder="Enter your Chave/Pix Key Type"
+required=true
+type="Select"
+options=["CPF", "CNPJ", "EMAIL", "CELLULAR", "EVP"]
+[[santander.metadata.pix_automatico_push]]
+name="pix_key_value"
+label="Chave Key"
+placeholder="Enter your Chave/Pix Key"
+required=true
+type="Text"
+[[santander.metadata.pix_automatico_push]]
+name="account_number"
+label="Account Number"
+placeholder="Enter your Account Number"
+required=false
+type="Text"
+[[santander.metadata.pix_automatico_push]]
+name="account_type"
+label="Account Type"
+placeholder="Enter your Account Type"
+required=false
+type="Select"
+options=["current", "savings", "payment"]
+[[santander.metadata.pix_automatico_push]]
+name="branch_code"
+label="Branch Code"
+placeholder="Enter your branch code"
+required=false
+type="Text"
+
+[[santander.metadata.pix_automatico_qr]]
+name="client_id"
+label="Client ID"
+placeholder="Enter your Client Id"
+required=true
+type="Text"
+[[santander.metadata.pix_automatico_qr]]
+name="client_secret"
+label="Client Secret"
+placeholder="Enter your Client Secret"
+required=true
+type="Text"
+[[santander.metadata.pix_automatico_qr]]
+name="pix_key_type"
+label="Chave Key Type"
+placeholder="Enter your Chave/Pix Key Type"
+required=true
+type="Select"
+options=["CPF", "CNPJ", "EMAIL", "CELLULAR", "EVP"]
+[[santander.metadata.pix_automatico_qr]]
+name="pix_key_value"
+label="Chave Key"
+placeholder="Enter your Chave/Pix Key"
+required=true
+type="Text"
+[[santander.metadata.pix_automatico_qr]]
+name="account_number"
+label="Account Number"
+placeholder="Enter your Account Number"
+required=false
+type="Text"
+[[santander.metadata.pix_automatico_qr]]
+name="account_type"
+label="Account Type"
+placeholder="Enter your Account Type"
+required=false
+type="Select"
+options=["current", "savings", "payment"]
+[[santander.metadata.pix_automatico_qr]]
+name="branch_code"
+label="Branch Code"
+placeholder="Enter your branch code"
+required=false
+type="Text"
+
+[[santander.metadata.boleto]]
+name="client_id"
+label="Client ID"
+placeholder="Enter your Client Id"
+required=true
+type="Text"
+[[santander.metadata.boleto]]
+name="client_secret"
+label="Client Secret"
+placeholder="Enter your Client Secret"
+required=true
+type="Text"
+[[santander.metadata.boleto]]
+name="pix_key_type"
+label="Chave Key Type"
+placeholder="Enter your Chave/Pix Key Type"
+required=false
+type="Select"
+options=["CPF", "CNPJ", "EMAIL", "CELLULAR", "EVP"]
+[[santander.metadata.boleto]]
+name="pix_key_value"
+label="Chave Key"
+placeholder="Enter your Chave/Pix Key"
+required=false
+type="Text"
+[[santander.metadata.boleto]]
+name="workspace_id"
+label="Workspace Id"
+placeholder="Enter the workspace id"
+required=false
+type="Text"
+[[santander.metadata.boleto]]
 name="covenant_code"
 label="Covenant Code"
 placeholder="Enter the covenant code"
 required=true
 type="Text"
+
+[santander.connector_webhook_register_details]
+label="Webhook Registration & Workspace Creation"
+webhook_auto_configuration_supported=true 
+scope_type="payment_method_type"
+payment_method_types=["pix_qr", "pix_automatico_push", "pix_automatico_qr", "boleto"]
 
 [blackhawknetwork]
 [[blackhawknetwork.gift_card]]
@@ -6708,6 +8163,8 @@ payment_method_type = "Discover"
 payment_method_type = "Mastercard"
 [[payload.debit]]
 payment_method_type = "Visa"
+[[payload.bank_debit]]
+payment_method_type = "ach"
 
 [payload.connector_auth.CurrencyAuthKey.auth_key_map.USD]
 processing_account_id = "processing_account_id"
@@ -6715,6 +8172,34 @@ api_key = "API Key"
 [payload.connector_auth.CurrencyAuthKey.auth_key_map.CAD]
 processing_account_id = "processing_account_id"
 api_key = "API Key"
+[payload.connector_webhook_details]
+merchant_secret = "Source verification key"
+
+[payload.connector_webhook_register_details]
+label="Webhook Registration"
+webhook_auto_configuration_supported=true 
+event_types=[
+    "payment_processing",
+    "payment_authorized",
+    "payment_partially_authorized",
+    "payment_succeeded",
+    "payment_captured",
+    "payment_failed",
+    "refund_failed",
+    "payment_cancelled",
+    "payment_cancelled_post_capture",
+    "refund_succeeded",
+    "dispute_opened",
+    "dispute_accepted",
+    "dispute_lost",
+    "payout_initiated",
+    "payout_processing",
+    "payout_success",
+    "payout_failed",
+    "payout_cancelled",
+    "payout_reversed"
+]
+scope_type="event_type"
 
 [silverflow]
 [[silverflow.credit]]
@@ -6736,8 +8221,8 @@ merchant_secret="Source verification key"
 [[affirm.pay_later]]
   payment_method_type = "affirm"
 [affirm.connector_auth.BodyKey]
-api_key = "API Key"
-key1 = "API Secret"
+api_key = "Public Key"
+key1 = "Private Key"
 
 
 [trustpayments]
@@ -6783,18 +8268,60 @@ payment_method_type = "upi_intent"
 api_key="Signing key"
 api_secret="website name"
 key1="merchant_id"
-[bluecode]
-[[bluecode.wallet]]
+
+[hyperpg]
+[[hyperpg.credit]]
+payment_method_type = "Mastercard"
+[[hyperpg.credit]]
+payment_method_type = "Visa"
+[[hyperpg.credit]]
+payment_method_type = "Interac"
+[[hyperpg.credit]]
+payment_method_type = "AmericanExpress"
+[[hyperpg.credit]]
+payment_method_type = "JCB"
+[[hyperpg.credit]]
+payment_method_type = "DinersClub"
+[[hyperpg.credit]]
+payment_method_type = "Discover"
+[[hyperpg.credit]]
+payment_method_type = "CartesBancaires"
+[[hyperpg.credit]]
+payment_method_type = "UnionPay"
+[[hyperpg.debit]]
+payment_method_type = "Mastercard"
+[[hyperpg.debit]]
+payment_method_type = "Visa"
+[[hyperpg.debit]]
+payment_method_type = "Interac"
+[[hyperpg.debit]]
+payment_method_type = "AmericanExpress"
+[[hyperpg.debit]]
+payment_method_type = "JCB"
+[[hyperpg.debit]]
+payment_method_type = "DinersClub"
+[[hyperpg.debit]]
+payment_method_type = "Discover"
+[[hyperpg.debit]]
+payment_method_type = "CartesBancaires"
+[[hyperpg.debit]]
+payment_method_type = "UnionPay"
+[hyperpg.connector_auth.BodyKey]
+api_key="Username"
+key1="Password"
+
+[calida]
+[[calida.wallet]]
   payment_method_type = "bluecode"
-[bluecode.connector_auth.HeaderKey]
+[calida.connector_auth.HeaderKey]
 api_key = "E-Order Token"
-[bluecode.metadata.shop_name]
+[calida.metadata.shop_name]
 name="shop_name"
 label="Shop Name"
 placeholder="Enter your Shop Name"
 required=true
 type="Text"
-[bluecode.connector_webhook_details]
+[calida.connector_webhook_details]
 merchant_secret="Source verification key"
 
 [katapult]
@@ -6863,6 +8390,8 @@ payment_method_type = "skrill"
 payment_method_type = "pay_safe_card"
 [[paysafe.wallet]]
 payment_method_type = "apple_pay"
+[[paysafe.wallet]]
+payment_method_type = "google_pay"
 
 [paysafe.connector_auth.BodyKey]
 api_key = "Username"
@@ -6950,6 +8479,18 @@ label="Decrypt"
 placeholder="Enter decrypt value"
 required=true
 type="Text"
+[[paysafe.metadata.account_id.apple_pay.EUR.encrypt]]
+name="encrypt"
+label="Encrypt"
+placeholder="Enter encrypt value"
+required=true
+type="Text"
+[[paysafe.metadata.account_id.apple_pay.EUR.decrypt]]
+name="decrypt"
+label="Decrypt"
+placeholder="Enter decrypt value"
+required=true
+type="Text"
 
 [[paysafe.metadata.apple_pay]]
 name="certificate"
@@ -7003,6 +8544,76 @@ required=true
 type="Radio"
 options=["Connector","Hyperswitch"]
 
+[[paysafe.metadata.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[paysafe.metadata.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=true
+type="Text"
+[[paysafe.metadata.google_pay]]
+name="gateway_merchant_id"
+label="Google Pay Merchant Key"
+placeholder="Enter Google Pay Merchant Key"
+required=true
+type="Text"
+[[paysafe.metadata.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[paysafe.connector_wallets_details.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[paysafe.connector_wallets_details.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=true
+type="Text"
+[[paysafe.connector_wallets_details.google_pay]]
+name="gateway_merchant_id"
+label="Google Pay Merchant Key"
+placeholder="Enter Google Pay Merchant Key"
+required=true
+type="Text"
+[[paysafe.connector_wallets_details.google_pay]]
+name="public_key"
+label="Google Pay Public Key"
+placeholder="Enter Google Pay Public Key"
+required=true
+type="Text"
+[[paysafe.connector_wallets_details.google_pay]]
+name="private_key"
+label="Google Pay Private Key"
+placeholder="Enter Google Pay Private Key"
+required=true
+type="Text"
+[[paysafe.connector_wallets_details.google_pay]]
+name="recipient_id"
+label="Recipient Id"
+placeholder="Enter Recipient Id"
+required=true
+type="Text"
+[[paysafe.connector_wallets_details.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
 [peachpayments]
 [[peachpayments.credit]]
   payment_method_type = "Mastercard"
@@ -7016,6 +8627,8 @@ options=["Connector","Hyperswitch"]
   payment_method_type = "Visa"
 [[peachpayments.debit]]
   payment_method_type = "AmericanExpress"
+[[peachpayments.network_token]]
+  payment_method_type = "network_token"
 [peachpayments.connector_auth.BodyKey]
 api_key="API Key"
 key1="Tenant ID"
@@ -7028,114 +8641,28 @@ label="Client Merchant Reference Id"
 placeholder="Enter Client Merchant Reference Id"
 required=true
 type="Text"
-[peachpayments.metadata.name]
-name="name"
-label="Merchant Name"
-placeholder="Enter Merchant Name"
+[peachpayments.metadata.merchant_payment_method_route_id]
+name="merchant_payment_method_route_id"
+label="Merchant Payment Method Route Id"
+placeholder="Enter Merchant Payment Method Route Id"
 required=true
 type="Text"
-[peachpayments.metadata.mcc]
-name="mcc"
-label="Merchant Category Code"
-placeholder="Enter MCC (e.g., 5411)"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_phone]
-name="merchant_phone"
-label="Merchant Phone"
-placeholder="Enter merchant phone (e.g., +27123456789)"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_email]
-name="merchant_email"
-label="Merchant Email"
-placeholder="Enter merchant email"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_mobile]
-name="merchant_mobile"
-label="Merchant Mobile"
-placeholder="Enter merchant mobile (e.g., +27123456789)"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_address]
-name="merchant_address"
-label="Merchant Address"
-placeholder="Enter merchant address"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_city]
-name="merchant_city"
-label="Merchant City"
-placeholder="Enter merchant city"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_postal_code]
-name="merchant_postal_code"
-label="Merchant Postal Code"
-placeholder="Enter postal code"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_region_code]
-name="merchant_region_code"
-label="Merchant Region Code"
-placeholder="Enter region code (e.g., WC)"
-required=true
-type="Text"
-[peachpayments.metadata.merchant_type]
-name="merchant_type"
-label="Merchant Type"
-placeholder="Select merchant type"
-required=true
-type="Select"
-options=["direct", "sub"]
-[peachpayments.metadata.merchant_website]
-name="merchant_website"
-label="Merchant Website"
-placeholder="Enter merchant website URL"
-required=true
-type="Text"
-[peachpayments.metadata.mid]
-name="mid"
-label="Routing MID"
-placeholder="Enter routing MID"
-required=true
-type="Text"
-[peachpayments.metadata.tid]
-name="tid"
-label="Routing TID"
-placeholder="Enter routing TID"
-required=true
-type="Text"
-[peachpayments.metadata.route]
-name="route"
-label="Routing Route"
-placeholder="Select routing route"
-required=true
-type="Select"
-options=["cardgateway_emulator", "exipay_emulator", "absa_base24", "nedbank_postbridge"]
-[peachpayments.metadata.amex_id]
-name="amex_id"
-label="AmEx ID"
-placeholder="Enter AmEx ID for routing"
+[peachpayments.metadata.acquirer_bin]
+name="acquirer_bin"
+label="Acquirer Bin"
+placeholder="Enter Acquirer Bin"
 required=false
 type="Text"
-[peachpayments.metadata.sub_mid]
-name="sub_mid"
-label="Sub Mid"
-placeholder="Enter Sub Mid"
+[peachpayments.metadata.acquirer_merchant_id]
+name="acquirer_merchant_id"
+label="Acquirer Merchant ID"
+placeholder="Enter Acquirer Merchant ID"
 required=false
 type="Text"
-[peachpayments.metadata.visa_payment_facilitator_id]
-name="visa_payment_facilitator_id"
-label="Visa Payment Facilitator Id"
-placeholder="Enter Visa Payment Facilitator Id"
-required=false
-type="Text"
-[peachpayments.metadata.mastercard_payment_facilitator_id]
-name="mastercard_payment_facilitator_id"
-label="mastercard Payment Facilitator Id"
-placeholder="Enter mastercard Payment Facilitator Id"
+[peachpayments.metadata.acquirer_country_code]
+name="acquirer_country_code"
+label="Acquirer Country Code"
+placeholder="Enter Acquirer Country Code"
 required=false
 type="Text"
 
@@ -7145,9 +8672,9 @@ api_key = "API Key"
 
 [gigadat]
 [gigadat.connector_auth.SignatureKey]
-api_key = "Username"
-api_secret = "Password"
-key1 = "Compaign Id"
+api_key = "Access Token"
+api_secret = "Security Token"
+key1 = "Campaign ID"
 [[gigadat.bank_redirect]]
 payment_method_type = "interac"
 [gigadat.metadata.site]
@@ -7156,3 +8683,1591 @@ label = "Site where transaction is initiated"
 placeholder = "Enter site where transaction is initiated"
 required = true
 type = "Text"
+[gigadat_payout]
+[gigadat_payout.connector_auth.SignatureKey]
+api_key = "Access Token"
+api_secret = "Security Token"
+key1 = "Campaign ID"
+[[gigadat_payout.bank_redirect]]
+payment_method_type = "interac"
+[gigadat_payout.metadata.site]
+name = "site"
+label = "Site where transaction is initiated"
+placeholder = "Enter site where transaction is initiated"
+required = true
+type = "Text"
+
+[finix]
+[finix.connector_auth.MultiAuthKey]
+api_key = "Username"
+api_secret = "Password"
+key1 = "Merchant Id"
+key2 = "Merchant Identity Id"
+[[finix.credit]]
+payment_method_type = "Mastercard"
+[[finix.credit]]
+payment_method_type = "Visa"
+[[finix.credit]]
+payment_method_type = "AmericanExpress"
+[[finix.credit]]
+payment_method_type = "Discover"
+[[finix.credit]]
+payment_method_type = "JCB"
+[[finix.credit]]
+payment_method_type = "DinersClub"
+[[finix.credit]]
+payment_method_type = "UnionPay"
+[[finix.credit]]
+payment_method_type = "Interac"
+[[finix.credit]]
+payment_method_type = "Maestro"
+[[finix.debit]]
+payment_method_type = "Mastercard"
+[[finix.debit]]
+payment_method_type = "Visa"
+[[finix.debit]]
+payment_method_type = "AmericanExpress"
+[[finix.debit]]
+payment_method_type = "Discover"
+[[finix.debit]]
+payment_method_type = "JCB"
+[[finix.debit]]
+payment_method_type = "DinersClub"
+[[finix.debit]]
+payment_method_type = "UnionPay"
+[[finix.debit]]
+payment_method_type = "Interac"
+[[finix.debit]]
+payment_method_type = "Maestro"
+[[finix.wallet]]
+  payment_method_type = "google_pay"
+[[finix.wallet]]
+  payment_method_type = "apple_pay"
+[[finix.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[finix.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[finix.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[finix.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[finix.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[finix.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[finix.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[finix.metadata.apple_pay]]
+  name="payment_processing_details_at"
+  label="Payment Processing Details At"
+  placeholder="Enter Payment Processing Details At"
+  required=true
+  type="Radio"
+  options=["Connector"]
+[[finix.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[finix.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[finix.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[finix.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[finix.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[finix.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[finix.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[finix.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[finix.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[finix.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[finix.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[finix.connector_webhook_details]
+merchant_secret="Source verification key"
+
+[loonio]
+[loonio.connector_auth.BodyKey]
+api_key = "Merchant ID"
+key1 = "Merchant Token"
+[[loonio.bank_redirect]]
+payment_method_type = "interac"
+
+[loonio_payout]
+[loonio_payout.connector_auth.BodyKey]
+api_key = "Merchant ID"
+key1 = "Merchant Token"
+[[loonio_payout.bank_redirect]]
+payment_method_type = "interac"
+
+[tesouro]
+[[tesouro.credit]]
+payment_method_type = "Mastercard"
+[[tesouro.credit]]
+payment_method_type = "Visa"
+[[tesouro.credit]]
+payment_method_type = "AmericanExpress"
+[[tesouro.credit]]
+payment_method_type = "Discover"
+[[tesouro.credit]]
+payment_method_type = "DinersClub"
+[[tesouro.credit]]
+payment_method_type = "JCB"
+[[tesouro.credit]]
+payment_method_type = "Maestro"
+[[tesouro.credit]]
+payment_method_type = "UnionPay"
+[[tesouro.debit]]
+payment_method_type = "Mastercard"
+[[tesouro.debit]]
+payment_method_type = "Visa"
+[[tesouro.debit]]
+payment_method_type = "AmericanExpress"
+[[tesouro.debit]]
+payment_method_type = "Discover"
+[[tesouro.debit]]
+payment_method_type = "DinersClub"
+[[tesouro.debit]]
+payment_method_type = "JCB"
+[[tesouro.debit]]
+payment_method_type = "Maestro"
+[[tesouro.wallet]]
+  payment_method_type = "apple_pay"
+[[tesouro.wallet]]
+payment_method_type = "google_pay"
+
+[tesouro.connector_auth.SignatureKey]
+api_key = "Client ID"
+api_secret = "Client Secret"
+key1 = "Acceptor ID"
+
+[[tesouro.metadata.apple_pay]]
+name="certificate"
+label="Merchant Certificate (Base64 Encoded)"
+placeholder="Enter Merchant Certificate (Base64 Encoded)"
+required=true
+type="Text"
+[[tesouro.metadata.apple_pay]]
+name="certificate_keys"
+label="Merchant PrivateKey (Base64 Encoded)"
+placeholder="Enter Merchant PrivateKey (Base64 Encoded)"
+required=true
+type="Text"
+[[tesouro.metadata.apple_pay]]
+name="merchant_identifier"
+label="Apple Merchant Identifier"
+placeholder="Enter Apple Merchant Identifier"
+required=true
+type="Text"
+[[tesouro.metadata.apple_pay]]
+name="display_name"
+label="Display Name"
+placeholder="Enter Display Name"
+required=true
+type="Text"
+[[tesouro.metadata.apple_pay]]
+name="initiative"
+label="Domain"
+placeholder="Enter Domain"
+required=true
+type="Select"
+options=["web","ios"]
+[[tesouro.metadata.apple_pay]]
+name="initiative_context"
+label="Domain Name"
+placeholder="Enter Domain Name"
+required=true
+type="Text"
+[[tesouro.metadata.apple_pay]]
+name="merchant_business_country"
+label="Merchant Business Country"
+placeholder="Enter Merchant Business Country"
+required=true
+type="Select"
+options=[]
+[[tesouro.metadata.apple_pay]]
+name="payment_processing_details_at"
+label="Payment Processing Details At"
+placeholder="Enter Payment Processing Details At"
+required=true
+type="Radio"
+options=["Hyperswitch"]
+
+[[tesouro.metadata.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[tesouro.metadata.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[tesouro.connector_wallets_details.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[tesouro.connector_wallets_details.google_pay]]
+name="public_key"
+label="Google Pay Public Key"
+placeholder="Enter Google Pay Public Key"
+required=true
+type="Text"
+[[tesouro.connector_wallets_details.google_pay]]
+name="private_key"
+label="Google Pay Private Key"
+placeholder="Enter Google Pay Private Key"
+required=true
+type="Text"
+[[tesouro.connector_wallets_details.google_pay]]
+name="recipient_id"
+label="Recipient Id"
+placeholder="Enter Recipient Id"
+required=true
+type="Text"
+[[tesouro.connector_wallets_details.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["CRYPTOGRAM_3DS"]
+
+[zift]
+[[zift.credit]]
+  payment_method_type = "Mastercard"
+[[zift.credit]]
+  payment_method_type = "Visa"
+[[zift.credit]]
+  payment_method_type = "Interac"
+[[zift.credit]]
+  payment_method_type = "AmericanExpress"
+[[zift.credit]]
+  payment_method_type = "JCB"
+[[zift.credit]]
+  payment_method_type = "DinersClub"
+[[zift.credit]]
+  payment_method_type = "Discover"
+[[zift.credit]]
+  payment_method_type = "CartesBancaires"
+[[zift.credit]]
+  payment_method_type = "UnionPay"
+[[zift.debit]]
+  payment_method_type = "Mastercard"
+[[zift.debit]]
+  payment_method_type = "Visa"
+[[zift.debit]]
+  payment_method_type = "Interac"
+[[zift.debit]]
+  payment_method_type = "AmericanExpress"
+[[zift.debit]]
+  payment_method_type = "JCB"
+[[zift.debit]]
+  payment_method_type = "DinersClub"
+[[zift.debit]]
+  payment_method_type = "Discover"
+[[zift.debit]]
+  payment_method_type = "CartesBancaires"
+[[zift.debit]]
+  payment_method_type = "UnionPay"
+[zift.connector_auth.SignatureKey]
+api_key="Username"
+api_secret="Password"
+key1="Account ID"
+[zift.metadata.acquirer_bin]
+name="acquirer_bin"
+label="Acquirer Bin"
+placeholder="Enter Acquirer Bin"
+required=false
+type="Text"
+[zift.metadata.acquirer_merchant_id]
+name="acquirer_merchant_id"
+label="Acquirer Merchant ID"
+placeholder="Enter Acquirer Merchant ID"
+required=false
+type="Text"
+[zift.metadata.acquirer_country_code]
+name="acquirer_country_code"
+label="Acquirer Country Code"
+placeholder="Enter Acquirer Country Code"
+required=false
+type="Text"
+
+[payjustnow]
+[payjustnow.connector_auth.BodyKey]
+api_key = "Signing Key"
+key1 = "Merchant Account Id"
+
+[[payjustnow.pay_later]]
+  payment_method_type = "payjustnow"
+
+
+[envoy_payout]
+[envoy_payout.connector_auth.BodyKey]
+api_key = "Password"
+key1 = "Username"
+[[envoy_payout.bank_transfer]]
+  payment_method_type = "sepa_bank_transfer"
+[[envoy_payout.bank_transfer]]
+  payment_method_type = "bacs"
+[[envoy_payout.bank_transfer]]
+  payment_method_type = "ach"
+
+
+[hyperswitch_vault]
+[hyperswitch_vault.connector_auth.SignatureKey]
+  api_key="API Key"
+  key1="Publishable Key"
+  api_secret="Profile ID"
+
+[vgs]
+[vgs.connector_auth.SignatureKey]
+  api_key="Client Id"
+  key1="Client Secret"
+  api_secret="Vault Id"
+
+
+[worldpaymodular]
+[[worldpaymodular.wallet]]
+  payment_method_type = "google_pay"
+[[worldpaymodular.wallet]]
+  payment_method_type = "apple_pay"
+[worldpaymodular.connector_auth.SignatureKey]
+key1="Username"
+api_key="Password"
+api_secret="Merchant Identifier"
+
+[worldpaymodular.metadata.merchant_name]
+name="merchant_name"
+label="Name of the merchant to be displayed for customer"
+placeholder="Enter Name of the merchant"
+required=true
+type="Text"
+
+[worldpaymodular.connector_webhook_details]
+merchant_secret="Source verification key"
+
+[[worldpaymodular.metadata.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[worldpaymodular.metadata.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=true
+type="Text"
+[[worldpaymodular.metadata.google_pay]]
+name="gateway_merchant_id"
+label="Google Pay Merchant Key"
+placeholder="Enter Google Pay Merchant Key"
+required=true
+type="Text"
+[[worldpaymodular.metadata.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="merchant_name"
+label="Google Pay Merchant Name"
+placeholder="Enter Google Pay Merchant Name"
+required=true
+type="Text"
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="merchant_id"
+label="Google Pay Merchant Id"
+placeholder="Enter Google Pay Merchant Id"
+required=true
+type="Text"
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="gateway_merchant_id"
+label="Google Pay Merchant Key"
+placeholder="Enter Google Pay Merchant Key"
+required=true
+type="Text"
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="public_key"
+label="Google Pay Public Key"
+placeholder="Enter Google Pay Public Key"
+required=true
+type="Text"
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="private_key"
+label="Google Pay Private Key"
+placeholder="Enter Google Pay Private Key"
+required=true
+type="Text"
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="recipient_id"
+label="Recipient Id"
+placeholder="Enter Recipient Id"
+required=true
+type="Text"
+[[worldpaymodular.connector_wallets_details.google_pay]]
+name="allowed_auth_methods"
+label="Allowed Auth Methods"
+placeholder="Enter Allowed Auth Methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+
+[[worldpaymodular.metadata.apple_pay]]
+name="certificate"
+label="Merchant Certificate (Base64 Encoded)"
+placeholder="Enter Merchant Certificate (Base64 Encoded)"
+required=true
+type="Text"
+[[worldpaymodular.metadata.apple_pay]]
+name="certificate_keys"
+label="Merchant PrivateKey (Base64 Encoded)"
+placeholder="Enter Merchant PrivateKey (Base64 Encoded)"
+required=true
+type="Text"
+[[worldpaymodular.metadata.apple_pay]]
+name="merchant_identifier"
+label="Apple Merchant Identifier"
+placeholder="Enter Apple Merchant Identifier"
+required=true
+type="Text"
+[[worldpaymodular.metadata.apple_pay]]
+name="display_name"
+label="Display Name"
+placeholder="Enter Display Name"
+required=true
+type="Text"
+[[worldpaymodular.metadata.apple_pay]]
+name="initiative"
+label="Domain"
+placeholder="Enter Domain"
+required=true
+type="Select"
+options=["web","ios"]
+[[worldpaymodular.metadata.apple_pay]]
+name="initiative_context"
+label="Domain Name"
+placeholder="Enter Domain Name"
+required=true
+type="Text"
+[[worldpaymodular.metadata.apple_pay]]
+name="merchant_business_country"
+label="Merchant Business Country"
+placeholder="Enter Merchant Business Country"
+required=true
+type="Select"
+options=[]
+[[worldpaymodular.metadata.apple_pay]]
+name="payment_processing_details_at"
+label="Payment Processing Details At"
+placeholder="Enter Payment Processing Details At"
+required=true
+type="Radio"
+options=["Connector"]
+
+[payjustnowinstore]
+[payjustnowinstore.connector_auth.BodyKey]
+  api_key = "Merchant API Key"
+  key1 = "Merchant Terminal Id"
+[[payjustnowinstore.pay_later]]
+  payment_method_type = "payjustnow"
+
+[truelayer_payout]
+[truelayer_payout.connector_auth.BodyKey]
+api_key = "Client ID"
+key1 = "Client Secret"
+[[truelayer_payout.bank_transfer]]
+payment_method_type = "open_banking"
+
+[truelayer_payout.metadata.kid]
+name = "kid"
+label = "KID"
+placeholder = "Enter your KID"
+required = true
+type = "Text"
+[truelayer_payout.metadata.merchant_account_id]
+name = "merchant_account_id"
+label = "Merchant Account ID"
+placeholder = "Enter your Merchant Account ID"
+required = true
+type = "Text"
+[truelayer_payout.metadata.account_holder_name]
+name = "account_holder_name"
+label = "Account Holder Name"
+placeholder = "Enter your Account Holder Name"
+required = true
+type = "Text"
+[truelayer_payout.metadata.private_key]
+name = "private_key"
+label = "Private Key (Base64 encoded)"
+placeholder = "Enter your Private Key(Base64 encoded)"
+required = true
+type = "Text"
+
+[truelayer]
+[truelayer.connector_auth.BodyKey]
+api_key = "Client ID"
+key1 = "Client Secret"
+[[truelayer.bank_redirect]]
+payment_method_type = "open_banking"
+
+[truelayer.metadata.kid]
+name = "kid"
+label = "KID"
+placeholder = "Enter your KID"
+required = true
+type = "Text"
+[truelayer.metadata.merchant_account_id]
+name = "merchant_account_id"
+label = "Merchant Account ID"
+placeholder = "Enter your Merchant Account ID"
+required = true
+type = "Text"
+[truelayer.metadata.account_holder_name]
+name = "account_holder_name"
+label = "Account Holder Name"
+placeholder = "Enter your Account Holder Name"
+required = true
+type = "Text"
+[truelayer.metadata.private_key]
+name = "private_key"
+label = "Private Key (Base64 encoded)"
+placeholder = "Enter your Private Key(Base64 encoded)"
+required = true
+type = "Text"
+
+[trustly_payout]
+[trustly_payout.connector_auth.SignatureKey]
+api_key = "Username"
+key1 = "Password"
+api_secret = "Private Key(Base64 encoded)"
+[[trustly_payout.bank_transfer]]
+payment_method_type = "trustly"
+[trustly_payout.connector_webhook_details]
+merchant_secret="Trustly's public key(Base64 encoded)"
+
+[paysafe_payout]
+[paysafe_payout.connector_auth.BodyKey]
+api_key = "Username"
+key1 = "Password"
+[paysafe_payout.connector_webhook_details]
+merchant_secret = "Source verification key"
+[[paysafe_payout.gift_card]]
+payment_method_type = "pay_safe_card"
+[[paysafe_payout.metadata.account_id.pay_safe_card.USD]]
+name="USD"
+label="USD"
+placeholder="Enter USD Account ID"
+required=true
+type="Text"
+[[paysafe_payout.metadata.account_id.pay_safe_card.CAD]]
+name="CAD"
+label="CAD"
+placeholder="Enter CAD Account ID"
+required=true
+type="Text"
+[[paysafe_payout.metadata.account_id.pay_safe_card.EUR]]
+name="EUR"
+label="EUR"
+placeholder="Enter EUR Account ID"
+required=true
+type="Text"
+
+[revolv3]
+[[revolv3.credit]]
+payment_method_type = "Mastercard"
+[[revolv3.credit]]
+payment_method_type = "Visa"
+[[revolv3.credit]]
+payment_method_type = "Interac"
+[[revolv3.credit]]
+payment_method_type = "AmericanExpress"
+[[revolv3.credit]]
+payment_method_type = "JCB"
+[[revolv3.credit]]
+payment_method_type = "DinersClub"
+[[revolv3.credit]]
+payment_method_type = "Discover"
+[[revolv3.credit]]
+payment_method_type = "CartesBancaires"
+[[revolv3.credit]]
+payment_method_type = "UnionPay"
+[[revolv3.debit]]
+payment_method_type = "Mastercard"
+[[revolv3.debit]]
+payment_method_type = "Visa"
+[[revolv3.debit]]
+payment_method_type = "Interac"
+[[revolv3.debit]]
+payment_method_type = "AmericanExpress"
+[[revolv3.debit]]
+payment_method_type = "JCB"
+[[revolv3.debit]]
+payment_method_type = "DinersClub"
+[[revolv3.debit]]
+payment_method_type = "Discover"
+[[revolv3.debit]]
+payment_method_type = "CartesBancaires"
+[[revolv3.debit]]
+payment_method_type = "UnionPay"
+[[revolv3.wallet]]
+payment_method_type = "google_pay"
+[[revolv3.wallet]]
+payment_method_type = "apple_pay"
+[revolv3.connector_auth.HeaderKey]
+api_key = "Static Tokens"
+
+[trustly]
+[trustly.connector_auth.SignatureKey]
+api_key = "Username"
+key1 = "Password"
+api_secret = "Private Key(Base64 encoded)"
+[[trustly.bank_redirect]]
+payment_method_type = "trustly"
+[trustly.connector_webhook_details]
+merchant_secret="Trustly's public key(Base64 encoded)"
+
+[imerchantsolutions]
+[imerchantsolutions.connector_auth.HeaderKey]
+api_key = "API Key"
+[imerchantsolutions.connector_webhook_details]
+merchant_secret="Source verification key"
+[[imerchantsolutions.credit]]
+payment_method_type = "Mastercard"
+[[imerchantsolutions.credit]]
+payment_method_type = "Visa"
+[[imerchantsolutions.credit]]
+payment_method_type = "AmericanExpress"
+[[imerchantsolutions.credit]]
+payment_method_type = "JCB"
+[[imerchantsolutions.credit]]
+payment_method_type = "Discover"
+[[imerchantsolutions.credit]]
+payment_method_type = "UnionPay"
+[[imerchantsolutions.debit]]
+payment_method_type = "Mastercard"
+[[imerchantsolutions.debit]]
+payment_method_type = "Visa"
+[[imerchantsolutions.debit]]
+payment_method_type = "AmericanExpress"
+[[imerchantsolutions.debit]]
+payment_method_type = "JCB"
+[[imerchantsolutions.debit]]
+payment_method_type = "Discover"
+[[imerchantsolutions.debit]]
+payment_method_type = "UnionPay"
+[[imerchantsolutions.wallet]]
+payment_method_type = "google_pay"
+[[imerchantsolutions.wallet]]
+payment_method_type = "apple_pay"
+
+[absa_sanlam]
+[absa_sanlam.connector_auth.BodyKey]
+api_key = "API Key"
+key1 = "Merchant Id"
+[[absa_sanlam.bank_debit]]
+payment_method_type = "eft_debit_order"
+[absa_sanlam.connector_webhook_details]
+merchant_secret="Source verification key"
+[interpayments]
+[interpayments.connector_auth.HeaderKey]
+api_key = "API Key"
+
+[payconex]
+[[payconex.credit]]
+  payment_method_type = "Visa"
+[[payconex.credit]]
+  payment_method_type = "Mastercard"
+[[payconex.credit]]
+  payment_method_type = "AmericanExpress"
+[[payconex.credit]]
+  payment_method_type = "Discover"
+[[payconex.debit]]
+  payment_method_type = "Visa"
+[[payconex.debit]]
+  payment_method_type = "Mastercard"
+[[payconex.debit]]
+  payment_method_type = "AmericanExpress"
+[[payconex.debit]]
+  payment_method_type = "Discover"
+[payconex.connector_auth.BodyKey]
+api_key = "API Key"
+key1 = "Account Id"
+
+[givepayments]
+[givepayments.connector_auth.HeaderKey]
+api_key = "API Key"
+[givepayments.connector_webhook_details]
+merchant_secret="Source verification key"
+[[givepayments.credit]]
+payment_method_type = "Mastercard"
+[[givepayments.credit]]
+payment_method_type = "Visa"
+[[givepayments.credit]]
+payment_method_type = "AmericanExpress"
+[[givepayments.credit]]
+payment_method_type = "JCB"
+[[givepayments.credit]]
+payment_method_type = "Discover"
+[[givepayments.credit]]
+payment_method_type = "DinersClub"
+[[givepayments.credit]]
+payment_method_type = "UnionPay"
+[[givepayments.debit]]
+payment_method_type = "Mastercard"
+[[givepayments.debit]]
+payment_method_type = "Visa"
+[[givepayments.debit]]
+payment_method_type = "AmericanExpress"
+[[givepayments.debit]]
+payment_method_type = "JCB"
+[[givepayments.debit]]
+payment_method_type = "Discover"
+[[givepayments.debit]]
+payment_method_type = "DinersClub"
+[[givepayments.debit]]
+payment_method_type = "UnionPay"
+
+[citigate]
+[[citigate.credit]]
+  payment_method_type = "Visa"
+[[citigate.credit]]
+  payment_method_type = "Mastercard"
+[[citigate.credit]]
+  payment_method_type = "AmericanExpress"
+[[citigate.credit]]
+  payment_method_type = "DinersClub"
+[[citigate.credit]]
+  payment_method_type = "Maestro"
+[[citigate.debit]]
+  payment_method_type = "Visa"
+[[citigate.debit]]
+  payment_method_type = "Mastercard"
+[[citigate.debit]]
+  payment_method_type = "AmericanExpress"
+[[citigate.debit]]
+  payment_method_type = "DinersClub"
+[[citigate.debit]]
+  payment_method_type = "Maestro"
+[citigate.connector_auth.BodyKey]
+api_key = "Merchant Name"
+key1 = "Merchant Password"
+[d24]
+[[d24.card_redirect]]
+  payment_method_type = "card_redirect"
+[d24.connector_auth.SignatureKey]
+api_key = "API Key"
+key1 = "Read-only API Key"
+api_secret = "API Signature"
+[ilixium]
+[ilixium.connector_auth.SignatureKey]
+api_key = "Digest Calculation Password"
+key1 = "Merchant Id"
+api_secret = "Account Id"
+[[ilixium.credit]]
+payment_method_type = "Mastercard"
+[[ilixium.credit]]
+payment_method_type = "Visa"
+[[ilixium.credit]]
+payment_method_type = "AmericanExpress"
+[[ilixium.credit]]
+payment_method_type = "JCB"
+[[ilixium.credit]]
+payment_method_type = "Discover"
+[[ilixium.credit]]
+payment_method_type = "DinersClub"
+[[ilixium.credit]]
+payment_method_type = "UnionPay"
+[[ilixium.debit]]
+payment_method_type = "Mastercard"
+[[ilixium.debit]]
+payment_method_type = "Visa"
+[[ilixium.debit]]
+payment_method_type = "AmericanExpress"
+[[ilixium.debit]]
+payment_method_type = "JCB"
+[[ilixium.debit]]
+payment_method_type = "Discover"
+[[ilixium.debit]]
+payment_method_type = "DinersClub"
+[[ilixium.debit]]
+payment_method_type = "UnionPay"
+
+[ecommpay]
+[[ecommpay.credit]]
+payment_method_type = "Mastercard"
+[[ecommpay.credit]]
+payment_method_type = "Visa"
+[[ecommpay.credit]]
+payment_method_type = "AmericanExpress"
+[[ecommpay.credit]]
+payment_method_type = "JCB"
+[[ecommpay.credit]]
+payment_method_type = "Discover"
+[[ecommpay.credit]]
+payment_method_type = "DinersClub"
+[[ecommpay.credit]]
+payment_method_type = "UnionPay"
+[[ecommpay.debit]]
+payment_method_type = "Mastercard"
+[[ecommpay.debit]]
+payment_method_type = "Visa"
+[[ecommpay.debit]]
+payment_method_type = "AmericanExpress"
+[[ecommpay.debit]]
+payment_method_type = "JCB"
+[[ecommpay.debit]]
+payment_method_type = "Discover"
+[[ecommpay.debit]]
+payment_method_type = "DinersClub"
+[[ecommpay.debit]]
+payment_method_type = "UnionPay"
+[[ecommpay.wallet]]
+payment_method_type = "apple_pay"
+[[ecommpay.wallet]]
+payment_method_type = "google_pay"
+[ecommpay.connector_auth.BodyKey]
+api_key = "Secret key"
+key1 = "Project ID"
+[ecommpay.connector_webhook_details]
+merchant_secret = "Secret key"
+
+[worldpayraft]
+[[worldpayraft.network_token]]
+  payment_method_type = "network_token"
+[[worldpayraft.credit]]
+  payment_method_type = "Visa"
+[[worldpayraft.credit]]
+  payment_method_type = "Mastercard"
+[[worldpayraft.credit]]
+  payment_method_type = "AmericanExpress"
+[[worldpayraft.credit]]
+  payment_method_type = "DinersClub"
+[[worldpayraft.debit]]
+  payment_method_type = "Visa"
+[[worldpayraft.debit]]
+  payment_method_type = "Mastercard"
+[[worldpayraft.debit]]
+  payment_method_type = "AmericanExpress"
+[[worldpayraft.debit]]
+  payment_method_type = "DinersClub"
+[[worldpayraft.wallet]]
+  payment_method_type = "apple_pay"
+[[worldpayraft.wallet]]
+  payment_method_type = "google_pay"
+[[worldpayraft.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[worldpayraft.metadata.apple_pay]]
+  name = "payment_processing_details_at"
+  label = "Payment Processing Details At"
+  placeholder = "Enter Payment Processing Details At"
+  required = true
+  type = "Radio"
+  options = ["Hyperswitch"]
+[[worldpayraft.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[worldpayraft.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["CRYPTOGRAM_3DS"]
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[worldpayraft.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["CRYPTOGRAM_3DS"]
+[worldpayraft.connector_auth.BodyKey]
+api_key = "Worldpay License"
+key1 = "Worldpay Merchant ID"
+
+[gotyme_sanlam_payout.connector_auth.HeaderKey]
+api_key = "API Key"
+[[gotyme_sanlam_payout.bank_transfer]]
+payment_method_type = "payshap"
+[[gotyme_sanlam_payout.bank_transfer]]
+payment_method_type = "payshap_proxy"
+
+[paynearme]
+[[paynearme.credit]]
+  payment_method_type = "Visa"
+[[paynearme.credit]]
+  payment_method_type = "Mastercard"
+[[paynearme.credit]]
+  payment_method_type = "AmericanExpress"
+[[paynearme.credit]]
+  payment_method_type = "Discover"
+[[paynearme.debit]]
+  payment_method_type = "Visa"
+[[paynearme.debit]]
+  payment_method_type = "Mastercard"
+[[paynearme.debit]]
+  payment_method_type = "AmericanExpress"
+[[paynearme.debit]]
+  payment_method_type = "Discover"
+[paynearme.connector_auth.BodyKey]
+api_key = "PayNearMe API Secret Key"
+key1 = "PayNearMe Site Identifier"
+
+[jpmorgan_orbital]
+[jpmorgan_orbital.connector_auth.SignatureKey]
+api_key="Orbital Connection Username"
+key1="Merchant ID"
+api_secret="Orbital Connection Password"
+[jpmorgan_orbital.metadata.bin]
+name="bin"
+label="BIN"
+placeholder="000001 for Stratus (US), 000002 for Tandem (Canada)"
+required=true
+type="Text"
+[jpmorgan_orbital.metadata.terminal_id]
+name="terminal_id"
+label="Terminal ID"
+placeholder="Enter Terminal ID (3 digits, e.g. 001)"
+required=true
+type="Text"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "Mastercard"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "Visa"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "AmericanExpress"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "JCB"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "Discover"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "DinersClub"
+[[jpmorgan_orbital.credit]]
+  payment_method_type = "UnionPay"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "Mastercard"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "Visa"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "AmericanExpress"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "JCB"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "Discover"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "DinersClub"
+[[jpmorgan_orbital.debit]]
+  payment_method_type = "UnionPay"
+
+[saferpay]
+[[saferpay.credit]]
+payment_method_type = "Mastercard"
+[[saferpay.credit]]
+payment_method_type = "Visa"
+[[saferpay.credit]]
+payment_method_type = "AmericanExpress"
+[[saferpay.credit]]
+payment_method_type = "JCB"
+[[saferpay.credit]]
+payment_method_type = "Discover"
+[[saferpay.credit]]
+payment_method_type = "DinersClub"
+[[saferpay.credit]]
+payment_method_type = "UnionPay"
+[[saferpay.debit]]
+payment_method_type = "Mastercard"
+[[saferpay.debit]]
+payment_method_type = "Visa"
+[[saferpay.debit]]
+payment_method_type = "AmericanExpress"
+[[saferpay.debit]]
+payment_method_type = "JCB"
+[[saferpay.debit]]
+payment_method_type = "Discover"
+[[saferpay.debit]]
+payment_method_type = "DinersClub"
+[[saferpay.debit]]
+payment_method_type = "UnionPay"
+[saferpay.connector_auth.MultiAuthKey]
+api_key = "API Username"
+key1 = "API Password"
+api_secret = "Customer Id"
+key2 = "Terminal Id"
+
+[etisalat]
+[[etisalat.credit]]
+payment_method_type = "Visa"
+[[etisalat.credit]]
+payment_method_type = "Mastercard"
+[[etisalat.credit]]
+payment_method_type = "AmericanExpress"
+[[etisalat.credit]]
+payment_method_type = "JCB"
+[[etisalat.credit]]
+payment_method_type = "DinersClub"
+[[etisalat.debit]]
+payment_method_type = "Visa"
+[[etisalat.debit]]
+payment_method_type = "Mastercard"
+[[etisalat.debit]]
+payment_method_type = "AmericanExpress"
+[[etisalat.debit]]
+payment_method_type = "JCB"
+[[etisalat.debit]]
+payment_method_type = "DinersClub"
+[etisalat.connector_auth.SignatureKey]
+api_key = "EPG Password"
+key1 = "EPG UserName"
+api_secret = "EPG Customer"
+
+[globalpayments_heartland]
+[[globalpayments_heartland.credit]]
+payment_method_type = "Mastercard"
+[[globalpayments_heartland.credit]]
+payment_method_type = "Visa"
+[[globalpayments_heartland.credit]]
+payment_method_type = "AmericanExpress"
+[[globalpayments_heartland.credit]]
+payment_method_type = "JCB"
+[[globalpayments_heartland.credit]]
+payment_method_type = "Discover"
+[[globalpayments_heartland.credit]]
+payment_method_type = "DinersClub"
+[[globalpayments_heartland.debit]]
+payment_method_type = "Mastercard"
+[[globalpayments_heartland.debit]]
+payment_method_type = "Visa"
+[[globalpayments_heartland.debit]]
+payment_method_type = "AmericanExpress"
+[[globalpayments_heartland.debit]]
+payment_method_type = "JCB"
+[[globalpayments_heartland.debit]]
+payment_method_type = "Discover"
+[[globalpayments_heartland.debit]]
+payment_method_type = "DinersClub"
+[globalpayments_heartland.connector_auth.HeaderKey]
+api_key = "Secret API Key"
+
+[paydotcom]
+[paydotcom.connector_auth.HeaderKey]
+api_key = "API Key"
+[[paydotcom.credit]]
+payment_method_type = "Visa"
+[[paydotcom.credit]]
+payment_method_type = "Mastercard"
+[[paydotcom.credit]]
+payment_method_type = "AmericanExpress"
+[[paydotcom.credit]]
+payment_method_type = "Discover"
+[[paydotcom.credit]]
+payment_method_type = "DinersClub"
+[[paydotcom.credit]]
+payment_method_type = "JCB"
+[[paydotcom.credit]]
+payment_method_type = "UnionPay"
+[[paydotcom.debit]]
+payment_method_type = "Visa"
+[[paydotcom.debit]]
+payment_method_type = "Mastercard"
+[[paydotcom.debit]]
+payment_method_type = "AmericanExpress"
+[[paydotcom.debit]]
+payment_method_type = "Discover"
+[[paydotcom.debit]]
+payment_method_type = "DinersClub"
+[[paydotcom.debit]]
+payment_method_type = "JCB"
+[[paydotcom.debit]]
+payment_method_type = "UnionPay"
+
+[merchante]
+[[merchante.credit]]
+payment_method_type = "Visa"
+[[merchante.credit]]
+payment_method_type = "Mastercard"
+[[merchante.credit]]
+payment_method_type = "AmericanExpress"
+[[merchante.credit]]
+payment_method_type = "Discover"
+[[merchante.credit]]
+payment_method_type = "JCB"
+[[merchante.credit]]
+payment_method_type = "DinersClub"
+[[merchante.debit]]
+payment_method_type = "Visa"
+[[merchante.debit]]
+payment_method_type = "Mastercard"
+[[merchante.debit]]
+payment_method_type = "AmericanExpress"
+[[merchante.debit]]
+payment_method_type = "Discover"
+[[merchante.debit]]
+payment_method_type = "JCB"
+[[merchante.debit]]
+payment_method_type = "DinersClub"
+[merchante.connector_auth.BodyKey]
+api_key = "Profile Key"
+key1 = "Profile ID"
+
+[elavon_pg]
+[elavon_pg.connector_auth.BodyKey]
+api_key="Merchant Alias"
+key1="Secret API Key"
+[elavon_pg.connector_webhook_details]
+merchant_secret="Webhook Shared Secret"
+additional_secret="Webhook Signer ID"
+[[elavon_pg.credit]]
+  payment_method_type = "Mastercard"
+[[elavon_pg.credit]]
+  payment_method_type = "Visa"
+[[elavon_pg.credit]]
+  payment_method_type = "AmericanExpress"
+[[elavon_pg.credit]]
+  payment_method_type = "JCB"
+[[elavon_pg.credit]]
+  payment_method_type = "Discover"
+[[elavon_pg.credit]]
+  payment_method_type = "DinersClub"
+[[elavon_pg.credit]]
+  payment_method_type = "UnionPay"
+[[elavon_pg.debit]]
+  payment_method_type = "Mastercard"
+[[elavon_pg.debit]]
+  payment_method_type = "Visa"
+[[elavon_pg.debit]]
+  payment_method_type = "AmericanExpress"
+[[elavon_pg.debit]]
+  payment_method_type = "JCB"
+[[elavon_pg.debit]]
+  payment_method_type = "Discover"
+[[elavon_pg.debit]]
+  payment_method_type = "DinersClub"
+[[elavon_pg.debit]]
+  payment_method_type = "UnionPay"
+[[elavon_pg.wallet]]
+  payment_method_type = "apple_pay"
+[[elavon_pg.wallet]]
+  payment_method_type = "google_pay"
+[[elavon_pg.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[elavon_pg.metadata.apple_pay]]
+  name = "payment_processing_details_at"
+  label = "Payment Processing Details At"
+  placeholder = "Enter Payment Processing Details At"
+  required = true
+  type = "Radio"
+  options = ["Hyperswitch"]
+[[elavon_pg.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[elavon_pg.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[elavon_pg.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+
+[mifinity_payout]
+[[mifinity_payout.wallet]]
+payment_method_type = "mifinity"
+[[mifinity_payout.bank_transfer]]
+payment_method_type = "sepa_bank_transfer"
+[mifinity_payout.connector_auth.HeaderKey]
+api_key = "key"
+[mifinity_payout.metadata.destination_account_number]
+name = "destination_account_number"
+label = "Source Account Number"
+placeholder = "Enter Source Account Number"
+required = true
+type = "Text"
+
+[globalpayments_realex]
+[globalpayments_realex.connector_auth.MultiAuthKey]
+api_key="Shared Secret"
+key1="Merchant Id"
+key2="Account"
+api_secret="Refund Password"
+[[globalpayments_realex.credit]]
+payment_method_type = "Mastercard"
+[[globalpayments_realex.credit]]
+payment_method_type = "Visa"
+[[globalpayments_realex.credit]]
+payment_method_type = "AmericanExpress"
+[[globalpayments_realex.credit]]
+payment_method_type = "JCB"
+[[globalpayments_realex.credit]]
+payment_method_type = "Discover"
+[[globalpayments_realex.credit]]
+payment_method_type = "DinersClub"
+[[globalpayments_realex.credit]]
+payment_method_type = "UnionPay"
+[[globalpayments_realex.debit]]
+payment_method_type = "Mastercard"
+[[globalpayments_realex.debit]]
+payment_method_type = "Visa"
+[[globalpayments_realex.debit]]
+payment_method_type = "AmericanExpress"
+[[globalpayments_realex.debit]]
+payment_method_type = "JCB"
+[[globalpayments_realex.debit]]
+payment_method_type = "Discover"
+[[globalpayments_realex.debit]]
+payment_method_type = "DinersClub"
+[[globalpayments_realex.debit]]
+payment_method_type = "UnionPay"
+
+[betterpayment]
+[[betterpayment.wallet]]
+  payment_method_type = "wero"
+[betterpayment.connector_auth.BodyKey]
+api_key = "API Key"
+key1 = "API Password"
+[betterpayment.connector_webhook_details]
+merchant_secret = "Webhook Secret"
+additional_secret = "Incoming Webhook Key"
+
+[payhound]
+[[payhound.crypto]]
+  payment_method_type = "crypto_currency"
+[payhound.connector_auth.BodyKey]
+api_key="API Key"
+key1="API Secret"
+[payhound.connector_webhook_details]
+merchant_secret="Source verification key"
+
+[rapidconnect]
+[rapidconnect.connector_auth.SignatureKey]
+api_key = "Group ID"
+key1 = "Terminal ID"
+api_secret = "TPP ID"
+
+[rapidconnect.metadata.merchant_details.ecommerce.merchant_id]
+name = "merchant_id"
+label = "Ecommerce Merchant ID"
+placeholder = "Enter the Rapid Connect Merchant ID for Ecommerce payments"
+required = true
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.ecommerce.datawire_id]
+name = "datawire_id"
+label = "Ecommerce Datawire ID"
+placeholder = "Enter the Rapid Connect Datawire ID for Ecommerce payments"
+required = true
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.mail_order.merchant_id]
+name = "merchant_id"
+label = "Mail Order Merchant ID"
+placeholder = "Enter the Rapid Connect Merchant ID for Mail Order payments"
+required = false
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.mail_order.datawire_id]
+name = "datawire_id"
+label = "Mail Order Datawire ID"
+placeholder = "Enter the Rapid Connect Datawire ID for Mail Order payments"
+required = false
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.telephone_order.merchant_id]
+name = "merchant_id"
+label = "Telephone Order Merchant ID"
+placeholder = "Enter the Rapid Connect Merchant ID for Telephone Order payments"
+required = false
+type = "Text"
+
+[rapidconnect.metadata.merchant_details.telephone_order.datawire_id]
+name = "datawire_id"
+label = "Telephone Order Datawire ID"
+placeholder = "Enter the Rapid Connect Datawire ID for Telephone Order payments"
+required = false
+type = "Text"
+
+[ipay]
+[[ipay.network_token]]
+  payment_method_type = "network_token"
+[ipay.connector_auth.BodyKey]
+api_key = "API Username"
+key1 = "API Password"

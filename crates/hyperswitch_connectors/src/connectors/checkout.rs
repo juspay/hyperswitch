@@ -14,19 +14,21 @@ use common_utils::{
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
-    payment_method_data::PaymentMethodData,
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
     router_flow_types::{
         access_token_auth::AccessTokenAuth,
-        payments::{Authorize, Capture, PSync, PaymentMethodToken, Session, SetupMandate, Void},
+        payments::{
+            Authorize, Capture, PSync, PaymentMethodToken, PostCaptureVoid, Session, SetupMandate,
+            Void,
+        },
         refunds::{Execute, RSync},
         Accept, Defend, Evidence, Retrieve, Upload,
     },
     router_request_types::{
         AcceptDisputeRequestData, AccessTokenRequestData, DefendDisputeRequestData,
         PaymentMethodTokenizationData, PaymentsAuthorizeData, PaymentsCancelData,
-        PaymentsCaptureData, PaymentsSessionData, PaymentsSyncData, RefundsData,
-        RetrieveFileRequestData, SetupMandateRequestData, SubmitEvidenceRequestData,
+        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsSessionData, PaymentsSyncData,
+        RefundsData, RetrieveFileRequestData, SetupMandateRequestData, SubmitEvidenceRequestData,
         SyncRequestType, UploadFileRequestData,
     },
     router_response_types::{
@@ -35,9 +37,16 @@ use hyperswitch_domain_models::{
         SupportedPaymentMethods, SupportedPaymentMethodsExt, UploadFileResponse,
     },
     types::{
-        PaymentsAuthorizeRouterData, PaymentsCancelRouterData, PaymentsCaptureRouterData,
-        PaymentsSyncRouterData, RefundsRouterData, SetupMandateRouterData, TokenizationRouterData,
+        PaymentsAuthorizeRouterData, PaymentsCancelPostCaptureRouterData, PaymentsCancelRouterData,
+        PaymentsCaptureRouterData, PaymentsSyncRouterData, RefundsRouterData,
+        SetupMandateRouterData, TokenizationRouterData,
     },
+};
+#[cfg(feature = "payouts")]
+use hyperswitch_domain_models::{
+    router_flow_types::payouts::{PoFulfill, PoSync},
+    router_request_types::PayoutsData,
+    router_response_types::PayoutsResponseData,
 };
 use hyperswitch_interfaces::{
     api::{
@@ -59,7 +68,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable, PeekInterface};
 use transformers::CheckoutErrorResponse;
 
 use self::transformers as checkout;
@@ -69,10 +78,48 @@ use crate::{
         AcceptDisputeRouterData, DefendDisputeRouterData, ResponseRouterData,
         SubmitEvidenceRouterData, UploadFileRouterData,
     },
-    utils::{
-        self, is_mandate_supported, ConnectorErrorType, PaymentMethodDataType, RefundsRequestData,
-    },
+    utils::{self, ConnectorErrorType, RefundsRequestData},
 };
+
+const OPTIONAL_CLIENT_ID: &str = "{{optional_client_id}}";
+
+/// Resolves the shared Checkout API host or the account-specific host derived from client ID.
+/// A plain custom base URL without the optional placeholder keeps its configured host. An absent
+/// client ID preserves the shared-host setup; a malformed client ID fails rather than using the wrong host.
+/// Placeholder-free URLs use the same resolution flow without an early return. Trim the trailing
+/// `/` from the resolved host; request builders add path separators when appending their paths.
+fn get_checkout_payments_payouts_base_url(
+    base_url: &str,
+    connector_metadata: &Option<common_utils::pii::SecretSerdeValue>,
+) -> CustomResult<String, errors::ConnectorError> {
+    let resolved_base_url = if base_url.contains(OPTIONAL_CLIENT_ID) {
+        let metadata = checkout::CheckoutConnectorMetadataObject::try_from(connector_metadata)?;
+        let optional_client_id = metadata
+            .connector_client_id
+            .as_ref()
+            .map(|client_id| {
+                client_id
+                    .peek()
+                    .strip_prefix("cli_")
+                    .and_then(|value| value.get(..8))
+                    .filter(|value| value.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                    .map(|prefix| format!("{prefix}."))
+                    .ok_or_else(|| {
+                        error_stack::report!(errors::ConnectorError::InvalidConnectorConfig {
+                            config: "metadata.connector_client_id",
+                        })
+                    })
+            })
+            .transpose()?
+            .unwrap_or_default();
+
+        base_url.replace(OPTIONAL_CLIENT_ID, &optional_client_id)
+    } else {
+        base_url.to_string()
+    };
+
+    Ok(resolved_base_url.trim_end_matches('/').to_string())
+}
 
 #[derive(Clone)]
 pub struct Checkout {
@@ -143,7 +190,7 @@ impl ConnectorCommon for Checkout {
         res: Response,
         event_builder: Option<&mut ConnectorEvent>,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: CheckoutErrorResponse = if res.response.is_empty() {
+        if res.response.is_empty() {
             let (error_codes, error_type) = if res.status_code == 401 {
                 (
                     Some(vec!["Invalid api key".to_string()]),
@@ -152,63 +199,85 @@ impl ConnectorCommon for Checkout {
             } else {
                 (None, None)
             };
-            CheckoutErrorResponse {
+            let response = CheckoutErrorResponse {
                 request_id: None,
-                error_codes,
-                error_type,
+                error_codes: error_codes.clone(),
+                error_type: error_type.clone(),
+            };
+            event_builder.map(|i| i.set_error_response_body(&response));
+            router_env::logger::info!(connector_response=?response);
+
+            return Ok(ErrorResponse {
+                status_code: res.status_code,
+                code: consts::NO_ERROR_CODE.to_string(),
+                message: consts::NO_ERROR_MESSAGE.to_string(),
+                reason: error_codes.map(|errors| errors.join(" & ")).or(error_type),
+                attempt_status: None,
+                connector_transaction_id: None,
+                connector_response_reference_id: None,
+                network_advice_code: None,
+                network_decline_code: None,
+                network_error_message: None,
+                connector_metadata: None,
+            });
+        }
+
+        let response: Result<
+            CheckoutErrorResponse,
+            error_stack::Report<common_utils::errors::ParsingError>,
+        > = res.response.parse_struct("ErrorResponse");
+
+        match response {
+            Ok(response) => {
+                event_builder.map(|i| i.set_error_response_body(&response));
+                router_env::logger::info!(connector_response=?response);
+
+                let errors_list = response.error_codes.clone().unwrap_or_default();
+                let option_error_code_message =
+                    utils::get_error_code_error_message_based_on_priority(
+                        self.clone(),
+                        errors_list
+                            .into_iter()
+                            .map(|errors| errors.into())
+                            .collect(),
+                    );
+                Ok(ErrorResponse {
+                    status_code: res.status_code,
+                    code: option_error_code_message
+                        .clone()
+                        .map(|error_code_message| error_code_message.error_code)
+                        .unwrap_or(consts::NO_ERROR_CODE.to_string()),
+                    message: option_error_code_message
+                        .map(|error_code_message| error_code_message.error_message)
+                        .unwrap_or(consts::NO_ERROR_MESSAGE.to_string()),
+                    reason: response
+                        .error_codes
+                        .map(|errors| errors.join(" & "))
+                        .or(response.error_type),
+                    attempt_status: None,
+                    connector_transaction_id: response.request_id,
+                    connector_response_reference_id: None,
+                    network_advice_code: None,
+                    network_decline_code: None,
+                    network_error_message: None,
+                    connector_metadata: None,
+                })
             }
-        } else {
-            res.response
-                .parse_struct("ErrorResponse")
-                .change_context(errors::ConnectorError::ResponseDeserializationFailed)?
-        };
-
-        event_builder.map(|i| i.set_error_response_body(&response));
-        router_env::logger::info!(connector_response=?response);
-
-        let errors_list = response.error_codes.clone().unwrap_or_default();
-        let option_error_code_message = utils::get_error_code_error_message_based_on_priority(
-            self.clone(),
-            errors_list
-                .into_iter()
-                .map(|errors| errors.into())
-                .collect(),
-        );
-        Ok(ErrorResponse {
-            status_code: res.status_code,
-            code: option_error_code_message
-                .clone()
-                .map(|error_code_message| error_code_message.error_code)
-                .unwrap_or(consts::NO_ERROR_CODE.to_string()),
-            message: option_error_code_message
-                .map(|error_code_message| error_code_message.error_message)
-                .unwrap_or(consts::NO_ERROR_MESSAGE.to_string()),
-            reason: response
-                .error_codes
-                .map(|errors| errors.join(" & "))
-                .or(response.error_type),
-            attempt_status: None,
-            connector_transaction_id: response.request_id,
-            network_advice_code: None,
-            network_decline_code: None,
-            network_error_message: None,
-            connector_metadata: None,
-        })
+            Err(error_msg) => {
+                event_builder.map(|event| {
+                    event.set_error(serde_json::json!({
+                        "error": res.response.escape_ascii().to_string(),
+                        "status_code": res.status_code,
+                    }))
+                });
+                router_env::logger::error!(deserialization_error =? error_msg);
+                utils::handle_json_response_deserialization_failure(res, "checkout")
+            }
+        }
     }
 }
 
 impl ConnectorValidation for Checkout {
-    fn validate_mandate_payment(
-        &self,
-        pm_type: Option<enums::PaymentMethodType>,
-        pm_data: PaymentMethodData,
-    ) -> CustomResult<(), errors::ConnectorError> {
-        let mandate_supported_pmd = std::collections::HashSet::from([
-            PaymentMethodDataType::Card,
-            PaymentMethodDataType::NetworkTransactionIdAndCardDetails,
-        ]);
-        is_mandate_supported(pm_data, pm_type, mandate_supported_pmd, self.id())
-    }
     fn validate_connector_against_payment_request(
         &self,
         capture_method: Option<enums::CaptureMethod>,
@@ -230,6 +299,7 @@ impl ConnectorValidation for Checkout {
 }
 
 impl api::Payment for Checkout {}
+impl api::Payouts for Checkout {}
 
 impl api::PaymentAuthorize for Checkout {}
 impl api::PaymentSync for Checkout {}
@@ -242,6 +312,40 @@ impl api::PaymentToken for Checkout {}
 impl Dispute for Checkout {}
 impl RetrieveFile for Checkout {}
 impl DefendDispute for Checkout {}
+
+#[cfg(feature = "payouts")]
+impl api::PayoutFulfill for Checkout {}
+
+#[cfg(feature = "payouts")]
+impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Checkout {
+    fn build_request(
+        &self,
+        _req: &RouterData<PoFulfill, PayoutsData, PayoutsResponseData>,
+        _connectors: &Connectors,
+    ) -> CustomResult<Option<Request>, errors::ConnectorError> {
+        Err(errors::ConnectorError::NotImplemented(
+            "Checkout payouts are supported only through UCS".to_string(),
+        )
+        .into())
+    }
+}
+
+#[cfg(feature = "payouts")]
+impl api::PayoutSync for Checkout {}
+
+#[cfg(feature = "payouts")]
+impl ConnectorIntegration<PoSync, PayoutsData, PayoutsResponseData> for Checkout {
+    fn build_request(
+        &self,
+        _req: &RouterData<PoSync, PayoutsData, PayoutsResponseData>,
+        _connectors: &Connectors,
+    ) -> CustomResult<Option<Request>, errors::ConnectorError> {
+        Err(errors::ConnectorError::NotImplemented(
+            "Checkout payouts are supported only through UCS".to_string(),
+        )
+        .into())
+    }
+}
 
 impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>
     for Checkout
@@ -271,10 +375,16 @@ impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, Pay
 
     fn get_url(
         &self,
-        _req: &TokenizationRouterData,
+        req: &TokenizationRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
-        Ok(format!("{}tokens", self.base_url(connectors)))
+        Ok(format!(
+            "{}/tokens",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?
+        ))
     }
 
     fn get_request_body(
@@ -357,10 +467,16 @@ impl ConnectorIntegration<SetupMandate, SetupMandateRequestData, PaymentsRespons
 
     fn get_url(
         &self,
-        _req: &SetupMandateRouterData,
+        req: &SetupMandateRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
-        Ok(format!("{}{}", self.base_url(connectors), "payments"))
+        Ok(format!(
+            "{}/payments",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?
+        ))
     }
 
     fn get_request_body(
@@ -448,8 +564,11 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
     ) -> CustomResult<String, errors::ConnectorError> {
         let id = req.request.connector_transaction_id.as_str();
         Ok(format!(
-            "{}payments/{id}/captures",
-            self.base_url(connectors)
+            "{}/payments/{id}/captures",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?
         ))
     }
     fn get_request_body(
@@ -534,9 +653,11 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Che
             SyncRequestType::SinglePaymentSync => "",
         };
         Ok(format!(
-            "{}{}{}{}",
-            self.base_url(connectors),
-            "payments/",
+            "{}/payments/{}{}",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
             req.request
                 .connector_transaction_id
                 .get_connector_transaction_id()
@@ -629,10 +750,16 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
 
     fn get_url(
         &self,
-        _req: &PaymentsAuthorizeRouterData,
+        req: &PaymentsAuthorizeRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
-        Ok(format!("{}{}", self.base_url(connectors), "payments"))
+        Ok(format!(
+            "{}/payments",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?
+        ))
     }
 
     fn get_request_body(
@@ -712,9 +839,12 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Ch
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
         Ok(format!(
-            "{}payments/{}/voids",
-            self.base_url(connectors),
-            &req.request.connector_transaction_id
+            "{}/payments/{}/voids",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
+            req.request.connector_transaction_id
         ))
     }
 
@@ -774,6 +904,24 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Ch
     }
 }
 
+impl api::PaymentPostCaptureVoid for Checkout {}
+
+impl ConnectorIntegration<PostCaptureVoid, PaymentsCancelPostCaptureData, PaymentsResponseData>
+    for Checkout
+{
+    fn build_request(
+        &self,
+        _req: &PaymentsCancelPostCaptureRouterData,
+        _connectors: &Connectors,
+    ) -> CustomResult<Option<Request>, errors::ConnectorError> {
+        Err(errors::ConnectorError::FlowNotSupported {
+            flow: "Cancel post capture".to_string(),
+            connector: "checkout".into(),
+        }
+        .into())
+    }
+}
+
 impl api::Refund for Checkout {}
 impl api::RefundExecute for Checkout {}
 impl api::RefundSync for Checkout {}
@@ -798,8 +946,11 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Checkou
     ) -> CustomResult<String, errors::ConnectorError> {
         let id = req.request.connector_transaction_id.clone();
         Ok(format!(
-            "{}payments/{}/refunds",
-            self.base_url(connectors),
+            "{}/payments/{}/refunds",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
             id
         ))
     }
@@ -885,7 +1036,10 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Checkout 
         let id = req.request.connector_transaction_id.clone();
         Ok(format!(
             "{}/payments/{}/actions",
-            self.base_url(connectors),
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
             id
         ))
     }
@@ -963,11 +1117,12 @@ impl ConnectorIntegration<Accept, AcceptDisputeRequestData, AcceptDisputeRespons
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
         Ok(format!(
-            "{}{}{}{}",
-            self.base_url(connectors),
-            "disputes/",
-            req.request.connector_dispute_id,
-            "/accept"
+            "{}/disputes/{}/accept",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
+            req.request.connector_dispute_id
         ))
     }
 
@@ -1058,10 +1213,16 @@ impl ConnectorIntegration<Upload, UploadFileRequestData, UploadFileResponse> for
 
     fn get_url(
         &self,
-        _req: &UploadFileRouterData,
+        req: &UploadFileRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
-        Ok(format!("{}{}", self.base_url(connectors), "files"))
+        Ok(format!(
+            "{}/files",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?
+        ))
     }
 
     fn get_request_body(
@@ -1069,8 +1230,7 @@ impl ConnectorIntegration<Upload, UploadFileRequestData, UploadFileResponse> for
         req: &UploadFileRouterData,
         _connectors: &Connectors,
     ) -> CustomResult<RequestContent, errors::ConnectorError> {
-        let connector_req = transformers::construct_file_upload_request(req.clone())?;
-        Ok(RequestContent::FormData(connector_req))
+        transformers::construct_file_upload_request(req.clone())
     }
 
     fn build_request(
@@ -1148,8 +1308,11 @@ impl ConnectorIntegration<Evidence, SubmitEvidenceRequestData, SubmitEvidenceRes
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
         Ok(format!(
-            "{}disputes/{}/evidence",
-            self.base_url(connectors),
+            "{}/disputes/{}/evidence",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
             req.request.connector_dispute_id,
         ))
     }
@@ -1223,8 +1386,11 @@ impl ConnectorIntegration<Defend, DefendDisputeRequestData, DefendDisputeRespons
         connectors: &Connectors,
     ) -> CustomResult<String, errors::ConnectorError> {
         Ok(format!(
-            "{}disputes/{}/evidence",
-            self.base_url(connectors),
+            "{}/disputes/{}/evidence",
+            get_checkout_payments_payouts_base_url(
+                self.base_url(connectors),
+                &req.connector_meta_data
+            )?,
             req.request.connector_dispute_id,
         ))
     }
@@ -1301,49 +1467,45 @@ impl webhooks::IncomingWebhook for Checkout {
             .body
             .parse_struct("CheckoutWebhookBody")
             .change_context(errors::ConnectorError::WebhookReferenceIdNotFound)?;
-        let ref_id: api_models::webhooks::ObjectReferenceId =
-            if checkout::is_chargeback_event(&details.transaction_type) {
-                let reference = match details.data.reference {
-                    Some(reference) => {
-                        api_models::payments::PaymentIdType::PaymentAttemptId(reference)
-                    }
-                    None => api_models::payments::PaymentIdType::ConnectorTransactionId(
-                        details
-                            .data
-                            .payment_id
-                            .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?,
-                    ),
-                };
-                api_models::webhooks::ObjectReferenceId::PaymentId(reference)
-            } else if checkout::is_refund_event(&details.transaction_type) {
-                let refund_reference = match details.data.reference {
-                    Some(reference) => api_models::webhooks::RefundIdType::RefundId(reference),
-                    None => api_models::webhooks::RefundIdType::ConnectorRefundId(
-                        details
-                            .data
-                            .action_id
-                            .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?,
-                    ),
-                };
-                api_models::webhooks::ObjectReferenceId::RefundId(refund_reference)
-            } else {
-                let reference_id = match details.data.reference {
-                    Some(reference) => {
-                        api_models::payments::PaymentIdType::PaymentAttemptId(reference)
-                    }
-                    None => {
-                        api_models::payments::PaymentIdType::ConnectorTransactionId(details.data.id)
-                    }
-                };
-                api_models::webhooks::ObjectReferenceId::PaymentId(reference_id)
+        let ref_id = if checkout::is_chargeback_event(&details.transaction_type) {
+            api_models::webhooks::ObjectReferenceId::PaymentId(
+                api_models::payments::PaymentIdType::ConnectorTransactionId(
+                    details
+                        .data
+                        .payment_id
+                        .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?,
+                ),
+            )
+        } else if checkout::is_refund_event(&details.transaction_type) {
+            let refund_reference = match details.data.reference {
+                Some(reference) => api_models::webhooks::RefundIdType::RefundId(reference),
+                None => api_models::webhooks::RefundIdType::ConnectorRefundId(
+                    details
+                        .data
+                        .action_id
+                        .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?,
+                ),
             };
+            api_models::webhooks::ObjectReferenceId::RefundId(refund_reference)
+        } else {
+            api_models::webhooks::ObjectReferenceId::PaymentId(
+                api_models::payments::PaymentIdType::ConnectorTransactionId(
+                    details.data.payment_id.unwrap_or(details.data.id),
+                ),
+            )
+        };
         Ok(ref_id)
     }
 
     fn get_webhook_event_type(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _context: Option<&webhooks::WebhookContext>,
     ) -> CustomResult<api_models::webhooks::IncomingWebhookEvent, errors::ConnectorError> {
+        if request.body.is_empty() {
+            return Ok(api_models::webhooks::IncomingWebhookEvent::EndpointVerification);
+        }
+
         let details: checkout::CheckoutWebhookEventTypeBody = request
             .body
             .parse_struct("CheckoutWebhookBody")
@@ -1357,7 +1519,8 @@ impl webhooks::IncomingWebhook for Checkout {
     fn get_webhook_resource_object(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
-    ) -> CustomResult<Box<dyn masking::ErasedMaskSerialize>, errors::ConnectorError> {
+    ) -> CustomResult<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, errors::ConnectorError>
+    {
         let event_type_data: checkout::CheckoutWebhookEventTypeBody = request
             .body
             .parse_struct("CheckoutWebhookBody")
@@ -1379,6 +1542,7 @@ impl webhooks::IncomingWebhook for Checkout {
     fn get_dispute_details(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _context: Option<&webhooks::WebhookContext>,
     ) -> CustomResult<DisputePayload, errors::ConnectorError> {
         let dispute_details: checkout::CheckoutDisputeWebhookBody = request
             .body
@@ -1394,9 +1558,9 @@ impl webhooks::IncomingWebhook for Checkout {
         Ok(DisputePayload {
             amount,
             currency: dispute_details.data.currency,
-            dispute_stage: api_models::enums::DisputeStage::from(
+            dispute_stage: api_models::enums::DisputeStage::try_from(
                 dispute_details.transaction_type.clone(),
-            ),
+            )?,
             connector_dispute_id: dispute_details.data.id,
             connector_reason: None,
             connector_reason_code: dispute_details.data.reason_code,
@@ -1404,6 +1568,7 @@ impl webhooks::IncomingWebhook for Checkout {
             connector_status: dispute_details.transaction_type.to_string(),
             created_at: dispute_details.created_on,
             updated_at: dispute_details.data.date,
+            additional_details: None,
         })
     }
 }
@@ -1614,7 +1779,7 @@ static CHECKOUT_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
             enums::PaymentMethod::Wallet,
             enums::PaymentMethodType::GooglePay,
             PaymentMethodDetails {
-                mandates: enums::FeatureStatus::NotSupported,
+                mandates: enums::FeatureStatus::Supported,
                 refunds: enums::FeatureStatus::Supported,
                 supported_capture_methods: supported_capture_methods.clone(),
                 specific_features: None,
@@ -1624,6 +1789,17 @@ static CHECKOUT_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
         checkout_supported_payment_methods.add(
             enums::PaymentMethod::Wallet,
             enums::PaymentMethodType::ApplePay,
+            PaymentMethodDetails {
+                mandates: enums::FeatureStatus::NotSupported,
+                refunds: enums::FeatureStatus::Supported,
+                supported_capture_methods: supported_capture_methods.clone(),
+                specific_features: None,
+            },
+        );
+
+        checkout_supported_payment_methods.add(
+            enums::PaymentMethod::NetworkToken,
+            enums::PaymentMethodType::NetworkToken,
             PaymentMethodDetails {
                 mandates: enums::FeatureStatus::NotSupported,
                 refunds: enums::FeatureStatus::Supported,
@@ -1649,6 +1825,8 @@ static CHECKOUT_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 3] = [
     enums::EventClass::Disputes,
 ];
 
+const AMEX_PAYMENT_REFERENCE_LENGTH: usize = 30;
+
 impl ConnectorSpecifications for Checkout {
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
         Some(&CHECKOUT_CONNECTOR_INFO)
@@ -1660,5 +1838,30 @@ impl ConnectorSpecifications for Checkout {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&CHECKOUT_SUPPORTED_WEBHOOK_FLOWS)
+    }
+
+    #[cfg(feature = "v1")]
+    fn generate_connector_request_reference_id(
+        &self,
+        _payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
+        payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+        _is_config_enabled_to_send_payment_id_as_connector_request_id: bool,
+    ) -> String {
+        let is_amex = payment_attempt
+            .get_payment_method_data()
+            .and_then(|data| data.get_additional_card_info())
+            .is_some_and(|card_info| {
+                card_info.card_isin.as_deref().is_some_and(|card_isin| {
+                    utils::CardIssuer::from_isin(card_isin)
+                        == Some(utils::CardIssuer::AmericanExpress)
+                })
+            });
+
+        let attempt_id = payment_attempt.attempt_id.clone();
+        if is_amex & (attempt_id.clone().len() > AMEX_PAYMENT_REFERENCE_LENGTH) {
+            common_utils::generate_nanoid_with_default_alphabet(AMEX_PAYMENT_REFERENCE_LENGTH)
+        } else {
+            payment_attempt.attempt_id.clone()
+        }
     }
 }

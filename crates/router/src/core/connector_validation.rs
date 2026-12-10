@@ -2,7 +2,7 @@ use api_models::enums as api_enums;
 use common_utils::pii;
 use error_stack::ResultExt;
 use external_services::http_client::client;
-use masking::PeekInterface;
+use hyperswitch_masking::PeekInterface;
 use pm_auth::connector::plaid::transformers::PlaidAuthType;
 
 use crate::{core::errors, types, types::transformers::ForeignTryFrom};
@@ -69,6 +69,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 hyperswitch_connectors::connectors::dummyconnector::transformers::DummyConnectorAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::AbsaSanlam => {
+                absa_sanlam::transformers::AbsaSanlamAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Aci => {
                 aci::transformers::AciAuthType::try_from(self.auth_type)?;
                 Ok(())
@@ -121,6 +125,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 bitpay::transformers::BitpayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_models::connector_enums::Connector::Zift => {
+                zift::transformers::ZiftAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Bambora => {
                 bambora::transformers::BamboraAuthType::try_from(self.auth_type)?;
                 Ok(())
@@ -141,9 +149,9 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 blackhawknetwork::transformers::BlackhawknetworkAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
-            api_enums::Connector::Bluecode => {
-                bluecode::transformers::BluecodeAuthType::try_from(self.auth_type)?;
-                bluecode::transformers::BluecodeMetadataObject::try_from(self.connector_meta_data)?;
+            api_enums::Connector::Calida => {
+                calida::transformers::CalidaAuthType::try_from(self.auth_type)?;
+                calida::transformers::CalidaMetadataObject::try_from(self.connector_meta_data)?;
                 Ok(())
             }
             api_enums::Connector::Braintree => {
@@ -207,6 +215,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 datatrans::transformers::DatatransAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Betterpayment => {
+                betterpayment::transformers::BetterpaymentAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Deutschebank => {
                 deutschebank::transformers::DeutschebankAuthType::try_from(self.auth_type)?;
                 Ok(())
@@ -227,8 +239,20 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 ebanx::transformers::EbanxAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Ecommpay => {
+                ecommpay::transformers::EcommpayAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Elavon => {
                 elavon::transformers::ElavonAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::ElavonPg => {
+                elavon_pg::transformers::ElavonPgAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Envoy => {
+                envoy::transformers::EnvoyAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Facilitapay => {
@@ -245,6 +269,12 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Fiservemea => {
                 fiservemea::transformers::FiservemeaAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Fiservcommercehub => {
+                fiservcommercehub::transformers::FiservcommercehubAuthType::try_from(
+                    self.auth_type,
+                )?;
                 Ok(())
             }
             api_enums::Connector::Fiuu => {
@@ -270,9 +300,33 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 )?;
                 Ok(())
             }
+            api_enums::Connector::Ilixium => {
+                ilixium::transformers::IlixiumAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::JpmorganOrbital => {
+                jpmorgan_orbital::transformers::JpmorganOrbitalAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Givepayments => {
+                givepayments::transformers::GivepaymentsAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::GlobalpaymentsHeartland => {
+                globalpayments_heartland::transformers::GlobalpaymentsHeartlandAuthType::try_from(
+                    self.auth_type,
+                )?;
+                Ok(())
+            }
             api_enums::Connector::Globalpay => {
                 globalpay::transformers::GlobalpayAuthType::try_from(self.auth_type)?;
                 globalpay::transformers::GlobalPayMeta::try_from(self.connector_meta_data)?;
+                Ok(())
+            }
+            api_enums::Connector::GlobalpaymentsRealex => {
+                globalpayments_realex::transformers::GlobalpaymentsRealexAuthType::try_from(
+                    self.auth_type,
+                )?;
                 Ok(())
             }
             api_enums::Connector::Globepay => {
@@ -281,6 +335,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Gocardless => {
                 gocardless::transformers::GocardlessAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::GotymeSanlam => {
+                gotyme_sanlam::transformers::GotymeSanlamAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Gpayments => {
@@ -302,12 +360,26 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 )?;
                 Ok(())
             }
+            api_enums::Connector::Hyperpg => {
+                hyperpg::transformers::HyperpgAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Iatapay => {
                 iatapay::transformers::IatapayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Imerchantsolutions => {
+                imerchantsolutions::transformers::ImerchantsolutionsAuthType::try_from(
+                    self.auth_type,
+                )?;
+                Ok(())
+            }
             api_enums::Connector::Inespay => {
                 inespay::transformers::InespayAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Ipay => {
+                ipay::transformers::IpayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Itaubank => {
@@ -316,14 +388,21 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Jpmorgan => {
                 jpmorgan::transformers::JpmorganAuthType::try_from(self.auth_type)?;
+                jpmorgan::transformers::JpmorganConnectorMetadataObject::try_from(
+                    self.connector_meta_data,
+                )?;
                 Ok(())
             }
-            api_enums::Connector::Juspaythreedsserver => Ok(()),
+            api_enums::Connector::Juspay | api_enums::Connector::Juspaythreedsserver => Ok(()),
             api_enums::Connector::Klarna => {
                 klarna::transformers::KlarnaAuthType::try_from(self.auth_type)?;
                 klarna::transformers::KlarnaConnectorMetadataObject::try_from(
                     self.connector_meta_data,
                 )?;
+                Ok(())
+            }
+            api_enums::Connector::Loonio => {
+                loonio::transformers::LoonioAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Mifinity => {
@@ -339,6 +418,14 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Moneris => {
                 moneris::transformers::MonerisAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Etisalat => {
+                etisalat::transformers::EtisalatAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Merchante => {
+                merchante::transformers::MerchanteAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Multisafepay => {
@@ -393,8 +480,26 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 paybox::transformers::PayboxAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Payhound => {
+                payhound::transformers::PayhoundAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Paydotcom => {
+                paydotcom::PaydotcomAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Payload => {
                 payload::transformers::PayloadAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Payjustnow => {
+                payjustnow::transformers::PayjustnowAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Payjustnowinstore => {
+                payjustnowinstore::transformers::PayjustnowinstoreAuthType::try_from(
+                    self.auth_type,
+                )?;
                 Ok(())
             }
             api_enums::Connector::Payme => {
@@ -403,6 +508,9 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Paypal => {
                 paypal::transformers::PaypalAuthType::try_from(self.auth_type)?;
+                paypal::transformers::PaypalConnectorMetadataObject::try_from(
+                    self.connector_meta_data,
+                )?;
                 Ok(())
             }
             api_enums::Connector::Paysafe => {
@@ -442,6 +550,9 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Rapyd => {
                 rapyd::transformers::RapydAuthType::try_from(self.auth_type)?;
+                crate::core::unified_connector_service::connector_config::RapydMetadata::try_from(
+                    self.connector_meta_data,
+                )?;
                 Ok(())
             }
             api_enums::Connector::Razorpay => {
@@ -456,11 +567,17 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 redsys::transformers::RedsysAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Revolv3 => {
+                revolv3::transformers::Revolv3AuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Saferpay => {
+                saferpay::transformers::SaferpayAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Santander => {
-                santander::transformers::SantanderAuthType::try_from(self.auth_type)?;
-                santander::transformers::SantanderMetadataObject::try_from(
-                    self.connector_meta_data,
-                )?;
+                santander::requests::SantanderAuthType::try_from(self.auth_type)?;
+                santander::requests::SantanderMetadataObject::try_from(self.connector_meta_data)?;
                 Ok(())
             }
             api_enums::Connector::Shift4 => {
@@ -483,12 +600,28 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 taxjar::transformers::TaxjarAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Interpayments => {
+                interpayments::transformers::InterpaymentsAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Stripe => {
                 stripe::transformers::StripeAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Stripebilling => {
                 stripebilling::transformers::StripebillingAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Tesouro => {
+                tesouro::transformers::TesouroAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Truelayer => {
+                truelayer::transformers::TruelayerAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Trustly => {
+                trustly::transformers::TrustlyAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Trustpay => {
@@ -511,6 +644,11 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 tsys::transformers::TsysAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::TsysTransit => {
+                tsys_transit::TsysTransitAuthType::try_from(self.auth_type)?;
+                tsys_transit::TsysTransitMetadataObject::try_from(self.connector_meta_data)?;
+                Ok(())
+            }
             api_enums::Connector::Volt => {
                 volt::transformers::VoltAuthType::try_from(self.auth_type)?;
                 Ok(())
@@ -531,11 +669,21 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 worldpay::transformers::WorldpayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Worldpaymodular => {
+                worldpaymodular::transformers::WorldpaymodularAuthType::try_from(self.auth_type)?;
+                worldpaymodular::transformers::WorldpaymodularConnectorMetadataObject::try_from(
+                    self.connector_meta_data.as_ref(),
+                )?;
+
+                Ok(())
+            }
             api_enums::Connector::Worldpayvantiv => {
-                worldpayvantiv::transformers::WorldpayvantivAuthType::try_from(self.auth_type)?;
+                let auth_type =
+                    worldpayvantiv::transformers::WorldpayvantivAuthType::try_from(self.auth_type)?;
                 worldpayvantiv::transformers::WorldpayvantivMetadataObject::try_from(
                     self.connector_meta_data,
-                )?;
+                )?
+                .validate_for_auth_type(&auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Worldpayxml => {
@@ -554,12 +702,34 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 zsl::transformers::ZslAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Nsure => {
+                // Executed via UCS, so there is no in-process auth type to
+                // delegate to. nSure needs the authorization key plus the
+                // portal Application ID.
+                match self.auth_type {
+                    hyperswitch_domain_models::router_data::ConnectorAuthType::BodyKey {
+                        ..
+                    }
+                    | hyperswitch_domain_models::router_data::ConnectorAuthType::HeaderKey {
+                        ..
+                    } => Ok(()),
+                    _ => Err(errors::ConnectorError::FailedToObtainAuthType.into()),
+                }
+            }
             api_enums::Connector::Signifyd => {
                 signifyd::transformers::SignifydAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Riskified => {
                 riskified::transformers::RiskifiedAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::SanlamPayshield => {
+                sanlam_payshield::transformers::SanlamPayshieldAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Cybersourcedecisionmanager => {
+                cybersourcedecisionmanager::transformers::CybersourcedecisionmanagerAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Plaid => {
@@ -576,6 +746,30 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
             }
             api_enums::Connector::Paytm => {
                 paytm::transformers::PaytmAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Payconex => {
+                payconex::transformers::PayconexAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Citigate => {
+                citigate::transformers::CitigateAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::D24 => {
+                d24::transformers::D24AuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Worldpayraft => {
+                worldpayraft::transformers::WorldpayraftAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Paynearme => {
+                paynearme::transformers::PaynearmeAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
+            api_enums::Connector::Finix => {
+                finix::transformers::FinixAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
         }
@@ -638,7 +832,7 @@ impl ConnectorAuthTypeValidation<'_> {
             } => {
                 if auth_key_map.is_empty() {
                     Err(errors::ApiErrorResponse::InvalidDataFormat {
-                        field_name: "connector_account_details.auth_key_map".to_string(),
+                        field_name: "connector_account_details.auth_key_map".into(),
                         expected_format: "a non empty map".to_string(),
                     }
                     .into())

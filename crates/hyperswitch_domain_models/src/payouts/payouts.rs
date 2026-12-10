@@ -1,5 +1,6 @@
 use common_enums as storage_enums;
-use common_utils::{id_type, pii, types::MinorUnit};
+use common_utils::{encryption::Encryption, id_type, pii, types::MinorUnit};
+use hyperswitch_masking::PeekInterface;
 use serde::{Deserialize, Serialize};
 use storage_enums::MerchantStorageScheme;
 use time::PrimitiveDateTime;
@@ -7,13 +8,16 @@ use time::PrimitiveDateTime;
 use super::payout_attempt::PayoutAttempt;
 #[cfg(feature = "olap")]
 use super::PayoutFetchConstraints;
+use crate::{merchant_key_store::MerchantKeyStore, type_encryption::OptionalEncryptableJsonType};
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait PayoutsInterface {
     type Error;
     async fn insert_payout(
         &self,
         _payout: PayoutsNew,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, Self::Error>;
 
@@ -21,6 +25,7 @@ pub trait PayoutsInterface {
         &self,
         _merchant_id: &id_type::MerchantId,
         _payout_id: &id_type::PayoutId,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, Self::Error>;
 
@@ -29,6 +34,7 @@ pub trait PayoutsInterface {
         _this: &Payouts,
         _payout: PayoutsUpdate,
         _payout_attempt: &PayoutAttempt,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Payouts, Self::Error>;
 
@@ -36,6 +42,7 @@ pub trait PayoutsInterface {
         &self,
         _merchant_id: &id_type::MerchantId,
         _payout_id: &id_type::PayoutId,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Option<Payouts>, Self::Error>;
 
@@ -44,6 +51,7 @@ pub trait PayoutsInterface {
         &self,
         _merchant_id: &id_type::MerchantId,
         _filters: &PayoutFetchConstraints,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Vec<Payouts>, Self::Error>;
 
@@ -52,6 +60,7 @@ pub trait PayoutsInterface {
         &self,
         _merchant_id: &id_type::MerchantId,
         _filters: &PayoutFetchConstraints,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<
         Vec<(
@@ -68,6 +77,7 @@ pub trait PayoutsInterface {
         &self,
         _merchant_id: &id_type::MerchantId,
         _time_range: &common_utils::types::TimeRange,
+        _merchant_key_store: &MerchantKeyStore,
         _storage_scheme: MerchantStorageScheme,
     ) -> error_stack::Result<Vec<Payouts>, Self::Error>;
 
@@ -77,6 +87,7 @@ pub trait PayoutsInterface {
         &self,
         _merchant_id: &id_type::MerchantId,
         _active_payout_ids: &[id_type::PayoutId],
+        _profile_id_list: Option<Vec<id_type::ProfileId>>,
         _connector: Option<Vec<api_models::enums::PayoutConnectors>>,
         _currency: Option<Vec<storage_enums::Currency>>,
         _status: Option<Vec<storage_enums::PayoutStatus>>,
@@ -89,9 +100,17 @@ pub trait PayoutsInterface {
         _merchant_id: &id_type::MerchantId,
         _constraints: &PayoutFetchConstraints,
     ) -> error_stack::Result<Vec<id_type::PayoutId>, Self::Error>;
+
+    #[cfg(feature = "olap")]
+    async fn get_payout_intent_status_with_count(
+        &self,
+        merchant_id: &id_type::MerchantId,
+        profile_id_list: Option<Vec<id_type::ProfileId>>,
+        constraints: &common_utils::types::TimeRange,
+    ) -> error_stack::Result<Vec<(common_enums::PayoutStatus, i64)>, Self::Error>;
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Payouts {
     pub payout_id: id_type::PayoutId,
     pub merchant_id: id_type::MerchantId,
@@ -108,6 +127,12 @@ pub struct Payouts {
     pub return_url: Option<String>,
     pub entity_type: storage_enums::PayoutEntityType,
     pub metadata: Option<pii::SecretSerdeValue>,
+    /// The category of funds transfer to use when processing the payout.
+    pub funds_transfer_type: Option<storage_enums::PayoutFundsTransferType>,
+    pub purpose: Option<storage_enums::PayoutPurpose>,
+    /// Sender identity supplied with the payout request; normalized at the domain boundary.
+    /// Encrypted at rest with the merchant key.
+    pub sender_details: OptionalEncryptableJsonType<api_models::sender::SenderDetails>,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
     pub attempt_count: i16,
@@ -117,9 +142,13 @@ pub struct Payouts {
     pub payout_link_id: Option<String>,
     pub client_secret: Option<String>,
     pub priority: Option<storage_enums::PayoutSendPriority>,
+    pub organization_id: Option<id_type::OrganizationId>,
+    pub processor_merchant_id: Option<id_type::MerchantId>,
+    pub created_by: Option<common_utils::types::CreatedBy>,
+    pub billing_descriptor: Option<common_types::payouts::PayoutsBillingDescriptor>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct PayoutsNew {
     pub payout_id: id_type::PayoutId,
     pub merchant_id: id_type::MerchantId,
@@ -136,6 +165,12 @@ pub struct PayoutsNew {
     pub return_url: Option<String>,
     pub entity_type: storage_enums::PayoutEntityType,
     pub metadata: Option<pii::SecretSerdeValue>,
+    /// The category of funds transfer to use when processing the payout.
+    pub funds_transfer_type: Option<storage_enums::PayoutFundsTransferType>,
+    pub purpose: Option<storage_enums::PayoutPurpose>,
+    /// Sender identity supplied with the payout request; normalized at the domain boundary.
+    /// Encrypted at rest with the merchant key.
+    pub sender_details: OptionalEncryptableJsonType<api_models::sender::SenderDetails>,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
     pub attempt_count: i16,
@@ -145,6 +180,19 @@ pub struct PayoutsNew {
     pub payout_link_id: Option<String>,
     pub client_secret: Option<String>,
     pub priority: Option<storage_enums::PayoutSendPriority>,
+    pub organization_id: Option<id_type::OrganizationId>,
+    pub processor_merchant_id: Option<id_type::MerchantId>,
+    pub created_by: Option<common_utils::types::CreatedBy>,
+    pub billing_descriptor: Option<common_types::payouts::PayoutsBillingDescriptor>,
+}
+
+impl Payouts {
+    /// Access the decrypted sender identity carried in this domain value.
+    pub fn get_optional_sender_details(&self) -> Option<&api_models::sender::SenderDetails> {
+        self.sender_details
+            .as_ref()
+            .map(|sender_details| sender_details.get_inner().peek().inner())
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -159,12 +207,16 @@ pub enum PayoutsUpdate {
         return_url: Option<String>,
         entity_type: storage_enums::PayoutEntityType,
         metadata: Option<pii::SecretSerdeValue>,
+        funds_transfer_type: Option<storage_enums::PayoutFundsTransferType>,
+        purpose: Option<storage_enums::PayoutPurpose>,
+        sender_details: Option<Encryption>,
         profile_id: Option<id_type::ProfileId>,
         status: Option<storage_enums::PayoutStatus>,
         confirm: Option<bool>,
         payout_type: Option<storage_enums::PayoutType>,
         address_id: Option<String>,
         customer_id: Option<id_type::CustomerId>,
+        billing_descriptor: Option<Box<common_types::payouts::PayoutsBillingDescriptor>>,
     },
     PayoutMethodIdUpdate {
         payout_method_id: String,
@@ -177,6 +229,13 @@ pub enum PayoutsUpdate {
     },
     StatusUpdate {
         status: storage_enums::PayoutStatus,
+    },
+    StatusAndMetadataUpdate {
+        status: storage_enums::PayoutStatus,
+        metadata: Option<pii::SecretSerdeValue>,
+    },
+    ManualUpdate {
+        status: Option<storage_enums::PayoutStatus>,
     },
 }
 
@@ -191,6 +250,11 @@ pub struct PayoutsUpdateInternal {
     pub return_url: Option<String>,
     pub entity_type: Option<storage_enums::PayoutEntityType>,
     pub metadata: Option<pii::SecretSerdeValue>,
+    pub funds_transfer_type: Option<storage_enums::PayoutFundsTransferType>,
+    pub purpose: Option<storage_enums::PayoutPurpose>,
+    /// Sender identity supplied with the payout request; normalized at the domain boundary.
+    /// Encrypted at rest with the merchant key.
+    pub sender_details: Option<Encryption>,
     pub payout_method_id: Option<String>,
     pub profile_id: Option<id_type::ProfileId>,
     pub status: Option<storage_enums::PayoutStatus>,
@@ -199,6 +263,7 @@ pub struct PayoutsUpdateInternal {
     pub payout_type: Option<common_enums::PayoutType>,
     pub address_id: Option<String>,
     pub customer_id: Option<id_type::CustomerId>,
+    pub billing_descriptor: Option<common_types::payouts::PayoutsBillingDescriptor>,
 }
 
 impl From<PayoutsUpdate> for PayoutsUpdateInternal {
@@ -214,12 +279,16 @@ impl From<PayoutsUpdate> for PayoutsUpdateInternal {
                 return_url,
                 entity_type,
                 metadata,
+                funds_transfer_type,
+                purpose,
+                sender_details,
                 profile_id,
                 status,
                 confirm,
                 payout_type,
                 address_id,
                 customer_id,
+                billing_descriptor,
             } => Self {
                 amount: Some(amount),
                 destination_currency: Some(destination_currency),
@@ -230,12 +299,16 @@ impl From<PayoutsUpdate> for PayoutsUpdateInternal {
                 return_url,
                 entity_type: Some(entity_type),
                 metadata,
+                funds_transfer_type,
+                purpose,
+                sender_details,
                 profile_id,
                 status,
                 confirm,
                 payout_type,
                 address_id,
                 customer_id,
+                billing_descriptor: billing_descriptor.map(|descriptor| *descriptor),
                 ..Default::default()
             },
             PayoutsUpdate::PayoutMethodIdUpdate { payout_method_id } => Self {
@@ -252,6 +325,15 @@ impl From<PayoutsUpdate> for PayoutsUpdateInternal {
             },
             PayoutsUpdate::StatusUpdate { status } => Self {
                 status: Some(status),
+                ..Default::default()
+            },
+            PayoutsUpdate::StatusAndMetadataUpdate { status, metadata } => Self {
+                status: Some(status),
+                metadata,
+                ..Default::default()
+            },
+            PayoutsUpdate::ManualUpdate { status } => Self {
+                status,
                 ..Default::default()
             },
         }

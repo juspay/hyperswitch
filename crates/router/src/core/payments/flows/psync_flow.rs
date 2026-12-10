@@ -1,26 +1,43 @@
-use std::{collections::HashMap, str::FromStr};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
-use common_utils::{id_type, ucs_types};
-use error_stack::ResultExt;
-use masking::Secret;
-use unified_connector_service_client::payments as payments_grpc;
+use common_enums;
+use hyperswitch_domain_models::payments as domain_payments;
 
 use super::{ConstructFlowSpecificData, Feature};
 use crate::{
     connector::utils::RouterData,
     core::{
         errors::{ApiErrorResponse, ConnectorErrorExt, RouterResult},
-        payments::{self, access_token, helpers, transformers, PaymentData},
-        unified_connector_service::{
-            build_unified_connector_service_auth_metadata,
-            handle_unified_connector_service_response_for_payment_get, ucs_logging_wrapper,
+        payments::{
+            self, access_token, callback_urls::ConnectorCallbackUrls, gateway, helpers,
+            transformers, PaymentData,
         },
     },
     routes::SessionState,
     services::{self, api::ConnectorValidation, logger},
-    types::{self, api, domain, transformers::ForeignTryFrom},
+    types::{self, api, domain},
 };
+
+/// Keep an in-progress capture or void when a webhook reports authorization.
+/// `current_status` must come from the payment attempt read under the payment lock.
+pub fn reconcile_webhook_payment_status(
+    current_status: common_enums::AttemptStatus,
+    reported_status: common_enums::AttemptStatus,
+) -> common_enums::AttemptStatus {
+    use common_enums::AttemptStatus;
+
+    if reported_status == AttemptStatus::Authorized
+        && matches!(
+            current_status,
+            AttemptStatus::CaptureInitiated | AttemptStatus::VoidInitiated
+        )
+    {
+        current_status
+    } else {
+        reported_status
+    }
+}
 
 #[cfg(feature = "v1")]
 #[async_trait]
@@ -31,11 +48,14 @@ impl ConstructFlowSpecificData<api::PSync, types::PaymentsSyncData, types::Payme
         &self,
         state: &SessionState,
         connector_id: &str,
-        merchant_context: &domain::MerchantContext,
-        customer: &Option<domain::Customer>,
+        processor: &domain::Processor,
+        business_profile: &domain::Profile,
         merchant_connector_account: &helpers::MerchantConnectorAccountType,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
-        header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
+        header_payload: Option<domain_payments::HeaderPayload>,
+        _payment_method: Option<common_enums::PaymentMethod>,
+        _payment_method_type: Option<common_enums::PaymentMethodType>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<
         types::RouterData<api::PSync, types::PaymentsSyncData, types::PaymentsResponseData>,
     > {
@@ -46,11 +66,14 @@ impl ConstructFlowSpecificData<api::PSync, types::PaymentsSyncData, types::Payme
             state,
             self.clone(),
             connector_id,
-            merchant_context,
-            customer,
+            processor,
+            business_profile,
             merchant_connector_account,
             merchant_recipient_data,
             header_payload,
+            None,
+            None,
+            connector_callback_urls,
         ))
         .await
     }
@@ -65,11 +88,12 @@ impl ConstructFlowSpecificData<api::PSync, types::PaymentsSyncData, types::Payme
         &self,
         state: &SessionState,
         connector_id: &str,
-        merchant_context: &domain::MerchantContext,
+        processor: &domain::Processor,
         customer: &Option<domain::Customer>,
         merchant_connector_account: &domain::MerchantConnectorAccountTypeDetails,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
-        header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
+        header_payload: Option<domain_payments::HeaderPayload>,
+        _connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<
         types::RouterData<api::PSync, types::PaymentsSyncData, types::PaymentsResponseData>,
     > {
@@ -77,7 +101,7 @@ impl ConstructFlowSpecificData<api::PSync, types::PaymentsSyncData, types::Payme
             state,
             self.clone(),
             connector_id,
-            merchant_context,
+            processor,
             customer,
             merchant_connector_account,
             merchant_recipient_data,
@@ -98,8 +122,9 @@ impl Feature<api::PSync, types::PaymentsSyncData>
         call_connector_action: payments::CallConnectorAction,
         connector_request: Option<services::Request>,
         _business_profile: &domain::Profile,
-        _header_payload: hyperswitch_domain_models::payments::HeaderPayload,
+        _header_payload: domain_payments::HeaderPayload,
         return_raw_connector_response: Option<bool>,
+        gateway_context: payments::flows::gateway_context::RouterGatewayContext,
     ) -> RouterResult<Self> {
         let connector_integration: services::BoxedPaymentConnectorIntegrationInterface<
             api::PSync,
@@ -111,70 +136,79 @@ impl Feature<api::PSync, types::PaymentsSyncData>
             .get_multiple_capture_sync_method()
             .to_payment_failed_response();
 
-        match (self.request.sync_type.clone(), capture_sync_method_result) {
+        // Read before the connector call: connectors on the V2 interface rebuild the returned
+        // router data from `PaymentFlowData`, which does not carry this flag.
+        let accept_amount_mismatch = self.accept_amount_mismatch;
+        let current_status = self.status;
+        let is_webhook = matches!(
+            &call_connector_action,
+            payments::CallConnectorAction::HandleResponse { .. }
+                | payments::CallConnectorAction::UCSConsumeResponse(_)
+        );
+        let mut new_router_data = match (self.request.sync_type.clone(), capture_sync_method_result)
+        {
             (
                 types::SyncRequestType::MultipleCaptureSync(pending_connector_capture_id_list),
                 Ok(services::CaptureSyncMethod::Individual),
             ) => {
-                let mut new_router_data = self
-                    .execute_connector_processing_step_for_each_capture(
-                        state,
-                        pending_connector_capture_id_list,
-                        call_connector_action,
-                        connector_integration,
-                        return_raw_connector_response,
-                    )
-                    .await?;
-                // Initiating Integrity checks
-                let integrity_result = helpers::check_integrity_based_on_flow(
-                    &new_router_data.request,
-                    &new_router_data.response,
-                );
-
-                new_router_data.integrity_check = integrity_result;
-
-                Ok(new_router_data)
+                self.execute_connector_processing_step_for_each_capture(
+                    state,
+                    pending_connector_capture_id_list,
+                    call_connector_action,
+                    connector_integration,
+                    return_raw_connector_response,
+                    gateway_context,
+                )
+                .await?
             }
-            (types::SyncRequestType::MultipleCaptureSync(_), Err(err)) => Err(err),
+            (types::SyncRequestType::MultipleCaptureSync(_), Err(err)) => return Err(err),
             _ => {
                 // for bulk sync of captures, above logic needs to be handled at connector end
-                let mut new_router_data = services::execute_connector_processing_step(
+                gateway::execute_payment_gateway(
                     state,
                     connector_integration,
                     &self,
                     call_connector_action,
                     connector_request,
                     return_raw_connector_response,
+                    gateway_context,
                 )
                 .await
-                .to_payment_failed_response()?;
-
-                // Initiating Integrity checks
-                let integrity_result = helpers::check_integrity_based_on_flow(
-                    &new_router_data.request,
-                    &new_router_data.response,
-                );
-
-                new_router_data.integrity_check = integrity_result;
-
-                Ok(new_router_data)
+                .to_payment_failed_response()?
             }
+        };
+
+        new_router_data.integrity_check = helpers::check_integrity_based_on_flow(
+            &new_router_data.request,
+            &new_router_data.response,
+            accept_amount_mismatch,
+        );
+        if is_webhook && new_router_data.response.is_ok() {
+            new_router_data.status =
+                reconcile_webhook_payment_status(current_status, new_router_data.status);
         }
+
+        Ok(new_router_data)
     }
 
     async fn add_access_token<'a>(
         &self,
         state: &SessionState,
         connector: &api::ConnectorData,
-        merchant_context: &domain::MerchantContext,
+        _processor: &domain::Processor,
         creds_identifier: Option<&str>,
+        gateway_context: &gateway::context::RouterGatewayContext,
     ) -> RouterResult<types::AddAccessTokenResult> {
+        let current_flow = Some(hyperswitch_interfaces::api::CurrentFlowInfo::Psync {
+            request_data: Box::new(self.request.clone()),
+        });
         Box::pin(access_token::add_access_token(
             state,
             connector,
-            merchant_context,
             self,
             creds_identifier,
+            gateway_context,
+            current_flow,
         ))
         .await
     }
@@ -218,110 +252,6 @@ impl Feature<api::PSync, types::PaymentsSyncData>
 
         Ok((request, true))
     }
-
-    async fn call_unified_connector_service<'a>(
-        &mut self,
-        state: &SessionState,
-        #[cfg(feature = "v1")] merchant_connector_account: helpers::MerchantConnectorAccountType,
-        #[cfg(feature = "v2")]
-        merchant_connector_account: domain::MerchantConnectorAccountTypeDetails,
-        merchant_context: &domain::MerchantContext,
-    ) -> RouterResult<()> {
-        let connector_name = self.connector.clone();
-        let connector_enum = common_enums::connector_enums::Connector::from_str(&connector_name)
-            .change_context(ApiErrorResponse::IncorrectConnectorNameGiven)?;
-
-        let is_ucs_psync_disabled = state
-            .conf
-            .grpc_client
-            .unified_connector_service
-            .as_ref()
-            .is_some_and(|config| {
-                config
-                    .ucs_psync_disabled_connectors
-                    .contains(&connector_enum)
-            });
-
-        if is_ucs_psync_disabled {
-            logger::info!(
-                "UCS PSync call disabled for connector: {}, skipping UCS call",
-                connector_name
-            );
-            return Ok(());
-        }
-
-        let client = state
-            .grpc_client
-            .unified_connector_service_client
-            .clone()
-            .ok_or(ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to fetch Unified Connector Service client")?;
-
-        let payment_get_request = payments_grpc::PaymentServiceGetRequest::foreign_try_from(&*self)
-            .change_context(ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to construct Payment Get Request")?;
-
-        let connector_auth_metadata = build_unified_connector_service_auth_metadata(
-            merchant_connector_account,
-            merchant_context,
-        )
-        .change_context(ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to construct request metadata")?;
-        let merchant_reference_id = self
-            .header_payload
-            .as_ref()
-            .and_then(|payload| payload.x_reference_id.clone())
-            .map(|id| id_type::PaymentReferenceId::from_str(id.as_str()))
-            .transpose()
-            .inspect_err(|err| logger::warn!(error=?err, "Invalid Merchant ReferenceId found"))
-            .ok()
-            .flatten()
-            .map(ucs_types::UcsReferenceId::Payment);
-        let header_payload = state
-            .get_grpc_headers_ucs()
-            .external_vault_proxy_metadata(None)
-            .merchant_reference_id(merchant_reference_id);
-        let updated_router_data = Box::pin(ucs_logging_wrapper(
-            self.clone(),
-            state,
-            payment_get_request,
-            header_payload,
-            |mut router_data, payment_get_request, grpc_headers| async move {
-                let response = client
-                    .payment_get(payment_get_request, connector_auth_metadata, grpc_headers)
-                    .await
-                    .change_context(ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to get payment")?;
-
-                let payment_get_response = response.into_inner();
-
-                let (router_data_response, status_code) =
-                    handle_unified_connector_service_response_for_payment_get(
-                        payment_get_response.clone(),
-                    )
-                    .change_context(ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to deserialize UCS response")?;
-
-                let router_data_response = router_data_response.map(|(response, status)| {
-                    router_data.status = status;
-                    response
-                });
-                router_data.response = router_data_response;
-                router_data.raw_connector_response = payment_get_response
-                    .raw_connector_response
-                    .clone()
-                    .map(Secret::new);
-                router_data.connector_http_status_code = Some(status_code);
-
-                Ok((router_data, payment_get_response))
-            },
-        ))
-        .await?;
-
-        // Copy back the updated data
-        *self = updated_router_data;
-        Ok(())
-    }
 }
 
 #[async_trait]
@@ -331,15 +261,16 @@ where
 {
     async fn execute_connector_processing_step_for_each_capture(
         &self,
-        _state: &SessionState,
-        _pending_connector_capture_id_list: Vec<String>,
-        _call_connector_action: payments::CallConnectorAction,
-        _connector_integration: services::BoxedPaymentConnectorIntegrationInterface<
+        state: &SessionState,
+        pending_connector_capture_id_list: Vec<String>,
+        call_connector_action: payments::CallConnectorAction,
+        connector_integration: services::BoxedPaymentConnectorIntegrationInterface<
             api::PSync,
             types::PaymentsSyncData,
             types::PaymentsResponseData,
         >,
-        _return_raw_connector_response: Option<bool>,
+        return_raw_connector_response: Option<bool>,
+        gateway_context: payments::flows::gateway_context::RouterGatewayContext,
     ) -> RouterResult<Self>;
 }
 
@@ -358,9 +289,10 @@ impl RouterDataPSync
             types::PaymentsResponseData,
         >,
         return_raw_connector_response: Option<bool>,
+        gateway_context: payments::flows::gateway_context::RouterGatewayContext,
     ) -> RouterResult<Self> {
         let mut capture_sync_response_map = HashMap::new();
-        if let payments::CallConnectorAction::HandleResponse(_) = call_connector_action {
+        if let payments::CallConnectorAction::HandleResponse { .. } = call_connector_action {
             // webhook consume flow, only call connector once. Since there will only be a single event in every webhook
             let resp = services::execute_connector_processing_step(
                 state,
@@ -381,13 +313,14 @@ impl RouterDataPSync
                 let mut cloned_router_data = self.clone();
                 cloned_router_data.request.connector_transaction_id =
                     types::ResponseId::ConnectorTransactionId(connector_capture_id.clone());
-                let resp = services::execute_connector_processing_step(
+                let resp = gateway::execute_payment_gateway(
                     state,
                     connector_integration.clone_box(),
                     &cloned_router_data,
                     call_connector_action.clone(),
                     None,
                     return_raw_connector_response,
+                    gateway_context.clone(),
                 )
                 .await
                 .to_payment_failed_response()?;
@@ -402,7 +335,7 @@ impl RouterDataPSync
                         });
                     },
                     Ok(types::PaymentsResponseData::MultipleCaptureResponse { capture_sync_response_list })=> {
-                        capture_sync_response_map.extend(capture_sync_response_list.into_iter());
+                        capture_sync_response_map.extend(capture_sync_response_list);
                     }
                     _ => Err(ApiErrorResponse::PreconditionFailed { message: "Response type must be PaymentsResponseData::MultipleCaptureResponse for payment sync".into() })?,
                 };

@@ -13,6 +13,7 @@ pub trait PaymentAttemptExt {
         &self,
         capture_amount: MinorUnit,
         capture_status: enums::CaptureStatus,
+        feature_metadata: Option<common_types::payments::CaptureFeatureMetadata>,
     ) -> RouterResult<CaptureNew>;
 
     fn get_next_capture_id(&self) -> String;
@@ -26,6 +27,7 @@ impl PaymentAttemptExt for PaymentAttempt {
         &self,
         capture_amount: MinorUnit,
         capture_status: enums::CaptureStatus,
+        feature_metadata: Option<common_types::payments::CaptureFeatureMetadata>,
     ) -> RouterResult<CaptureNew> {
         todo!()
     }
@@ -35,6 +37,7 @@ impl PaymentAttemptExt for PaymentAttempt {
         &self,
         capture_amount: MinorUnit,
         capture_status: enums::CaptureStatus,
+        feature_metadata: Option<common_types::payments::CaptureFeatureMetadata>,
     ) -> RouterResult<CaptureNew> {
         let capture_sequence = self.multiple_capture_count.unwrap_or_default() + 1;
         let now = common_utils::date_time::now();
@@ -64,6 +67,7 @@ impl PaymentAttemptExt for PaymentAttempt {
             connector_capture_id: None,
             connector_response_reference_id: None,
             processor_capture_data: None,
+            feature_metadata,
             // Below fields are deprecated. Please add any new fields above this line.
             connector_capture_data: None,
         })
@@ -88,6 +92,10 @@ impl PaymentAttemptExt for PaymentAttempt {
                 |surcharge_amount| api_models::payments::RequestSurchargeDetails {
                     surcharge_amount,
                     tax_amount: self.net_amount.get_tax_on_surcharge(),
+                    surcharge_percentage: self
+                        .external_surcharge_details
+                        .as_ref()
+                        .and_then(|details| details.surcharge_percentage_as_f64()),
                 },
             )
     }
@@ -124,19 +132,19 @@ impl AttemptStatusExt for enums::AttemptStatus {
     feature = "dummy_connector"
 ))]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::print_stderr)]
-    use hyperswitch_domain_models::payments::payment_attempt::PaymentAttemptNew;
+    use std::sync::Arc;
+
+    use hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt;
     use tokio::sync::oneshot;
-    use uuid::Uuid;
 
     use crate::{
         configs::settings::Settings,
         db::StorageImpl,
         routes, services,
-        types::{self, storage::enums},
+        types::{self, domain},
     };
 
-    async fn create_single_connection_test_transaction_pool() -> routes::AppState {
+    async fn create_single_connection_test_session() -> routes::SessionState {
         // Set pool size to 1 and minimum idle connection size to 0
         std::env::set_var("ROUTER__MASTER_DATABASE__POOL_SIZE", "1");
         std::env::set_var("ROUTER__MASTER_DATABASE__MIN_IDLE", "0");
@@ -146,28 +154,43 @@ mod tests {
         let conf = Settings::new().expect("invalid settings");
         let tx: oneshot::Sender<()> = oneshot::channel().0;
         let api_client = Box::new(services::MockApiClient);
-        Box::pin(routes::AppState::with_storage(
-            conf,
-            StorageImpl::PostgresqlTest,
-            tx,
-            api_client,
-        ))
-        .await
+        let app_state = Arc::new(
+            Box::pin(routes::AppState::with_storage(
+                conf,
+                StorageImpl::PostgresqlTest,
+                tx,
+                api_client,
+                env!("CARGO_PKG_NAME"),
+            ))
+            .await,
+        );
+        let tenant_id = app_state
+            .conf
+            .multitenancy
+            .get_tenant_ids()
+            .first()
+            .unwrap()
+            .clone();
+        app_state
+            .get_session_state(&tenant_id, None, || ())
+            .unwrap()
     }
 
     #[tokio::test]
     async fn test_payment_attempt_insert() {
-        let state = create_single_connection_test_transaction_pool().await;
+        let state = create_single_connection_test_session().await;
         let payment_id =
             common_utils::id_type::PaymentId::generate_test_payment_id_for_sample_data();
         let current_time = common_utils::date_time::now();
         let connector = types::Connector::DummyConnector1.to_string();
-        let payment_attempt = PaymentAttemptNew {
+        let merchant_id = common_utils::id_type::MerchantId::default();
+        let payment_attempt = PaymentAttempt {
             payment_id: payment_id.clone(),
             connector: Some(connector),
-            created_at: current_time.into(),
-            modified_at: current_time.into(),
-            merchant_id: Default::default(),
+            account_information: None,
+            created_at: current_time,
+            modified_at: current_time,
+            merchant_id: merchant_id.clone(),
             attempt_id: Default::default(),
             status: Default::default(),
             net_amount: Default::default(),
@@ -175,6 +198,8 @@ mod tests {
             save_to_locker: Default::default(),
             error_message: Default::default(),
             offer_amount: Default::default(),
+            applied_offer_details: Default::default(),
+            applied_overrides: Default::default(),
             payment_method_id: Default::default(),
             payment_method: Default::default(),
             capture_method: Default::default(),
@@ -207,11 +232,13 @@ mod tests {
             unified_code: Default::default(),
             unified_message: Default::default(),
             external_three_ds_authentication_attempted: Default::default(),
+            external_threeds_authentication_type: Default::default(),
             authentication_connector: Default::default(),
             authentication_id: Default::default(),
             mandate_data: Default::default(),
             payment_method_billing_address_id: Default::default(),
             fingerprint_id: Default::default(),
+            fingerprint_type: Default::default(),
             client_source: Default::default(),
             client_version: Default::default(),
             customer_acceptance: Default::default(),
@@ -220,6 +247,7 @@ mod tests {
             connector_mandate_detail: Default::default(),
             request_extended_authorization: Default::default(),
             extended_authorization_applied: Default::default(),
+            extended_authorization_last_applied_at: Default::default(),
             capture_before: Default::default(),
             card_discovery: Default::default(),
             processor_merchant_id: Default::default(),
@@ -228,15 +256,42 @@ mod tests {
             routing_approach: Default::default(),
             connector_request_reference_id: Default::default(),
             network_transaction_id: Default::default(),
+            network_transaction_link_id: Default::default(),
             network_details: Default::default(),
+            is_stored_credential: None,
+            authorized_amount: Default::default(),
+            tokenization: Default::default(),
+            charge_id: Default::default(),
+            charges: Default::default(),
+            issuer_error_code: Default::default(),
+            issuer_error_message: Default::default(),
+            debit_routing_savings: Default::default(),
+            is_overcapture_enabled: Default::default(),
+            connector_transaction_id: Default::default(),
+            encrypted_payment_method_data: Default::default(),
+            error_details: Default::default(),
+            retry_type: Default::default(),
+            installment_data: Default::default(),
+            external_surcharge_details: Default::default(),
+            sender_payment_instrument_id: Default::default(),
+            payment_account_reference: Default::default(),
+            active_frm_id: Default::default(),
         };
 
-        let store = state
-            .stores
-            .get(state.conf.multitenancy.get_tenant_ids().first().unwrap())
+        let store = state.store.as_ref();
+        let key_store_master_key = store.get_master_key().to_vec().into();
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
+            .await
             .unwrap();
+        let processor_key_store = domain::ProcessorKeyStore::from_untagged(key_store);
         let response = store
-            .insert_payment_attempt(payment_attempt, enums::MerchantStorageScheme::PostgresOnly)
+            .insert_payment_attempt(
+                payment_attempt,
+                domain::ProcessorStorageScheme::postgres_only(),
+                &processor_key_store,
+            )
             .await
             .unwrap();
         eprintln!("{response:?}");
@@ -248,20 +303,21 @@ mod tests {
     /// Example of unit test
     /// Kind of test: state-based testing
     async fn test_find_payment_attempt() {
-        let state = create_single_connection_test_transaction_pool().await;
+        let state = create_single_connection_test_session().await;
         let current_time = common_utils::date_time::now();
         let payment_id =
             common_utils::id_type::PaymentId::generate_test_payment_id_for_sample_data();
-        let attempt_id = Uuid::new_v4().to_string();
+        let attempt_id = common_utils::generate_uuid_v4().to_string();
         let merchant_id = common_utils::id_type::MerchantId::new_from_unix_timestamp();
         let connector = types::Connector::DummyConnector1.to_string();
 
-        let payment_attempt = PaymentAttemptNew {
+        let payment_attempt = PaymentAttempt {
             payment_id: payment_id.clone(),
             merchant_id: merchant_id.clone(),
             connector: Some(connector),
-            created_at: current_time.into(),
-            modified_at: current_time.into(),
+            account_information: None,
+            created_at: current_time,
+            modified_at: current_time,
             attempt_id: attempt_id.clone(),
             status: Default::default(),
             net_amount: Default::default(),
@@ -269,6 +325,8 @@ mod tests {
             save_to_locker: Default::default(),
             error_message: Default::default(),
             offer_amount: Default::default(),
+            applied_offer_details: Default::default(),
+            applied_overrides: Default::default(),
             payment_method_id: Default::default(),
             payment_method: Default::default(),
             capture_method: Default::default(),
@@ -301,11 +359,13 @@ mod tests {
             unified_code: Default::default(),
             unified_message: Default::default(),
             external_three_ds_authentication_attempted: Default::default(),
+            external_threeds_authentication_type: Default::default(),
             authentication_connector: Default::default(),
             authentication_id: Default::default(),
             mandate_data: Default::default(),
             payment_method_billing_address_id: Default::default(),
             fingerprint_id: Default::default(),
+            fingerprint_type: Default::default(),
             client_source: Default::default(),
             client_version: Default::default(),
             customer_acceptance: Default::default(),
@@ -314,6 +374,7 @@ mod tests {
             connector_mandate_detail: Default::default(),
             request_extended_authorization: Default::default(),
             extended_authorization_applied: Default::default(),
+            extended_authorization_last_applied_at: Default::default(),
             capture_before: Default::default(),
             card_discovery: Default::default(),
             processor_merchant_id: Default::default(),
@@ -322,23 +383,51 @@ mod tests {
             routing_approach: Default::default(),
             connector_request_reference_id: Default::default(),
             network_transaction_id: Default::default(),
+            network_transaction_link_id: Default::default(),
             network_details: Default::default(),
+            is_stored_credential: Default::default(),
+            authorized_amount: Default::default(),
+            tokenization: Default::default(),
+            charge_id: Default::default(),
+            charges: Default::default(),
+            issuer_error_code: Default::default(),
+            issuer_error_message: Default::default(),
+            debit_routing_savings: Default::default(),
+            is_overcapture_enabled: Default::default(),
+            connector_transaction_id: Default::default(),
+            encrypted_payment_method_data: Default::default(),
+            error_details: Default::default(),
+            retry_type: Default::default(),
+            installment_data: Default::default(),
+            external_surcharge_details: Default::default(),
+            sender_payment_instrument_id: Default::default(),
+            payment_account_reference: Default::default(),
+            active_frm_id: Default::default(),
         };
-        let store = state
-            .stores
-            .get(state.conf.multitenancy.get_tenant_ids().first().unwrap())
+        let store = state.store.as_ref();
+        let key_store_master_key = store.get_master_key().to_vec().into();
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
+            .await
             .unwrap();
+        let processor_key_store = domain::ProcessorKeyStore::from_untagged(key_store);
         store
-            .insert_payment_attempt(payment_attempt, enums::MerchantStorageScheme::PostgresOnly)
+            .insert_payment_attempt(
+                payment_attempt,
+                domain::ProcessorStorageScheme::postgres_only(),
+                &processor_key_store,
+            )
             .await
             .unwrap();
 
         let response = store
-            .find_payment_attempt_by_payment_id_merchant_id_attempt_id(
+            .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
                 &payment_id,
-                &merchant_id,
+                &domain::ProcessorMerchantId::from(merchant_id),
                 &attempt_id,
-                enums::MerchantStorageScheme::PostgresOnly,
+                domain::ProcessorStorageScheme::postgres_only(),
+                &processor_key_store,
             )
             .await
             .unwrap();
@@ -352,8 +441,8 @@ mod tests {
     /// Example of unit test
     /// Kind of test: state-based testing
     async fn test_payment_attempt_mandate_field() {
-        let state = create_single_connection_test_transaction_pool().await;
-        let uuid = Uuid::new_v4().to_string();
+        let state = create_single_connection_test_session().await;
+        let uuid = common_utils::generate_uuid_v4().to_string();
         let merchant_id =
             common_utils::id_type::MerchantId::try_from(std::borrow::Cow::from("merchant1"))
                 .unwrap();
@@ -363,12 +452,13 @@ mod tests {
         let current_time = common_utils::date_time::now();
         let connector = types::Connector::DummyConnector1.to_string();
 
-        let payment_attempt = PaymentAttemptNew {
+        let payment_attempt = PaymentAttempt {
             payment_id: payment_id.clone(),
             merchant_id: merchant_id.clone(),
             connector: Some(connector),
-            created_at: current_time.into(),
-            modified_at: current_time.into(),
+            account_information: None,
+            created_at: current_time,
+            modified_at: current_time,
             mandate_id: Some("man_121212".to_string()),
             attempt_id: uuid.clone(),
             status: Default::default(),
@@ -377,6 +467,8 @@ mod tests {
             save_to_locker: Default::default(),
             error_message: Default::default(),
             offer_amount: Default::default(),
+            applied_offer_details: Default::default(),
+            applied_overrides: Default::default(),
             payment_method_id: Default::default(),
             payment_method: Default::default(),
             capture_method: Default::default(),
@@ -408,11 +500,13 @@ mod tests {
             unified_code: Default::default(),
             unified_message: Default::default(),
             external_three_ds_authentication_attempted: Default::default(),
+            external_threeds_authentication_type: Default::default(),
             authentication_connector: Default::default(),
             authentication_id: Default::default(),
             mandate_data: Default::default(),
             payment_method_billing_address_id: Default::default(),
             fingerprint_id: Default::default(),
+            fingerprint_type: Default::default(),
             client_source: Default::default(),
             client_version: Default::default(),
             customer_acceptance: Default::default(),
@@ -421,6 +515,7 @@ mod tests {
             connector_mandate_detail: Default::default(),
             request_extended_authorization: Default::default(),
             extended_authorization_applied: Default::default(),
+            extended_authorization_last_applied_at: Default::default(),
             capture_before: Default::default(),
             card_discovery: Default::default(),
             processor_merchant_id: Default::default(),
@@ -429,23 +524,51 @@ mod tests {
             routing_approach: Default::default(),
             connector_request_reference_id: Default::default(),
             network_transaction_id: Default::default(),
+            network_transaction_link_id: Default::default(),
             network_details: Default::default(),
+            is_stored_credential: Default::default(),
+            authorized_amount: Default::default(),
+            tokenization: Default::default(),
+            charge_id: Default::default(),
+            charges: Default::default(),
+            issuer_error_code: Default::default(),
+            issuer_error_message: Default::default(),
+            debit_routing_savings: Default::default(),
+            is_overcapture_enabled: Default::default(),
+            connector_transaction_id: Default::default(),
+            encrypted_payment_method_data: Default::default(),
+            error_details: Default::default(),
+            retry_type: Default::default(),
+            installment_data: Default::default(),
+            external_surcharge_details: Default::default(),
+            sender_payment_instrument_id: Default::default(),
+            payment_account_reference: Default::default(),
+            active_frm_id: Default::default(),
         };
-        let store = state
-            .stores
-            .get(state.conf.multitenancy.get_tenant_ids().first().unwrap())
+        let store = state.store.as_ref();
+        let key_store_master_key = store.get_master_key().to_vec().into();
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
+            .await
             .unwrap();
+        let processor_key_store = domain::ProcessorKeyStore::from_untagged(key_store);
         store
-            .insert_payment_attempt(payment_attempt, enums::MerchantStorageScheme::PostgresOnly)
+            .insert_payment_attempt(
+                payment_attempt,
+                domain::ProcessorStorageScheme::postgres_only(),
+                &processor_key_store,
+            )
             .await
             .unwrap();
 
         let response = store
-            .find_payment_attempt_by_payment_id_merchant_id_attempt_id(
+            .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
                 &payment_id,
-                &merchant_id,
+                &domain::ProcessorMerchantId::from(merchant_id),
                 &uuid,
-                enums::MerchantStorageScheme::PostgresOnly,
+                domain::ProcessorStorageScheme::postgres_only(),
+                &processor_key_store,
             )
             .await
             .unwrap();

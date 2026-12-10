@@ -1,7 +1,7 @@
 use api_models::payments::ThreeDsCompletionIndicator;
 use cards::CardNumber;
 use common_utils::types;
-use masking::{Deserialize, Secret, Serialize};
+use hyperswitch_masking::{Deserialize, Secret, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GpaymentsConnectorMetaData {
@@ -134,7 +134,7 @@ pub struct GpaymentsAuthenticationRequest {
     pub browser_info_collected: BrowserInfoCollected,
     pub card_expiry_date: String,
     #[serde(rename = "notificationURL")]
-    pub notification_url: String,
+    pub notification_url: Secret<String>,
     pub merchant_id: common_utils::id_type::MerchantId,
     #[serde(rename = "threeDSCompInd")]
     pub three_ds_comp_ind: ThreeDsCompletionIndicator,

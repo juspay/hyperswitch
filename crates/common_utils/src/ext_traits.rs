@@ -2,7 +2,7 @@
 //! & inbuilt datatypes.
 
 use error_stack::ResultExt;
-use masking::{ExposeInterface, PeekInterface, Secret, Strategy};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, Strategy};
 use quick_xml::de;
 #[cfg(all(feature = "logs", feature = "async_ext"))]
 use router_env::logger;
@@ -180,7 +180,7 @@ impl BytesExt for bytes::Bytes {
 
                 format!(
                     "Unable to parse {variable_type} from bytes {:?}",
-                    Secret::<_, masking::JsonMaskStrategy>::new(value)
+                    Secret::<_, hyperswitch_masking::JsonMaskStrategy>::new(value)
                 )
             })
     }
@@ -214,7 +214,7 @@ impl ByteSliceExt for [u8] {
 
                 format!(
                     "Unable to parse {type_name} from &[u8] {:?}",
-                    Secret::<_, masking::JsonMaskStrategy>::new(value)
+                    Secret::<_, hyperswitch_masking::JsonMaskStrategy>::new(value)
                 )
             })
     }
@@ -226,6 +226,10 @@ pub trait ValueExt {
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
         T: serde::de::DeserializeOwned;
+
+    /// Replace every leaf value with its datatype name, keeping the structure intact
+    /// e.g. `{"abc": "123"}` becomes `{"abc": "String"}`
+    fn to_type_schema(&self) -> serde_json::Value;
 }
 
 impl ValueExt for serde_json::Value {
@@ -239,9 +243,24 @@ impl ValueExt for serde_json::Value {
                 format!(
                     "Unable to parse {type_name} from serde_json::Value: {:?}",
                     // Required to prevent logging sensitive data in case of deserialization failure
-                    Secret::<_, masking::JsonMaskStrategy>::new(self)
+                    Secret::<_, hyperswitch_masking::JsonMaskStrategy>::new(self)
                 )
             })
+    }
+
+    fn to_type_schema(&self) -> serde_json::Value {
+        match self {
+            Self::Null => Self::String("Null".to_string()),
+            Self::Bool(_) => Self::String("Boolean".to_string()),
+            Self::Number(_) => Self::String("Number".to_string()),
+            Self::String(_) => Self::String("String".to_string()),
+            Self::Array(values) => Self::Array(values.iter().map(Self::to_type_schema).collect()),
+            Self::Object(map) => Self::Object(
+                map.iter()
+                    .map(|(key, value)| (key.clone(), value.to_type_schema()))
+                    .collect(),
+            ),
+        }
     }
 }
 
@@ -255,6 +274,10 @@ where
     {
         self.expose().parse_value(type_name)
     }
+
+    fn to_type_schema(&self) -> serde_json::Value {
+        self.peek().to_type_schema()
+    }
 }
 
 impl<E: ValueExt + Clone> ValueExt for crypto::Encryptable<E> {
@@ -263,6 +286,10 @@ impl<E: ValueExt + Clone> ValueExt for crypto::Encryptable<E> {
         T: serde::de::DeserializeOwned,
     {
         self.into_inner().parse_value(type_name)
+    }
+
+    fn to_type_schema(&self) -> serde_json::Value {
+        self.get_inner().to_type_schema()
     }
 }
 
@@ -307,9 +334,9 @@ impl<T> StringExt<T> for String {
             .attach_printable_lazy(|| {
                 format!(
                     "Unable to parse {type_name} from string {:?}",
-                    Secret::<_, masking::JsonMaskStrategy>::new(serde_json::Value::String(
-                        self.clone()
-                    ))
+                    Secret::<_, hyperswitch_masking::JsonMaskStrategy>::new(
+                        serde_json::Value::String(self.clone())
+                    )
                 )
             })
     }
@@ -339,6 +366,12 @@ pub trait AsyncExt<A> {
     where
         F: FnOnce() -> Fut + Send,
         Fut: futures::Future<Output = A> + Send;
+
+    /// Extending `or_else` to allow async fallback that returns Self::WrappedSelf<A>
+    async fn async_or_else<F, Fut>(self, func: F) -> Self::WrappedSelf<A>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: futures::Future<Output = Self::WrappedSelf<A>> + Send;
 }
 
 #[cfg(feature = "async_ext")]
@@ -381,6 +414,21 @@ impl<A: Send, E: Send + std::fmt::Debug> AsyncExt<A> for Result<A, E> {
             }
         }
     }
+
+    async fn async_or_else<F, Fut>(self, func: F) -> Self::WrappedSelf<A>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: futures::Future<Output = Self::WrappedSelf<A>> + Send,
+    {
+        match self {
+            Ok(a) => Ok(a),
+            Err(_err) => {
+                #[cfg(feature = "logs")]
+                logger::error!("Error: {:?}", _err);
+                func().await
+            }
+        }
+    }
 }
 
 #[cfg(feature = "async_ext")]
@@ -416,6 +464,17 @@ impl<A: Send> AsyncExt<A> for Option<A> {
     {
         match self {
             Some(a) => a,
+            None => func().await,
+        }
+    }
+
+    async fn async_or_else<F, Fut>(self, func: F) -> Self::WrappedSelf<A>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: futures::Future<Output = Self::WrappedSelf<A>> + Send,
+    {
+        match self {
+            Some(a) => Some(a),
             None => func().await,
         }
     }
@@ -482,6 +541,18 @@ where
     }
 }
 
+/// Extension trait for whitespace handling on masked strings, without exposing the value
+pub trait SecretStringExt: Sized {
+    /// Returns the value with surrounding whitespace removed, or `None` when nothing is left
+    fn trim_to_non_empty(self) -> Option<Self>;
+}
+
+impl<S: Strategy<String>> SecretStringExt for Secret<String, S> {
+    fn trim_to_non_empty(self) -> Option<Self> {
+        Some(self.map(|value| value.trim().to_owned())).filter(|value| !value.peek().is_empty())
+    }
+}
+
 /// Extension trait for deserializing XML strings using `quick-xml` crate
 pub trait XmlExt {
     /// Deserialize an XML string into the specified type `<T>`.
@@ -529,6 +600,34 @@ pub trait OptionExt<T> {
 
     /// update option value
     fn update_value(&mut self, value: Option<T>);
+}
+
+/// Helper trait for the `apply_changeset` proc-macro.
+///
+/// This trait is an implementation detail and should not be used directly.
+#[doc(hidden)]
+pub trait ApplyOptionField<Target> {
+    /// Apply `self` to the given mutable reference, replacing the value
+    /// only when `self` is `Some`.
+    fn apply(self, target: &mut Target);
+}
+
+#[doc(hidden)]
+impl<T> ApplyOptionField<T> for Option<T> {
+    fn apply(self, target: &mut T) {
+        if let Some(v) = self {
+            *target = v;
+        }
+    }
+}
+
+#[doc(hidden)]
+impl<T> ApplyOptionField<Self> for Option<T> {
+    fn apply(self, target: &mut Self) {
+        if self.is_some() {
+            *target = self;
+        }
+    }
 }
 
 impl<T> OptionExt<T> for Option<T>

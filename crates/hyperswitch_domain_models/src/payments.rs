@@ -2,11 +2,18 @@
 use std::marker::PhantomData;
 
 #[cfg(feature = "v2")]
-use api_models::payments::{SessionToken, VaultSessionDetails};
+use api_models::payments::{SessionToken, VaultDetails, VaultSessionDetails};
+use api_models::{customers::CustomerDocumentDetails, payments::ConnectorMetadata};
+use common_types::primitive_wrappers;
 #[cfg(feature = "v1")]
-use common_types::primitive_wrappers::{
-    AlwaysRequestExtendedAuthorization, EnableOvercaptureBool, RequestExtendedAuthorizationBool,
+use common_types::{
+    payments::BillingDescriptor,
+    primitive_wrappers::{
+        AlwaysRequestExtendedAuthorization, EnableOvercaptureBool, RequestExtendedAuthorizationBool,
+    },
 };
+#[cfg(feature = "v2")]
+use common_utils::fp_utils;
 use common_utils::{
     self,
     crypto::Encryptable,
@@ -17,9 +24,10 @@ use common_utils::{
     types::{keymanager::ToEncryptable, CreatedBy, MinorUnit},
 };
 use diesel_models::payment_intent::TaxDetails;
+use error_stack::Report;
 #[cfg(feature = "v2")]
 use error_stack::ResultExt;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use router_derive::ToEncryption;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -27,21 +35,35 @@ use time::PrimitiveDateTime;
 
 pub mod payment_attempt;
 pub mod payment_intent;
+#[cfg(feature = "v2")]
+pub mod split_payments;
 
+#[cfg(feature = "v1")]
+use api_models::{
+    payment_methods::{
+        PaymentMethodListInstallmentOption, PaymentMethodListIntentData,
+        PaymentMethodListIntentDataInput,
+    },
+    payments::Address,
+};
 use common_enums as storage_enums;
 #[cfg(feature = "v2")]
 use diesel_models::types::{FeatureMetadata, OrderDetailsWithAmount};
+#[cfg(feature = "v1")]
+use error_stack::ResultExt;
+use hyperswitch_masking::ExposeInterface;
 
-use self::payment_attempt::PaymentAttempt;
+use self::{payment_attempt::PaymentAttempt, payment_intent::CustomerData};
+use crate::ext_traits::OptionExt;
 #[cfg(feature = "v2")]
 use crate::{
-    address::Address, business_profile, customer, errors, merchant_connector_account,
-    merchant_connector_account::MerchantConnectorAccountTypeDetails, merchant_context,
-    payment_address, payment_method_data, payment_methods, revenue_recovery, routing,
+    address::Address, business_profile, customer, errors, mandates, merchant_connector_account,
+    merchant_connector_account::MerchantConnectorAccountTypeDetails, payment_address,
+    payment_method_data, payment_methods, platform, revenue_recovery, routing,
     ApiModelToDieselModelConvertor,
 };
 #[cfg(feature = "v1")]
-use crate::{payment_method_data, RemoteStorageObject};
+use crate::{errors, payment_method_data, RemoteStorageObject};
 
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, PartialEq, serde::Serialize, ToEncryption)]
@@ -77,7 +99,7 @@ pub struct PaymentIntent {
     pub order_details: Option<Vec<pii::SecretSerdeValue>>,
     pub allowed_payment_method_types: Option<Value>,
     pub connector_metadata: Option<Value>,
-    pub feature_metadata: Option<Value>,
+    pub feature_metadata: Option<pii::SecretSerdeValue>,
     pub attempt_count: i16,
     pub profile_id: Option<id_type::ProfileId>,
     pub payment_link_id: Option<String>,
@@ -121,9 +143,37 @@ pub struct PaymentIntent {
     pub discount_amount: Option<MinorUnit>,
     pub order_date: Option<PrimitiveDateTime>,
     pub shipping_amount_tax: Option<MinorUnit>,
+    pub value_added_tax_amount: Option<MinorUnit>,
+    pub value_added_tax_percent: Option<f64>,
     pub duty_amount: Option<MinorUnit>,
-    pub enable_partial_authorization: Option<bool>,
+    pub order_commodity_code: Option<String>,
+    pub vat_invoice_reference_number: Option<String>,
+    pub enable_partial_authorization: Option<primitive_wrappers::EnablePartialAuthorizationBool>,
     pub enable_overcapture: Option<EnableOvercaptureBool>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    pub billing_descriptor: Option<BillingDescriptor>,
+    pub tokenization: Option<common_enums::Tokenization>,
+    pub partner_merchant_identifier_details:
+        Option<common_types::payments::PartnerMerchantIdentifierDetails>,
+    pub state_metadata: Option<common_types::payments::PaymentIntentStateMetadata>,
+    pub installment_options: Option<Vec<common_types::payments::InstallmentOption>>,
+    pub profile_acquirer_id: Option<id_type::ProfileAcquirerId>,
+    pub external_surcharge_strategy: Option<common_enums::SurchargeStrategy>,
+    pub external_surcharge_applicable: Option<bool>,
+    pub is_account_funded_transaction: Option<bool>,
+    #[encrypt]
+    pub recipient_details: Option<Encryptable<Secret<Value>>>,
+    pub enable_avs_check: Option<bool>,
+    pub enable_account_name_verification: Option<bool>,
+    pub settlement_conclusion_applied: Option<bool>,
+    #[encrypt(ty = Value)]
+    pub sender_details: Option<Encryptable<api_models::sender::SenderDetails>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SurchargeMode {
+    Internal,
+    External,
 }
 
 impl PaymentIntent {
@@ -135,6 +185,37 @@ impl PaymentIntent {
     #[cfg(feature = "v2")]
     pub fn get_id(&self) -> &id_type::GlobalPaymentId {
         &self.id
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn get_surcharge_mode(
+        &self,
+        profile: &crate::business_profile::Profile,
+    ) -> Option<SurchargeMode> {
+        if self.surcharge_applicable.unwrap_or(false) {
+            Some(SurchargeMode::Internal)
+        } else if self.external_surcharge_applicable.unwrap_or(false)
+            || self.is_mit_with_external_surcharge_enabled(profile)
+        {
+            // External covers two paths: a CIT where /eligibility already cached the surcharge,
+            // and an MIT off-session payment that needs to compute it inline.
+            Some(SurchargeMode::External)
+        } else {
+            None
+        }
+    }
+
+    #[cfg(feature = "v1")]
+    fn is_mit_with_external_surcharge_enabled(
+        &self,
+        profile: &crate::business_profile::Profile,
+    ) -> bool {
+        self.off_session == Some(true)
+            && profile
+                .surcharge_connector_details
+                .as_ref()
+                .and_then(|details| details.surcharge_connector_id.as_ref())
+                .is_some()
     }
 
     #[cfg(feature = "v2")]
@@ -189,25 +270,31 @@ impl PaymentIntent {
             }
         };
         let intent_request_extended_authorization_optional = self.request_extended_authorization;
-        if always_request_extended_authorization_optional.is_some_and(
-            |always_request_extended_authorization| *always_request_extended_authorization,
-        ) || intent_request_extended_authorization_optional.is_some_and(
-            |intent_request_extended_authorization| *intent_request_extended_authorization,
-        ) {
-            Some(is_extended_authorization_supported_by_connector())
-        } else {
-            None
-        }
-        .map(RequestExtendedAuthorizationBool::from)
+
+        let is_extended_authorization_requested = intent_request_extended_authorization_optional
+            .map(|should_request_extended_authorization| *should_request_extended_authorization)
+            .or(always_request_extended_authorization_optional.map(
+                |should_always_request_extended_authorization| {
+                    *should_always_request_extended_authorization
+                },
+            ));
+
+        is_extended_authorization_requested
+            .map(|requested| {
+                if requested {
+                    is_extended_authorization_supported_by_connector()
+                } else {
+                    false
+                }
+            })
+            .map(RequestExtendedAuthorizationBool::from)
     }
 
     #[cfg(feature = "v1")]
     pub fn get_enable_overcapture_bool_if_connector_supports(
         &self,
         connector: common_enums::connector_enums::Connector,
-        always_enable_overcapture: Option<
-            common_types::primitive_wrappers::AlwaysEnableOvercaptureBool,
-        >,
+        always_enable_overcapture: Option<primitive_wrappers::AlwaysEnableOvercaptureBool>,
         capture_method: &Option<common_enums::CaptureMethod>,
     ) -> Option<EnableOvercaptureBool> {
         let is_overcapture_supported_by_connector =
@@ -220,6 +307,30 @@ impl PaymentIntent {
         } else {
             None
         }
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn is_post_capture_void_pending(&self) -> bool {
+        self.state_metadata
+            .as_ref()
+            .map(|state_metadata| state_metadata.is_post_capture_void_pending())
+            .unwrap_or(false)
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn is_post_capture_void_applied(&self) -> bool {
+        self.state_metadata
+            .as_ref()
+            .map(|state_metadata| state_metadata.is_post_capture_void_successful())
+            .unwrap_or(false)
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn is_post_capture_void_attempted(&self) -> bool {
+        self.state_metadata
+            .as_ref()
+            .map(|state_metadata| state_metadata.post_capture_void.is_some())
+            .unwrap_or(false)
     }
 
     #[cfg(feature = "v2")]
@@ -245,7 +356,7 @@ impl PaymentIntent {
         type_name: &'static str,
     ) -> CustomResult<Option<T>, common_utils::errors::ParsingError>
     where
-        T: for<'de> masking::Deserialize<'de>,
+        T: for<'de> hyperswitch_masking::Deserialize<'de>,
     {
         self.metadata
             .clone()
@@ -278,6 +389,367 @@ impl PaymentIntent {
             router_env::logger::error!("Metadata does not contain any key");
             Err(common_utils::errors::ParsingError::UnknownError)
         }
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn get_billing_descriptor(&self) -> Option<BillingDescriptor> {
+        self.billing_descriptor
+            .as_ref()
+            .map(|descriptor| BillingDescriptor {
+                name: descriptor.name.clone(),
+                city: descriptor.city.clone(),
+                phone: descriptor.phone.clone(),
+                statement_descriptor: descriptor
+                    .statement_descriptor
+                    .clone()
+                    .or_else(|| self.statement_descriptor_name.clone()),
+                statement_descriptor_suffix: descriptor
+                    .statement_descriptor_suffix
+                    .clone()
+                    .or_else(|| self.statement_descriptor_suffix.clone()),
+                reference: descriptor.reference.clone(),
+            })
+            .or_else(|| {
+                // Only build a fallback if at least one descriptor exists
+                if self.statement_descriptor_name.is_some()
+                    || self.statement_descriptor_suffix.is_some()
+                {
+                    Some(BillingDescriptor {
+                        name: None,
+                        city: None,
+                        phone: None,
+                        reference: None,
+                        statement_descriptor: self.statement_descriptor_name.clone(),
+                        statement_descriptor_suffix: self.statement_descriptor_suffix.clone(),
+                    })
+                } else {
+                    None
+                }
+            })
+    }
+
+    /// Decrypt and parse the recipient details
+    pub fn get_recipient_details(
+        &self,
+    ) -> CustomResult<
+        Option<api_models::payments::RecipientDetails>,
+        common_utils::errors::ParsingError,
+    > {
+        self.recipient_details
+            .as_ref()
+            .map(|details| {
+                let decrypted_value = details.clone().into_inner().expose();
+                ValueExt::parse_value::<api_models::payments::RecipientDetails>(
+                    decrypted_value,
+                    "RecipientDetails",
+                )
+            })
+            .transpose()
+    }
+
+    pub fn get_sender_details(&self) -> Option<api_models::sender::SenderDetails> {
+        self.sender_details
+            .as_ref()
+            .map(|details| details.get_inner().clone())
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn prevent_refund_after_post_capture_void(
+        &self,
+    ) -> CustomResult<(), errors::api_error_response::ApiErrorResponse> {
+        if self
+            .state_metadata
+            .as_ref()
+            .map(|state_metadata| state_metadata.is_post_capture_void_issued())
+            .unwrap_or(false)
+        {
+            Err(error_stack::report!(
+                errors::api_error_response::ApiErrorResponse::PreconditionFailed {
+                    message:
+                        "Refund void cannot be performed after a post-capture void has been issued"
+                            .into()
+                }
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn validate_amount_against_intent_state_metadata(
+        &self,
+        requested_amount: Option<MinorUnit>,
+    ) -> CustomResult<(), common_utils::errors::ValidationError> {
+        let captured = self
+            .amount_captured
+            .unwrap_or(MinorUnit::zero())
+            .get_amount_as_i64();
+
+        let blocked_amount = self
+            .state_metadata
+            .clone()
+            .unwrap_or_default()
+            .get_blocked_amount()
+            .get_amount_as_i64();
+        let requested = requested_amount
+            .unwrap_or(MinorUnit::zero())
+            .get_amount_as_i64();
+
+        let total = blocked_amount + requested;
+
+        if total > captured {
+            Err(
+                Report::new(common_utils::errors::ValidationError::InvalidValue {
+                    message: "Requested amount exceeds available captured amount.".to_string(),
+                })
+                .attach_printable(format!(
+                    "Validation failed because blocked_amount ({}) + requested_amount ({}) \
+             exceeds amount_captured ({}). Available amount: {}",
+                    blocked_amount,
+                    requested,
+                    captured,
+                    (captured - blocked_amount).max(0),
+                )),
+            )
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Read the payer snapshot stored on this intent without looking up a customer record.
+    #[cfg(feature = "v2")]
+    pub fn get_customer_details(
+        &self,
+    ) -> Result<Option<CustomerData>, common_utils::errors::ParsingError> {
+        self.customer_details
+            .as_ref()
+            .map(|details| {
+                ValueExt::parse_value::<CustomerData>(
+                    details.clone().into_inner().expose(),
+                    "CustomerData",
+                )
+            })
+            .transpose()
+            .map_err(|report| (*report.current_context()).clone())
+    }
+
+    pub fn get_customer_document_details(
+        &self,
+    ) -> Result<Option<CustomerDocumentDetails>, common_utils::errors::ParsingError> {
+        self.customer_details
+            .as_ref()
+            .map(|details| {
+                let decrypted_value = details.clone().into_inner().expose();
+
+                ValueExt::parse_value::<CustomerData>(decrypted_value, "CustomerData")
+                    .map(|data| data.customer_document_details)
+            })
+            .transpose()
+            .map(|opt| opt.flatten())
+            .map_err(|report| (*report.current_context()).clone())
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn get_connector_metadata_from_intent(
+        &self,
+    ) -> CustomResult<Option<ConnectorMetadata>, common_utils::errors::ParsingError> {
+        self.connector_metadata
+            .as_ref()
+            .map(|metadata| {
+                metadata
+                    .clone()
+                    .parse_value::<ConnectorMetadata>("ConnectorMetadata")
+            })
+            .transpose()
+    }
+
+    pub fn get_intent_customer_details(
+        &self,
+    ) -> CustomResult<Option<CustomerData>, common_utils::errors::ParsingError> {
+        self.customer_details
+            .as_ref()
+            .map(|details| {
+                let decrypted_value = details.clone().into_inner().expose();
+                ValueExt::parse_value::<CustomerData>(decrypted_value, "CustomerData")
+            })
+            .transpose()
+    }
+    #[cfg(feature = "v1")]
+    pub fn get_optional_feature_metadata(
+        &self,
+    ) -> CustomResult<
+        Option<api_models::payments::FeatureMetadata>,
+        common_utils::errors::ParsingError,
+    > {
+        self.feature_metadata
+            .as_ref()
+            .map(|details| {
+                ValueExt::parse_value::<api_models::payments::FeatureMetadata>(
+                    details.clone(),
+                    "FeatureMetadata",
+                )
+            })
+            .transpose()
+    }
+
+    /// Whether tax and surcharge pipelines must preserve the merchant's final amounts.
+    #[cfg(feature = "v1")]
+    pub fn is_settlement_conclusion_applied(&self) -> bool {
+        self.settlement_conclusion_applied.unwrap_or(false)
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn into_payment_method_list_intent_data(
+        self,
+        net_amount: MinorUnit,
+        show_installments: bool,
+        extra: PaymentMethodListIntentDataInput,
+        business_profile: &crate::business_profile::Profile,
+        customer: Option<&crate::customer::Customer>,
+    ) -> CustomResult<PaymentMethodListIntentData, errors::api_error_response::ApiErrorResponse>
+    {
+        let request_ext_3ds = self.get_request_external_three_ds_authentication();
+        let is_guest = self.is_guest_customer();
+        let is_tax = business_profile.get_is_tax_calculation_enabled(&self);
+
+        // Populating the email directly, for the cases where we have customer details stored in
+        // Payment Intent
+        let customer_details_from_pi = self
+            .get_intent_customer_details()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse customer_details")?;
+
+        let mut billing: Option<Address> = self
+            .billing_details
+            .map(|b| b.deserialize_inner_value(|value| value.parse_value("Address")))
+            .transpose()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse billing address")?
+            .map(|enc| enc.into_inner());
+
+        let shipping: Option<Address> = self
+            .shipping_details
+            .map(|s| s.deserialize_inner_value(|value| value.parse_value("Address")))
+            .transpose()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse shipping address")?
+            .map(|enc| enc.into_inner());
+
+        if let Some(billing_address) = billing.as_mut() {
+            billing_address.email = billing_address.email.clone().or_else(|| {
+                customer_details_from_pi
+                    .as_ref()
+                    .and_then(|customer_details| customer_details.email.clone())
+                    .or_else(|| {
+                        customer.and_then(|cust| {
+                            cust.email
+                                .as_ref()
+                                .map(|email| pii::Email::from(email.clone()))
+                        })
+                    })
+            });
+        } else {
+            billing = Some(Address {
+                email: customer_details_from_pi
+                    .as_ref()
+                    .and_then(|customer_details| customer_details.email.clone())
+                    .or_else(|| {
+                        customer.and_then(|cust| {
+                            cust.email
+                                .as_ref()
+                                .map(|email| pii::Email::from(email.clone()))
+                        })
+                    }),
+                ..Default::default()
+            });
+        }
+
+        let email = customer_details_from_pi
+            .as_ref()
+            .and_then(|customer_details| customer_details.email.clone())
+            .or_else(|| {
+                customer.and_then(|cust| {
+                    cust.email
+                        .as_ref()
+                        .map(|email| pii::Email::from(email.clone()))
+                })
+            });
+
+        let installment_options = match show_installments {
+            false => None,
+            true => self
+                .installment_options
+                .map(|opts| {
+                    let currency = self.currency.get_required_value("currency")?;
+                    opts.into_iter()
+                        .map(|opt| {
+                            PaymentMethodListInstallmentOption::from_installment_option(
+                                opt.clone(),
+                                self.amount,
+                                net_amount,
+                                currency,
+                            )
+                            .change_context(
+                                errors::api_error_response::ApiErrorResponse::InternalServerError,
+                            )
+                            .attach_printable_lazy(|| {
+                                format!("Failed to transform installment option: {:?}", opt)
+                            })
+                        })
+                        .collect::<CustomResult<Vec<_>, _>>()
+                })
+                .transpose()?,
+        };
+
+        Ok(PaymentMethodListIntentData {
+            payment_id: self.payment_id,
+            status: self.status,
+            amount: self.amount,
+            currency: self.currency,
+            client_secret: self.client_secret.map(|s| s.into()),
+            description: self.description,
+            customer_id: self.customer_id,
+            return_url: self.return_url,
+            setup_future_usage: self.setup_future_usage,
+            billing,
+            shipping,
+            email,
+            metadata: self.metadata.map(Secret::new),
+            order_details: self.order_details,
+            created: Some(self.created_at),
+            expires_on: self.session_expiry,
+            profile_id: self.profile_id,
+            merchant_order_reference_id: self.merchant_order_reference_id,
+            attempt_count: self.attempt_count,
+            installment_options,
+            merchant_name: extra.merchant_name,
+            mandate_payment: extra.mandate_payment,
+            payment_type: extra.payment_type,
+            request_external_three_ds_authentication: Some(request_ext_3ds),
+            is_tax_calculation_enabled: Some(is_tax),
+            is_guest_customer: Some(is_guest),
+            capture_method: extra.capture_method,
+        })
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn is_setup_mandate(&self) -> bool {
+        self.amount == MinorUnit::zero()
+            && self.setup_future_usage == Some(common_enums::FutureUsage::OffSession)
+    }
+
+    #[cfg(feature = "v1")]
+    /// Returns whether external 3DS authentication was requested, defaulting to `false`.
+    pub fn get_request_external_three_ds_authentication(&self) -> bool {
+        self.request_external_three_ds_authentication
+            .unwrap_or(false)
+    }
+
+    #[cfg(feature = "v1")]
+    /// Returns `true` when there is no saved customer on this payment (guest checkout).
+    /// Default is `true` — no customer means guest.
+    pub fn is_guest_customer(&self) -> bool {
+        self.customer_id.is_none()
     }
 }
 
@@ -344,7 +816,7 @@ impl AmountDetails {
         let order_tax_amount = match self.skip_external_tax_calculation {
             common_enums::TaxCalculationOverride::Skip => {
                 self.tax_details.as_ref().and_then(|tax_details| {
-                    tax_details.get_tax_amount(Some(confirm_intent_request.payment_method_subtype))
+                    tax_details.get_tax_amount(confirm_intent_request.payment_method_subtype)
                 })
             }
             common_enums::TaxCalculationOverride::Calculate => None,
@@ -359,6 +831,61 @@ impl AmountDetails {
             amount_capturable: MinorUnit::zero(),
             shipping_cost: self.shipping_cost,
             order_tax_amount,
+            amount_captured: None,
+        })
+    }
+
+    pub fn get_order_amount_for_recovery_data(
+        &self,
+    ) -> CustomResult<MinorUnit, errors::api_error_response::ApiErrorResponse> {
+        // Validate that amount_captured doesn't exceed order_amount
+        let captured_amount = self.amount_captured.unwrap_or(MinorUnit::zero());
+        fp_utils::when(captured_amount > self.order_amount, || {
+            Err(
+                errors::api_error_response::ApiErrorResponse::InvalidRequestData {
+                    message: "Amount captured cannot exceed the order amount".into(),
+                },
+            )
+        })?;
+        Ok(self.order_amount - captured_amount)
+    }
+
+    pub fn create_split_attempt_amount_details(
+        &self,
+        confirm_intent_request: &api_models::payments::PaymentsConfirmIntentRequest,
+        split_amount: MinorUnit,
+    ) -> payment_attempt::AttemptAmountDetails {
+        let net_amount = split_amount;
+
+        let surcharge_amount = match self.skip_surcharge_calculation {
+            common_enums::SurchargeCalculationOverride::Skip => self.surcharge_amount,
+            common_enums::SurchargeCalculationOverride::Calculate => None,
+        };
+
+        let tax_on_surcharge = match self.skip_surcharge_calculation {
+            common_enums::SurchargeCalculationOverride::Skip => self.tax_on_surcharge,
+            common_enums::SurchargeCalculationOverride::Calculate => None,
+        };
+
+        let order_tax_amount = match self.skip_external_tax_calculation {
+            common_enums::TaxCalculationOverride::Skip => {
+                self.tax_details.as_ref().and_then(|tax_details| {
+                    tax_details.get_tax_amount(confirm_intent_request.payment_method_subtype)
+                })
+            }
+            common_enums::TaxCalculationOverride::Calculate => None,
+        };
+
+        payment_attempt::AttemptAmountDetails::from(payment_attempt::AttemptAmountDetailsSetter {
+            net_amount,
+            amount_to_capture: None,
+            surcharge_amount,
+            tax_on_surcharge,
+            // This will be updated when we receive response from the connector
+            amount_capturable: MinorUnit::zero(),
+            shipping_cost: self.shipping_cost,
+            order_tax_amount,
+            amount_captured: None,
         })
     }
 
@@ -395,6 +922,7 @@ impl AmountDetails {
             amount_capturable: MinorUnit::zero(),
             shipping_cost: self.shipping_cost,
             order_tax_amount,
+            amount_captured: None,
         })
     }
 
@@ -430,7 +958,7 @@ impl AmountDetails {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, ToEncryption)]
 pub struct PaymentIntent {
     /// The global identifier for the payment intent. This is generated by the system.
-    /// The format of the global id is `{cell_id:5}_pay_{time_ordered_uuid:32}`.
+    /// The format of the global id is `{cell_id:2}_pay_{time_ordered_uuid:32}`.
     pub id: id_type::GlobalPaymentId,
     /// The identifier for the merchant. This is automatically derived from the api key used to create the payment.
     pub merchant_id: id_type::MerchantId,
@@ -464,19 +992,20 @@ pub struct PaymentIntent {
     /// This field represents whether there are attempt groups for this payment intent. Used in split payments workflow
     pub active_attempt_id_type: common_enums::ActiveAttemptIDType,
     /// The ID of the active attempt group for the payment intent
-    pub active_attempts_group_id: Option<String>,
+    pub active_attempts_group_id: Option<id_type::GlobalAttemptGroupId>,
     /// The order details for the payment.
     pub order_details: Option<Vec<Secret<OrderDetailsWithAmount>>>,
     /// This is the list of payment method types that are allowed for the payment intent.
     /// This field allows the merchant to restrict the payment methods that can be used for the payment intent.
     pub allowed_payment_method_types: Option<Vec<common_enums::PaymentMethodType>>,
-    /// This metadata contains details about
-    pub connector_metadata: Option<pii::SecretSerdeValue>,
+    /// This metadata contains connector-specific details like Apple Pay certificates, Airwallex data, Noon order category, Braintree merchant account ID, and Adyen testing data
+    pub connector_metadata: Option<ConnectorMetadata>,
     pub feature_metadata: Option<FeatureMetadata>,
     /// Number of attempts that have been made for the order
     pub attempt_count: i16,
     /// The profile id for the payment.
     pub profile_id: id_type::ProfileId,
+    pub profile_acquirer_id: Option<id_type::ProfileAcquirerId>,
     /// The payment link id for the payment. This is generated only if `enable_payment_link` is set to true.
     pub payment_link_id: Option<String>,
     /// This Denotes the action(approve or reject) taken by merchant in case of manual review.
@@ -533,7 +1062,7 @@ pub struct PaymentIntent {
     pub force_3ds_challenge_trigger: Option<bool>,
     /// merchant who owns the credentials of the processor, i.e. processor owner
     pub processor_merchant_id: id_type::MerchantId,
-    /// merchantwho invoked the resource based api (identifier) and through what source (Api, Jwt(Dashboard))
+    /// merchant or user who invoked the resource-based API (identifier) and the source (Api, Jwt(Dashboard))
     pub created_by: Option<CreatedBy>,
 
     /// Indicates if the redirection has to open in the iframe
@@ -542,10 +1071,36 @@ pub struct PaymentIntent {
     /// Indicates whether the payment_id was provided by the merchant (true),
     /// or generated internally by Hyperswitch (false)
     pub is_payment_id_from_merchant: Option<bool>,
+    /// Denotes whether merchant requested for partial authorization to be enabled for this payment.
+    pub enable_partial_authorization: primitive_wrappers::EnablePartialAuthorizationBool,
+    /// Denotes the surcharge strategy for this payment.
+    pub external_surcharge_strategy: Option<common_enums::SurchargeStrategy>,
+    pub external_surcharge_applicable: Option<bool>,
+    /// Denotes whether this payment is an account funded transaction.
+    pub is_account_funded_transaction: Option<bool>,
+    /// The details of the party receiving the funds in an account funded transaction.
+    #[encrypt]
+    pub recipient_details: Option<Encryptable<Secret<Value>>>,
+    pub enable_avs_check: Option<bool>,
+    pub enable_account_name_verification: Option<bool>,
+    /// Denotes the category of the merchant initiated transactions made on this intent.
+    pub mit_category: Option<common_enums::MitCategory>,
+    pub settlement_conclusion_applied: Option<bool>,
+    /// The details of the party providing the funds in an account funded transaction.
+    #[encrypt(ty = Value)]
+    pub sender_details: Option<Encryptable<api_models::sender::SenderDetails>>,
 }
 
 #[cfg(feature = "v2")]
 impl PaymentIntent {
+    /// The country of the billing address
+    pub fn get_billing_country(&self) -> Option<common_enums::CountryAlpha2> {
+        self.billing_address
+            .as_ref()
+            .and_then(|address| address.get_inner().address.as_ref())
+            .and_then(|details| details.country)
+    }
+
     /// Extract customer_id from payment intent feature metadata
     pub fn extract_connector_customer_id_from_payment_intent(
         &self,
@@ -561,7 +1116,7 @@ impl PaymentIntent {
             })
             .ok_or(
                 common_utils::errors::ValidationError::MissingRequiredField {
-                    field_name: "connector_customer_id".to_string(),
+                    field_name: "connector_customer_id".into(),
                 },
             )
     }
@@ -620,15 +1175,12 @@ impl PaymentIntent {
 
     pub async fn create_domain_model_from_request(
         payment_id: &id_type::GlobalPaymentId,
-        merchant_context: &merchant_context::MerchantContext,
+        platform: &platform::Platform,
         profile: &business_profile::Profile,
         request: api_models::payments::PaymentsCreateIntentRequest,
         decrypted_payment_intent: DecryptedPaymentIntent,
+        cell_id: id_type::CellId,
     ) -> CustomResult<Self, errors::api_error_response::ApiErrorResponse> {
-        let connector_metadata = request
-            .get_connector_metadata_as_value()
-            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
-            .attach_printable("Error getting connector metadata as value")?;
         let request_incremental_authorization =
             Self::get_request_incremental_authorization_value(&request)?;
         let allowed_payment_method_types = request.allowed_payment_method_types;
@@ -647,10 +1199,23 @@ impl PaymentIntent {
                 .map(|order_detail| Secret::new(OrderDetailsWithAmount::convert_from(order_detail)))
                 .collect()
         });
+        let active_attempt_id_type = request
+            .enable_partial_authorization
+            .and_then(|enable_partial_authorization| {
+                enable_partial_authorization.then_some(common_enums::ActiveAttemptIDType::GroupID)
+            })
+            .unwrap_or(common_enums::ActiveAttemptIDType::AttemptID);
+        let active_attempts_group_id =
+            request
+                .enable_partial_authorization
+                .and_then(|enable_partial_authorization| {
+                    enable_partial_authorization
+                        .then_some(id_type::GlobalAttemptGroupId::generate(&cell_id))
+                });
 
         Ok(Self {
             id: payment_id.clone(),
-            merchant_id: merchant_context.get_merchant_account().get_id().clone(),
+            merchant_id: platform.get_processor().get_account().get_id().clone(),
             // Intent status would be RequiresPaymentMethod because we are creating a new payment intent
             status: common_enums::IntentStatus::RequiresPaymentMethod,
             amount_details: AmountDetails::from(request.amount_details),
@@ -665,19 +1230,20 @@ impl PaymentIntent {
             last_synced: None,
             setup_future_usage: request.setup_future_usage.unwrap_or_default(),
             active_attempt_id: None,
-            active_attempt_id_type: common_enums::ActiveAttemptIDType::AttemptID,
-            active_attempts_group_id: None,
+            active_attempt_id_type,
+            active_attempts_group_id,
             order_details,
             allowed_payment_method_types,
-            connector_metadata,
+            connector_metadata: request.connector_metadata,
             feature_metadata: request.feature_metadata.map(FeatureMetadata::convert_from),
             // Attempt count is 0 in create intent as no attempt is made yet
             attempt_count: 0,
             profile_id: profile.get_id().clone(),
             payment_link_id: None,
             frm_merchant_decision: None,
-            updated_by: merchant_context
-                .get_merchant_account()
+            updated_by: platform
+                .get_processor()
+                .get_account()
                 .storage_scheme
                 .to_string(),
             request_incremental_authorization,
@@ -689,7 +1255,7 @@ impl PaymentIntent {
                 .unwrap_or_default(),
             split_txns_enabled: profile.split_txns_enabled,
             frm_metadata: request.frm_metadata,
-            customer_details: None,
+            customer_details: decrypted_payment_intent.customer_details.clone(),
             merchant_reference_id: request.merchant_reference_id,
             billing_address: decrypted_payment_intent
                 .billing_address
@@ -714,8 +1280,9 @@ impl PaymentIntent {
             capture_method: request.capture_method.unwrap_or_default(),
             authentication_type: request.authentication_type,
             prerouting_algorithm: None,
-            organization_id: merchant_context
-                .get_merchant_account()
+            organization_id: platform
+                .get_processor()
+                .get_account()
                 .organization_id
                 .clone(),
             enable_payment_link: request.payment_link_enabled.unwrap_or_default(),
@@ -728,10 +1295,32 @@ impl PaymentIntent {
             split_payments: None,
             force_3ds_challenge: None,
             force_3ds_challenge_trigger: None,
-            processor_merchant_id: merchant_context.get_merchant_account().get_id().clone(),
-            created_by: None,
+            processor_merchant_id: platform.get_processor().get_account().get_id().clone(),
+            created_by: platform
+                .get_initiator()
+                .and_then(|initiator| initiator.to_created_by()),
             is_iframe_redirection_enabled: None,
             is_payment_id_from_merchant: None,
+            enable_partial_authorization: request
+                .enable_partial_authorization
+                .unwrap_or(false.into()),
+            profile_acquirer_id: None,
+            external_surcharge_strategy: None,
+            external_surcharge_applicable: None,
+            is_account_funded_transaction: request.is_account_funded_transaction,
+            recipient_details: decrypted_payment_intent.recipient_details,
+            sender_details: decrypted_payment_intent
+                .sender_details
+                .map(|data| {
+                    data.deserialize_inner_value(|value| value.parse_value("SenderDetails"))
+                })
+                .transpose()
+                .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to decode sender details")?,
+            enable_avs_check: request.enable_avs_check,
+            enable_account_name_verification: request.enable_account_name_verification,
+            mit_category: request.mit_category,
+            settlement_conclusion_applied: None,
         })
     }
 
@@ -743,8 +1332,37 @@ impl PaymentIntent {
             .and_then(|feature_metadata| feature_metadata.payment_revenue_recovery_metadata.clone())
     }
 
+    /// When the merchant should trigger the next retry of this invoice. Absent unless the merchant
+    /// triggers its retries.
+    pub fn get_external_trigger_next_retry(
+        &self,
+    ) -> Option<common_types::payments::RecoveryNextRetry> {
+        self.get_revenue_recovery_metadata()
+            .and_then(|recovery_metadata| recovery_metadata.external_trigger_state)
+            .map(|trigger_state| {
+                get_next_retry_for_intent_status(self.status, trigger_state.next_retry)
+            })
+    }
+
+    /// Retries already made against this invoice, by the billing connector and by recovery
+    /// together. Zero for an intent that has not entered recovery.
+    pub fn get_revenue_recovery_retry_count(&self) -> Option<u16> {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| {
+                feature_metadata.payment_revenue_recovery_metadata.as_ref()
+            })
+            .map(|revenue_recovery_metadata| revenue_recovery_metadata.total_retry_count)
+    }
+
     pub fn get_feature_metadata(&self) -> Option<FeatureMetadata> {
         self.feature_metadata.clone()
+    }
+
+    pub fn get_recovery_order_amount(
+        &self,
+    ) -> CustomResult<MinorUnit, errors::api_error_response::ApiErrorResponse> {
+        self.amount_details.get_order_amount_for_recovery_data()
     }
 
     pub fn create_revenue_recovery_attempt_data(
@@ -765,10 +1383,14 @@ impl PaymentIntent {
             )
         })?;
 
-        let connector_account_reference_id = billing_connector_account
-            .get_account_reference_id_using_payment_merchant_connector_account_id(
-                revenue_recovery_metadata.active_attempt_payment_connector_id,
-            )
+        let connector_account_reference_id = revenue_recovery_metadata
+            .active_attempt_payment_connector_id
+            .and_then(|payment_merchant_connector_account_id| {
+                billing_connector_account
+                    .get_account_reference_id_using_payment_merchant_connector_account_id(
+                        payment_merchant_connector_account_id,
+                    )
+            })
             .ok_or_else(|| {
                 error_stack::report!(
                     errors::api_error_response::ApiErrorResponse::GenericNotFoundError {
@@ -777,14 +1399,16 @@ impl PaymentIntent {
                 )
             })?;
 
+        let amount = self.amount_details.get_order_amount_for_recovery_data()?;
         Ok(revenue_recovery::RevenueRecoveryAttemptData {
-            amount: self.amount_details.order_amount,
+            amount,
+            amount_captured: None,
             currency: self.amount_details.currency,
             merchant_reference_id,
             connector_transaction_id: None, // No connector id
             error_code: None,
             error_message: None,
-            processor_payment_method_token: payment_processor_token.to_string(),
+            processor_payment_method_token: Some(payment_processor_token.to_string()),
             connector_customer_id: revenue_recovery_metadata
                 .billing_connector_payment_details
                 .connector_customer_id,
@@ -818,27 +1442,45 @@ impl PaymentIntent {
             .transpose()
     }
 
-    pub fn get_optional_connector_metadata(
-        &self,
-    ) -> CustomResult<
-        Option<api_models::payments::ConnectorMetadata>,
-        common_utils::errors::ParsingError,
-    > {
-        self.connector_metadata
-            .clone()
-            .map(|cm| {
-                cm.parse_value::<api_models::payments::ConnectorMetadata>("ConnectorMetadata")
-            })
-            .transpose()
-    }
-
     pub fn get_currency(&self) -> storage_enums::Currency {
         self.amount_details.currency
+    }
+
+    pub fn supports_split_payments(&self) -> bool {
+        self.split_txns_enabled == common_enums::SplitTxnsEnabled::Enable
+    }
+
+    pub fn is_split_payment(&self) -> bool {
+        self.split_txns_enabled == common_enums::SplitTxnsEnabled::Enable
+            && self.active_attempt_id_type == common_enums::ActiveAttemptIDType::GroupID
+    }
+
+    pub fn is_succeeded(&self) -> bool {
+        match self.status {
+            common_enums::IntentStatus::Succeeded => true,
+            common_enums::IntentStatus::Failed
+            | common_enums::IntentStatus::Cancelled
+            | common_enums::IntentStatus::CancelledPostCapture
+            | common_enums::IntentStatus::PartiallyCaptured
+            | common_enums::IntentStatus::Expired
+            | common_enums::IntentStatus::Processing
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::RequiresCustomerAction
+            | common_enums::IntentStatus::RequiresMerchantAction
+            | common_enums::IntentStatus::RequiresPaymentMethod
+            | common_enums::IntentStatus::RequiresConfirmation
+            | common_enums::IntentStatus::RequiresCapture
+            | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+            | common_enums::IntentStatus::PartiallyAuthorizedAndRequiresCapture
+            | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+            | common_enums::IntentStatus::Conflicted
+            | common_enums::IntentStatus::Review => false,
+        }
     }
 }
 
 #[cfg(feature = "v1")]
-#[derive(Default, Debug, Clone)]
+#[derive(Default, Debug, Clone, serde::Serialize)]
 pub struct HeaderPayload {
     pub payment_confirm_source: Option<common_enums::PaymentSource>,
     pub client_source: Option<String>,
@@ -858,17 +1500,16 @@ pub struct ClickToPayMetaData {
     pub dpa_id: String,
     pub dpa_name: String,
     pub locale: String,
-    pub card_brands: Vec<String>,
     pub acquirer_bin: String,
     pub acquirer_merchant_id: String,
-    pub merchant_category_code: String,
+    pub merchant_category_code: Option<String>,
     pub merchant_country_code: String,
     pub dpa_client_id: Option<String>,
 }
 
 // TODO: uncomment fields as necessary
 #[cfg(feature = "v2")]
-#[derive(Default, Debug, Clone)]
+#[derive(Default, Debug, Clone, serde::Serialize)]
 pub struct HeaderPayload {
     /// The source with which the payment is confirmed.
     pub payment_confirm_source: Option<common_enums::PaymentSource>,
@@ -903,7 +1544,7 @@ where
     pub payment_intent: PaymentIntent,
     pub sessions_token: Vec<SessionToken>,
     pub client_secret: Option<Secret<String>>,
-    pub vault_session_details: Option<VaultSessionDetails>,
+    pub vault_session_details: Option<VaultDetails>,
     pub connector_customer_id: Option<String>,
 }
 
@@ -929,10 +1570,12 @@ where
     pub payment_attempt: PaymentAttempt,
     pub payment_method_data: Option<payment_method_data::PaymentMethodData>,
     pub payment_address: payment_address::PaymentAddress,
-    pub mandate_data: Option<api_models::payments::MandateIds>,
+    pub mandate_data: Option<mandates::MandateIds>,
     pub payment_method: Option<payment_methods::PaymentMethod>,
     pub merchant_connector_details: Option<common_types::domain::MerchantConnectorAuthDetails>,
     pub external_vault_pmd: Option<payment_method_data::ExternalVaultPaymentMethodData>,
+    /// The webhook url of the merchant, to which the connector will send the webhook.
+    pub webhook_url: Option<String>,
 }
 
 #[cfg(feature = "v2")]
@@ -997,6 +1640,8 @@ where
     pub flow: PhantomData<F>,
     pub payment_intent: PaymentIntent,
     pub payment_attempt: PaymentAttempt,
+    /// Settlement metadata for the current capture, separate from the payment metadata.
+    pub capture_feature_metadata: Option<api_models::payments::CaptureFeatureMetadata>,
 }
 
 #[cfg(feature = "v2")]
@@ -1036,14 +1681,37 @@ where
 #[cfg(feature = "v2")]
 #[derive(Clone)]
 pub struct RevenueRecoveryData {
-    pub billing_connector_id: id_type::MerchantConnectorAccountId,
-    pub processor_payment_method_token: String,
+    pub connector_details: common_types::payments::RecoveryConnectorDetails,
+    pub processor_payment_method_token: Option<String>,
     pub connector_customer_id: String,
     pub retry_count: Option<u16>,
     pub invoice_next_billing_time: Option<PrimitiveDateTime>,
+    pub invoice_billing_started_at_time: Option<PrimitiveDateTime>,
     pub triggered_by: storage_enums::enums::TriggeredBy,
     pub card_network: Option<common_enums::CardNetwork>,
     pub card_issuer: Option<String>,
+    pub standardised_error_code: Option<common_enums::StandardisedCode>,
+}
+
+/// A closed invoice has no next retry, whatever was last stored for it. Cancelling an invoice does
+/// not touch its recovery metadata, and the state saved after a report can fail to be written.
+#[cfg(feature = "v2")]
+pub fn get_next_retry_for_intent_status(
+    intent_status: common_enums::IntentStatus,
+    next_retry: common_types::payments::RecoveryNextRetry,
+) -> common_types::payments::RecoveryNextRetry {
+    use common_types::payments::{RecoveryNextRetry, RecoveryNoRetryReason};
+
+    if intent_status == common_enums::IntentStatus::Succeeded {
+        RecoveryNextRetry::not_scheduled(next_retry.retry_count, RecoveryNoRetryReason::Recovered)
+    } else if matches!(
+        intent_status,
+        common_enums::IntentStatus::Cancelled | common_enums::IntentStatus::CancelledPostCapture
+    ) {
+        RecoveryNextRetry::not_scheduled(next_retry.retry_count, RecoveryNoRetryReason::Cancelled)
+    } else {
+        next_retry
+    }
 }
 
 #[cfg(feature = "v2")]
@@ -1056,7 +1724,7 @@ where
     ) -> CustomResult<Option<FeatureMetadata>, errors::api_error_response::ApiErrorResponse> {
         let payment_intent_feature_metadata = self.payment_intent.get_feature_metadata();
         let revenue_recovery = self.payment_intent.get_revenue_recovery_metadata();
-        let payment_attempt_connector = self.payment_attempt.connector.clone();
+        let connector_details = &self.revenue_recovery_data.connector_details;
 
         let feature_metadata_first_pg_error_code = revenue_recovery
             .as_ref()
@@ -1097,61 +1765,133 @@ where
                 },
             );
 
+        // The bin derived details are enriched onto the attempt's payment method data rather than
+        // being sent by the billing connector, so they are read back from there.
         let billing_connector_payment_method_details = Some(
             diesel_models::types::BillingConnectorPaymentMethodDetails::Card(
                 diesel_models::types::BillingConnectorAdditionalCardInfo {
                     card_network: self.revenue_recovery_data.card_network.clone(),
                     card_issuer: self.revenue_recovery_data.card_issuer.clone(),
+                    card_type: self.payment_attempt.extract_card_type(),
+                    card_issuing_country: self.payment_attempt.extract_card_issuing_country(),
+                    card_isin: self.payment_attempt.extract_card_isin(),
                 },
             ),
         );
 
-        let payment_revenue_recovery_metadata = match payment_attempt_connector {
-            Some(connector) => Some(diesel_models::types::PaymentRevenueRecoveryMetadata {
-                // Update retry count by one.
-                total_retry_count: revenue_recovery.as_ref().map_or(
-                    self.revenue_recovery_data
-                        .retry_count
-                        .map_or_else(|| 1, |retry_count| retry_count),
-                    |data| (data.total_retry_count + 1),
-                ),
+        let is_merchant_initiated = self
+            .payment_attempt
+            .feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
+            .is_none_or(|recovery_data| {
+                revenue_recovery::is_merchant_initiated(
+                    recovery_data.customer_present,
+                    recovery_data.setup_future_usage,
+                )
+            });
+        // A merchant-initiated transaction the merchant reported makes its card the invoice's. A
+        // customer-initiated one keeps the invoice's card and its last error code, and counts as a
+        // retry only on that card.
+        let kept_invoice_card = revenue_recovery.as_ref().filter(|_| {
+            !is_merchant_initiated
+                && matches!(
+                    connector_details,
+                    common_types::payments::RecoveryConnectorDetails::ReportedByMerchant { .. }
+                )
+        });
+        let counts_as_retry = kept_invoice_card.is_none_or(|data| {
+            self.revenue_recovery_data
+                .processor_payment_method_token
+                .as_ref()
+                == Some(
+                    &data
+                        .billing_connector_payment_details
+                        .payment_processor_token,
+                )
+        });
+
+        let payment_revenue_recovery_metadata =
+            Some(diesel_models::types::PaymentRevenueRecoveryMetadata {
+                total_retry_count: match revenue_recovery.as_ref() {
+                    None => self.revenue_recovery_data.retry_count.unwrap_or(1),
+                    Some(data) if counts_as_retry => data.total_retry_count + 1,
+                    Some(data) => data.total_retry_count,
+                },
                 // Since this is an external system call, marking this payment_connector_transmission to ConnectorCallSucceeded.
                 payment_connector_transmission:
                     common_enums::PaymentConnectorTransmission::ConnectorCallUnsuccessful,
-                billing_connector_id: self.revenue_recovery_data.billing_connector_id.clone(),
-                active_attempt_payment_connector_id: self
-                    .payment_attempt
-                    .get_attempt_merchant_connector_account_id()?,
-                billing_connector_payment_details:
-                    diesel_models::types::BillingConnectorPaymentDetails {
+                billing_connector_id: connector_details.get_billing_connector_id().cloned(),
+                active_attempt_payment_connector_id: connector_details
+                    .get_payment_connector_id()
+                    .cloned(),
+                billing_connector_payment_details: kept_invoice_card.map_or_else(
+                    || diesel_models::types::BillingConnectorPaymentDetails {
                         payment_processor_token: self
                             .revenue_recovery_data
                             .processor_payment_method_token
-                            .clone(),
+                            .clone()
+                            .or_else(|| {
+                                revenue_recovery.as_ref().map(|data| {
+                                    data.billing_connector_payment_details
+                                        .payment_processor_token
+                                        .clone()
+                                })
+                            })
+                            .unwrap_or_default(),
                         connector_customer_id: self
                             .revenue_recovery_data
                             .connector_customer_id
                             .clone(),
                     },
+                    |data| data.billing_connector_payment_details.clone(),
+                ),
                 payment_method_type: self.payment_attempt.payment_method_type,
-                payment_method_subtype: self.payment_attempt.payment_method_subtype,
-                connector: connector.parse().map_err(|err| {
-                    router_env::logger::error!(?err, "Failed to parse connector string to enum");
-                    errors::api_error_response::ApiErrorResponse::InternalServerError
-                })?,
-                invoice_next_billing_time: self.revenue_recovery_data.invoice_next_billing_time,
-                invoice_billing_started_at_time: self
-                    .revenue_recovery_data
-                    .invoice_next_billing_time,
-                billing_connector_payment_method_details,
+                payment_method_subtype: self
+                    .payment_attempt
+                    .payment_method_subtype
+                    .get_required_value("payment_method_subtype")
+                    .change_context(
+                        errors::api_error_response::ApiErrorResponse::InternalServerError,
+                    )
+                    .attach_printable("Failed to construct revenue recovery metadata")?,
+                connector: connector_details.get_connector(),
+                // Both billing times belong to the invoice rather than to an individual attempt,
+                // so the value recorded first is retained and later webhooks only seed it when it
+                // is still unset.
+                invoice_next_billing_time: revenue_recovery
+                    .as_ref()
+                    .and_then(|data| data.invoice_next_billing_time)
+                    .or(self.revenue_recovery_data.invoice_next_billing_time),
+                invoice_billing_started_at_time: revenue_recovery
+                    .as_ref()
+                    .and_then(|data| data.invoice_billing_started_at_time)
+                    .or(self.revenue_recovery_data.invoice_billing_started_at_time),
+                billing_connector_payment_method_details: kept_invoice_card
+                    .map_or(billing_connector_payment_method_details, |data| {
+                        data.billing_connector_payment_method_details.clone()
+                    }),
                 first_payment_attempt_network_advice_code: first_network_advice_code,
                 first_payment_attempt_network_decline_code: first_network_decline_code,
                 first_payment_attempt_pg_error_code: first_pg_error_code,
-            }),
-            None => Err(errors::api_error_response::ApiErrorResponse::InternalServerError)
-                .attach_printable("Connector not found in payment attempt")?,
-        };
+                revenue_recovery_ab_routing: revenue_recovery
+                    .as_ref()
+                    .and_then(|data| data.revenue_recovery_ab_routing),
+                external_trigger_state: revenue_recovery
+                    .as_ref()
+                    .and_then(|data| data.external_trigger_state.clone()),
+                last_failure_code: if counts_as_retry {
+                    self.revenue_recovery_data.standardised_error_code
+                } else {
+                    revenue_recovery
+                        .as_ref()
+                        .and_then(|data| data.last_failure_code)
+                },
+            });
         Ok(Some(FeatureMetadata {
+            multi_currency_processing: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.multi_currency_processing.clone()),
             redirect_response: payment_intent_feature_metadata
                 .as_ref()
                 .and_then(|data| data.redirect_response.clone()),
@@ -1162,6 +1902,18 @@ where
                 .as_ref()
                 .and_then(|data| data.apple_pay_recurring_details.clone()),
             payment_revenue_recovery_metadata,
+            pix_additional_details: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.pix_additional_details.clone()),
+            boleto_additional_details: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.boleto_additional_details.clone()),
+            pix_automatico_additional_details: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.pix_automatico_additional_details.clone()),
+            finix_additional_details: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.finix_additional_details.clone()),
         }))
     }
 }
@@ -1261,4 +2013,10 @@ impl VaultData {
             Self::CardAndNetworkToken(vault_data) => Some(vault_data.network_token_data.clone()),
         }
     }
+}
+
+/// Guest customer details for connectors
+#[derive(Debug, serde::Serialize, serde::Deserialize, Clone, PartialEq)]
+pub struct GuestCustomer {
+    pub customer_id: String,
 }

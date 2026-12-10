@@ -11,7 +11,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{consts, errors};
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
@@ -42,8 +42,8 @@ pub struct CryptopayPaymentsRequest {
     pay_currency: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     network: Option<String>,
-    success_redirect_url: Option<String>,
-    unsuccess_redirect_url: Option<String>,
+    success_redirect_url: Option<Secret<String>>,
+    unsuccess_redirect_url: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     metadata: Option<pii::SecretSerdeValue>,
     custom_id: String,
@@ -88,7 +88,12 @@ impl TryFrom<&CryptopayRouterData<&types::PaymentsAuthorizeRouterData>>
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::CardToken(_)
             | PaymentMethodData::NetworkToken(_)
-            | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
+            | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::CardWithOptionalCVC(_)
+            | PaymentMethodData::CardWithNetworkTokenDetails(_)
+            | PaymentMethodData::CardWithLimitedDetails(_)
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => {
                 Err(errors::ConnectorError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("CryptoPay"),
                 ))
@@ -175,6 +180,7 @@ impl<F, T>
                 status_code: item.http_code,
                 attempt_status: None,
                 connector_transaction_id: Some(payment_response.id.clone()),
+                connector_response_reference_id: None,
                 network_advice_code: None,
                 network_decline_code: None,
                 network_error_message: None,
@@ -192,17 +198,20 @@ impl<F, T>
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: item
                     .response
                     .data
                     .custom_id
                     .or(Some(item.response.data.id)),
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             })
         };
-        match amount_captured_in_minor_units {
-            Some(minor_amount) => {
+        match (amount_captured_in_minor_units, status) {
+            (Some(minor_amount), enums::AttemptStatus::Charged) => {
                 let amount_captured = Some(minor_amount.get_amount_as_i64());
                 Ok(Self {
                     status,
@@ -212,7 +221,7 @@ impl<F, T>
                     ..item.data
                 })
             }
-            None => Ok(Self {
+            _ => Ok(Self {
                 status,
                 response,
                 ..item.data
@@ -252,8 +261,8 @@ pub struct CryptopayPaymentResponseData {
     pub paid_amount: Option<String>,
     pub name: Option<String>,
     pub description: Option<String>,
-    pub success_redirect_url: Option<String>,
-    pub unsuccess_redirect_url: Option<String>,
+    pub success_redirect_url: Option<Secret<String>>,
+    pub unsuccess_redirect_url: Option<Secret<String>>,
     pub hosted_page_url: Option<Url>,
     pub created_at: Option<String>,
     pub expires_at: Option<String>,

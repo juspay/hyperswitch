@@ -1,9 +1,11 @@
 use api_models::{admin, payment_methods::PaymentMethodCollectLinkRequest};
-use common_utils::link_utils;
+use common_utils::{link_utils, validation::ValidateXSSOrSQLi};
 use diesel_models::generic_link::PaymentMethodCollectLinkData;
-use error_stack::ResultExt;
-use masking::Secret;
+use error_stack::{report, ResultExt};
+use hyperswitch_masking::Secret;
 
+#[cfg(feature = "v1")]
+use crate::core::payments::helpers as payment_helpers;
 use crate::{
     consts,
     core::{
@@ -18,7 +20,7 @@ use crate::{
 #[cfg(feature = "v2")]
 pub async fn validate_request_and_initiate_payment_method_collect_link(
     _state: &SessionState,
-    _merchant_context: &domain::MerchantContext,
+    _platform: &domain::Platform,
     _req: &PaymentMethodCollectLinkRequest,
 ) -> RouterResult<PaymentMethodCollectLinkData> {
     todo!()
@@ -27,21 +29,29 @@ pub async fn validate_request_and_initiate_payment_method_collect_link(
 #[cfg(feature = "v1")]
 pub async fn validate_request_and_initiate_payment_method_collect_link(
     state: &SessionState,
-    merchant_context: &domain::MerchantContext,
+    platform: &domain::Platform,
     req: &PaymentMethodCollectLinkRequest,
 ) -> RouterResult<PaymentMethodCollectLinkData> {
     // Validate customer_id
     let db: &dyn StorageInterface = &*state.store;
     let customer_id = req.customer_id.clone();
-    let merchant_id = merchant_context.get_merchant_account().get_id().clone();
+    let merchant_id = platform.get_provider().get_account().get_id().clone();
+    #[cfg(feature = "v1")]
+    let use_merchant_reference_id =
+        payment_helpers::should_use_merchant_reference_id_as_customer_id_for_provider(
+            state,
+            platform.get_provider(),
+            Some(&customer_id),
+        )
+        .await;
     #[cfg(feature = "v1")]
     match db
         .find_customer_by_customer_id_merchant_id(
-            &state.into(),
             &customer_id,
             &merchant_id,
-            merchant_context.get_merchant_key_store(),
-            merchant_context.get_merchant_account().storage_scheme,
+            platform.get_provider().get_key_store(),
+            platform.get_provider().get_account().storage_scheme,
+            use_merchant_reference_id,
         )
         .await
     {
@@ -74,8 +84,9 @@ pub async fn validate_request_and_initiate_payment_method_collect_link(
     let default_config = &state.conf.generic_link.payment_method_collect;
 
     #[cfg(feature = "v1")]
-    let merchant_config = merchant_context
-        .get_merchant_account()
+    let merchant_config = platform
+        .get_processor()
+        .get_account()
         .pm_collect_link_config
         .as_ref()
         .map(|config| {
@@ -86,7 +97,7 @@ pub async fn validate_request_and_initiate_payment_method_collect_link(
         })
         .transpose()
         .change_context(errors::ApiErrorResponse::InvalidDataValue {
-            field_name: "pm_collect_link_config in merchant_account",
+            field_name: "pm_collect_link_config in merchant_account".into(),
         })?;
 
     #[cfg(feature = "v2")]
@@ -98,6 +109,9 @@ pub async fn validate_request_and_initiate_payment_method_collect_link(
         .as_ref()
         .or(merchant_ui_config.as_ref())
         .cloned();
+    ui_config
+        .validate_xss_or_sqli()
+        .map_err(|message| report!(errors::ApiErrorResponse::InvalidRequestData { message }))?;
 
     // Form data to be injected in the link
     let (logo, merchant_name, theme) = match ui_config {

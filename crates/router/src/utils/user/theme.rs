@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use common_enums::EntityType;
 use common_utils::{ext_traits::AsyncExt, id_type, types::user::ThemeLineage};
@@ -12,6 +12,58 @@ use crate::{
     services::authentication::UserFromToken,
 };
 
+// Redis key format: {theme_id}_version
+#[inline]
+fn get_theme_version_redis_key(theme_id: &str) -> String {
+    format!("{}_version", theme_id)
+}
+
+// Get theme version from Redis
+pub async fn get_theme_version_from_redis(
+    state: &SessionState,
+    theme_id: &str,
+) -> UserResult<Option<String>> {
+    let redis_key = get_theme_version_redis_key(theme_id);
+    let redis_conn = super::get_redis_connection_for_global_tenant(state)?;
+
+    redis_conn
+        .get_key(&redis_key.into())
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to get theme version from Redis")
+}
+// Set theme version in Redis
+pub async fn set_theme_version_in_redis(
+    state: &SessionState,
+    theme_id: &str,
+    version: String,
+    expiry: i64,
+) -> UserResult<()> {
+    let redis_key = get_theme_version_redis_key(theme_id);
+    let redis_conn = super::get_redis_connection_for_global_tenant(state)?;
+
+    redis_conn
+        .set_key_with_expiry(&redis_key.into(), version, expiry)
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to write theme version to Redis")
+}
+
+// Delete theme version from Redis
+pub async fn delete_theme_version_from_redis(
+    state: &SessionState,
+    theme_id: &str,
+) -> UserResult<()> {
+    let redis_key = get_theme_version_redis_key(theme_id);
+    let redis_conn = super::get_redis_connection_for_global_tenant(state)?;
+
+    redis_conn
+        .delete_key(&redis_key.into())
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .map(|_| ())
+}
+
 fn get_theme_dir_key(theme_id: &str) -> PathBuf {
     ["themes", theme_id].iter().collect()
 }
@@ -24,6 +76,24 @@ pub fn get_specific_file_key(theme_id: &str, file_name: &str) -> PathBuf {
 
 pub fn get_theme_file_key(theme_id: &str) -> PathBuf {
     get_specific_file_key(theme_id, "theme.json")
+}
+
+/// Checks that the asset name is a single plain file name, other than `theme.json`
+pub fn validate_asset_name(asset_name: &str) -> UserResult<()> {
+    let mut components = Path::new(asset_name).components();
+
+    let is_single_normal_component = matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    );
+    // `Path::components` ignores a trailing `/` and treats `\` as a regular character on Unix
+    let has_separator = asset_name.contains(['/', '\\']);
+
+    if is_single_normal_component && !has_separator && asset_name != "theme.json" {
+        Ok(())
+    } else {
+        Err(UserErrors::InvalidThemeAssetName.into())
+    }
 }
 
 fn path_buf_to_str(path: &PathBuf) -> UserResult<&str> {
@@ -112,19 +182,16 @@ async fn validate_merchant_and_get_key_store(
     org_id: &id_type::OrganizationId,
     merchant_id: &id_type::MerchantId,
 ) -> UserResult<MerchantKeyStore> {
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &state.into(),
-            merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(merchant_id, &key_store_master_key)
         .await
         .to_not_found_response(UserErrors::InvalidThemeLineage("merchant_id".to_string()))?;
 
     let merchant_account = state
-        .store
-        .find_merchant_account_by_merchant_id(&state.into(), merchant_id, &key_store)
+        .accounts_store
+        .find_merchant_account_by_merchant_id(merchant_id, &key_store)
         .await
         .to_not_found_response(UserErrors::InvalidThemeLineage("merchant_id".to_string()))?;
 
@@ -152,13 +219,8 @@ async fn validate_profile(
     key_store: &MerchantKeyStore,
 ) -> UserResult<()> {
     state
-        .store
-        .find_business_profile_by_merchant_id_profile_id(
-            &state.into(),
-            key_store,
-            merchant_id,
-            profile_id,
-        )
+        .accounts_store
+        .find_business_profile_by_merchant_id_profile_id(key_store, merchant_id, profile_id)
         .await
         .to_not_found_response(UserErrors::InvalidThemeLineage("profile_id".to_string()))
         .map(|_| ())

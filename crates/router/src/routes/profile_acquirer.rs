@@ -1,12 +1,11 @@
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::profile_acquirer::{ProfileAcquirerCreate, ProfileAcquirerUpdate};
-use router_env::{instrument, tracing, Flow};
+use router_env::{instrument, Flow};
 
 use super::app::AppState;
 use crate::{
     core::api_locking,
     services::{api, authentication as auth, authorization::permissions::Permission},
-    types::domain,
 };
 
 #[cfg(all(feature = "olap", feature = "v1"))]
@@ -18,29 +17,30 @@ pub async fn create_profile_acquirer(
 ) -> HttpResponse {
     let flow = Flow::ProfileAcquirerCreate;
     let payload = json_payload.into_inner();
+    let profile_id = payload.profile_id.clone();
 
     Box::pin(api::server_wrap(
         flow,
         state,
         &req,
         payload,
-        |state: super::SessionState, auth_data, req, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth_data.merchant_account, auth_data.key_store),
-            ));
+        |state: super::SessionState, auth_data: auth::AuthenticationData, req, _| {
             crate::core::profile_acquirer::create_profile_acquirer(
                 state,
                 req,
-                merchant_context.clone(),
+                auth_data.platform.get_processor().clone(),
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: true,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
-            &auth::JWTAuth {
-                permission: Permission::ProfileAccountWrite,
+            &auth::JWTAuthProfileFromRoute {
+                profile_id,
+                required_permission: Permission::ProfileAccountWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),
@@ -69,25 +69,25 @@ pub async fn profile_acquirer_update(
         state,
         &req,
         payload,
-        |state: super::SessionState, auth_data, req, _| {
-            let merchant_context = domain::MerchantContext::NormalMerchant(Box::new(
-                domain::Context(auth_data.merchant_account, auth_data.key_store),
-            ));
+        |state: super::SessionState, auth_data: auth::AuthenticationData, req, _| {
             crate::core::profile_acquirer::update_profile_acquirer_config(
                 state,
                 profile_id.clone(),
                 profile_acquirer_id.clone(),
                 req,
-                merchant_context.clone(),
+                auth_data.platform.get_processor().clone(),
             )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
-                is_connected_allowed: false,
-                is_platform_allowed: true,
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
             }),
-            &auth::JWTAuth {
-                permission: Permission::ProfileAccountWrite,
+            &auth::JWTAuthProfileFromRoute {
+                profile_id: profile_id.clone(),
+                required_permission: Permission::ProfileAccountWrite,
+                allow_connected: true,
+                allow_platform: false,
             },
             req.headers(),
         ),

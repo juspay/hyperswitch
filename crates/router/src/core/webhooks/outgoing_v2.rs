@@ -6,7 +6,6 @@ use diesel_models::process_tracker::business_status;
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_interfaces::consts;
-use masking;
 use router_env::{
     instrument,
     tracing::{self, Instrument},
@@ -31,54 +30,59 @@ use crate::{
         storage::{self, enums},
         transformers::ForeignFrom,
     },
+    workflows::outgoing_webhook_retry,
 };
 
 #[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
 pub(crate) async fn create_event_and_trigger_outgoing_webhook(
     state: SessionState,
-    business_profile: domain::Profile,
-    merchant_key_store: &domain::MerchantKeyStore,
+    platform: domain::Platform,
     event_type: enums::EventType,
     event_class: enums::EventClass,
     primary_object_id: String,
     primary_object_type: enums::EventObjectType,
     content: api::OutgoingWebhookContent,
     primary_object_created_at: time::PrimitiveDateTime,
+    webhook_recipient: utils::WebhookRecipientContext,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let delivery_attempt = enums::WebhookDeliveryAttempt::InitialAttempt;
     let idempotent_event_id =
         utils::get_idempotent_event_id(&primary_object_id, event_type, delivery_attempt)
             .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
             .attach_printable("Failed to generate idempotent event ID")?;
-    let webhook_url_result = business_profile
+    let webhook_url_result = webhook_recipient
+        .profile
         .get_webhook_url_from_profile()
         .change_context(errors::WebhooksFlowError::MerchantWebhookUrlNotConfigured);
 
     if utils::is_outgoing_webhook_disabled(
         &state,
         &webhook_url_result,
-        &business_profile,
+        &webhook_recipient.profile,
         &idempotent_event_id,
     ) {
         return Ok(());
     }
 
     let event_id = utils::generate_event_id();
-    let merchant_id = business_profile.merchant_id.clone();
+    let provider_merchant_id = platform.get_provider().get_account().get_id().clone();
+    let processor_merchant_id = platform.get_processor().get_account().get_id().clone();
     let now = common_utils::date_time::now();
 
     let outgoing_webhook = api::OutgoingWebhook {
-        merchant_id: merchant_id.clone(),
+        merchant_id: provider_merchant_id.clone(),
         event_id: event_id.clone(),
         event_type,
         content: content.clone(),
         timestamp: now,
+        processor_merchant_id: Some(processor_merchant_id.clone()),
     };
 
-    let request_content = get_outgoing_webhook_request(outgoing_webhook, &business_profile)
-        .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
-        .attach_printable("Failed to construct outgoing webhook request content")?;
+    let request_content =
+        get_outgoing_webhook_request(outgoing_webhook, &webhook_recipient.profile)
+            .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
+            .attach_printable("Failed to construct outgoing webhook request content")?;
 
     let event_metadata = storage::EventMetadata::foreign_from(&content);
     let key_manager_state = &(&state).into();
@@ -90,8 +94,8 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
         primary_object_id,
         primary_object_type,
         created_at: now,
-        merchant_id: Some(business_profile.merchant_id.clone()),
-        business_profile_id: Some(business_profile.get_id().to_owned()),
+        merchant_id: Some(provider_merchant_id.clone()),
+        business_profile_id: Some(webhook_recipient.profile.get_id().to_owned()),
         primary_object_created_at: Some(primary_object_created_at),
         idempotent_event_id: Some(idempotent_event_id.clone()),
         initial_attempt_id: Some(event_id.clone()),
@@ -103,10 +107,12 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
                     ext_traits::Encode::encode_to_string_of_json(&request_content)
                         .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
                         .attach_printable("Failed to encode outgoing webhook request content")
-                        .map(masking::Secret::new)?,
+                        .map(hyperswitch_masking::Secret::new)?,
                 ),
-                keymanager::Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                masking::PeekInterface::peek(merchant_key_store.key.get_inner()),
+                keymanager::Identifier::Merchant(webhook_recipient.key_store.merchant_id.clone()),
+                hyperswitch_masking::PeekInterface::peek(
+                    webhook_recipient.key_store.key.get_inner(),
+                ),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -117,11 +123,14 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
         delivery_attempt: Some(delivery_attempt),
         metadata: Some(event_metadata),
         is_overall_delivery_successful: Some(false),
+        processor_merchant_id: Some(processor_merchant_id.clone()),
+        initiator_merchant_id: Some(webhook_recipient.key_store.merchant_id.clone()),
+        recipient: None,
     };
 
     let event_insert_result = state
         .store
-        .insert_event(key_manager_state, new_event, merchant_key_store)
+        .insert_event(new_event, &webhook_recipient.key_store)
         .await;
 
     let event = match event_insert_result {
@@ -140,19 +149,41 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
         }
     }?;
 
-    let cloned_key_store = merchant_key_store.clone();
+    let process_tracker = add_outgoing_webhook_retry_task_to_process_tracker(
+        &*state.store,
+        state.superposition_service.as_ref(),
+        &platform,
+        &webhook_recipient,
+        &event,
+        state.conf.application_source,
+    )
+    .await
+    .inspect_err(|error| {
+        logger::error!(
+            ?error,
+            "Failed to add outgoing webhook retry task to process tracker"
+        );
+    })
+    .ok();
+
+    let cloned_key_store = webhook_recipient.key_store.clone();
+    let cloned_provider_merchant_id = provider_merchant_id.clone();
+    let cloned_processor_merchant_id = processor_merchant_id.clone();
     // Using a tokio spawn here and not arbiter because not all caller of this function
     // may have an actix arbiter
     tokio::spawn(
         async move {
             Box::pin(trigger_webhook_and_raise_event(
                 state,
-                business_profile,
+                webhook_recipient.profile,
                 &cloned_key_store,
+                cloned_provider_merchant_id,
+                cloned_processor_merchant_id,
                 event,
                 request_content,
                 delivery_attempt,
                 Some(content),
+                process_tracker,
             ))
             .await;
         }
@@ -168,10 +199,13 @@ pub(crate) async fn trigger_webhook_and_raise_event(
     state: SessionState,
     business_profile: domain::Profile,
     merchant_key_store: &domain::MerchantKeyStore,
+    provider_merchant_id: common_utils::id_type::MerchantId,
+    processor_merchant_id: common_utils::id_type::MerchantId,
     event: domain::Event,
     request_content: webhook_events::OutgoingWebhookRequestContent,
     delivery_attempt: enums::WebhookDeliveryAttempt,
     content: Option<api::OutgoingWebhookContent>,
+    process_tracker: Option<storage::ProcessTracker>,
 ) {
     logger::debug!(
         event_id=%event.event_id,
@@ -180,29 +214,39 @@ pub(crate) async fn trigger_webhook_and_raise_event(
         "Attempting to send webhook"
     );
 
-    let merchant_id = business_profile.merchant_id.clone();
-    let trigger_webhook_result = trigger_webhook_to_merchant(
+    let trigger_webhook_result = Box::pin(trigger_webhook_to_merchant(
         state.clone(),
         business_profile,
         merchant_key_store,
+        &provider_merchant_id,
         event.clone(),
         request_content,
         delivery_attempt,
-    )
+        process_tracker,
+    ))
     .await;
 
-    let _ =
-        raise_webhooks_analytics_event(state, trigger_webhook_result, content, merchant_id, event)
-            .await;
+    let _ = raise_webhooks_analytics_event(
+        state,
+        trigger_webhook_result,
+        content,
+        provider_merchant_id,
+        processor_merchant_id,
+        event,
+    )
+    .await;
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn trigger_webhook_to_merchant(
     state: SessionState,
     business_profile: domain::Profile,
     merchant_key_store: &domain::MerchantKeyStore,
+    provider_merchant_id: &common_utils::id_type::MerchantId,
     event: domain::Event,
     request_content: webhook_events::OutgoingWebhookRequestContent,
     delivery_attempt: enums::WebhookDeliveryAttempt,
+    process_tracker: Option<storage::ProcessTracker>,
 ) -> CustomResult<
     (domain::Event, Option<Report<errors::WebhooksFlowError>>),
     errors::WebhooksFlowError,
@@ -225,9 +269,9 @@ async fn trigger_webhook_to_merchant(
                 .handle_success_response(
                     state,
                     merchant_key_store.clone(),
-                    &business_profile.merchant_id,
+                    provider_merchant_id,
                     &event.event_id,
-                    None,
+                    process_tracker,
                     response,
                 )
                 .await
@@ -237,8 +281,9 @@ async fn trigger_webhook_to_merchant(
                 .handle_error_response(
                     state,
                     merchant_key_store.clone(),
-                    &business_profile.merchant_id,
+                    provider_merchant_id,
                     &event.event_id,
+                    process_tracker,
                     client_error,
                 )
                 .await
@@ -253,7 +298,8 @@ async fn raise_webhooks_analytics_event(
         errors::WebhooksFlowError,
     >,
     content: Option<api::OutgoingWebhookContent>,
-    merchant_id: common_utils::id_type::MerchantId,
+    provider_merchant_id: common_utils::id_type::MerchantId,
+    processor_merchant_id: common_utils::id_type::MerchantId,
     fallback_event: domain::Event,
 ) {
     let (updated_event, optional_error) = match trigger_webhook_result {
@@ -287,7 +333,7 @@ async fn raise_webhooks_analytics_event(
         let webhook_response: Option<webhook_events::OutgoingWebhookResponseContent> =
             updated_event.response.and_then(|res| {
                 ext_traits::StringExt::parse_struct(
-                    masking::PeekInterface::peek(res.get_inner()),
+                    hyperswitch_masking::PeekInterface::peek(res.get_inner()),
                     "OutgoingWebhookResponseContent",
                 )
                 .map_err(|error| {
@@ -301,7 +347,9 @@ async fn raise_webhooks_analytics_event(
 
     let webhook_event = outgoing_webhook_logs::OutgoingWebhookEvent::new(
         state.tenant.tenant_id.clone(),
-        merchant_id,
+        provider_merchant_id,
+        Some(processor_merchant_id),
+        updated_event.initiator_merchant_id,
         updated_event.event_id,
         updated_event.event_type,
         outgoing_webhook_event_content,
@@ -311,6 +359,80 @@ async fn raise_webhooks_analytics_event(
         updated_event.delivery_attempt,
     );
     state.event_handler().log_event(&webhook_event);
+}
+
+pub(crate) async fn add_outgoing_webhook_retry_task_to_process_tracker(
+    db: &dyn crate::db::StorageInterface,
+    superposition_client: &external_services::superposition::SuperpositionClient,
+    platform: &domain::Platform,
+    webhook_recipient: &utils::WebhookRecipientContext,
+    event: &domain::Event,
+    application_source: common_enums::ApplicationSource,
+) -> CustomResult<storage::ProcessTracker, errors::StorageError> {
+    let processor_merchant_id = platform.get_processor().get_account().get_id().clone();
+    let provider_merchant_id = platform.get_provider().get_account().get_id().clone();
+    let dimensions = crate::core::configs::dimension_state::Dimensions::new()
+        .with_processor_merchant_id(processor_merchant_id.clone().into());
+    let schedule_time = outgoing_webhook_retry::get_webhook_delivery_retry_schedule_time(
+        db,
+        superposition_client,
+        &dimensions,
+        0,
+    )
+    .await
+    .ok_or(errors::StorageError::ValueNotFound(
+        "Process tracker schedule time".into(),
+    ))
+    .attach_printable("Failed to obtain initial process tracker schedule time")?;
+
+    let tracking_data = types::OutgoingWebhookTrackingData {
+        merchant_id: provider_merchant_id,
+        business_profile_id: webhook_recipient.profile.get_id().to_owned(),
+        processor_merchant_id: Some(processor_merchant_id.clone()),
+        initiator_merchant_id: Some(webhook_recipient.key_store.merchant_id.clone()),
+        event_type: event.event_type,
+        event_class: event.event_class,
+        primary_object_id: event.primary_object_id.clone(),
+        primary_object_type: event.primary_object_type,
+        initial_attempt_id: event.initial_attempt_id.clone(),
+        recipient_data: Some(types::WebhookRecipientData::Merchant {
+            merchant_id: processor_merchant_id,
+        }),
+    };
+
+    let runner = storage::ProcessTrackerRunner::OutgoingWebhookRetryWorkflow;
+    let task = "OUTGOING_WEBHOOK_RETRY";
+    let tag = ["OUTGOING_WEBHOOKS"];
+    let process_tracker_id = scheduler::utils::get_process_tracker_id(
+        runner,
+        task,
+        &event.event_id,
+        &webhook_recipient.profile.merchant_id,
+    );
+    let process_tracker_entry = storage::ProcessTrackerNew::new(
+        process_tracker_id,
+        task,
+        runner,
+        tag,
+        tracking_data,
+        None,
+        schedule_time,
+        common_types::consts::API_VERSION,
+        application_source,
+    )
+    .map_err(errors::StorageError::from)?;
+
+    let attributes = router_env::metric_attributes!(("flow", "OutgoingWebhookRetry"));
+    match db.insert_process(process_tracker_entry).await {
+        Ok(process_tracker) => {
+            crate::routes::metrics::TASKS_ADDED_COUNT.add(1, attributes);
+            Ok(process_tracker)
+        }
+        Err(error) => {
+            crate::routes::metrics::TASK_ADDITION_FAILURES_COUNT.add(1, attributes);
+            Err(error)
+        }
+    }
 }
 
 pub(crate) fn get_outgoing_webhook_request(
@@ -341,7 +463,7 @@ pub(crate) fn get_outgoing_webhook_request(
             .clone()
             .map(|headers| {
                 ext_traits::ValueExt::parse_value::<HashMap<String, String>>(
-                    masking::ExposeInterface::expose(headers.into_inner()),
+                    hyperswitch_masking::ExposeInterface::expose(headers.into_inner()),
                     "HashMap<String,String>",
                 )
                 .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
@@ -349,10 +471,12 @@ pub(crate) fn get_outgoing_webhook_request(
             })
             .transpose()?;
         if let Some(ref map) = custom_headers {
-            headers.extend(
-                map.iter()
-                    .map(|(key, value)| (key.clone(), masking::Mask::into_masked(value.clone()))),
-            );
+            headers.extend(map.iter().map(|(key, value)| {
+                (
+                    key.clone(),
+                    hyperswitch_masking::Mask::into_masked(value.clone()),
+                )
+            }));
         };
         let outgoing_webhooks_signature = transformed_outgoing_webhook
             .get_outgoing_webhooks_signature(payment_response_hash_key)?;
@@ -365,7 +489,7 @@ pub(crate) fn get_outgoing_webhook_request(
             body: outgoing_webhooks_signature.payload,
             headers: headers
                 .into_iter()
-                .map(|(name, value)| (name, masking::Secret::new(value.into_inner())))
+                .map(|(name, value)| (name, hyperswitch_masking::Secret::new(value.into_inner())))
                 .collect(),
         })
     }
@@ -384,7 +508,7 @@ async fn build_and_send_request(
     let headers = request_content
         .headers
         .into_iter()
-        .map(|(name, value)| (name, masking::Mask::into_masked(value)))
+        .map(|(name, value)| (name, hyperswitch_masking::Mask::into_masked(value)))
         .collect();
     let request = services::RequestBuilder::new()
         .method(services::Method::Post)
@@ -392,7 +516,7 @@ async fn build_and_send_request(
         .attach_default_headers()
         .headers(headers)
         .set_body(request::RequestContent::RawBytes(
-            masking::ExposeInterface::expose(request_content.body).into_bytes(),
+            hyperswitch_masking::ExposeInterface::expose(request_content.body).into_bytes(),
         ))
         .build();
 
@@ -409,7 +533,7 @@ async fn api_client_error_handler(
     event_id: &str,
     client_error: Report<errors::ApiClientError>,
     delivery_attempt: enums::WebhookDeliveryAttempt,
-    _schedule_webhook_retry: types::ScheduleWebhookRetry,
+    schedule_webhook_retry: types::ScheduleWebhookRetry,
 ) -> CustomResult<
     (domain::Event, Option<Report<errors::WebhooksFlowError>>),
     errors::WebhooksFlowError,
@@ -424,7 +548,7 @@ async fn api_client_error_handler(
         error_message: Some("Unable to send request to merchant server".to_string()),
     };
     let updated_event = update_event_in_storage(
-        state,
+        state.clone(),
         is_webhook_notified,
         response_to_store,
         merchant_key_store,
@@ -440,17 +564,18 @@ async fn api_client_error_handler(
         "An error occurred when sending webhook to merchant"
     );
 
-    //TODO: add outgoing webhook retries support
-    // if let ScheduleWebhookRetry::WithProcessTracker(process_tracker) = schedule_webhook_retry {
-    //     // Schedule a retry attempt for webhook delivery
-    //     outgoing_webhook_retry::retry_webhook_delivery_task(
-    //         &*state.store,
-    //         merchant_id,
-    //         *process_tracker,
-    //     )
-    //     .await
-    //     .change_context(errors::WebhooksFlowError::OutgoingWebhookRetrySchedulingFailed)?;
-    // }
+    if let types::ScheduleWebhookRetry::WithProcessTracker(process_tracker) = schedule_webhook_retry
+    {
+        // Schedule a retry attempt for webhook delivery
+        outgoing_webhook_retry::retry_webhook_delivery_task(
+            &*state.store,
+            state.superposition_service.as_ref(),
+            merchant_id,
+            *process_tracker,
+        )
+        .await
+        .change_context(errors::WebhooksFlowError::OutgoingWebhookRetrySchedulingFailed)?;
+    }
 
     Ok((updated_event, Some(error)))
 }
@@ -475,10 +600,10 @@ async fn update_event_in_storage(
                         .change_context(
                             errors::WebhooksFlowError::OutgoingWebhookResponseEncodingFailed,
                         )
-                        .map(masking::Secret::new)?,
+                        .map(hyperswitch_masking::Secret::new)?,
                 ),
                 keymanager::Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                masking::PeekInterface::peek(merchant_key_store.key.get_inner()),
+                hyperswitch_masking::PeekInterface::peek(merchant_key_store.key.get_inner()),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -488,13 +613,7 @@ async fn update_event_in_storage(
     };
     state
         .store
-        .update_event_by_merchant_id_event_id(
-            key_manager_state,
-            merchant_id,
-            event_id,
-            event_update,
-            &merchant_key_store,
-        )
+        .update_event_by_event_id(event_id, event_update, &merchant_key_store)
         .await
         .change_context(errors::WebhooksFlowError::WebhookEventUpdationFailed)
 }
@@ -505,8 +624,6 @@ async fn update_overall_delivery_status_in_storage(
     merchant_id: &common_utils::id_type::MerchantId,
     updated_event: &domain::Event,
 ) -> CustomResult<(), errors::WebhooksFlowError> {
-    let key_manager_state = &(&state).into();
-
     let update_overall_delivery_status = domain::EventUpdate::OverallDeliveryStatusUpdate {
         is_overall_delivery_successful: true,
     };
@@ -522,9 +639,7 @@ async fn update_overall_delivery_status_in_storage(
     {
         state
             .store
-            .update_event_by_merchant_id_event_id(
-                key_manager_state,
-                merchant_id,
+            .update_event_by_event_id(
                 initial_attempt_id.as_str(),
                 update_overall_delivery_status,
                 &merchant_key_store,
@@ -553,7 +668,9 @@ async fn handle_successful_delivery(
     )
     .await?;
 
-    increment_webhook_outgoing_received_count(merchant_id);
+    increment_webhook_outgoing_received_count(&types::WebhookRecipientData::Merchant {
+        merchant_id: merchant_id.clone(),
+    });
 
     match process_tracker {
         Some(process_tracker) => state
@@ -569,29 +686,32 @@ async fn handle_successful_delivery(
 }
 
 async fn handle_failed_delivery(
-    _state: SessionState,
+    state: SessionState,
     merchant_id: &common_utils::id_type::MerchantId,
     delivery_attempt: enums::WebhookDeliveryAttempt,
     status_code: u16,
     log_message: &'static str,
-    _schedule_webhook_retry: types::ScheduleWebhookRetry,
+    schedule_webhook_retry: types::ScheduleWebhookRetry,
 ) -> CustomResult<(), errors::WebhooksFlowError> {
-    utils::increment_webhook_outgoing_not_received_count(merchant_id);
+    utils::increment_webhook_outgoing_not_received_count(&types::WebhookRecipientData::Merchant {
+        merchant_id: merchant_id.clone(),
+    });
 
     let error = report!(errors::WebhooksFlowError::NotReceivedByMerchant);
     logger::warn!(?error, ?delivery_attempt, status_code, %log_message);
 
-    //TODO: add outgoing webhook retries support
-    // if let ScheduleWebhookRetry::WithProcessTracker(process_tracker) = schedule_webhook_retry {
-    //     // Schedule a retry attempt for webhook delivery
-    //     outgoing_webhook_retry::retry_webhook_delivery_task(
-    //         &*state.store,
-    //         merchant_id,
-    //         *process_tracker,
-    //     )
-    //     .await
-    //     .change_context(errors::WebhooksFlowError::OutgoingWebhookRetrySchedulingFailed)?;
-    // }
+    if let types::ScheduleWebhookRetry::WithProcessTracker(process_tracker) = schedule_webhook_retry
+    {
+        // Schedule a retry attempt for webhook delivery
+        outgoing_webhook_retry::retry_webhook_delivery_task(
+            &*state.store,
+            state.superposition_service.as_ref(),
+            merchant_id,
+            *process_tracker,
+        )
+        .await
+        .change_context(errors::WebhooksFlowError::OutgoingWebhookRetrySchedulingFailed)?;
+    }
 
     Err(error)
 }
@@ -611,6 +731,7 @@ impl ForeignFrom<&api::OutgoingWebhookContent> for storage::EventMetadata {
                 todo!()
             }
             webhooks::OutgoingWebhookContent::MandateDetails(mandate_response) => Self::Mandate {
+                payment_id: mandate_response.payment_id.clone(),
                 payment_method_id: mandate_response.payment_method_id.clone(),
                 mandate_id: mandate_response.mandate_id.clone(),
             },
@@ -618,6 +739,11 @@ impl ForeignFrom<&api::OutgoingWebhookContent> for storage::EventMetadata {
             webhooks::OutgoingWebhookContent::PayoutDetails(payout_response) => Self::Payout {
                 payout_id: payout_response.payout_id.clone(),
             },
+            webhooks::OutgoingWebhookContent::RecoveryRetryDetails(retry_details) => {
+                Self::RevenueRecovery {
+                    payment_id: retry_details.id.clone(),
+                }
+            }
         }
     }
 }
@@ -652,16 +778,36 @@ impl ForeignFrom<storage::EventMetadata> for outgoing_webhook_logs::OutgoingWebh
                 content: serde_json::Value::Null,
             },
             diesel_models::EventMetadata::Mandate {
+                payment_id,
                 payment_method_id,
                 mandate_id,
             } => Self::Mandate {
+                payment_id,
                 payment_method_id,
                 mandate_id,
+                content: serde_json::Value::Null,
+            },
+            diesel_models::EventMetadata::Subscription {
+                subscription_id,
+                invoice_id,
+                payment_id,
+            } => Self::Subscription {
+                subscription_id,
+                invoice_id,
+                payment_id,
+                content: serde_json::Value::Null,
+            },
+            diesel_models::EventMetadata::RevenueRecovery { payment_id } => Self::RevenueRecovery {
+                payment_id,
                 content: serde_json::Value::Null,
             },
         }
     }
 }
+
+struct InitialAttempt;
+struct AutomaticRetry;
+struct ManualRetry;
 
 trait OutgoingWebhookResponseHandler {
     async fn handle_error_response(
@@ -670,6 +816,7 @@ trait OutgoingWebhookResponseHandler {
         merchant_key_store: domain::MerchantKeyStore,
         merchant_id: &common_utils::id_type::MerchantId,
         event_id: &str,
+        process_tracker: Option<storage::ProcessTracker>,
         client_error: Report<errors::ApiClientError>,
     ) -> CustomResult<
         (domain::Event, Option<Report<errors::WebhooksFlowError>>),
@@ -697,6 +844,7 @@ impl OutgoingWebhookResponseHandler for enums::WebhookDeliveryAttempt {
         merchant_key_store: domain::MerchantKeyStore,
         merchant_id: &common_utils::id_type::MerchantId,
         event_id: &str,
+        process_tracker: Option<storage::ProcessTracker>,
         client_error: Report<errors::ApiClientError>,
     ) -> CustomResult<
         (domain::Event, Option<Report<errors::WebhooksFlowError>>),
@@ -705,8 +853,10 @@ impl OutgoingWebhookResponseHandler for enums::WebhookDeliveryAttempt {
         let schedule_webhook_retry = match self {
             Self::InitialAttempt | Self::ManualRetry => types::ScheduleWebhookRetry::NoSchedule,
             Self::AutomaticRetry => {
-                // ScheduleWebhookRetry::WithProcessTracker(Box::new(process_tracker))
-                todo!()
+                let process_tracker = process_tracker
+                    .ok_or(errors::WebhooksFlowError::OutgoingWebhookRetrySchedulingFailed)
+                    .attach_printable("`process_tracker` is unavailable in automatic retry flow")?;
+                types::ScheduleWebhookRetry::WithProcessTracker(Box::new(process_tracker))
             }
         };
 
@@ -763,7 +913,7 @@ impl OutgoingWebhookResponseHandler for enums::WebhookDeliveryAttempt {
                 .await
         } else {
             webhook_action_handler
-                .not_notified_action(state, merchant_id, status_code.as_u16())
+                .not_notified_action(state, merchant_id, status_code.as_u16(), process_tracker)
                 .await
         };
 
@@ -787,15 +937,12 @@ trait WebhookNotificationHandler: Send + Sync {
         state: SessionState,
         merchant_id: &common_utils::id_type::MerchantId,
         status_code: u16,
+        process_tracker: Option<storage::ProcessTracker>,
     ) -> Option<Report<errors::WebhooksFlowError>>;
 }
 
-struct InitialAttempt;
-struct AutomaticRetry;
-struct ManualRetry;
-
 #[async_trait::async_trait]
-impl WebhookNotificationHandler for InitialAttempt {
+impl WebhookNotificationHandler for types::InitialAttempt {
     async fn notified_action(
         &self,
         state: SessionState,
@@ -822,6 +969,7 @@ impl WebhookNotificationHandler for InitialAttempt {
         state: SessionState,
         merchant_id: &common_utils::id_type::MerchantId,
         status_code: u16,
+        _process_tracker: Option<storage::ProcessTracker>,
     ) -> Option<Report<errors::WebhooksFlowError>> {
         handle_failed_delivery(
             state.clone(),
@@ -838,30 +986,59 @@ impl WebhookNotificationHandler for InitialAttempt {
 }
 
 #[async_trait::async_trait]
-impl WebhookNotificationHandler for AutomaticRetry {
+impl WebhookNotificationHandler for types::AutomaticRetry {
     async fn notified_action(
         &self,
-        _state: SessionState,
-        _merchant_key_store: domain::MerchantKeyStore,
-        _updated_event: &domain::Event,
-        _merchant_id: &common_utils::id_type::MerchantId,
-        _process_tracker: Option<storage::ProcessTracker>,
+        state: SessionState,
+        merchant_key_store: domain::MerchantKeyStore,
+        updated_event: &domain::Event,
+        merchant_id: &common_utils::id_type::MerchantId,
+        process_tracker: Option<storage::ProcessTracker>,
     ) -> Option<Report<errors::WebhooksFlowError>> {
-        todo!()
+        handle_successful_delivery(
+            state,
+            merchant_key_store,
+            updated_event,
+            merchant_id,
+            process_tracker,
+            business_status::COMPLETED_BY_PT,
+        )
+        .await
+        .err()
+        .map(|error: Report<errors::WebhooksFlowError>| report!(error))
     }
 
     async fn not_notified_action(
         &self,
-        _state: SessionState,
-        _merchant_id: &common_utils::id_type::MerchantId,
-        _status_code: u16,
+        state: SessionState,
+        merchant_id: &common_utils::id_type::MerchantId,
+        status_code: u16,
+        process_tracker: Option<storage::ProcessTracker>,
     ) -> Option<Report<errors::WebhooksFlowError>> {
-        todo!()
+        let process_tracker = match process_tracker
+            .ok_or(errors::WebhooksFlowError::OutgoingWebhookRetrySchedulingFailed)
+            .attach_printable("`process_tracker` is unavailable in automatic retry flow")
+        {
+            Ok(process_tracker) => process_tracker,
+            Err(error) => return Some(error),
+        };
+
+        handle_failed_delivery(
+            state,
+            merchant_id,
+            enums::WebhookDeliveryAttempt::AutomaticRetry,
+            status_code,
+            "Ignoring error when sending webhook to merchant",
+            types::ScheduleWebhookRetry::WithProcessTracker(Box::new(process_tracker)),
+        )
+        .await
+        .err()
+        .map(|error| report!(error))
     }
 }
 
 #[async_trait::async_trait]
-impl WebhookNotificationHandler for ManualRetry {
+impl WebhookNotificationHandler for types::ManualRetry {
     async fn notified_action(
         &self,
         _state: SessionState,
@@ -870,7 +1047,9 @@ impl WebhookNotificationHandler for ManualRetry {
         merchant_id: &common_utils::id_type::MerchantId,
         _process_tracker: Option<storage::ProcessTracker>,
     ) -> Option<Report<errors::WebhooksFlowError>> {
-        increment_webhook_outgoing_received_count(merchant_id);
+        increment_webhook_outgoing_received_count(&types::WebhookRecipientData::Merchant {
+            merchant_id: merchant_id.clone(),
+        });
         None
     }
 
@@ -879,6 +1058,7 @@ impl WebhookNotificationHandler for ManualRetry {
         state: SessionState,
         merchant_id: &common_utils::id_type::MerchantId,
         status_code: u16,
+        _process_tracker: Option<storage::ProcessTracker>,
     ) -> Option<Report<errors::WebhooksFlowError>> {
         handle_failed_delivery(
             state.clone(),
@@ -898,8 +1078,8 @@ fn get_action_handler(
     attempt: enums::WebhookDeliveryAttempt,
 ) -> Box<dyn WebhookNotificationHandler> {
     match attempt {
-        enums::WebhookDeliveryAttempt::InitialAttempt => Box::new(InitialAttempt),
-        enums::WebhookDeliveryAttempt::AutomaticRetry => Box::new(AutomaticRetry),
-        enums::WebhookDeliveryAttempt::ManualRetry => Box::new(ManualRetry),
+        enums::WebhookDeliveryAttempt::InitialAttempt => Box::new(types::InitialAttempt),
+        enums::WebhookDeliveryAttempt::AutomaticRetry => Box::new(types::AutomaticRetry),
+        enums::WebhookDeliveryAttempt::ManualRetry => Box::new(types::ManualRetry),
     }
 }

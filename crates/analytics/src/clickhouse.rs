@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use actix_web::http::StatusCode;
-use common_utils::errors::ParsingError;
+use common_utils::{errors::ParsingError, ext_traits::AsyncExt};
 use error_stack::{report, Report, ResultExt};
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
 use time::PrimitiveDateTime;
 
@@ -48,15 +49,39 @@ pub struct ClickhouseClient {
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct ClickhouseConfig {
     username: String,
-    password: Option<String>,
+    primary_password: Option<Secret<String>>,
     host: String,
+}
+
+impl ClickhouseConfig {
+    pub(crate) async fn decrypt_credentials(
+        self,
+        client: &dyn hyperswitch_interfaces::secrets_interface::SecretManagementInterface,
+    ) -> common_utils::errors::CustomResult<
+        Self,
+        hyperswitch_interfaces::secrets_interface::SecretsManagementError,
+    > {
+        let primary_password = self
+            .primary_password
+            .async_map(|secret| async move {
+                client.get_secret(secret).await.map_err(|error| {
+                    error.attach_printable("analytics.clickhouse.primary_password")
+                })
+            })
+            .await
+            .transpose()?;
+        Ok(Self {
+            primary_password,
+            ..self
+        })
+    }
 }
 
 impl Default for ClickhouseConfig {
     fn default() -> Self {
         Self {
             username: "default".to_string(),
-            password: None,
+            primary_password: None,
             host: "http://localhost:8123".to_string(),
         }
     }
@@ -74,7 +99,13 @@ impl ClickhouseClient {
         let response = client
             .post(&self.config.host)
             .query(&params)
-            .basic_auth(self.config.username.clone(), self.config.password.clone())
+            .basic_auth(
+                self.config.username.clone(),
+                self.config
+                    .primary_password
+                    .as_ref()
+                    .map(|password| password.peek()),
+            )
             .body(format!("{query}\nFORMAT JSON"))
             .send()
             .await
@@ -150,10 +181,15 @@ impl AnalyticsDataSource for ClickhouseClient {
             AnalyticsCollection::SdkEvents
             | AnalyticsCollection::SdkEventsAnalytics
             | AnalyticsCollection::ApiEvents
+            | AnalyticsCollection::ApiPayoutEvents
             | AnalyticsCollection::ConnectorEvents
+            | AnalyticsCollection::ConnectorPayoutEvents
+            | AnalyticsCollection::PrismConnectorEvents
+            | AnalyticsCollection::PrismConnectorPayoutEvents
             | AnalyticsCollection::RoutingEvents
             | AnalyticsCollection::ApiEventsAnalytics
             | AnalyticsCollection::OutgoingWebhookEvent
+            | AnalyticsCollection::OutgoingWebhookPayoutEvent
             | AnalyticsCollection::ActivePaymentsAnalytics => TableEngine::BasicTree,
         }
     }
@@ -475,11 +511,20 @@ impl ToSql<ClickhouseClient> for AnalyticsCollection {
             Self::SdkEvents => Ok("sdk_events_audit".to_string()),
             Self::SdkEventsAnalytics => Ok("sdk_events".to_string()),
             Self::ApiEvents => Ok("api_events_audit".to_string()),
+            Self::ApiPayoutEvents => Ok("api_events_payout_audit".to_string()),
             Self::ApiEventsAnalytics => Ok("api_events".to_string()),
             Self::PaymentIntent => Ok("payment_intents".to_string()),
             Self::PaymentIntentSessionized => Ok("sessionizer_payment_intents".to_string()),
             Self::ConnectorEvents => Ok("connector_events_audit".to_string()),
+            Self::ConnectorPayoutEvents => Ok("connector_events_payout_audit".to_string()),
+            Self::PrismConnectorEvents => Ok("prism_connector_events_audit".to_string()),
+            Self::PrismConnectorPayoutEvents => {
+                Ok("prism_connector_events_payout_audit".to_string())
+            }
             Self::OutgoingWebhookEvent => Ok("outgoing_webhook_events_audit".to_string()),
+            Self::OutgoingWebhookPayoutEvent => {
+                Ok("outgoing_webhook_events_payout_audit".to_string())
+            }
             Self::Dispute => Ok("dispute".to_string()),
             Self::DisputeSessionized => Ok("sessionizer_dispute".to_string()),
             Self::ActivePaymentsAnalytics => Ok("active_payments".to_string()),

@@ -1,45 +1,45 @@
-use common_enums::AttemptStatus;
-use masking::PeekInterface;
+use common_enums::IntentStatus;
+use hyperswitch_masking::PeekInterface;
 
 use crate::{
-    core::revenue_recovery::types::RevenueRecoveryPaymentsAttemptStatus,
+    core::revenue_recovery::types::RevenueRecoveryPaymentIntentStatus,
     types::transformers::ForeignFrom,
 };
 
-impl ForeignFrom<AttemptStatus> for RevenueRecoveryPaymentsAttemptStatus {
-    fn foreign_from(s: AttemptStatus) -> Self {
-        match s {
-            AttemptStatus::Authorized
-            | AttemptStatus::Charged
-            | AttemptStatus::AutoRefunded
-            | AttemptStatus::PartiallyAuthorized => Self::Succeeded,
+impl ForeignFrom<IntentStatus> for RevenueRecoveryPaymentIntentStatus {
+    fn foreign_from(status: IntentStatus) -> Self {
+        match status {
+            IntentStatus::Succeeded => Self::Succeeded,
+            IntentStatus::PartiallyCapturedAndProcessing | IntentStatus::Processing => {
+                Self::Processing
+            }
+            IntentStatus::Failed => Self::Failed,
+            IntentStatus::PartiallyCaptured | IntentStatus::PartiallyCapturedAndCapturable => {
+                Self::PartialCharged
+            }
+            IntentStatus::Cancelled
+            | IntentStatus::CancelledPostCapture
+            | IntentStatus::RequiresCustomerAction
+            | IntentStatus::RequiresMerchantAction
+            | IntentStatus::RequiresPaymentMethod
+            | IntentStatus::RequiresConfirmation
+            | IntentStatus::RequiresCapture
+            | IntentStatus::PartiallyAuthorizedAndRequiresCapture
+            | IntentStatus::Conflicted
+            | IntentStatus::Expired
+            | IntentStatus::Review => Self::InvalidStatus(status.to_string()),
+        }
+    }
+}
 
-            AttemptStatus::Started
-            | AttemptStatus::AuthenticationSuccessful
-            | AttemptStatus::Authorizing
-            | AttemptStatus::CodInitiated
-            | AttemptStatus::VoidInitiated
-            | AttemptStatus::CaptureInitiated
-            | AttemptStatus::Pending => Self::Processing,
-
-            AttemptStatus::AuthenticationFailed
-            | AttemptStatus::AuthorizationFailed
-            | AttemptStatus::VoidFailed
-            | AttemptStatus::RouterDeclined
-            | AttemptStatus::CaptureFailed
-            | AttemptStatus::Failure => Self::Failed,
-
-            AttemptStatus::Voided
-            | AttemptStatus::VoidedPostCharge
-            | AttemptStatus::ConfirmationAwaited
-            | AttemptStatus::PartialCharged
-            | AttemptStatus::PartialChargedAndChargeable
-            | AttemptStatus::PaymentMethodAwaited
-            | AttemptStatus::AuthenticationPending
-            | AttemptStatus::DeviceDataCollectionPending
-            | AttemptStatus::Unresolved
-            | AttemptStatus::IntegrityFailure
-            | AttemptStatus::Expired => Self::InvalidStatus(s.to_string()),
+impl From<RevenueRecoveryPaymentIntentStatus> for common_enums::EventType {
+    fn from(status: RevenueRecoveryPaymentIntentStatus) -> Self {
+        match status {
+            RevenueRecoveryPaymentIntentStatus::Succeeded => Self::PaymentSucceeded,
+            RevenueRecoveryPaymentIntentStatus::PartialCharged => Self::PaymentCaptured,
+            RevenueRecoveryPaymentIntentStatus::Processing => Self::PaymentProcessing,
+            RevenueRecoveryPaymentIntentStatus::Failed => Self::PaymentFailed,
+            RevenueRecoveryPaymentIntentStatus::InvalidStatus(_) => Self::ActionRequired,
         }
     }
 }
@@ -53,10 +53,24 @@ impl ForeignFrom<api_models::payments::RecoveryPaymentsCreate>
             currency: data.amount_details.currency(),
             merchant_reference_id: data.merchant_reference_id,
             billing_address: data.billing,
+            customer_details: data.customer_details,
             retry_count: None,
             next_billing_at: None,
-            billing_started_at: data.billing_started_at,
+            billing_started_at: Some(data.billing_started_at),
             metadata: data.metadata,
+            enable_partial_authorization: data.enable_partial_authorization,
+            // Defaults to absent since recovery retries are merchant initiated
+            customer_present: data
+                .customer_present
+                .unwrap_or(common_enums::PresenceOfCustomerDuringPayment::Absent),
+            setup_future_usage: data
+                .setup_future_usage
+                .unwrap_or(common_enums::FutureUsage::OffSession),
+            // Defaults to recurring since recovery retries are merchant initiated transactions on a saved card for a recurring invoice
+            mit_category: Some(
+                data.mit_category
+                    .unwrap_or(common_enums::MitCategory::Recurring),
+            ),
         }
     }
 }
@@ -67,25 +81,27 @@ impl ForeignFrom<&api_models::payments::RecoveryPaymentsCreate>
     fn foreign_from(data: &api_models::payments::RecoveryPaymentsCreate) -> Self {
         Self {
             amount: data.amount_details.order_amount().into(),
+            amount_captured: data.amount_captured,
             currency: data.amount_details.currency(),
             merchant_reference_id: data.merchant_reference_id.to_owned(),
-            connector_transaction_id: data.connector_transaction_id.as_ref().map(|txn_id| {
-                common_utils::types::ConnectorTransactionId::TxnId(txn_id.peek().to_string())
-            }),
+            connector_transaction_id: Some(common_utils::types::ConnectorTransactionId::TxnId(
+                data.connector_transaction_id.to_owned(),
+            )),
             error_code: data.error.as_ref().map(|error| error.code.clone()),
             error_message: data.error.as_ref().map(|error| error.message.clone()),
-            processor_payment_method_token: data
-                .payment_method_data
-                .primary_processor_payment_method_token
-                .peek()
-                .to_string(),
+            processor_payment_method_token: data.payment_method_data.as_ref().map(
+                |payment_method_data| {
+                    payment_method_data
+                        .primary_processor_payment_method_token
+                        .peek()
+                        .to_string()
+                },
+            ),
             connector_customer_id: data.connector_customer_id.peek().to_string(),
-            connector_account_reference_id: data
-                .payment_merchant_connector_id
-                .get_string_repr()
-                .to_string(),
-            transaction_created_at: data.transaction_created_at.to_owned(),
-            status: data.attempt_status,
+            // Only the billing connector webhooks look up an account through this reference.
+            connector_account_reference_id: String::new(),
+            transaction_created_at: Some(data.transaction_created_at),
+            status: data.transaction_status.into(),
             payment_method_type: data.payment_method_type,
             payment_method_sub_type: data.payment_method_sub_type,
             network_advice_code: data
@@ -100,14 +116,14 @@ impl ForeignFrom<&api_models::payments::RecoveryPaymentsCreate>
                 .error
                 .as_ref()
                 .and_then(|error| error.network_error_message.clone()),
-            // retry count will be updated whenever there is new attempt is created.
-            retry_count: None,
+            retry_count: Some(0),
             invoice_next_billing_time: None,
-            invoice_billing_started_at_time: data.billing_started_at,
+            invoice_billing_started_at_time: Some(data.billing_started_at),
             card_info: data
                 .payment_method_data
-                .additional_payment_method_info
-                .clone(),
+                .as_ref()
+                .map(|payment_method_data| payment_method_data.payment_method_metadata.clone())
+                .unwrap_or_default(),
             charge_id: None,
         }
     }

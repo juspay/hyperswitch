@@ -2,6 +2,7 @@
 
 use std::{convert::AsRef, fmt, ops, str::FromStr};
 
+#[cfg(feature = "diesel")]
 use diesel::{
     backend::Backend,
     deserialize,
@@ -11,7 +12,7 @@ use diesel::{
     sql_types, AsExpression,
 };
 use error_stack::ResultExt;
-use masking::{ExposeInterface, Secret, Strategy, WithType};
+use hyperswitch_masking::{ExposeInterface, Secret, Strategy, WithType};
 #[cfg(feature = "logs")]
 use router_env::logger;
 use serde::Deserialize;
@@ -86,6 +87,7 @@ impl ops::DerefMut for PhoneNumber {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for PhoneNumber
 where
     DB: Backend,
@@ -98,6 +100,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for PhoneNumber
 where
     DB: Backend,
@@ -109,6 +112,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for PhoneNumber
 where
     DB: Backend,
@@ -160,6 +164,19 @@ where
             "*** Encrypted data of length {} bytes ***",
             value.as_ref().len()
         )
+    }
+}
+
+/// Masking strategy for binary data or raw bytes
+#[derive(Debug)]
+pub enum BinaryDataStrategy {}
+
+impl<T> Strategy<T> for BinaryDataStrategy
+where
+    T: AsRef<[u8]>,
+{
+    fn fmt(value: &T, fmt: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(fmt, "*** Binary data ({} bytes) ***", value.as_ref().len())
     }
 }
 
@@ -222,10 +239,9 @@ where
     }
 }
 /// Email address
-#[derive(
-    serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default, AsExpression,
-)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 #[serde(try_from = "String")]
 pub struct Email(Secret<String, EmailStrategy>);
 
@@ -263,6 +279,7 @@ impl ops::DerefMut for Email {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for Email
 where
     DB: Backend,
@@ -275,6 +292,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for Email
 where
     DB: Backend,
@@ -286,6 +304,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for Email
 where
     DB: Backend,
@@ -370,7 +389,7 @@ where
 mod pii_masking_strategy_tests {
     use std::str::FromStr;
 
-    use masking::{ExposeInterface, Secret};
+    use hyperswitch_masking::{ExposeInterface, Secret};
 
     use super::{ClientSecret, Email, IpAddress, UpiVpaMaskingStrategy};
     use crate::pii::{EmailStrategy, REDACTED};

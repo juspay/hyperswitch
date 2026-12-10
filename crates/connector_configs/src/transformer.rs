@@ -3,7 +3,7 @@ use std::str::FromStr;
 use api_models::{
     enums::{
         Connector, PaymentMethod,
-        PaymentMethodType::{self, AliPay, ApplePay, GooglePay, Klarna, Paypal, WeChatPay},
+        PaymentMethodType::{self, AliPay, ApplePay, GooglePay, Klarna, Paypal, Qris, WeChatPay},
     },
     payment_methods,
     refunds::MinorUnit,
@@ -28,6 +28,7 @@ impl DashboardRequestPayload {
             accepted_currencies: None,
             accepted_countries: None,
             payment_experience: None,
+            pay_via_single_use_token: None,
         }
     }
 
@@ -39,6 +40,7 @@ impl DashboardRequestPayload {
     ) -> Option<api_models::enums::PaymentExperience> {
         match payment_method {
             PaymentMethod::BankRedirect => None,
+            PaymentMethod::NetworkToken => None,
             _ => match (connector, payment_method_type) {
                 #[cfg(feature = "dummy_connector")]
                 (Connector::DummyConnector4, _) | (Connector::DummyConnector7, _) => {
@@ -54,7 +56,8 @@ impl DashboardRequestPayload {
                 }
                 (Connector::Globepay, AliPay)
                 | (Connector::Globepay, WeChatPay)
-                | (Connector::Stripe, WeChatPay) => {
+                | (Connector::Stripe, WeChatPay)
+                | (Connector::Xendit, Qris) => {
                     Some(api_models::enums::PaymentExperience::DisplayQrCode)
                 }
                 (_, GooglePay)
@@ -70,6 +73,7 @@ impl DashboardRequestPayload {
                 (_, PaymentMethodType::Cashapp) | (_, PaymentMethodType::Swish) => {
                     Some(api_models::enums::PaymentExperience::DisplayQrCode)
                 }
+                (Connector::Adyen, PaymentMethodType::Givex) => None,
                 _ => Some(api_models::enums::PaymentExperience::RedirectToUrl),
             },
         }
@@ -97,6 +101,7 @@ impl DashboardRequestPayload {
                     payment_method,
                     method_type.payment_experience,
                 ),
+                pay_via_single_use_token: method_type.pay_via_single_use_token,
             };
             payment_method_types.push(data)
         }
@@ -131,6 +136,7 @@ impl DashboardRequestPayload {
                                         accepted_currencies: method.accepted_currencies,
                                         accepted_countries: method.accepted_countries,
                                         payment_experience: None,
+                                        pay_via_single_use_token: None,
                                     };
                                     card_payment_method_types.push(data)
                                 }
@@ -151,7 +157,8 @@ impl DashboardRequestPayload {
                     | PaymentMethod::GiftCard
                     | PaymentMethod::OpenBanking
                     | PaymentMethod::CardRedirect
-                    | PaymentMethod::MobilePayment => {
+                    | PaymentMethod::MobilePayment
+                    | PaymentMethod::NetworkToken => {
                         if let Some(provider) = payload.provider {
                             let val = Self::transform_payment_method(
                                 request.connector,

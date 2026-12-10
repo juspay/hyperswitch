@@ -1,18 +1,23 @@
 #![warn(missing_docs, missing_debug_implementations)]
 #![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR" ), "/", "README.md"))]
 
-use masking::{PeekInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+
+#[cfg(feature = "deja")]
+use crate::synth_shape::Synthesize;
 
 pub mod access_token;
 pub mod consts;
 pub mod crypto;
 pub mod custom_serde;
+pub mod elapsed;
 #[allow(missing_docs)] // Todo: add docs
 pub mod encryption;
 pub mod errors;
 #[allow(missing_docs)] // Todo: add docs
 pub mod events;
 pub mod ext_traits;
+pub mod external_service;
 pub mod fp_utils;
 /// Used for hashing
 pub mod hashing;
@@ -24,12 +29,17 @@ pub mod macros;
 #[cfg(feature = "metrics")]
 pub mod metrics;
 pub mod new_type;
+pub mod outbound_url;
 pub mod payout_method_utils;
 pub mod pii;
+pub mod read_ledger;
 #[allow(missing_docs)] // Todo: add docs
 pub mod request;
+pub mod request_context;
 #[cfg(feature = "signals")]
 pub mod signals;
+#[cfg(feature = "deja")]
+pub mod synth_shape;
 pub mod transformers;
 pub mod types;
 /// Unified Connector Service (UCS) interface definitions.
@@ -48,7 +58,7 @@ pub mod date_time {
     use std::time::Instant;
     use std::{marker::PhantomData, num::NonZeroU8};
 
-    use masking::{Deserialize, Serialize};
+    use hyperswitch_masking::{Deserialize, Serialize};
     use time::{
         format_description::{
             well_known::iso8601::{Config, EncodedConfig, Iso8601, TimePrecision},
@@ -56,6 +66,9 @@ pub mod date_time {
         },
         OffsetDateTime, PrimitiveDateTime,
     };
+
+    #[cfg(feature = "deja")]
+    use crate::synth_shape::Synthesize;
 
     /// Enum to represent date formats
     #[derive(Debug)]
@@ -71,7 +84,14 @@ pub mod date_time {
     }
 
     /// Create a new [`PrimitiveDateTime`] with the current date and time in UTC.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::time(component = "common_utils", operation = "date_time::now", codec = SerdeCodec,
+            on_miss = { let synthetic = __deja_miss.instant(); PrimitiveDateTime::new(synthetic.date(), synthetic.time()) },)
+    )]
     pub fn now() -> PrimitiveDateTime {
+        #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
         let utc_date_time = OffsetDateTime::now_utc();
         PrimitiveDateTime::new(utc_date_time.date(), utc_date_time.time())
     }
@@ -82,8 +102,53 @@ pub mod date_time {
     }
 
     /// Return the UNIX timestamp of the current date and time in UTC
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::time(
+            component = "common_utils",
+            operation = "date_time::now_unix_timestamp",
+            on_miss = __deja_miss.instant_at_second_resolution().unix_timestamp(),
+            codec = SerdeCodec,
+        )
+    )]
     pub fn now_unix_timestamp() -> i64 {
+        #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
         OffsetDateTime::now_utc().unix_timestamp()
+    }
+
+    /// Return the UNIX timestamp in nanoseconds of the current date and time in UTC
+    ///
+    /// Reads through `now()`, which is already a seam, so this needs no seam and
+    /// no gate exception of its own and costs no extra event. `now()` keeps the
+    /// full nanosecond, so the value is unchanged. `track_caller` so a caller's
+    /// own location is what `now()` records.
+    #[cfg_attr(feature = "deja", track_caller)]
+    pub fn now_unix_timestamp_nanos() -> i128 {
+        now().assume_utc().unix_timestamp_nanos()
+    }
+
+    /// Return the UNIX timestamp in milliseconds of the current date and time in UTC.
+    ///
+    /// The seam for the millisecond timestamp several connectors sign into an
+    /// outbound request, previously open-coded as `now_utc()…nanos() / 1_000_000`.
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::time(
+            component = "common_utils",
+            operation = "date_time::now_unix_timestamp_millis",
+            on_miss = __deja_miss.instant().unix_timestamp_nanos() / 1_000_000,
+            codec = SerdeCodec,
+        )
+    )]
+    pub fn now_unix_timestamp_millis() -> i128 {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "this IS the seam for a millisecond timestamp"
+        )]
+        let now = OffsetDateTime::now_utc();
+        now.unix_timestamp_nanos() / 1_000_000
     }
 
     /// Calculate execution time for a async block in milliseconds
@@ -106,17 +171,59 @@ pub mod date_time {
     }
 
     /// Return the current date and time in UTC with the format [year]-[month]-[day]T[hour]:[minute]:[second].mmmZ Eg: 2023-02-15T13:33:18.898Z
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::time(
+            component = "common_utils",
+            operation = "date_time::date_as_yyyymmddthhmmssmmmz",
+            // `time::error::Format` is not `Serialize`, so capture the Ok side only;
+            // the `Err` arm is unreachable for this constant config.
+            codec = ResultOkCodec,
+            on_miss = {
+                const SYNTH_ISO: EncodedConfig = Config::DEFAULT
+                    .set_time_precision(TimePrecision::Second {
+                        decimal_digits: NonZeroU8::new(3),
+                    })
+                    .encode();
+                convert_to_pdt(__deja_miss.instant())
+                    .assume_utc()
+                    .format(&Iso8601::<SYNTH_ISO>)
+            },
+        )
+    )]
     pub fn date_as_yyyymmddthhmmssmmmz() -> Result<String, time::error::Format> {
         const ISO_CONFIG: EncodedConfig = Config::DEFAULT
             .set_time_precision(TimePrecision::Second {
                 decimal_digits: NonZeroU8::new(3),
             })
             .encode();
-        now().assume_utc().format(&Iso8601::<ISO_CONFIG>)
+        // Read the clock directly rather than via `now()`: both are instrumented seams, and
+        // nesting them would record a redundant inner event for every outer call.
+        #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+        convert_to_pdt(OffsetDateTime::now_utc())
+            .assume_utc()
+            .format(&Iso8601::<ISO_CONFIG>)
     }
 
     /// Return the current date and time in UTC formatted as "ddd, DD MMM YYYY HH:mm:ss GMT".
+    #[cfg_attr(feature = "deja", track_caller)]
+    #[cfg_attr(
+        feature = "deja",
+        deja::time(
+            component = "common_utils",
+            operation = "date_time::now_rfc7231_http_date",
+            // Ok-only, as above; the `Err` arm is unreachable for a constant format.
+            codec = ResultOkCodec,
+            on_miss = __deja_miss.instant_at_second_resolution().format(
+                &time::macros::format_description!(
+                    "[weekday repr:short], [day padding:zero] [month repr:short] [year repr:full] [hour padding:zero repr:24]:[minute padding:zero]:[second padding:zero] GMT"
+                )
+            ),
+        )
+    )]
     pub fn now_rfc7231_http_date() -> Result<String, time::error::Format> {
+        #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
         let now_utc = OffsetDateTime::now_utc();
         // Desired format: ddd, DD MMM YYYY HH:mm:ss GMT
         // Example: Fri, 23 May 2025 06:19:35 GMT
@@ -221,13 +328,307 @@ pub mod date_time {
     }
 }
 
+/// Generate a version 4 (random) UUID.
+///
+/// Nothing in the request determines a v4 UUID, so an unseamed read cannot be
+/// replayed. Connectors put it in idempotency keys, request references, and — for
+/// deutschebank, payeezy, authipay and the fiserv family — inside the signed
+/// string, so a raw read moves the outbound bytes. Returns the `Uuid` rather than
+/// a string so callers keep their own rendering.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(component = "common_utils", operation = "generate_uuid_v4", codec = SerdeCodec,
+        on_miss = __deja_miss.uuid(),)
+)]
+#[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+pub fn generate_uuid_v4() -> uuid::Uuid {
+    uuid::Uuid::new_v4()
+}
+
+/// Generate a random alphanumeric string of the given length.
+///
+/// This is the seam for the nonce-and-salt shape that connectors open-coded as
+/// `Alphanumeric.sample_string(&mut rand::thread_rng(), n)`.
+///
+/// Keeps the thread-local RNG deliberately: several of these are signed into
+/// outbound requests, and swapping the generator would be a security change riding
+/// on a determinism refactor. Use the `crypto` variant where unpredictability
+/// matters.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_alphanumeric_string",
+        on_miss = __deja_miss.alphanumeric(length),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_alphanumeric_string(length: usize) -> String {
+    use rand::distributions::DistString;
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    rand::distributions::Alphanumeric.sample_string(&mut rng, length)
+}
+
+/// Generate a random string of decimal digits of the given length.
+///
+/// The digit counterpart of [`generate_random_alphanumeric_string`]; santander
+/// puts both on the wire. Draws once for the whole string rather than once per
+/// character, so a call costs one recorded event and not `length` of them.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_numeric_string",
+        on_miss = __deja_miss.digits(length),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_numeric_string(length: usize) -> String {
+    use rand::Rng;
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    (0..length)
+        .map(|_| char::from(rng.gen_range(b'0'..=b'9')))
+        .collect()
+}
+
+/// Generate a version 7 (time-ordered) UUID.
+///
+/// A v7 UUID is a millisecond timestamp followed by 74 random bits, so it is a
+/// clock read and an entropy read at once — neither the raw-clock nor the
+/// `Uuid::new_v4` gate entry catches it, which is why it has its own seam and its
+/// own entry. razorpay and trustpay put one on the wire; vault ids, publishable
+/// keys and relay ids are stored under one.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(component = "common_utils", operation = "generate_uuid_v7", codec = SerdeCodec,
+        on_miss = __deja_miss.uuid(),)
+)]
+#[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+pub fn generate_uuid_v7() -> uuid::Uuid {
+    uuid::Uuid::now_v7()
+}
+
+/// Generate a nanoid of the given length using nanoid's own default alphabet.
+///
+/// Deliberately distinct from [`generate_id_with_len`], which uses
+/// `consts::ALPHABETS` — 62 characters, no `-` or `_`. nanoid's default alphabet
+/// has 64 and includes both. Five connectors put a default-alphabet nanoid on the
+/// wire as a payment reference, so routing them through `generate_id_with_len`
+/// would change the bytes they send; this seam keeps them byte-identical.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_nanoid_with_default_alphabet",
+        on_miss = __deja_miss.over(&nanoid::alphabet::SAFE, length),
+        codec = SerdeCodec,
+    )
+)]
+#[allow(clippy::disallowed_macros, reason = "this function IS the seam")]
+pub fn generate_nanoid_with_default_alphabet(length: usize) -> String {
+    nanoid::nanoid!(length)
+}
+
+/// Draw a uniform `f64` in `[0, 1)`.
+///
+/// This is the seam for a sampling decision: a value drawn here is compared
+/// against a rollout percentage or a firing probability, so it decides which
+/// branch the request takes. Unseamed, a replay takes a different branch from
+/// the recording and the divergence is nobody's bug.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_f64_unit",
+        on_miss = __deja_miss.unit_f64(),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_f64_unit() -> f64 {
+    use rand::Rng;
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    rng.gen_range(0.0..1.0)
+}
+
+/// Draw a uniform integer in `min..=max`, both ends inclusive.
+///
+/// Panics on an empty range, exactly as `rand`'s `gen_range` does for the
+/// open-coded form this replaces.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_number_in_range",
+        on_miss = __deja_miss.in_range(min, max),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_number_in_range(min: i64, max: i64) -> i64 {
+    use rand::Rng;
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    rng.gen_range(min..=max)
+}
+
+/// Pick a uniform index into a collection of `length` items, or `None` if empty.
+///
+/// The seam for "choose one of these at random" where the choice decides what
+/// goes on the wire — which OIDC key signs a token, for instance.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_index",
+        on_miss = __deja_miss.index(length),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_index(length: usize) -> Option<usize> {
+    use rand::Rng;
+
+    if length == 0 {
+        return None;
+    }
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    Some(rng.gen_range(0..length))
+}
+
+/// The current process id.
+///
+/// Ambient state, not an input: a recording pod and a replay pod are different
+/// processes, so anything derived from this on a request path would diverge.
+/// There is no such caller today — this seam exists so that the gate on
+/// `std::process::id` has somewhere to send the first one.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(component = "common_utils", operation = "process_id", codec = SerdeCodec,
+        on_miss = __deja_miss.opaque_u32(),)
+)]
+#[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+pub fn process_id() -> u32 {
+    std::process::id()
+}
+
+/// The host's name, read from the `HOSTNAME` environment variable.
+///
+/// Ambient state, like [`process_id`]: it differs between a recording host and a
+/// replay host, so anything derived from it on a request path would diverge.
+/// There is no such caller today; the seam exists so the gate on `gethostname`
+/// has somewhere to send the first one.
+///
+/// Reads the environment rather than calling `gethostname(2)` on purpose. Under
+/// Kubernetes `HOSTNAME` is the pod name, which is the identity that actually
+/// matters here and is the same convention deja already uses to resolve its own
+/// instance id (`identity.pod_name_env`). It also keeps `common_utils` free of a
+/// dependency that would not build for wasm32, which this crate is compiled for.
+/// Returns `None` when the variable is unset — a shell may set it without
+/// exporting it, so a caller must handle its absence.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(component = "common_utils", operation = "hostname", codec = SerdeCodec,
+        on_miss = Some(__deja_miss.alphanumeric(12)),)
+)]
+pub fn hostname() -> Option<String> {
+    std::env::var("HOSTNAME")
+        .ok()
+        .filter(|name| !name.is_empty())
+}
+
+/// Produce a random permutation of `0..length`.
+///
+/// The seam for "shuffle these", which has no single-value shape: recording the
+/// permutation costs one event where drawing it position by position would cost
+/// `length` of them.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_permutation",
+        on_miss = __deja_miss.permutation(length),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_permutation(length: usize) -> Vec<usize> {
+    use rand::seq::SliceRandom;
+
+    let mut indices: Vec<usize> = (0..length).collect();
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    indices.shuffle(&mut rng);
+    indices
+}
+
+/// Generate `length` random bytes.
+///
+/// Not cryptographically secure — it keeps the thread-local RNG the open-coded
+/// callers used. For key material use
+/// [`crypto::generate_cryptographically_secure_random_bytes`] instead.
+#[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_random_bytes",
+        on_miss = __deja_miss.byte_vec(length),
+        codec = SerdeCodec,
+    )
+)]
+pub fn generate_random_bytes(length: usize) -> Vec<u8> {
+    use rand::Rng;
+
+    #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
+    let mut rng = rand::thread_rng();
+    (0..length).map(|_| rng.gen()).collect()
+}
+
 /// Generate a nanoid with the given prefix and length
 #[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(component = "common_utils", operation = "generate_id", codec = SerdeCodec,
+        on_miss = __deja_miss.prefixed(prefix, length),)
+)]
+#[allow(clippy::disallowed_macros, reason = "this function IS the seam")]
 pub fn generate_id(length: usize, prefix: &str) -> String {
     format!("{}_{}", prefix, nanoid::nanoid!(length, &consts::ALPHABETS))
 }
 
 /// Generate a ReferenceId with the default length with the given prefix
+#[cfg_attr(feature = "deja", track_caller)]
 fn generate_ref_id_with_default_length<const MAX_LENGTH: u8, const MIN_LENGTH: u8>(
     prefix: &str,
 ) -> id_type::LengthId<MAX_LENGTH, MIN_LENGTH> {
@@ -235,6 +636,7 @@ fn generate_ref_id_with_default_length<const MAX_LENGTH: u8, const MIN_LENGTH: u
 }
 
 /// Generate a customer id with default length, with prefix as `cus`
+#[cfg_attr(feature = "deja", track_caller)]
 pub fn generate_customer_id_of_default_length() -> id_type::CustomerId {
     use id_type::GenerateId;
 
@@ -242,6 +644,7 @@ pub fn generate_customer_id_of_default_length() -> id_type::CustomerId {
 }
 
 /// Generate a organization id with default length, with prefix as `org`
+#[cfg_attr(feature = "deja", track_caller)]
 pub fn generate_organization_id_of_default_length() -> id_type::OrganizationId {
     use id_type::GenerateId;
 
@@ -249,6 +652,7 @@ pub fn generate_organization_id_of_default_length() -> id_type::OrganizationId {
 }
 
 /// Generate a profile id with default length, with prefix as `pro`
+#[cfg_attr(feature = "deja", track_caller)]
 pub fn generate_profile_id_of_default_length() -> id_type::ProfileId {
     use id_type::GenerateId;
 
@@ -256,12 +660,14 @@ pub fn generate_profile_id_of_default_length() -> id_type::ProfileId {
 }
 
 /// Generate a routing id with default length, with prefix as `routing`
+#[cfg_attr(feature = "deja", track_caller)]
 pub fn generate_routing_id_of_default_length() -> id_type::RoutingId {
     use id_type::GenerateId;
 
     id_type::RoutingId::generate()
 }
 /// Generate a merchant_connector_account id with default length, with prefix as `mca`
+#[cfg_attr(feature = "deja", track_caller)]
 pub fn generate_merchant_connector_account_id_of_default_length(
 ) -> id_type::MerchantConnectorAccountId {
     use id_type::GenerateId;
@@ -270,6 +676,7 @@ pub fn generate_merchant_connector_account_id_of_default_length(
 }
 
 /// Generate a profile_acquirer id with default length, with prefix as `mer_acq`
+#[cfg_attr(feature = "deja", track_caller)]
 pub fn generate_profile_acquirer_id_of_default_length() -> id_type::ProfileAcquirerId {
     use id_type::GenerateId;
 
@@ -278,6 +685,17 @@ pub fn generate_profile_acquirer_id_of_default_length() -> id_type::ProfileAcqui
 
 /// Generate a nanoid with the given prefix and a default length
 #[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_id_with_default_len",
+        on_miss = __deja_miss.prefixed(prefix, consts::ID_LENGTH),
+        codec = SerdeCodec,
+    )
+)]
+#[allow(clippy::disallowed_macros, reason = "this function IS the seam")]
 pub fn generate_id_with_default_len(prefix: &str) -> String {
     let len: usize = consts::ID_LENGTH;
     format!("{}_{}", prefix, nanoid::nanoid!(len, &consts::ALPHABETS))
@@ -285,21 +703,66 @@ pub fn generate_id_with_default_len(prefix: &str) -> String {
 
 /// Generate a time-ordered (time-sortable) unique identifier using the current time
 #[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_time_ordered_id",
+        on_miss = format!("{prefix}_{}", __deja_miss.uuid().as_simple()),
+        codec = SerdeCodec,
+    )
+)]
+#[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
 pub fn generate_time_ordered_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::now_v7().as_simple())
 }
 
 /// Generate a time-ordered (time-sortable) unique identifier using the current time without prefix
 #[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(
+        component = "common_utils",
+        operation = "generate_time_ordered_id_without_prefix",
+        on_miss = __deja_miss.uuid().as_simple().to_string(),
+        codec = SerdeCodec,
+    )
+)]
+#[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
 pub fn generate_time_ordered_id_without_prefix() -> String {
     uuid::Uuid::now_v7().as_simple().to_string()
 }
 
 /// Generate a nanoid with the specified length
 #[inline]
+#[cfg_attr(feature = "deja", track_caller)]
+#[cfg_attr(
+    feature = "deja",
+    deja::id(component = "common_utils", operation = "generate_id_with_len", codec = SerdeCodec,
+        on_miss = __deja_miss.alphanumeric(length),)
+)]
+#[allow(clippy::disallowed_macros, reason = "this function IS the seam")]
 pub fn generate_id_with_len(length: usize) -> String {
     nanoid::nanoid!(length, &consts::ALPHABETS)
 }
+/// OS default is ~2 hours, far too slow to notice a connection killed by a managed-Postgres
+/// (Aurora/RDS/AlloyDB) failover.
+pub const DEFAULT_DB_KEEPALIVES_IDLE_SECS: u64 = 5;
+
+/// OS default is ~75s, which would make detection minutes-slow.
+pub const DEFAULT_DB_KEEPALIVES_INTERVAL_SECS: u64 = 2;
+
+/// With the two values above, a dead idle connection is detected in ~11s instead of hanging
+/// indefinitely.
+pub const DEFAULT_DB_KEEPALIVES_COUNT: u32 = 3;
+
+/// Bounds how long a checkout's health-check ping can hang against a peer that went silent
+/// without a TCP RST/FIN -- what managed-Postgres failover does. Must stay below
+/// `connection_timeout` (10s), or a hung ping masks the dead connection as healthy.
+pub const DEFAULT_DB_TCP_USER_TIMEOUT_MS: u64 = 5_000;
+
 #[allow(missing_docs)]
 pub trait DbConnectionParams {
     fn get_username(&self) -> &str;
@@ -307,9 +770,27 @@ pub trait DbConnectionParams {
     fn get_host(&self) -> &str;
     fn get_port(&self) -> u16;
     fn get_dbname(&self) -> &str;
+
+    /// See [`DEFAULT_DB_KEEPALIVES_IDLE_SECS`].
+    fn get_pool_keepalives_idle(&self) -> u64 {
+        DEFAULT_DB_KEEPALIVES_IDLE_SECS
+    }
+    /// See [`DEFAULT_DB_KEEPALIVES_INTERVAL_SECS`].
+    fn get_pool_keepalives_interval(&self) -> u64 {
+        DEFAULT_DB_KEEPALIVES_INTERVAL_SECS
+    }
+    /// See [`DEFAULT_DB_KEEPALIVES_COUNT`].
+    fn get_pool_keepalives_count(&self) -> u32 {
+        DEFAULT_DB_KEEPALIVES_COUNT
+    }
+    /// See [`DEFAULT_DB_TCP_USER_TIMEOUT_MS`].
+    fn get_pool_tcp_user_timeout_ms(&self) -> u64 {
+        DEFAULT_DB_TCP_USER_TIMEOUT_MS
+    }
+
     fn get_database_url(&self, schema: &str) -> String {
         format!(
-            "postgres://{}:{}@{}:{}/{}?application_name={}&options=-c search_path%3D{}",
+            "postgres://{}:{}@{}:{}/{}?application_name={}&options=-c%20search_path%3D{}&keepalives=1&keepalives_idle={}&keepalives_interval={}&keepalives_count={}&tcp_user_timeout={}",
             self.get_username(),
             self.get_password().peek(),
             self.get_host(),
@@ -317,6 +798,10 @@ pub trait DbConnectionParams {
             self.get_dbname(),
             schema,
             schema,
+            self.get_pool_keepalives_idle(),
+            self.get_pool_keepalives_interval(),
+            self.get_pool_keepalives_count(),
+            self.get_pool_tcp_user_timeout_ms(),
         )
     }
 }
@@ -329,9 +814,49 @@ mod base64_serializer {
     base64_serde_type!(pub Base64Serializer, crate::consts::BASE64_ENGINE);
 }
 
+/// Merges two optional JSON values into a single JSON object.
+/// If both values are objects, their key-value pairs are merged.
+/// If only one value exists, it is returned.
+/// If neither exists, None is returned.
+pub fn merge_json_values(
+    first: Option<pii::SecretSerdeValue>,
+    second: Option<pii::SecretSerdeValue>,
+) -> Option<pii::SecretSerdeValue> {
+    match first.clone().zip(second.clone()) {
+        Some((first, second)) => {
+            let first_value = first.expose();
+            let second_value = second.expose();
+
+            match (first_value, second_value) {
+                (
+                    serde_json::Value::Object(mut first_map),
+                    serde_json::Value::Object(second_map),
+                ) => {
+                    // if the first and second has the same keys then the value will be updated with that of the second
+                    first_map.extend(second_map);
+                    Some(pii::SecretSerdeValue::new(serde_json::Value::Object(
+                        first_map,
+                    )))
+                }
+                // ideally both Value should of variant Object but if one of them is not an object, it follows the previous behaviour i.e pass payment method metadata
+                (first_val, _) => Some(pii::SecretSerdeValue::new(first_val)),
+            }
+        }
+        None => first.or(second),
+    }
+}
+
+pub use ext_traits::ApplyOptionField;
+
+/// Module for tokenization-related functionality
+///
+/// This module provides types and functions for handling tokenized payment data,
+/// including response structures and token generation utilities.
+#[cfg(all(feature = "v2", feature = "tokenization_v2"))]
+pub mod tokenization;
+
 #[cfg(test)]
 mod nanoid_tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::{
         consts::{
@@ -356,10 +881,3 @@ mod nanoid_tests {
         assert!(ref_id.is_ok())
     }
 }
-
-/// Module for tokenization-related functionality
-///
-/// This module provides types and functions for handling tokenized payment data,
-/// including response structures and token generation utilities.
-#[cfg(all(feature = "v2", feature = "tokenization_v2"))]
-pub mod tokenization;

@@ -15,10 +15,10 @@ v1 = ["api_models/v1", "common_utils/v1"]
 api_models = { version = "0.1.0", path = "../api_models" }
 common_enums = { version = "0.1.0", path = "../common_enums" }
 common_utils = { version = "0.1.0", path = "../common_utils" }
-masking = { version = "0.1.0", path = "../masking" }
+hyperswitch_masking = "0.0.1"
 
 # Third party crates
-async-trait = "0.1.88"
+async-trait = "0.1.92"
 bytes = "1.10.1"
 error-stack = "0.4.1"
 http = "0.2.12"

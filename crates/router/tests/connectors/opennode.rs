@@ -1,5 +1,5 @@
 use hyperswitch_domain_models::address::{Address, AddressDetails, PhoneDetails};
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use router::types::{self, api, domain, storage::enums};
 
 use crate::{
@@ -74,8 +74,6 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
             network: None,
         }),
         confirm: true,
-        statement_descriptor_suffix: None,
-        statement_descriptor: None,
         setup_future_usage: None,
         mandate_id: None,
         off_session: None,
@@ -91,7 +89,7 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
         session_token: None,
         enrolled_for_3ds: false,
         related_transaction_id: None,
-        router_return_url: Some(String::from("https://google.com/")),
+        router_return_url: Some(String::from("https://google.com/").into()),
         webhook_url: Some(String::from("https://google.com/")),
         complete_authorize_url: None,
         capture_method: None,
@@ -101,6 +99,7 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
         metadata: None,
         authentication_data: None,
         customer_acceptance: None,
+        billing_descriptor: None,
         ..utils::PaymentAuthorizeType::default().0
     })
 }

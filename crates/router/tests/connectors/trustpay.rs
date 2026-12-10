@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use hyperswitch_domain_models::address::{Address, AddressDetails};
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use router::types::{self, api, domain, storage::enums, BrowserInformation};
 
 use crate::{
@@ -66,7 +66,7 @@ fn get_default_payment_authorize_data() -> Option<types::PaymentsAuthorizeData> 
             ..utils::CCardType::default().0
         }),
         browser_info: Some(get_default_browser_info()),
-        router_return_url: Some(String::from("http://localhost:8080")),
+        router_return_url: Some(String::from("http://localhost:8080").into()),
         ..utils::PaymentAuthorizeType::default().0
     })
 }

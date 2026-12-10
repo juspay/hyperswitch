@@ -5,7 +5,7 @@ use diesel_models::{
     user_role::UserRole,
 };
 use error_stack::ResultExt;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use super::UserFromStorage;
@@ -13,7 +13,7 @@ use crate::{
     core::errors::{UserErrors, UserResult},
     db::user_role::ListUserRolesByUserIdPayload,
     routes::SessionState,
-    services::authentication as auth,
+    services::{authentication as auth, authorization::roles::RoleInfo},
     utils,
 };
 
@@ -63,14 +63,21 @@ impl SPTFlow {
             Self::AuthSelect => Ok(true),
             Self::SSO => Ok(true),
             // TOTP
-            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)),
+            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)
+                || utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await),
             // Main email APIs
             Self::AcceptInvitationFromEmail | Self::ResetPassword => Ok(true),
             Self::VerifyEmail => Ok(true),
             // Final Checks
-            Self::ForceSetPassword => user
-                .is_password_rotate_required(state)
-                .map(|rotate_required| rotate_required && !path.contains(&TokenPurpose::SSO)),
+            Self::ForceSetPassword => {
+                if utils::user::is_password_flow_disabled(state.superposition_service.as_ref())
+                    .await
+                {
+                    return Ok(false);
+                }
+                user.is_password_rotate_required(state)
+                    .map(|rotate_required| rotate_required && !path.contains(&TokenPurpose::SSO))
+            }
             Self::MerchantSelect => Ok(state
                 .global_store
                 .list_user_roles_by_user_id(ListUserRolesByUserIdPayload {
@@ -95,6 +102,10 @@ impl SPTFlow {
         state: &SessionState,
         next_flow: &NextFlow,
     ) -> UserResult<Secret<String>> {
+        // Mark sign-in tokens of users holding an internal role
+        let is_internal =
+            utils::user_role::user_holds_internal_role(state, next_flow.user.get_user_id()).await?;
+
         auth::SinglePurposeToken::new_token(
             next_flow.user.get_user_id().to_string(),
             self.into(),
@@ -102,6 +113,7 @@ impl SPTFlow {
             &state.conf,
             next_flow.path.to_vec(),
             Some(state.tenant.tenant_id.clone()),
+            is_internal,
         )
         .await
         .map(|token| token.into())
@@ -132,7 +144,7 @@ impl JWTFlow {
         // Fetch lineage context from DB
         let lineage_context_from_db = state
             .global_store
-            .find_user_by_id(user_id)
+            .find_active_user_by_user_id(user_id)
             .await
             .inspect_err(|e| {
                 logger::error!(
@@ -149,7 +161,7 @@ impl JWTFlow {
                 let tenant_id = ctx.tenant_id.clone();
                 let user_role_match_v2 = state
                     .global_store
-                    .find_user_role_by_user_id_and_lineage(
+                    .find_user_role_by_user_id_and_lineage_with_entity_type(
                         &ctx.user_id,
                         &tenant_id,
                         &ctx.org_id,
@@ -169,7 +181,7 @@ impl JWTFlow {
                 } else {
                     let user_role_match_v1 = state
                         .global_store
-                        .find_user_role_by_user_id_and_lineage(
+                        .find_user_role_by_user_id_and_lineage_with_entity_type(
                             &ctx.user_id,
                             &tenant_id,
                             &ctx.org_id,
@@ -205,10 +217,28 @@ impl JWTFlow {
             new_lineage_context.clone(),
         );
 
+        if let Some(idle_timeout_in_secs) = state.conf.user.idle_session_timeout_in_secs {
+            auth::idle_session::start_idle_session(
+                state,
+                &new_lineage_context.user_id,
+                idle_timeout_in_secs,
+            )
+            .await?;
+        }
+
+        let role_info = RoleInfo::from_role_id_org_id_tenant_id(
+            state,
+            &new_lineage_context.role_id,
+            &new_lineage_context.org_id,
+            &new_lineage_context.tenant_id,
+        )
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
         auth::AuthToken::new_token(
             new_lineage_context.user_id,
             new_lineage_context.merchant_id,
-            new_lineage_context.role_id,
+            &role_info,
             &state.conf,
             new_lineage_context.org_id,
             new_lineage_context.profile_id,
@@ -245,6 +275,8 @@ impl JWTFlow {
 pub enum Origin {
     #[serde(rename = "sign_in_with_sso")]
     SignInWithSSO,
+    #[serde(rename = "sign_in_with_sso_v2")]
+    SignInWithSSOV2,
     SignIn,
     SignUp,
     MagicLink,
@@ -257,6 +289,7 @@ impl Origin {
     fn get_flows(&self) -> &'static [UserFlow] {
         match self {
             Self::SignInWithSSO => &SIGNIN_WITH_SSO_FLOW,
+            Self::SignInWithSSOV2 => &SIGNIN_WITH_SSO_V2_FLOW,
             Self::SignIn => &SIGNIN_FLOW,
             Self::SignUp => &SIGNUP_FLOW,
             Self::VerifyEmail => &VERIFY_EMAIL_FLOW,
@@ -268,6 +301,12 @@ impl Origin {
 }
 
 const SIGNIN_WITH_SSO_FLOW: [UserFlow; 2] = [
+    UserFlow::SPTFlow(SPTFlow::MerchantSelect),
+    UserFlow::JWTFlow(JWTFlow::UserInfo),
+];
+
+const SIGNIN_WITH_SSO_V2_FLOW: [UserFlow; 3] = [
+    UserFlow::SPTFlow(SPTFlow::TOTP),
     UserFlow::SPTFlow(SPTFlow::MerchantSelect),
     UserFlow::JWTFlow(JWTFlow::UserInfo),
 ];

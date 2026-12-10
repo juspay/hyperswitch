@@ -1,11 +1,12 @@
 #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
 use std::str::FromStr;
 
-use common_enums::enums;
+use api_models::subscription as api;
+use common_enums::{connector_enums, enums};
 use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
-    id_type::{CustomerId, SubscriptionId},
+    id_type::{CustomerId, InvoiceId, SubscriptionId},
     pii::{self, Email},
     types::MinorUnit,
 };
@@ -15,36 +16,31 @@ use hyperswitch_domain_models::revenue_recovery;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, RouterData},
-    router_flow_types::{
-        refunds::{Execute, RSync},
-        subscriptions::SubscriptionCreate,
-        CreateConnectorCustomer, InvoiceRecordBack,
-    },
-    router_request_types::{
-        revenue_recovery::InvoiceRecordBackRequest,
-        subscriptions::{SubscriptionAutoCollection, SubscriptionCreateRequest},
-        ConnectorCustomerData, ResponseId,
-    },
+    router_flow_types::refunds::{Execute, RSync},
+    router_request_types::{subscriptions::SubscriptionAutoCollection, ResponseId},
     router_response_types::{
-        revenue_recovery::InvoiceRecordBackResponse,
+        revenue_recovery::{DisputeRecordBackResponse, InvoiceRecordBackResponse},
         subscriptions::{
-            self, GetSubscriptionEstimateResponse, GetSubscriptionPlanPricesResponse,
-            GetSubscriptionPlansResponse, SubscriptionCreateResponse, SubscriptionLineItem,
-            SubscriptionStatus,
+            self, GetSubscriptionEstimateResponse, GetSubscriptionItemPricesResponse,
+            GetSubscriptionItemsResponse, SubscriptionCancelResponse, SubscriptionCreateResponse,
+            SubscriptionInvoiceData, SubscriptionLineItem, SubscriptionPauseResponse,
+            SubscriptionResumeResponse, SubscriptionStatus,
         },
         ConnectorCustomerResponseData, PaymentsResponseData, RefundsResponseData,
     },
     types::{
-        GetSubscriptionEstimateRouterData, InvoiceRecordBackRouterData,
-        PaymentsAuthorizeRouterData, RefundsRouterData,
+        DisputeRecordBackRouterData, GetSubscriptionEstimateRouterData,
+        InvoiceRecordBackRouterData, PaymentsAuthorizeRouterData, RefundsRouterData,
+        SubscriptionCancelRouterData, SubscriptionPauseRouterData, SubscriptionResumeRouterData,
     },
 };
 use hyperswitch_interfaces::errors;
-use masking::{ExposeInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, Secret};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
 use crate::{
+    convert_connector_response_to_domain_response,
     types::{RefundsResponseRouterData, ResponseRouterData},
     utils::{self, PaymentsAuthorizeRequestData, RouterData as OtherRouterData},
 };
@@ -100,7 +96,7 @@ impl TryFrom<&ChargebeeRouterData<&hyperswitch_domain_models::types::Subscriptio
             req.subscription_items
                 .first()
                 .ok_or(errors::ConnectorError::MissingRequiredField {
-                    field_name: "subscription_items",
+                    field_name: "subscription_items".into(),
                 })?;
 
         Ok(Self {
@@ -120,6 +116,7 @@ impl TryFrom<&ChargebeeRouterData<&hyperswitch_domain_models::types::Subscriptio
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ChargebeeSubscriptionCreateResponse {
     pub subscription: ChargebeeSubscriptionDetails,
+    pub invoice: Option<ChargebeeInvoiceData>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -133,6 +130,10 @@ pub struct ChargebeeSubscriptionDetails {
     pub next_billing_at: Option<PrimitiveDateTime>,
     #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
     pub created_at: Option<PrimitiveDateTime>,
+    #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
+    pub pause_date: Option<PrimitiveDateTime>,
+    #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
+    cancelled_at: Option<PrimitiveDateTime>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -163,25 +164,10 @@ impl From<ChargebeeSubscriptionStatus> for SubscriptionStatus {
     }
 }
 
-impl
-    TryFrom<
-        ResponseRouterData<
-            SubscriptionCreate,
-            ChargebeeSubscriptionCreateResponse,
-            SubscriptionCreateRequest,
-            SubscriptionCreateResponse,
-        >,
-    > for hyperswitch_domain_models::types::SubscriptionCreateRouterData
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<
-            SubscriptionCreate,
-            ChargebeeSubscriptionCreateResponse,
-            SubscriptionCreateRequest,
-            SubscriptionCreateResponse,
-        >,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    ChargebeeSubscriptionCreateResponse,
+    SubscriptionCreateResponse,
+    |item: ResponseRouterData<_, ChargebeeSubscriptionCreateResponse, _, _>| {
         let subscription = &item.response.subscription;
         Ok(Self {
             response: Ok(SubscriptionCreateResponse {
@@ -192,11 +178,12 @@ impl
                 total_amount: subscription.total_dues.unwrap_or(MinorUnit::new(0)),
                 next_billing_at: subscription.next_billing_at,
                 created_at: subscription.created_at,
+                invoice_details: item.response.invoice.map(SubscriptionInvoiceData::from),
             }),
             ..item.data
         })
     }
-}
+);
 
 //TODO: Fill the struct with respective fields
 pub struct ChargebeeRouterData<T> {
@@ -313,13 +300,10 @@ pub struct ChargebeePaymentsResponse {
     id: String,
 }
 
-impl<F, T> TryFrom<ResponseRouterData<F, ChargebeePaymentsResponse, T, PaymentsResponseData>>
-    for RouterData<F, T, PaymentsResponseData>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<F, ChargebeePaymentsResponse, T, PaymentsResponseData>,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    ChargebeePaymentsResponse,
+    PaymentsResponseData,
+    |item: ResponseRouterData<_, ChargebeePaymentsResponse, _, _>| {
         Ok(Self {
             status: common_enums::AttemptStatus::from(item.response.status),
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -328,14 +312,17 @@ impl<F, T> TryFrom<ResponseRouterData<F, ChargebeePaymentsResponse, T, PaymentsR
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
     }
-}
+);
 
 //TODO: Fill the struct with respective fields
 // REFUND :
@@ -444,6 +431,7 @@ pub struct ChargebeeWebhookContent {
     pub invoice: ChargebeeInvoiceData,
     pub customer: Option<ChargebeeCustomer>,
     pub subscription: Option<ChargebeeSubscriptionData>,
+    pub card: Option<ChargebeeCardDetails>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -459,25 +447,31 @@ pub enum ChargebeeEventType {
     PaymentSucceeded,
     PaymentFailed,
     InvoiceDeleted,
+    InvoiceGenerated,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ChargebeeInvoiceData {
     // invoice id
-    pub id: String,
+    pub id: InvoiceId,
     pub total: MinorUnit,
     pub currency_code: enums::Currency,
+    pub status: Option<ChargebeeInvoiceStatus>,
     pub billing_address: Option<ChargebeeInvoiceBillingAddress>,
     pub linked_payments: Option<Vec<ChargebeeInvoicePayments>>,
+    pub customer_id: CustomerId,
+    pub subscription_id: SubscriptionId,
+    pub first_invoice: Option<bool>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ChargebeeInvoicePayments {
     pub txn_status: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct ChargebeeTransactionData {
+    id: Option<String>,
     id_at_gateway: Option<String>,
     status: ChargebeeTranasactionStatus,
     error_code: Option<String>,
@@ -488,32 +482,202 @@ pub struct ChargebeeTransactionData {
     #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
     date: Option<PrimitiveDateTime>,
     payment_method: ChargebeeTransactionPaymentMethod,
-    payment_method_details: String,
+    payment_method_details: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum ChargebeeTransactionPaymentMethod {
     Card,
+    #[serde(rename = "unionpay")]
+    UnionPay,
+    SouthKoreanCards,
+    PaypalExpressCheckout,
+    AmazonPayments,
+    ApplePay,
+    GooglePay,
+    #[serde(rename = "wechat_pay")]
+    WeChatPay,
+    #[serde(rename = "alipay")]
+    AliPay,
+    #[serde(rename = "alipay_hk")]
+    AliPayHk,
+    Venmo,
+    KakaoPay,
+    RevolutPay,
+    CashAppPay,
+    Twint,
+    GoPay,
+    Gcash,
+    Dana,
+    TouchNGo,
+    Swish,
+    Ideal,
+    Sofort,
+    Bancontact,
+    PayconiqByBancontact,
+    Giropay,
+    Dotpay,
+    OnlineBankingPoland,
+    Trustly,
+    Bizum,
+    NetbankingEmandates,
+    PayByBank,
+    Upi,
+    DirectDebit,
+    PayTo,
+    FasterPayments,
+    SepaInstantTransfer,
+    AutomatedBankTransfer,
+    Pix,
+    Promptpay,
+    Klarna,
+    KlarnaPayNow,
+    AfterPay,
+    Stablecoin,
+    #[serde(other)]
+    Other,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
-pub struct ChargebeePaymentMethodDetails {
+#[cfg(all(feature = "revenue_recovery", feature = "v2"))]
+impl ChargebeeTransactionPaymentMethod {
+    fn payment_method_sub_type(self) -> Option<enums::PaymentMethodType> {
+        match self {
+            Self::PaypalExpressCheckout => Some(enums::PaymentMethodType::Paypal),
+            Self::AmazonPayments => Some(enums::PaymentMethodType::AmazonPay),
+            Self::ApplePay => Some(enums::PaymentMethodType::ApplePay),
+            Self::GooglePay => Some(enums::PaymentMethodType::GooglePay),
+            Self::WeChatPay => Some(enums::PaymentMethodType::WeChatPay),
+            Self::AliPay => Some(enums::PaymentMethodType::AliPay),
+            Self::AliPayHk => Some(enums::PaymentMethodType::AliPayHk),
+            Self::Venmo => Some(enums::PaymentMethodType::Venmo),
+            Self::KakaoPay => Some(enums::PaymentMethodType::KakaoPay),
+            Self::RevolutPay => Some(enums::PaymentMethodType::RevolutPay),
+            Self::CashAppPay => Some(enums::PaymentMethodType::Cashapp),
+            Self::Twint => Some(enums::PaymentMethodType::Twint),
+            Self::GoPay => Some(enums::PaymentMethodType::GoPay),
+            Self::Gcash => Some(enums::PaymentMethodType::Gcash),
+            Self::Dana => Some(enums::PaymentMethodType::Dana),
+            Self::TouchNGo => Some(enums::PaymentMethodType::TouchNGo),
+            Self::Swish => Some(enums::PaymentMethodType::Swish),
+            Self::Ideal => Some(enums::PaymentMethodType::Ideal),
+            Self::Sofort => Some(enums::PaymentMethodType::Sofort),
+            Self::Bancontact | Self::PayconiqByBancontact => {
+                Some(enums::PaymentMethodType::BancontactCard)
+            }
+            Self::Giropay => Some(enums::PaymentMethodType::Giropay),
+            Self::Dotpay | Self::OnlineBankingPoland => {
+                Some(enums::PaymentMethodType::OnlineBankingPoland)
+            }
+            Self::Trustly => Some(enums::PaymentMethodType::Trustly),
+            Self::Bizum => Some(enums::PaymentMethodType::Bizum),
+            Self::NetbankingEmandates => Some(enums::PaymentMethodType::LocalBankRedirect),
+            Self::PayByBank => Some(enums::PaymentMethodType::OpenBanking),
+            Self::Upi => Some(enums::PaymentMethodType::UpiCollect),
+            Self::DirectDebit => Some(enums::PaymentMethodType::Sepa),
+            Self::PayTo => Some(enums::PaymentMethodType::Becs),
+            Self::FasterPayments => Some(enums::PaymentMethodType::Bacs),
+            Self::SepaInstantTransfer => Some(enums::PaymentMethodType::InstantBankTransfer),
+            Self::AutomatedBankTransfer => Some(enums::PaymentMethodType::LocalBankTransfer),
+            Self::Pix => Some(enums::PaymentMethodType::Pix),
+            Self::Promptpay => Some(enums::PaymentMethodType::PromptPay),
+            Self::Klarna | Self::KlarnaPayNow => Some(enums::PaymentMethodType::Klarna),
+            Self::AfterPay => Some(enums::PaymentMethodType::AfterpayClearpay),
+            Self::Stablecoin => Some(enums::PaymentMethodType::CryptoCurrency),
+            Self::Card | Self::UnionPay | Self::SouthKoreanCards => None,
+            Self::Other => None,
+        }
+    }
+}
+
+#[cfg(all(feature = "revenue_recovery", feature = "v2"))]
+#[derive(Deserialize, Debug)]
+struct ChargebeeCardPaymentMethodDetails {
     card: ChargebeeCardDetails,
+}
+
+#[cfg(all(feature = "revenue_recovery", feature = "v2"))]
+impl ChargebeeCardPaymentMethodDetails {
+    fn parse_card_details(raw_details: &str) -> Option<ChargebeeCardDetails> {
+        serde_json::from_str::<Self>(raw_details)
+            .ok()
+            .map(|details| details.card)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct ChargebeeCardDetails {
-    funding_type: ChargebeeFundingType,
-    brand: common_enums::CardNetwork,
-    iin: String,
+    funding_type: Option<ChargebeeFundingType>,
+    // `payment_method_details` names the network `brand`, the `card` resource names it `card_type`.
+    #[serde(alias = "card_type")]
+    brand: Option<ChargebeeCardBrand>,
+    iin: Option<String>,
+    last4: Option<String>,
+    expiry_month: Option<u8>,
+    expiry_year: Option<u16>,
 }
 
+// Chargebee sends card brand values in lowercase snake_case (e.g. `visa`, `mastercard`,
+// `american_express`), which don't match `common_enums::CardNetwork`'s serde representation.
+// We deserialize into this connector-local enum, which mirrors the networks defined in
+// `CardNetwork`, and map it over via `From`.
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargebeeCardBrand {
+    Visa,
+    Mastercard,
+    AmericanExpress,
+    Jcb,
+    DinersClub,
+    Discover,
+    CartesBancaires,
+    UnionPay,
+    Interac,
+    #[serde(rename = "rupay")]
+    RuPay,
+    Maestro,
+    Star,
+    Pulse,
+    Accel,
+    Nyce,
+    #[serde(other)]
+    Other,
+}
+
+impl From<ChargebeeCardBrand> for Option<common_enums::CardNetwork> {
+    fn from(brand: ChargebeeCardBrand) -> Self {
+        use common_enums::CardNetwork;
+        Some(match brand {
+            ChargebeeCardBrand::Visa => CardNetwork::Visa,
+            ChargebeeCardBrand::Mastercard => CardNetwork::Mastercard,
+            ChargebeeCardBrand::AmericanExpress => CardNetwork::AmericanExpress,
+            ChargebeeCardBrand::Jcb => CardNetwork::JCB,
+            ChargebeeCardBrand::DinersClub => CardNetwork::DinersClub,
+            ChargebeeCardBrand::Discover => CardNetwork::Discover,
+            ChargebeeCardBrand::CartesBancaires => CardNetwork::CartesBancaires,
+            ChargebeeCardBrand::UnionPay => CardNetwork::UnionPay,
+            ChargebeeCardBrand::Interac => CardNetwork::Interac,
+            ChargebeeCardBrand::RuPay => CardNetwork::RuPay,
+            ChargebeeCardBrand::Maestro => CardNetwork::Maestro,
+            ChargebeeCardBrand::Star => CardNetwork::Star,
+            ChargebeeCardBrand::Pulse => CardNetwork::Pulse,
+            ChargebeeCardBrand::Accel => CardNetwork::Accel,
+            ChargebeeCardBrand::Nyce => CardNetwork::Nyce,
+            ChargebeeCardBrand::Other => return None,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum ChargebeeFundingType {
     Credit,
     Debit,
+    Prepaid,
+    NotKnown,
+    NotApplicable,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -539,7 +703,7 @@ pub struct ChargebeeCustomer {
     pub payment_method: ChargebeePaymentMethod,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ChargebeeInvoiceBillingAddress {
     pub line1: Option<Secret<String>>,
     pub line2: Option<Secret<String>>,
@@ -559,8 +723,39 @@ pub struct ChargebeePaymentMethod {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum ChargebeeGateway {
+    Adyen,
     Stripe,
     Braintree,
+    AuthorizeNet,
+    Paypal,
+    PaypalPro,
+    PaypalExpressCheckout,
+    PaypalPayflowPro,
+    AmazonPayments,
+    Worldpay,
+    Vantiv,
+    Beanstream,
+    Elavon,
+    Nmi,
+    Gocardless,
+    Moneris,
+    MonerisUs,
+    Bluesnap,
+    Cybersource,
+    CheckoutCom,
+    IngenicoDirect,
+    Mollie,
+    Razorpay,
+    GlobalPayments,
+    BankOfAmerica,
+    Ebanx,
+    Dlocal,
+    Nuvei,
+    Paystack,
+    JpMorgan,
+    DeutscheBank,
+    #[serde(other)]
+    Other,
 }
 
 impl ChargebeeWebhookBody {
@@ -582,32 +777,50 @@ impl ChargebeeInvoiceBody {
         Ok(webhook_body)
     }
 }
+// Structure to extract MIT payment data from invoice_generated webhook
+#[derive(Debug, Clone)]
+pub struct ChargebeeMitPaymentData {
+    pub invoice_id: InvoiceId,
+    pub amount_due: MinorUnit,
+    pub currency_code: enums::Currency,
+    pub status: Option<ChargebeeInvoiceStatus>,
+    pub customer_id: CustomerId,
+    pub subscription_id: SubscriptionId,
+    pub first_invoice: bool,
+}
 
+impl TryFrom<ChargebeeInvoiceBody> for ChargebeeMitPaymentData {
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(webhook_body: ChargebeeInvoiceBody) -> Result<Self, Self::Error> {
+        let invoice = webhook_body.content.invoice;
+
+        Ok(Self {
+            invoice_id: invoice.id,
+            amount_due: invoice.total,
+            currency_code: invoice.currency_code,
+            status: invoice.status,
+            customer_id: invoice.customer_id,
+            subscription_id: invoice.subscription_id,
+            first_invoice: invoice.first_invoice.unwrap_or(false),
+        })
+    }
+}
 pub struct ChargebeeMandateDetails {
     pub customer_id: String,
     pub mandate_id: String,
 }
 
 impl ChargebeeCustomer {
-    // the logic to find connector customer id & mandate id is different for different gateways, reference : https://apidocs.chargebee.com/docs/api/customers?prod_cat_ver=2#customer_payment_method_reference_id .
     pub fn find_connector_ids(&self) -> Result<ChargebeeMandateDetails, errors::ConnectorError> {
-        match self.payment_method.gateway {
-            ChargebeeGateway::Stripe | ChargebeeGateway::Braintree => {
-                let mut parts = self.payment_method.reference_id.split('/');
-                let customer_id = parts
-                    .next()
-                    .ok_or(errors::ConnectorError::WebhookBodyDecodingFailed)?
-                    .to_string();
-                let mandate_id = parts
-                    .next_back()
-                    .ok_or(errors::ConnectorError::WebhookBodyDecodingFailed)?
-                    .to_string();
-                Ok(ChargebeeMandateDetails {
-                    customer_id,
-                    mandate_id,
-                })
-            }
-        }
+        let reference_id = self.payment_method.reference_id.as_str();
+        let mut parts = reference_id.split('/');
+        let customer_id = parts.next().unwrap_or(reference_id);
+        let mandate_id = parts.next_back().unwrap_or(customer_id);
+        Ok(ChargebeeMandateDetails {
+            customer_id: customer_id.to_string(),
+            mandate_id: mandate_id.to_string(),
+        })
     }
 }
 
@@ -617,13 +830,15 @@ impl TryFrom<ChargebeeWebhookBody> for revenue_recovery::RevenueRecoveryAttemptD
     fn try_from(item: ChargebeeWebhookBody) -> Result<Self, Self::Error> {
         let amount = item.content.transaction.amount;
         let currency = item.content.transaction.currency_code.to_owned();
-        let merchant_reference_id =
-            common_utils::id_type::PaymentReferenceId::from_str(&item.content.invoice.id)
-                .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
+        let merchant_reference_id = common_utils::id_type::PaymentReferenceId::from_str(
+            item.content.invoice.id.get_string_repr(),
+        )
+        .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
         let connector_transaction_id = item
             .content
             .transaction
             .id_at_gateway
+            .or(item.content.transaction.id)
             .map(common_utils::types::ConnectorTransactionId::TxnId);
         let error_code = item.content.transaction.error_code.clone();
         let error_message = item.content.transaction.error_text.clone();
@@ -634,18 +849,43 @@ impl TryFrom<ChargebeeWebhookBody> for revenue_recovery::RevenueRecoveryAttemptD
             .map(|customer| customer.find_connector_ids())
             .transpose()?
             .ok_or(errors::ConnectorError::MissingRequiredField {
-                field_name: "connector_mandate_details",
+                field_name: "connector_mandate_details".into(),
             })?;
         let connector_account_reference_id = item.content.transaction.gateway_account_id.clone();
         let transaction_created_at = item.content.transaction.date;
         let status = enums::AttemptStatus::from(item.content.transaction.status);
-        let payment_method_type =
-            enums::PaymentMethod::from(item.content.transaction.payment_method);
-        let payment_method_details: ChargebeePaymentMethodDetails =
-            serde_json::from_str(&item.content.transaction.payment_method_details)
-                .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
-        let payment_method_sub_type =
-            enums::PaymentMethodType::from(payment_method_details.card.funding_type);
+        let chargebee_payment_method = item.content.transaction.payment_method;
+        let payment_method_type = enums::PaymentMethod::try_from(chargebee_payment_method)
+            .unwrap_or(enums::PaymentMethod::Card);
+        let card_details = item
+            .content
+            .transaction
+            .payment_method_details
+            .as_deref()
+            .and_then(ChargebeeCardPaymentMethodDetails::parse_card_details)
+            .or(item.content.card);
+        let payment_method_sub_type = chargebee_payment_method
+            .payment_method_sub_type()
+            .or_else(|| {
+                card_details
+                    .as_ref()
+                    .and_then(|card| card.funding_type)
+                    .map(enums::PaymentMethodType::from)
+            })
+            .unwrap_or(enums::PaymentMethodType::Card);
+        let card_info = card_details
+            .map(|card| api_models::payments::AdditionalCardInfo {
+                card_network: card.brand.and_then(Into::into),
+                funding_source: card.funding_type.and_then(Into::into),
+                card_exp_month: card
+                    .expiry_month
+                    .map(|month| Secret::new(format!("{month:02}"))),
+                card_exp_year: card.expiry_year.map(|year| Secret::new(year.to_string())),
+                last4: card.last4,
+                card_isin: card.iin,
+                ..Default::default()
+            })
+            .unwrap_or_default();
         // Chargebee retry count will always be less than u16 always. Chargebee can have maximum 12 retry attempts
         #[allow(clippy::as_conversions)]
         let retry_count = item
@@ -665,12 +905,13 @@ impl TryFrom<ChargebeeWebhookBody> for revenue_recovery::RevenueRecoveryAttemptD
             .and_then(|subscription| subscription.current_term_start);
         Ok(Self {
             amount,
+            amount_captured: None,
             currency,
             merchant_reference_id,
             connector_transaction_id,
             error_code,
             error_message,
-            processor_payment_method_token: connector_mandate_details.mandate_id,
+            processor_payment_method_token: Some(connector_mandate_details.mandate_id),
             connector_customer_id: connector_mandate_details.customer_id,
             connector_account_reference_id,
             transaction_created_at,
@@ -685,24 +926,7 @@ impl TryFrom<ChargebeeWebhookBody> for revenue_recovery::RevenueRecoveryAttemptD
             invoice_billing_started_at_time,
             // This field is none because it is specific to stripebilling.
             charge_id: None,
-            // Need to populate these card info field
-            card_info: api_models::payments::AdditionalCardInfo {
-                card_network: Some(payment_method_details.card.brand),
-                card_isin: Some(payment_method_details.card.iin),
-                card_issuer: None,
-                card_type: None,
-                card_issuing_country: None,
-                bank_code: None,
-                last4: None,
-                card_extended_bin: None,
-                card_exp_month: None,
-                card_exp_year: None,
-                card_holder_name: None,
-                payment_checks: None,
-                authentication_data: None,
-                is_regulated: None,
-                signature_network: None,
-            },
+            card_info,
         })
     }
 }
@@ -720,10 +944,71 @@ impl From<ChargebeeTranasactionStatus> for enums::AttemptStatus {
     }
 }
 
-impl From<ChargebeeTransactionPaymentMethod> for enums::PaymentMethod {
-    fn from(payment_method: ChargebeeTransactionPaymentMethod) -> Self {
+impl TryFrom<ChargebeeTransactionPaymentMethod> for enums::PaymentMethod {
+    type Error = error_stack::Report<errors::ConnectorError>;
+    fn try_from(payment_method: ChargebeeTransactionPaymentMethod) -> Result<Self, Self::Error> {
         match payment_method {
-            ChargebeeTransactionPaymentMethod::Card => Self::Card,
+            ChargebeeTransactionPaymentMethod::Card
+            | ChargebeeTransactionPaymentMethod::UnionPay
+            | ChargebeeTransactionPaymentMethod::SouthKoreanCards => Ok(Self::Card),
+            ChargebeeTransactionPaymentMethod::PaypalExpressCheckout
+            | ChargebeeTransactionPaymentMethod::AmazonPayments
+            | ChargebeeTransactionPaymentMethod::ApplePay
+            | ChargebeeTransactionPaymentMethod::GooglePay
+            | ChargebeeTransactionPaymentMethod::WeChatPay
+            | ChargebeeTransactionPaymentMethod::AliPay
+            | ChargebeeTransactionPaymentMethod::AliPayHk
+            | ChargebeeTransactionPaymentMethod::Venmo
+            | ChargebeeTransactionPaymentMethod::KakaoPay
+            | ChargebeeTransactionPaymentMethod::RevolutPay
+            | ChargebeeTransactionPaymentMethod::CashAppPay
+            | ChargebeeTransactionPaymentMethod::Twint
+            | ChargebeeTransactionPaymentMethod::GoPay
+            | ChargebeeTransactionPaymentMethod::Gcash
+            | ChargebeeTransactionPaymentMethod::Dana
+            | ChargebeeTransactionPaymentMethod::TouchNGo
+            | ChargebeeTransactionPaymentMethod::Swish => Ok(Self::Wallet),
+            ChargebeeTransactionPaymentMethod::DirectDebit
+            | ChargebeeTransactionPaymentMethod::PayTo => Ok(Self::BankDebit),
+            ChargebeeTransactionPaymentMethod::SepaInstantTransfer
+            | ChargebeeTransactionPaymentMethod::AutomatedBankTransfer
+            | ChargebeeTransactionPaymentMethod::FasterPayments
+            | ChargebeeTransactionPaymentMethod::Pix => Ok(Self::BankTransfer),
+            ChargebeeTransactionPaymentMethod::Ideal
+            | ChargebeeTransactionPaymentMethod::Sofort
+            | ChargebeeTransactionPaymentMethod::Bancontact
+            | ChargebeeTransactionPaymentMethod::PayconiqByBancontact
+            | ChargebeeTransactionPaymentMethod::Giropay
+            | ChargebeeTransactionPaymentMethod::Dotpay
+            | ChargebeeTransactionPaymentMethod::OnlineBankingPoland
+            | ChargebeeTransactionPaymentMethod::Trustly
+            | ChargebeeTransactionPaymentMethod::Bizum
+            | ChargebeeTransactionPaymentMethod::NetbankingEmandates => Ok(Self::BankRedirect),
+            ChargebeeTransactionPaymentMethod::PayByBank => Ok(Self::OpenBanking),
+            ChargebeeTransactionPaymentMethod::Upi => Ok(Self::Upi),
+            ChargebeeTransactionPaymentMethod::Promptpay => Ok(Self::RealTimePayment),
+            ChargebeeTransactionPaymentMethod::Stablecoin => Ok(Self::Crypto),
+            ChargebeeTransactionPaymentMethod::Klarna
+            | ChargebeeTransactionPaymentMethod::KlarnaPayNow
+            | ChargebeeTransactionPaymentMethod::AfterPay => Ok(Self::PayLater),
+            ChargebeeTransactionPaymentMethod::Other => Err(errors::ConnectorError::NotSupported {
+                message: "payment method in revenue recovery webhook".to_string(),
+                connector: "chargebee".into(),
+            }
+            .into()),
+        }
+    }
+}
+
+impl From<ChargebeeFundingType> for Option<common_enums::FundingSource> {
+    fn from(funding_type: ChargebeeFundingType) -> Self {
+        match funding_type {
+            ChargebeeFundingType::Credit => Some(common_enums::FundingSource::Credit),
+            ChargebeeFundingType::Debit => Some(common_enums::FundingSource::Debit),
+            ChargebeeFundingType::Prepaid => Some(common_enums::FundingSource::Prepaid),
+            ChargebeeFundingType::NotKnown
+            | ChargebeeFundingType::NotApplicable
+            | ChargebeeFundingType::Other => None,
         }
     }
 }
@@ -733,6 +1018,19 @@ impl From<ChargebeeFundingType> for enums::PaymentMethodType {
         match funding_type {
             ChargebeeFundingType::Credit => Self::Credit,
             ChargebeeFundingType::Debit => Self::Debit,
+            ChargebeeFundingType::Prepaid
+            | ChargebeeFundingType::NotKnown
+            | ChargebeeFundingType::NotApplicable
+            | ChargebeeFundingType::Other => {
+                #[cfg(feature = "v2")]
+                {
+                    Self::Card
+                }
+                #[cfg(feature = "v1")]
+                {
+                    Self::Credit
+                }
+            }
         }
     }
 }
@@ -743,6 +1041,19 @@ impl From<ChargebeeEventType> for api_models::webhooks::IncomingWebhookEvent {
             ChargebeeEventType::PaymentSucceeded => Self::RecoveryPaymentSuccess,
             ChargebeeEventType::PaymentFailed => Self::RecoveryPaymentFailure,
             ChargebeeEventType::InvoiceDeleted => Self::RecoveryInvoiceCancel,
+            ChargebeeEventType::InvoiceGenerated => Self::InvoiceGenerated,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<ChargebeeEventType> for api_models::webhooks::IncomingWebhookEvent {
+    fn from(event: ChargebeeEventType) -> Self {
+        match event {
+            ChargebeeEventType::PaymentSucceeded => Self::PaymentIntentSuccess,
+            ChargebeeEventType::PaymentFailed => Self::PaymentIntentFailure,
+            ChargebeeEventType::InvoiceDeleted => Self::EventNotSupported,
+            ChargebeeEventType::InvoiceGenerated => Self::InvoiceGenerated,
         }
     }
 }
@@ -751,9 +1062,10 @@ impl From<ChargebeeEventType> for api_models::webhooks::IncomingWebhookEvent {
 impl TryFrom<ChargebeeInvoiceBody> for revenue_recovery::RevenueRecoveryInvoiceData {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: ChargebeeInvoiceBody) -> Result<Self, Self::Error> {
-        let merchant_reference_id =
-            common_utils::id_type::PaymentReferenceId::from_str(&item.content.invoice.id)
-                .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
+        let merchant_reference_id = common_utils::id_type::PaymentReferenceId::from_str(
+            item.content.invoice.id.get_string_repr(),
+        )
+        .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
 
         // The retry count will never exceed u16 limit in a billing connector. It can have maximum of 12 in case of charge bee so its ok to suppress this
         #[allow(clippy::as_conversions)]
@@ -778,15 +1090,21 @@ impl TryFrom<ChargebeeInvoiceBody> for revenue_recovery::RevenueRecoveryInvoiceD
             currency: item.content.invoice.currency_code,
             merchant_reference_id,
             billing_address: Some(api_models::payments::Address::from(item.content.invoice)),
+            customer_details: None,
             retry_count,
             next_billing_at: invoice_next_billing_time,
             billing_started_at,
             metadata: None,
+            // TODO! This field should be handled for billing connnector integrations
+            enable_partial_authorization: None,
+            customer_present: common_enums::PresenceOfCustomerDuringPayment::Absent,
+            setup_future_usage: common_enums::FutureUsage::OffSession,
+            // Chargebee invoices come from subscriptions, so recovery retries are sent as recurring merchant initiated transactions
+            mit_category: Some(common_enums::MitCategory::Recurring),
         })
     }
 }
 
-#[cfg(all(feature = "revenue_recovery", feature = "v2"))]
 impl From<ChargebeeInvoiceData> for api_models::payments::Address {
     fn from(item: ChargebeeInvoiceData) -> Self {
         Self {
@@ -799,7 +1117,6 @@ impl From<ChargebeeInvoiceData> for api_models::payments::Address {
     }
 }
 
-#[cfg(all(feature = "revenue_recovery", feature = "v2"))]
 impl From<ChargebeeInvoiceBillingAddress> for api_models::payments::AddressDetails {
     fn from(item: ChargebeeInvoiceBillingAddress) -> Self {
         Self {
@@ -891,9 +1208,10 @@ impl TryFrom<enums::AttemptStatus> for ChargebeeRecordStatus {
             | enums::AttemptStatus::ConfirmationAwaited
             | enums::AttemptStatus::DeviceDataCollectionPending
             | enums::AttemptStatus::IntegrityFailure
-            | enums::AttemptStatus::Expired => Err(errors::ConnectorError::NotSupported {
+            | enums::AttemptStatus::Expired
+            | enums::AttemptStatus::CaptureReview => Err(errors::ConnectorError::NotSupported {
                 message: "Record back flow is only supported for terminal status".to_string(),
-                connector: "chargebee",
+                connector: "chargebee".into(),
             }
             .into()),
         }
@@ -903,41 +1221,106 @@ impl TryFrom<enums::AttemptStatus> for ChargebeeRecordStatus {
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ChargebeeRecordbackResponse {
     pub invoice: ChargebeeRecordbackInvoice,
+    /// Chargebee creates a transaction for the recorded payment and returns it alongside
+    /// the invoice. Its id is the only handle `record_refund` accepts.
+    pub transaction: Option<ChargebeeRecordbackTransaction>,
 }
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ChargebeeRecordbackTransaction {
+    pub id: String,
+}
+
+/// Body for `POST v2/transactions/{id}/record_refund`.
+///
+/// Unlike `record_payment`, whose parameters Chargebee documents nested under
+/// `transaction[...]`, `record_refund` takes them flat.
+#[derive(Debug, Serialize, Clone)]
+pub struct ChargebeeRecordRefundRequest {
+    #[serde(rename = "transaction[amount]")]
+    pub amount: MinorUnit,
+    #[serde(rename = "transaction[payment_method]")]
+    pub payment_method: ChargebeeRefundPaymentMethod,
+    /// Chargebee expects a UTC unix timestamp in seconds.
+    #[serde(rename = "transaction[date]")]
+    pub date: i64,
+    /// The payment transaction this refund reverses, so the Chargebee record points back
+    /// at it. Chargebee caps this at 100 characters.
+    #[serde(
+        rename = "transaction[reference_number]",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reference_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargebeeRefundPaymentMethod {
+    /// A lost dispute is literally a chargeback, so Chargebee's own reporting attributes
+    /// the refund correctly rather than lumping it under "other".
+    Chargeback,
+}
+
+impl TryFrom<&DisputeRecordBackRouterData> for ChargebeeRecordRefundRequest {
+    type Error = error_stack::Report<errors::ConnectorError>;
+    fn try_from(item: &DisputeRecordBackRouterData) -> Result<Self, Self::Error> {
+        let req = &item.request;
+        Ok(Self {
+            // Already in minor units, which is what Chargebee wants; no conversion needed.
+            amount: req.amount,
+            payment_method: ChargebeeRefundPaymentMethod::Chargeback,
+            date: req.refund_date.assume_utc().unix_timestamp(),
+            reference_number: Some(req.billing_connector_transaction_id.clone()),
+            comment: req.comment.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ChargebeeRecordRefundResponse {
+    pub transaction: ChargebeeRefundTransaction,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ChargebeeRefundTransaction {
+    pub id: String,
+}
+
+convert_connector_response_to_domain_response!(
+    ChargebeeRecordRefundResponse,
+    DisputeRecordBackResponse,
+    |item: ResponseRouterData<_, ChargebeeRecordRefundResponse, _, _>| {
+        Ok(Self {
+            response: Ok(DisputeRecordBackResponse {
+                connector_refund_id: item.response.transaction.id,
+            }),
+            ..item.data
+        })
+    }
+);
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ChargebeeRecordbackInvoice {
     pub id: common_utils::id_type::PaymentReferenceId,
 }
 
-impl
-    TryFrom<
-        ResponseRouterData<
-            InvoiceRecordBack,
-            ChargebeeRecordbackResponse,
-            InvoiceRecordBackRequest,
-            InvoiceRecordBackResponse,
-        >,
-    > for InvoiceRecordBackRouterData
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<
-            InvoiceRecordBack,
-            ChargebeeRecordbackResponse,
-            InvoiceRecordBackRequest,
-            InvoiceRecordBackResponse,
-        >,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    ChargebeeRecordbackResponse,
+    InvoiceRecordBackResponse,
+    |item: ResponseRouterData<_, ChargebeeRecordbackResponse, _, _>| {
         let merchant_reference_id = item.response.invoice.id;
+        let connector_transaction_id = item.response.transaction.map(|txn| txn.id);
         Ok(Self {
             response: Ok(InvoiceRecordBackResponse {
                 merchant_reference_id,
+                connector_transaction_id,
             }),
             ..item.data
         })
     }
-}
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChargebeeListPlansResponse {
@@ -963,19 +1346,10 @@ pub struct ChargebeeItem {
     pub description: Option<String>,
 }
 
-impl<F, T>
-    TryFrom<ResponseRouterData<F, SubscriptionEstimateResponse, T, GetSubscriptionEstimateResponse>>
-    for RouterData<F, T, GetSubscriptionEstimateResponse>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<
-            F,
-            SubscriptionEstimateResponse,
-            T,
-            GetSubscriptionEstimateResponse,
-        >,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    SubscriptionEstimateResponse,
+    GetSubscriptionEstimateResponse,
+    |item: ResponseRouterData<_, SubscriptionEstimateResponse, _, _>| {
         let estimate = item.response.estimate;
         Ok(Self {
             response: Ok(GetSubscriptionEstimateResponse {
@@ -986,6 +1360,7 @@ impl<F, T>
                 currency: estimate.subscription_estimate.currency_code,
                 next_billing_at: estimate.subscription_estimate.next_billing_at,
                 credits_applied: Some(estimate.invoice_estimate.credits_applied),
+                customer_id: Some(estimate.invoice_estimate.customer_id),
                 line_items: estimate
                     .invoice_estimate
                     .line_items
@@ -1005,32 +1380,28 @@ impl<F, T>
             ..item.data
         })
     }
-}
+);
 
-impl<F, T>
-    TryFrom<ResponseRouterData<F, ChargebeeListPlansResponse, T, GetSubscriptionPlansResponse>>
-    for RouterData<F, T, GetSubscriptionPlansResponse>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<F, ChargebeeListPlansResponse, T, GetSubscriptionPlansResponse>,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    ChargebeeListPlansResponse,
+    GetSubscriptionItemsResponse,
+    |item: ResponseRouterData<_, ChargebeeListPlansResponse, _, _>| {
         let plans = item
             .response
             .list
             .into_iter()
-            .map(|plan| subscriptions::SubscriptionPlans {
-                subscription_provider_plan_id: plan.item.id,
+            .map(|plan| subscriptions::SubscriptionItems {
+                subscription_provider_item_id: plan.item.id,
                 name: plan.item.name,
                 description: plan.item.description,
             })
             .collect();
         Ok(Self {
-            response: Ok(GetSubscriptionPlansResponse { list: plans }),
+            response: Ok(GetSubscriptionItemsResponse { list: plans }),
             ..item.data
         })
     }
-}
+);
 
 #[derive(Debug, Serialize)]
 pub struct ChargebeeCustomerCreateRequest {
@@ -1039,7 +1410,20 @@ pub struct ChargebeeCustomerCreateRequest {
     #[serde(rename = "first_name")]
     pub name: Option<Secret<String>>,
     pub email: Option<Email>,
-    pub billing_address: Option<api_models::payments::AddressDetails>,
+    #[serde(rename = "billing_address[first_name]")]
+    pub billing_address_first_name: Option<Secret<String>>,
+    #[serde(rename = "billing_address[last_name]")]
+    pub billing_address_last_name: Option<Secret<String>>,
+    #[serde(rename = "billing_address[line1]")]
+    pub billing_address_line1: Option<Secret<String>>,
+    #[serde(rename = "billing_address[city]")]
+    pub billing_address_city: Option<String>,
+    #[serde(rename = "billing_address[state]")]
+    pub billing_address_state: Option<Secret<String>>,
+    #[serde(rename = "billing_address[zip]")]
+    pub billing_address_zip: Option<Secret<String>>,
+    #[serde(rename = "billing_address[country]")]
+    pub billing_address_country: Option<String>,
 }
 
 impl TryFrom<&ChargebeeRouterData<&hyperswitch_domain_models::types::ConnectorCustomerRouterData>>
@@ -1057,12 +1441,39 @@ impl TryFrom<&ChargebeeRouterData<&hyperswitch_domain_models::types::ConnectorCu
                 .customer_id
                 .as_ref()
                 .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
-                    field_name: "customer_id",
+                    field_name: "customer_id".into(),
                 })?
                 .clone(),
             name: req.name.clone(),
             email: req.email.clone(),
-            billing_address: req.billing_address.clone(),
+            billing_address_first_name: req
+                .billing_address
+                .as_ref()
+                .and_then(|address| address.first_name.clone()),
+            billing_address_last_name: req
+                .billing_address
+                .as_ref()
+                .and_then(|address| address.last_name.clone()),
+            billing_address_line1: req
+                .billing_address
+                .as_ref()
+                .and_then(|addr| addr.line1.clone()),
+            billing_address_city: req
+                .billing_address
+                .as_ref()
+                .and_then(|addr| addr.city.clone()),
+            billing_address_country: req
+                .billing_address
+                .as_ref()
+                .and_then(|addr| addr.country.map(|country| country.to_string())),
+            billing_address_state: req
+                .billing_address
+                .as_ref()
+                .and_then(|addr| addr.state.clone()),
+            billing_address_zip: req
+                .billing_address
+                .as_ref()
+                .and_then(|addr| addr.zip.clone()),
         })
     }
 }
@@ -1081,26 +1492,10 @@ pub struct ChargebeeCustomerDetails {
     pub billing_address: Option<api_models::payments::AddressDetails>,
 }
 
-impl
-    TryFrom<
-        ResponseRouterData<
-            CreateConnectorCustomer,
-            ChargebeeCustomerCreateResponse,
-            ConnectorCustomerData,
-            PaymentsResponseData,
-        >,
-    > for hyperswitch_domain_models::types::ConnectorCustomerRouterData
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<
-            CreateConnectorCustomer,
-            ChargebeeCustomerCreateResponse,
-            ConnectorCustomerData,
-            PaymentsResponseData,
-        >,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    ChargebeeCustomerCreateResponse,
+    PaymentsResponseData,
+    |item: ResponseRouterData<_, ChargebeeCustomerCreateResponse, _, _>| {
         let customer_response = &item.response.customer;
 
         Ok(Self {
@@ -1111,20 +1506,18 @@ impl
                         .name
                         .as_ref()
                         .map(|name| name.clone().expose()),
-                    customer_response
-                        .email
-                        .as_ref()
-                        .map(|email| email.clone().expose().expose()),
+                    customer_response.email.clone(),
                     customer_response.billing_address.clone(),
                 ),
             )),
             ..item.data
         })
     }
-}
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChargebeeSubscriptionEstimateRequest {
+    #[serde(rename = "subscription_items[item_price_id][0]")]
     pub price_id: String,
 }
 
@@ -1158,12 +1551,13 @@ pub struct ChargebeePlanPriceItem {
     pub period: i64,
     pub period_unit: ChargebeePeriodUnit,
     pub trial_period: Option<i64>,
-    pub trial_period_unit: ChargebeeTrialPeriodUnit,
+    pub trial_period_unit: Option<ChargebeeTrialPeriodUnit>,
     pub price: MinorUnit,
     pub pricing_model: ChargebeePricingModel,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChargebeePricingModel {
     FlatFee,
     PerUnit,
@@ -1173,6 +1567,7 @@ pub enum ChargebeePricingModel {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChargebeePeriodUnit {
     Day,
     Week,
@@ -1181,32 +1576,23 @@ pub enum ChargebeePeriodUnit {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChargebeeTrialPeriodUnit {
     Day,
     Month,
 }
 
-impl<F, T>
-    TryFrom<
-        ResponseRouterData<F, ChargebeeGetPlanPricesResponse, T, GetSubscriptionPlanPricesResponse>,
-    > for RouterData<F, T, GetSubscriptionPlanPricesResponse>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<
-            F,
-            ChargebeeGetPlanPricesResponse,
-            T,
-            GetSubscriptionPlanPricesResponse,
-        >,
-    ) -> Result<Self, Self::Error> {
+convert_connector_response_to_domain_response!(
+    ChargebeeGetPlanPricesResponse,
+    GetSubscriptionItemPricesResponse,
+    |item: ResponseRouterData<_, ChargebeeGetPlanPricesResponse, _, _>| {
         let plan_prices = item
             .response
             .list
             .into_iter()
-            .map(|prices| subscriptions::SubscriptionPlanPrices {
+            .map(|prices| subscriptions::SubscriptionItemPrices {
                 price_id: prices.item_price.id,
-                plan_id: prices.item_price.item_id,
+                item_id: prices.item_price.item_id,
                 amount: prices.item_price.price,
                 currency: prices.item_price.currency_code,
                 interval: match prices.item_price.period_unit {
@@ -1218,17 +1604,18 @@ impl<F, T>
                 interval_count: prices.item_price.period,
                 trial_period: prices.item_price.trial_period,
                 trial_period_unit: match prices.item_price.trial_period_unit {
-                    ChargebeeTrialPeriodUnit::Day => Some(subscriptions::PeriodUnit::Day),
-                    ChargebeeTrialPeriodUnit::Month => Some(subscriptions::PeriodUnit::Month),
+                    Some(ChargebeeTrialPeriodUnit::Day) => Some(subscriptions::PeriodUnit::Day),
+                    Some(ChargebeeTrialPeriodUnit::Month) => Some(subscriptions::PeriodUnit::Month),
+                    None => None,
                 },
             })
             .collect();
         Ok(Self {
-            response: Ok(GetSubscriptionPlanPricesResponse { list: plan_prices }),
+            response: Ok(GetSubscriptionItemPricesResponse { list: plan_prices }),
             ..item.data
         })
     }
-}
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubscriptionEstimateResponse {
@@ -1257,8 +1644,8 @@ pub struct SubscriptionEstimate {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InvoiceEstimate {
     pub recurring: bool,
-    #[serde(with = "common_utils::custom_serde::iso8601")]
-    pub date: PrimitiveDateTime,
+    #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
+    pub date: Option<PrimitiveDateTime>,
     pub price_type: String,
     pub sub_total: MinorUnit,
     pub total: MinorUnit,
@@ -1267,7 +1654,7 @@ pub struct InvoiceEstimate {
     pub amount_due: MinorUnit,
     /// type of the object will be `invoice_estimate`
     pub object: String,
-    pub customer_id: String,
+    pub customer_id: CustomerId,
     pub line_items: Vec<LineItem>,
     pub currency_code: enums::Currency,
     pub round_off_amount: MinorUnit,
@@ -1276,10 +1663,10 @@ pub struct InvoiceEstimate {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LineItem {
     pub id: String,
-    #[serde(with = "common_utils::custom_serde::iso8601")]
-    pub date_from: PrimitiveDateTime,
-    #[serde(with = "common_utils::custom_serde::iso8601")]
-    pub date_to: PrimitiveDateTime,
+    #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
+    pub date_from: Option<PrimitiveDateTime>,
+    #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
+    pub date_to: Option<PrimitiveDateTime>,
     pub unit_amount: MinorUnit,
     pub quantity: i64,
     pub amount: MinorUnit,
@@ -1295,3 +1682,192 @@ pub struct LineItem {
     pub discount_amount: MinorUnit,
     pub item_level_discount_amount: MinorUnit,
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargebeeInvoiceStatus {
+    Paid,
+    Posted,
+    PaymentDue,
+    NotPaid,
+    Voided,
+    #[serde(other)]
+    Pending,
+}
+
+impl From<ChargebeeInvoiceData> for SubscriptionInvoiceData {
+    fn from(item: ChargebeeInvoiceData) -> Self {
+        Self {
+            billing_address: Some(api_models::payments::Address::from(item.clone())),
+            id: item.id,
+            total: item.total,
+            currency_code: item.currency_code,
+            status: item.status.map(connector_enums::InvoiceStatus::from),
+        }
+    }
+}
+
+impl From<ChargebeeInvoiceStatus> for connector_enums::InvoiceStatus {
+    fn from(status: ChargebeeInvoiceStatus) -> Self {
+        match status {
+            ChargebeeInvoiceStatus::Paid => Self::InvoicePaid,
+            ChargebeeInvoiceStatus::Posted => Self::PaymentPendingTimeout,
+            ChargebeeInvoiceStatus::PaymentDue => Self::PaymentPending,
+            ChargebeeInvoiceStatus::NotPaid => Self::PaymentFailed,
+            ChargebeeInvoiceStatus::Voided => Self::Voided,
+            ChargebeeInvoiceStatus::Pending => Self::InvoiceCreated,
+        }
+    }
+}
+
+// Pause Subscription structures
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ChargebeePauseSubscriptionRequest {
+    #[serde(rename = "pause_option")]
+    pub pause_option: Option<api::PauseOption>,
+    #[serde(rename = "resume_date", skip_serializing_if = "Option::is_none")]
+    pub resume_date: Option<i64>,
+}
+
+impl From<&SubscriptionPauseRouterData> for ChargebeePauseSubscriptionRequest {
+    fn from(req: &SubscriptionPauseRouterData) -> Self {
+        Self {
+            pause_option: req.request.pause_option.clone(),
+            resume_date: req
+                .request
+                .pause_date
+                .map(|date| date.assume_utc().unix_timestamp()),
+        }
+    }
+}
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ChargebeePauseSubscriptionResponse {
+    pub subscription: ChargebeeSubscriptionDetails,
+}
+
+// Resume Subscription structures
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ChargebeeResumeSubscriptionRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_option: Option<api::ResumeOption>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_date: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charges_handling: Option<api::ChargesHandling>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unpaid_invoices_handling: Option<api::UnpaidInvoicesHandling>,
+}
+
+impl From<&SubscriptionResumeRouterData> for ChargebeeResumeSubscriptionRequest {
+    fn from(req: &SubscriptionResumeRouterData) -> Self {
+        Self {
+            resume_option: req.request.resume_option.clone(),
+            resume_date: req
+                .request
+                .resume_date
+                .map(|date| date.assume_utc().unix_timestamp()),
+            charges_handling: req.request.charges_handling.clone(),
+            unpaid_invoices_handling: req.request.unpaid_invoices_handling.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ChargebeeResumeSubscriptionResponse {
+    pub subscription: ChargebeeSubscriptionDetails,
+}
+
+// Cancel Subscription structures
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ChargebeeCancelSubscriptionRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancel_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancel_option: Option<api::CancelOption>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unbilled_charges_option: Option<api::UnbilledChargesOption>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_option_for_current_term_charges: Option<api::CreditOption>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_receivables_handling: Option<api::AccountReceivablesHandling>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refundable_credits_handling: Option<api::RefundableCreditsHandling>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancel_reason_code: Option<String>,
+}
+
+impl From<&SubscriptionCancelRouterData> for ChargebeeCancelSubscriptionRequest {
+    fn from(req: &SubscriptionCancelRouterData) -> Self {
+        Self {
+            cancel_at: req
+                .request
+                .cancel_date
+                .map(|date| date.assume_utc().unix_timestamp()),
+            cancel_option: req.request.cancel_option.clone(),
+            unbilled_charges_option: req.request.unbilled_charges_option.clone(),
+            credit_option_for_current_term_charges: req
+                .request
+                .credit_option_for_current_term_charges
+                .clone(),
+            account_receivables_handling: req.request.account_receivables_handling.clone(),
+            refundable_credits_handling: req.request.refundable_credits_handling.clone(),
+            cancel_reason_code: req.request.cancel_reason_code.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ChargebeeCancelSubscriptionResponse {
+    pub subscription: ChargebeeSubscriptionDetails,
+}
+
+convert_connector_response_to_domain_response!(
+    ChargebeePauseSubscriptionResponse,
+    SubscriptionPauseResponse,
+    |item: ResponseRouterData<_, ChargebeePauseSubscriptionResponse, _, _>| {
+        let subscription = item.response.subscription;
+        Ok(Self {
+            response: Ok(SubscriptionPauseResponse {
+                subscription_id: subscription.id.clone(),
+                status: subscription.status.clone().into(),
+                paused_at: subscription.pause_date,
+            }),
+            ..item.data
+        })
+    }
+);
+
+convert_connector_response_to_domain_response!(
+    ChargebeeResumeSubscriptionResponse,
+    SubscriptionResumeResponse,
+    |item: ResponseRouterData<_, ChargebeeResumeSubscriptionResponse, _, _>| {
+        let subscription = item.response.subscription;
+        Ok(Self {
+            response: Ok(SubscriptionResumeResponse {
+                subscription_id: subscription.id.clone(),
+                status: subscription.status.clone().into(),
+                next_billing_at: subscription.next_billing_at,
+            }),
+            ..item.data
+        })
+    }
+);
+
+convert_connector_response_to_domain_response!(
+    ChargebeeCancelSubscriptionResponse,
+    SubscriptionCancelResponse,
+    |item: ResponseRouterData<_, ChargebeeCancelSubscriptionResponse, _, _>| {
+        let subscription = item.response.subscription;
+        Ok(Self {
+            response: Ok(SubscriptionCancelResponse {
+                subscription_id: subscription.id.clone(),
+                status: subscription.status.clone().into(),
+                cancelled_at: subscription.cancelled_at,
+            }),
+            ..item.data
+        })
+    }
+);

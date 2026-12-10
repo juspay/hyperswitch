@@ -1,5 +1,12 @@
-#[cfg(all(feature = "v1", feature = "olap"))]
+#[cfg(feature = "v1")]
+use std::str::FromStr;
+
+#[cfg(feature = "v1")]
 use api_models::enums::Connector;
+#[cfg(feature = "v1")]
+use api_models::payments::Amount;
+#[cfg(feature = "v2")]
+use api_models::payments::{additional_info::UpiAdditionalData, AdditionalPaymentData};
 use common_enums as storage_enums;
 #[cfg(feature = "v2")]
 use common_types::payments as common_payments_types;
@@ -8,25 +15,21 @@ use common_types::primitive_wrappers::{
     ExtendedAuthorizationAppliedBool, OvercaptureEnabledBool, RequestExtendedAuthorizationBool,
 };
 #[cfg(feature = "v2")]
+use common_utils::ext_traits::Encode;
 use common_utils::{
-    crypto::Encryptable, encryption::Encryption, ext_traits::Encode,
-    types::keymanager::ToEncryptable,
-};
-use common_utils::{
+    crypto::Encryptable,
+    encryption::Encryption,
     errors::{CustomResult, ValidationError},
     ext_traits::{OptionExt, ValueExt},
     id_type, pii,
-    types::{
-        keymanager::{self, KeyManagerState},
-        ConnectorTransactionId, ConnectorTransactionIdTrait, CreatedBy, MinorUnit,
-    },
+    types::{keymanager::ToEncryptable, CreatedBy, MinorUnit},
 };
 #[cfg(feature = "v1")]
+pub use diesel_models::MerchantConnectorAccountInformation;
+#[cfg(feature = "v1")]
 use diesel_models::{
-    ConnectorMandateReferenceId, NetworkDetails, PaymentAttemptUpdate as DieselPaymentAttemptUpdate,
-};
-use diesel_models::{
-    PaymentAttempt as DieselPaymentAttempt, PaymentAttemptNew as DieselPaymentAttemptNew,
+    ConnectorMandateReferenceId, ErrorDetails as DieselErrorDetails, NetworkDetails,
+    PaymentAttemptUpdate as DieselPaymentAttemptUpdate,
 };
 #[cfg(feature = "v2")]
 use diesel_models::{
@@ -35,53 +38,54 @@ use diesel_models::{
 };
 use error_stack::ResultExt;
 #[cfg(feature = "v2")]
-use masking::PeekInterface;
-use masking::Secret;
+use hyperswitch_masking::ExposeInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 #[cfg(feature = "v1")]
 use router_env::logger;
-#[cfg(feature = "v2")]
 use rustc_hash::FxHashMap;
 #[cfg(feature = "v1")]
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(feature = "v2")]
 use serde_json::Value;
 use time::PrimitiveDateTime;
+use url::Url;
 
-#[cfg(all(feature = "v1", feature = "olap"))]
+#[cfg(feature = "v1")]
 use super::PaymentIntent;
 #[cfg(feature = "v2")]
 use crate::{
-    address::Address,
-    consts,
-    merchant_key_store::MerchantKeyStore,
+    address::Address, consts, payment_method_data::PaymentMethodData, platform,
     router_response_types,
-    type_encryption::{crypto_operation, CryptoOperation},
 };
-use crate::{behaviour, errors, ForeignIDRef};
+use crate::{
+    errors,
+    platform::{ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme},
+    ForeignIDRef,
+};
 #[cfg(feature = "v1")]
 use crate::{
-    mandates::{MandateDataType, MandateDetails},
+    mandates::{MandateDataType, MandateDetails, MandateTransactionType},
     router_request_types,
 };
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait PaymentAttemptInterface {
     type Error;
     #[cfg(feature = "v1")]
     async fn insert_payment_attempt(
         &self,
-        payment_attempt: PaymentAttemptNew,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        payment_attempt: PaymentAttempt,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v2")]
     async fn insert_payment_attempt(
         &self,
-        key_manager_state: &KeyManagerState,
-        merchant_key_store: &MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         payment_attempt: PaymentAttempt,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v1")]
@@ -89,135 +93,120 @@ pub trait PaymentAttemptInterface {
         &self,
         this: PaymentAttempt,
         payment_attempt: PaymentAttemptUpdate,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v2")]
     async fn update_payment_attempt(
         &self,
-        key_manager_state: &KeyManagerState,
-        merchant_key_store: &MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         this: PaymentAttempt,
         payment_attempt: PaymentAttemptUpdate,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_by_connector_transaction_id_payment_id_merchant_id(
+    async fn find_payment_attempt_last_successful_attempt_by_payment_id_processor_merchant_id(
         &self,
-        connector_transaction_id: &ConnectorTransactionId,
         payment_id: &id_type::PaymentId,
-        merchant_id: &id_type::MerchantId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_last_successful_attempt_by_payment_id_merchant_id(
+    async fn find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id_processor_merchant_id(
         &self,
         payment_id: &id_type::PaymentId,
-        merchant_id: &id_type::MerchantId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
-    ) -> error_stack::Result<PaymentAttempt, Self::Error>;
-
-    #[cfg(feature = "v1")]
-    async fn find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id_merchant_id(
-        &self,
-        payment_id: &id_type::PaymentId,
-        merchant_id: &id_type::MerchantId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v2")]
     async fn find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id(
         &self,
-        key_manager_state: &KeyManagerState,
-        merchant_key_store: &MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         payment_id: &id_type::GlobalPaymentId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_by_merchant_id_connector_txn_id(
+    async fn find_payment_attempt_by_processor_merchant_id_connector_txn_id(
         &self,
-        merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         connector_txn_id: &str,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v2")]
     async fn find_payment_attempt_by_profile_id_connector_transaction_id(
         &self,
-        key_manager_state: &KeyManagerState,
-        merchant_key_store: &MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         profile_id: &id_type::ProfileId,
         connector_transaction_id: &str,
-        _storage_scheme: storage_enums::MerchantStorageScheme,
+        _storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_by_payment_id_merchant_id_attempt_id(
+    async fn find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
         &self,
         payment_id: &id_type::PaymentId,
-        merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         attempt_id: &str,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_by_attempt_id_merchant_id(
+    async fn find_payment_attempt_by_attempt_id_processor_merchant_id(
         &self,
         attempt_id: &str,
-        merchant_id: &id_type::MerchantId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v2")]
     async fn find_payment_attempt_by_id(
         &self,
-        key_manager_state: &KeyManagerState,
-        merchant_key_store: &MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         attempt_id: &id_type::GlobalAttemptId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<PaymentAttempt, Self::Error>;
 
     #[cfg(feature = "v2")]
     async fn find_payment_attempts_by_payment_intent_id(
         &self,
-        state: &KeyManagerState,
         payment_id: &id_type::GlobalPaymentId,
-        merchant_key_store: &MerchantKeyStore,
-        storage_scheme: common_enums::MerchantStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<Vec<PaymentAttempt>, Self::Error>;
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_by_preprocessing_id_merchant_id(
+    async fn find_attempts_by_processor_merchant_id_payment_id(
         &self,
-        preprocessing_id: &str,
-        merchant_id: &id_type::MerchantId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
-    ) -> error_stack::Result<PaymentAttempt, Self::Error>;
-
-    #[cfg(feature = "v1")]
-    async fn find_attempts_by_merchant_id_payment_id(
-        &self,
-        merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         payment_id: &id_type::PaymentId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> error_stack::Result<Vec<PaymentAttempt>, Self::Error>;
 
     #[cfg(all(feature = "v1", feature = "olap"))]
     async fn get_filters_for_payments(
         &self,
         pi: &[PaymentIntent],
-        merchant_id: &id_type::MerchantId,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<PaymentListFilters, Self::Error>;
 
     #[cfg(all(feature = "v1", feature = "olap"))]
     #[allow(clippy::too_many_arguments)]
     async fn get_total_count_of_filtered_payment_attempts(
         &self,
-        merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         active_attempt_ids: &[String],
         connector: Option<Vec<Connector>>,
         payment_method: Option<Vec<storage_enums::PaymentMethod>>,
@@ -226,14 +215,14 @@ pub trait PaymentAttemptInterface {
         merchant_connector_id: Option<Vec<id_type::MerchantConnectorAccountId>>,
         card_network: Option<Vec<storage_enums::CardNetwork>>,
         card_discovery: Option<Vec<storage_enums::CardDiscovery>>,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<i64, Self::Error>;
 
     #[cfg(all(feature = "v2", feature = "olap"))]
     #[allow(clippy::too_many_arguments)]
     async fn get_total_count_of_filtered_payment_attempts(
         &self,
-        merchant_id: &id_type::MerchantId,
+        merchant_id: &ProcessorMerchantId,
         active_attempt_ids: &[String],
         connector: Option<Vec<api_models::enums::Connector>>,
         payment_method_type: Option<Vec<storage_enums::PaymentMethod>>,
@@ -241,7 +230,7 @@ pub trait PaymentAttemptInterface {
         authentication_type: Option<Vec<storage_enums::AuthenticationType>>,
         merchant_connector_id: Option<Vec<id_type::MerchantConnectorAccountId>>,
         card_network: Option<Vec<storage_enums::CardNetwork>>,
-        storage_scheme: storage_enums::MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<i64, Self::Error>;
 }
 
@@ -264,6 +253,8 @@ pub struct AttemptAmountDetails {
     /// Tax amount for the order.
     /// This is either derived by calling an external tax processor, or sent by the merchant
     order_tax_amount: Option<MinorUnit>,
+    /// Amount captured for this payment attempt
+    amount_captured: Option<MinorUnit>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -285,6 +276,8 @@ pub struct AttemptAmountDetailsSetter {
     /// Tax amount for the order.
     /// This is either derived by calling an external tax processor, or sent by the merchant
     pub order_tax_amount: Option<MinorUnit>,
+    /// Amount captured for this payment attempt
+    pub amount_captured: Option<MinorUnit>,
 }
 
 /// Set the fields of amount details, since the fields are not public
@@ -298,6 +291,7 @@ impl From<AttemptAmountDetailsSetter> for AttemptAmountDetails {
             amount_capturable: setter.amount_capturable,
             shipping_cost: setter.shipping_cost,
             order_tax_amount: setter.order_tax_amount,
+            amount_captured: setter.amount_captured,
         }
     }
 }
@@ -323,6 +317,10 @@ impl AttemptAmountDetails {
         self.amount_capturable
     }
 
+    pub fn get_amount_captured(&self) -> Option<MinorUnit> {
+        self.amount_captured
+    }
+
     pub fn get_shipping_cost(&self) -> Option<MinorUnit> {
         self.shipping_cost
     }
@@ -342,7 +340,7 @@ impl AttemptAmountDetails {
     ) -> Result<(), ValidationError> {
         common_utils::fp_utils::when(request_amount_to_capture > self.get_net_amount(), || {
             Err(ValidationError::IncorrectValueProvided {
-                field_name: "amount_to_capture",
+                field_name: "amount_to_capture".into(),
             })
         })
     }
@@ -373,6 +371,49 @@ pub struct ErrorDetails {
     pub network_decline_code: Option<String>,
     /// A string indicating how to proceed with an network error if payment gateway provide one. This is used to understand the network error code better.
     pub network_error_message: Option<String>,
+    /// The standardised code from the global status map record for this error.
+    /// Persisted in the `error_details` column, under `unified_details`.
+    pub standardised_code: Option<common_enums::StandardisedCode>,
+}
+
+/// The `error_details` column for a v2 attempt error: connector, issuer and unified (GSM) details.
+#[cfg(feature = "v2")]
+impl From<&ErrorDetails> for diesel_models::payment_attempt::ErrorDetails {
+    fn from(error: &ErrorDetails) -> Self {
+        let unified_details = (error.unified_message.is_some()
+            || error.standardised_code.is_some())
+        .then(|| diesel_models::payment_attempt::UnifiedErrorDetails {
+            category: None,
+            message: error.unified_message.clone(),
+            standardised_code: error.standardised_code,
+            description: None,
+            user_guidance_message: None,
+            recommended_action: None,
+        });
+        let issuer_details = (error.network_decline_code.is_some()
+            || error.network_error_message.is_some()
+            || error.network_advice_code.is_some())
+        .then(|| diesel_models::payment_attempt::IssuerErrorDetails {
+            code: error.network_decline_code.clone(),
+            message: error.network_error_message.clone(),
+            network_details: error.network_advice_code.clone().map(|advice_code| {
+                diesel_models::payment_attempt::NetworkErrorDetails {
+                    name: None,
+                    advice_code: Some(advice_code),
+                    advice_message: None,
+                }
+            }),
+        });
+        Self {
+            unified_details,
+            issuer_details,
+            connector_details: Some(diesel_models::payment_attempt::ConnectorErrorDetails {
+                code: Some(error.code.clone()),
+                message: Some(error.message.clone()),
+                reason: error.reason.clone(),
+            }),
+        }
+    }
 }
 
 #[cfg(feature = "v2")]
@@ -388,6 +429,323 @@ impl From<ErrorDetails> for api_models::payments::RecordAttemptErrorDetails {
     }
 }
 
+#[cfg(feature = "v1")]
+#[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PaymentAttemptErrorDetails {
+    pub unified_details: Option<UnifiedErrorDetails>,
+    pub issuer_details: Option<IssuerErrorDetails>,
+    pub connector_details: Option<ConnectorErrorDetails>,
+}
+
+#[cfg(feature = "v1")]
+impl PaymentAttemptErrorDetails {
+    fn new(
+        unified_details: Option<Option<UnifiedErrorDetails>>,
+        issuer_details: Option<Option<IssuerErrorDetails>>,
+        connector_details: Option<Option<ConnectorErrorDetails>>,
+    ) -> Option<Option<Self>> {
+        if connector_details.is_none() && unified_details.is_none() && issuer_details.is_none() {
+            None
+        } else {
+            let unified_details_val = unified_details.flatten();
+            let issuer_details_val = issuer_details.flatten();
+            let connector_details_val = connector_details.flatten();
+
+            if connector_details_val.is_some()
+                || unified_details_val.is_some()
+                || issuer_details_val.is_some()
+            {
+                Some(Some(Self {
+                    unified_details: unified_details_val,
+                    issuer_details: issuer_details_val,
+                    connector_details: connector_details_val,
+                }))
+            } else {
+                Some(None)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct UnifiedErrorDetails {
+    pub category: Option<String>,
+    pub message: Option<String>,
+    pub standardised_code: Option<storage_enums::StandardisedCode>,
+    pub description: Option<String>,
+    pub user_guidance_message: Option<String>,
+    pub recommended_action: Option<storage_enums::RecommendedAction>,
+}
+
+#[cfg(feature = "v1")]
+impl UnifiedErrorDetails {
+    fn new(
+        category: Option<Option<String>>,
+        message: Option<Option<String>>,
+        standardised_code: Option<Option<storage_enums::StandardisedCode>>,
+        description: Option<Option<String>>,
+        user_guidance_message: Option<Option<String>>,
+        recommended_action: Option<Option<storage_enums::RecommendedAction>>,
+    ) -> Option<Option<Self>> {
+        if category.is_none()
+            && message.is_none()
+            && standardised_code.is_none()
+            && description.is_none()
+            && user_guidance_message.is_none()
+            && recommended_action.is_none()
+        {
+            None
+        } else {
+            let category_val = category.flatten();
+            let message_val = message.flatten();
+            let standardised_code_val = standardised_code.flatten();
+            let description_val = description.flatten();
+            let user_guidance_message_val = user_guidance_message.flatten();
+            let recommended_action_val = recommended_action.flatten();
+
+            if category_val.is_some()
+                || message_val.is_some()
+                || standardised_code_val.is_some()
+                || description_val.is_some()
+                || user_guidance_message_val.is_some()
+                || recommended_action_val.is_some()
+            {
+                Some(Some(Self {
+                    category: category_val,
+                    message: message_val,
+                    standardised_code: standardised_code_val,
+                    description: description_val,
+                    user_guidance_message: user_guidance_message_val,
+                    recommended_action: recommended_action_val,
+                }))
+            } else {
+                Some(None)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct IssuerErrorDetails {
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub network_details: Option<NetworkErrorDetails>,
+}
+
+#[cfg(feature = "v1")]
+impl IssuerErrorDetails {
+    fn new(
+        code: Option<Option<String>>,
+        message: Option<Option<String>>,
+        network_details: Option<Option<NetworkErrorDetails>>,
+    ) -> Option<Option<Self>> {
+        if code.is_none() && message.is_none() && network_details.is_none() {
+            None
+        } else {
+            let code_val = code.flatten();
+            let message_val = message.flatten();
+            let network_details_val = network_details.flatten();
+
+            if code_val.is_some() || message_val.is_some() || network_details_val.is_some() {
+                Some(Some(Self {
+                    code: code_val,
+                    message: message_val,
+                    network_details: network_details_val,
+                }))
+            } else {
+                Some(None)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NetworkErrorDetails {
+    pub name: Option<storage_enums::CardNetwork>,
+    pub advice_code: Option<String>,
+    pub advice_message: Option<String>,
+}
+
+#[cfg(feature = "v1")]
+impl NetworkErrorDetails {
+    fn new(
+        network_advice_code: Option<Option<String>>,
+        advice_message: Option<Option<String>>,
+        card_network: Option<storage_enums::CardNetwork>,
+    ) -> Option<Option<Self>> {
+        if network_advice_code.is_none() && advice_message.is_none() {
+            None
+        } else {
+            let network_advice_code_val = network_advice_code.flatten();
+            let advice_message_val = advice_message.flatten();
+
+            if network_advice_code_val.is_some() || advice_message_val.is_some() {
+                Some(Some(Self {
+                    name: card_network,
+                    advice_code: network_advice_code_val,
+                    advice_message: advice_message_val,
+                }))
+            } else {
+                Some(None)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ConnectorErrorDetails {
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[cfg(feature = "v1")]
+impl ConnectorErrorDetails {
+    fn new(
+        code: Option<Option<String>>,
+        message: Option<Option<String>>,
+        reason: Option<Option<String>>,
+    ) -> Option<Option<Self>> {
+        if code.is_none() && message.is_none() && reason.is_none() {
+            None
+        } else {
+            let code_val = code.flatten();
+            let message_val = message.flatten();
+            let reason_val = reason.flatten();
+
+            if code_val.is_some() || message_val.is_some() || reason_val.is_some() {
+                Some(Some(Self {
+                    code: code_val,
+                    message: message_val,
+                    reason: reason_val,
+                }))
+            } else {
+                Some(None)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<PaymentAttemptErrorDetails> for DieselErrorDetails {
+    fn from(domain: PaymentAttemptErrorDetails) -> Self {
+        Self {
+            unified_details: domain.unified_details.map(Into::into),
+            issuer_details: domain.issuer_details.map(Into::into),
+            connector_details: domain.connector_details.map(Into::into),
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<DieselErrorDetails> for PaymentAttemptErrorDetails {
+    fn from(diesel: DieselErrorDetails) -> Self {
+        Self {
+            unified_details: diesel.unified_details.map(Into::into),
+            issuer_details: diesel.issuer_details.map(Into::into),
+            connector_details: diesel.connector_details.map(Into::into),
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<UnifiedErrorDetails> for diesel_models::UnifiedErrorDetails {
+    fn from(domain: UnifiedErrorDetails) -> Self {
+        Self {
+            category: domain.category,
+            message: domain.message,
+            standardised_code: domain.standardised_code,
+            description: domain.description,
+            user_guidance_message: domain.user_guidance_message,
+            recommended_action: domain.recommended_action,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<diesel_models::UnifiedErrorDetails> for UnifiedErrorDetails {
+    fn from(diesel: diesel_models::UnifiedErrorDetails) -> Self {
+        Self {
+            category: diesel.category,
+            message: diesel.message,
+            standardised_code: diesel.standardised_code,
+            description: diesel.description,
+            user_guidance_message: diesel.user_guidance_message,
+            recommended_action: diesel.recommended_action,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<IssuerErrorDetails> for diesel_models::IssuerErrorDetails {
+    fn from(domain: IssuerErrorDetails) -> Self {
+        Self {
+            code: domain.code,
+            message: domain.message,
+            network_details: domain.network_details.map(Into::into),
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<diesel_models::IssuerErrorDetails> for IssuerErrorDetails {
+    fn from(diesel: diesel_models::IssuerErrorDetails) -> Self {
+        Self {
+            code: diesel.code,
+            message: diesel.message,
+            network_details: diesel.network_details.map(Into::into),
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<NetworkErrorDetails> for diesel_models::NetworkErrorDetails {
+    fn from(domain: NetworkErrorDetails) -> Self {
+        Self {
+            name: domain.name,
+            advice_code: domain.advice_code,
+            advice_message: domain.advice_message,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<diesel_models::NetworkErrorDetails> for NetworkErrorDetails {
+    fn from(diesel: diesel_models::NetworkErrorDetails) -> Self {
+        Self {
+            name: diesel.name,
+            advice_code: diesel.advice_code,
+            advice_message: diesel.advice_message,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<ConnectorErrorDetails> for diesel_models::ConnectorErrorDetails {
+    fn from(domain: ConnectorErrorDetails) -> Self {
+        Self {
+            code: domain.code,
+            message: domain.message,
+            reason: domain.reason,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl From<diesel_models::ConnectorErrorDetails> for ConnectorErrorDetails {
+    fn from(diesel: diesel_models::ConnectorErrorDetails) -> Self {
+        Self {
+            code: diesel.code,
+            message: diesel.message,
+            reason: diesel.reason,
+        }
+    }
+}
+
 /// Domain model for the payment attempt.
 /// Few fields which are related are grouped together for better readability and understandability.
 /// These fields will be flattened and stored in the database in individual columns
@@ -399,7 +757,7 @@ pub struct PaymentAttempt {
     /// Merchant id for the payment attempt
     pub merchant_id: id_type::MerchantId,
     /// Group id for the payment attempt
-    pub attempts_group_id: Option<String>,
+    pub attempts_group_id: Option<id_type::GlobalAttemptGroupId>,
     /// Amount details for the payment attempt
     pub amount_details: AttemptAmountDetails,
     /// Status of the payment attempt. This is the status that is updated by the connector.
@@ -450,6 +808,7 @@ pub struct PaymentAttempt {
     /// Whether external 3DS authentication was attempted for this payment.
     /// This is based on the configuration of the merchant in the business profile
     pub external_three_ds_authentication_attempted: Option<bool>,
+    pub external_threeds_authentication_type: Option<common_enums::DecoupledAuthenticationType>,
     /// The connector that was used for external authentication
     pub authentication_connector: Option<String>,
     /// The foreign key reference to the authentication details
@@ -469,7 +828,7 @@ pub struct PaymentAttempt {
     /// The reference to the payment at the connector side
     pub connector_payment_id: Option<String>,
     /// The payment method subtype for the payment attempt.
-    pub payment_method_subtype: storage_enums::PaymentMethodType,
+    pub payment_method_subtype: Option<storage_enums::PaymentMethodType>,
     /// The authentication type that was applied for the payment attempt.
     pub authentication_applied: Option<common_enums::AuthenticationType>,
     /// A reference to the payment at connector side. This is returned by the connector
@@ -489,10 +848,21 @@ pub struct PaymentAttempt {
     pub feature_metadata: Option<PaymentAttemptFeatureMetadata>,
     /// merchant who owns the credentials of the processor, i.e. processor owner
     pub processor_merchant_id: id_type::MerchantId,
-    /// merchantwho invoked the resource based api (identifier) and through what source (Api, Jwt(Dashboard))
+    /// merchant or user who invoked the resource-based API (identifier) and the source (Api, Jwt(Dashboard))
     pub created_by: Option<CreatedBy>,
     pub connector_request_reference_id: Option<String>,
     pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// stores the authorized amount in case of partial authorization
+    pub authorized_amount: Option<MinorUnit>,
+    /// External surcharge details from InterPayments
+    pub external_surcharge_details: Option<common_types::payments::ExternalSurchargeDetails>,
+    /// Normalized applied-offer details from Offer Engine
+    pub applied_offer_details: Option<common_types::payments::AppliedOfferDetails>,
+    /// Payment Account Reference (PAR) returned by the connector for the underlying card
+    pub payment_account_reference: Option<String>,
+    /// Active fraud-check record associated with this payment attempt.
+    pub active_frm_id: Option<String>,
 }
 
 impl PaymentAttempt {
@@ -514,8 +884,7 @@ impl PaymentAttempt {
 
     #[cfg(feature = "v2")]
     pub fn get_payment_method_type(&self) -> Option<storage_enums::PaymentMethodType> {
-        // TODO: check if we can fix this
-        Some(self.payment_method_subtype)
+        self.payment_method_subtype
     }
 
     #[cfg(feature = "v1")]
@@ -538,6 +907,32 @@ impl PaymentAttempt {
         self.connector_payment_id.as_deref()
     }
 
+    /// Extract and encode additional_payment_method_data (only non-sensitive data like upi_source, masked vpa_id)
+    /// We should NOT store raw payment_method_data as it may contain sensitive info
+    #[cfg(feature = "v2")]
+    fn get_additional_payment_method_data(
+        payment_method_data: Option<api_models::payments::PaymentMethodData>,
+    ) -> CustomResult<Option<pii::SecretSerdeValue>, errors::api_error_response::ApiErrorResponse>
+    {
+        let additional_data: Option<AdditionalPaymentData> =
+            payment_method_data.and_then(|api_pmd| {
+                let domain_pmd = PaymentMethodData::from(api_pmd);
+                match domain_pmd {
+                    PaymentMethodData::Upi(upi) => Some(AdditionalPaymentData::Upi {
+                        details: Some(UpiAdditionalData::from(upi)),
+                    }),
+                    _ => None,
+                }
+            });
+
+        Ok(additional_data
+            .map(|data| data.encode_to_value())
+            .transpose()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to encode additional payment method data")?
+            .map(pii::SecretSerdeValue::new))
+    }
+
     /// Construct the domain model from the ConfirmIntentRequest and PaymentIntent
     #[cfg(feature = "v2")]
     pub async fn create_domain_model(
@@ -546,6 +941,7 @@ impl PaymentAttempt {
         storage_scheme: storage_enums::MerchantStorageScheme,
         request: &api_models::payments::PaymentsConfirmIntentRequest,
         encrypted_data: DecryptedPaymentAttempt,
+        initiator: Option<&platform::Initiator>,
     ) -> CustomResult<Self, errors::api_error_response::ApiErrorResponse> {
         let id = id_type::GlobalAttemptId::generate(&cell_id);
         let intent_amount_details = payment_intent.amount_details.clone();
@@ -574,6 +970,10 @@ impl PaymentAttempt {
 
         let authentication_type = payment_intent.authentication_type.unwrap_or_default();
 
+        let payment_method_data = Self::get_additional_payment_method_data(
+            request.payment_method_data.payment_method_data.clone(),
+        )?;
+
         Ok(Self {
             payment_id: payment_intent.id.clone(),
             merchant_id: payment_intent.merchant_id.clone(),
@@ -592,7 +992,7 @@ impl PaymentAttempt {
             payment_token: request.payment_token.clone(),
             connector_metadata: None,
             payment_experience: None,
-            payment_method_data: None,
+            payment_method_data,
             routing_result: None,
             preprocessing_step_id: None,
             multiple_capture_count: None,
@@ -602,6 +1002,7 @@ impl PaymentAttempt {
             encoded_data: None,
             merchant_connector_id: None,
             external_three_ds_authentication_attempted: None,
+            external_threeds_authentication_type: None,
             authentication_connector: None,
             authentication_id: None,
             fingerprint_id: None,
@@ -624,9 +1025,15 @@ impl PaymentAttempt {
             card_discovery: None,
             feature_metadata: None,
             processor_merchant_id: payment_intent.merchant_id.clone(),
-            created_by: None,
+            created_by: initiator.and_then(|initiator| initiator.to_created_by()),
             connector_request_reference_id: None,
             network_transaction_id: None,
+            network_transaction_link_id: None,
+            authorized_amount: None,
+            external_surcharge_details: None,
+            applied_offer_details: None,
+            payment_account_reference: None,
+            active_frm_id: None,
         })
     }
 
@@ -637,6 +1044,7 @@ impl PaymentAttempt {
         storage_scheme: storage_enums::MerchantStorageScheme,
         request: &api_models::payments::ProxyPaymentsRequest,
         encrypted_data: DecryptedPaymentAttempt,
+        initiator: Option<&platform::Initiator>,
     ) -> CustomResult<Self, errors::api_error_response::ApiErrorResponse> {
         let id = id_type::GlobalAttemptId::generate(&cell_id);
         let intent_amount_details = payment_intent.amount_details.clone();
@@ -691,6 +1099,7 @@ impl PaymentAttempt {
             encoded_data: None,
             merchant_connector_id: Some(request.merchant_connector_id.clone()),
             external_three_ds_authentication_attempted: None,
+            external_threeds_authentication_type: None,
             authentication_connector: None,
             authentication_id: None,
             fingerprint_id: None,
@@ -704,8 +1113,7 @@ impl PaymentAttempt {
                 .unwrap_or(common_enums::PaymentMethod::Card),
             payment_method_id: None,
             connector_payment_id: None,
-            payment_method_subtype: payment_method_subtype_data
-                .unwrap_or(common_enums::PaymentMethodType::Credit),
+            payment_method_subtype: payment_method_subtype_data,
             authentication_applied: None,
             external_reference_id: None,
             payment_method_billing_address,
@@ -715,9 +1123,15 @@ impl PaymentAttempt {
             id,
             card_discovery: None,
             processor_merchant_id: payment_intent.merchant_id.clone(),
-            created_by: None,
+            created_by: initiator.and_then(|initiator| initiator.to_created_by()),
             connector_request_reference_id: None,
             network_transaction_id: None,
+            network_transaction_link_id: None,
+            authorized_amount: None,
+            external_surcharge_details: None,
+            applied_offer_details: None,
+            payment_account_reference: None,
+            active_frm_id: None,
         })
     }
 
@@ -728,6 +1142,7 @@ impl PaymentAttempt {
         storage_scheme: storage_enums::MerchantStorageScheme,
         request: &api_models::payments::ExternalVaultProxyPaymentsRequest,
         encrypted_data: DecryptedPaymentAttempt,
+        initiator: Option<&platform::Initiator>,
     ) -> CustomResult<Self, errors::api_error_response::ApiErrorResponse> {
         let id = id_type::GlobalAttemptId::generate(&cell_id);
         let intent_amount_details = payment_intent.amount_details.clone();
@@ -739,6 +1154,7 @@ impl PaymentAttempt {
             amount_capturable: intent_amount_details.order_amount,
             shipping_cost: None,
             order_tax_amount: None,
+            amount_captured: None,
         };
 
         let now = common_utils::date_time::now();
@@ -788,6 +1204,7 @@ impl PaymentAttempt {
             encoded_data: None,
             merchant_connector_id: None,
             external_three_ds_authentication_attempted: None,
+            external_threeds_authentication_type: None,
             authentication_connector: None,
             authentication_id: None,
             fingerprint_id: None,
@@ -801,8 +1218,7 @@ impl PaymentAttempt {
                 .unwrap_or(common_enums::PaymentMethod::Card),
             payment_method_id: request.payment_method_id.clone(),
             connector_payment_id: None,
-            payment_method_subtype: payment_method_subtype_data
-                .unwrap_or(common_enums::PaymentMethodType::Credit),
+            payment_method_subtype: payment_method_subtype_data,
             authentication_applied: None,
             external_reference_id: None,
             payment_method_billing_address,
@@ -812,9 +1228,15 @@ impl PaymentAttempt {
             id,
             card_discovery: None,
             processor_merchant_id: payment_intent.merchant_id.clone(),
-            created_by: None,
+            created_by: initiator.and_then(|initiator| initiator.to_created_by()),
             connector_request_reference_id: None,
             network_transaction_id: None,
+            network_transaction_link_id: None,
+            authorized_amount: None,
+            external_surcharge_details: None,
+            applied_offer_details: None,
+            payment_account_reference: None,
+            active_frm_id: None,
         })
     }
 
@@ -826,6 +1248,7 @@ impl PaymentAttempt {
         storage_scheme: storage_enums::MerchantStorageScheme,
         request: &api_models::payments::PaymentsAttemptRecordRequest,
         encrypted_data: DecryptedPaymentAttempt,
+        initiator: Option<&platform::Initiator>,
     ) -> CustomResult<Self, errors::api_error_response::ApiErrorResponse> {
         let id = id_type::GlobalAttemptId::generate(&cell_id);
 
@@ -848,9 +1271,32 @@ impl PaymentAttempt {
                             .as_ref()
                             .and_then(|data| data.charge_id.clone())
                     }),
+                    // Populated later, when the payment is recorded back to the
+                    // billing connector.
+                    billing_connector_transaction_id: None,
+                    customer_present: request.feature_metadata.as_ref().and_then(|metadata| {
+                        metadata
+                            .revenue_recovery
+                            .as_ref()
+                            .and_then(|data| data.customer_present)
+                    }),
+                    setup_future_usage: request.feature_metadata.as_ref().and_then(|metadata| {
+                        metadata
+                            .revenue_recovery
+                            .as_ref()
+                            .and_then(|data| data.setup_future_usage)
+                    }),
+                    recovery_request_id: request.feature_metadata.as_ref().and_then(|metadata| {
+                        metadata
+                            .revenue_recovery
+                            .as_ref()
+                            .and_then(|data| data.recovery_request_id.clone())
+                    }),
                 }
             }),
         };
+
+        let group_id = payment_intent.active_attempts_group_id.clone();
 
         let payment_method_data = request
             .payment_method_data
@@ -876,7 +1322,7 @@ impl PaymentAttempt {
             .connector_transaction_id
             .as_ref()
             .map(|txn_id| txn_id.get_id().clone());
-        let connector = request.connector.map(|connector| connector.to_string());
+        let connector = Some(request.connector_details.get_connector().to_string());
         let connector_request_reference_id = payment_intent
             .merchant_reference_id
             .as_ref()
@@ -884,7 +1330,7 @@ impl PaymentAttempt {
         Ok(Self {
             payment_id: payment_intent.id.clone(),
             merchant_id: payment_intent.merchant_id.clone(),
-            attempts_group_id: None,
+            attempts_group_id: group_id.clone(),
             amount_details: AttemptAmountDetails::from(amount_details),
             status: request.status,
             connector,
@@ -905,8 +1351,12 @@ impl PaymentAttempt {
             updated_by: storage_scheme.to_string(),
             redirection_data: None,
             encoded_data: None,
-            merchant_connector_id: request.payment_merchant_connector_id.clone(),
+            merchant_connector_id: request
+                .connector_details
+                .get_payment_connector_id()
+                .cloned(),
             external_three_ds_authentication_attempted: None,
+            external_threeds_authentication_type: None,
             authentication_connector: None,
             authentication_id: None,
             fingerprint_id: None,
@@ -918,7 +1368,7 @@ impl PaymentAttempt {
             payment_method_type: request.payment_method_type,
             payment_method_id: None,
             connector_payment_id,
-            payment_method_subtype: request.payment_method_subtype,
+            payment_method_subtype: Some(request.payment_method_subtype),
             authentication_applied: None,
             external_reference_id: None,
             payment_method_billing_address,
@@ -926,15 +1376,21 @@ impl PaymentAttempt {
             feature_metadata: Some(feature_metadata),
             id,
             connector_token_details: Some(diesel_models::ConnectorTokenDetails {
-                connector_mandate_id: Some(request.processor_payment_method_token.clone()),
+                connector_mandate_id: request.processor_payment_method_token.clone(),
                 connector_token_request_reference_id: None,
             }),
             card_discovery: None,
             charges: None,
             processor_merchant_id: payment_intent.merchant_id.clone(),
-            created_by: None,
+            created_by: initiator.and_then(|initiator| initiator.to_created_by()),
             connector_request_reference_id,
             network_transaction_id: None,
+            network_transaction_link_id: None,
+            authorized_amount: None,
+            external_surcharge_details: None,
+            applied_offer_details: None,
+            payment_account_reference: None,
+            active_frm_id: None,
         })
     }
 
@@ -955,7 +1411,7 @@ impl PaymentAttempt {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, router_derive::ToEncryption)]
 pub struct PaymentAttempt {
     pub payment_id: id_type::PaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -965,6 +1421,7 @@ pub struct PaymentAttempt {
     pub currency: Option<storage_enums::Currency>,
     pub save_to_locker: Option<bool>,
     pub connector: Option<String>,
+    pub account_information: Option<MerchantConnectorAccountInformation>,
     pub error_message: Option<String>,
     pub offer_amount: Option<MinorUnit>,
     pub payment_method_id: Option<String>,
@@ -984,15 +1441,15 @@ pub struct PaymentAttempt {
     pub cancellation_reason: Option<String>,
     pub amount_to_capture: Option<MinorUnit>,
     pub mandate_id: Option<String>,
-    pub browser_info: Option<serde_json::Value>,
+    pub browser_info: Option<Value>,
     pub error_code: Option<String>,
     pub payment_token: Option<String>,
-    pub connector_metadata: Option<serde_json::Value>,
+    pub connector_metadata: Option<Value>,
     pub payment_experience: Option<storage_enums::PaymentExperience>,
     pub payment_method_type: Option<storage_enums::PaymentMethodType>,
-    pub payment_method_data: Option<serde_json::Value>,
+    pub payment_method_data: Option<Value>,
     pub business_sub_label: Option<String>,
-    pub straight_through_algorithm: Option<serde_json::Value>,
+    pub straight_through_algorithm: Option<Value>,
     pub preprocessing_step_id: Option<String>,
     // providing a location to store mandate details intermediately for transaction
     pub mandate_details: Option<MandateDataType>,
@@ -1002,17 +1459,19 @@ pub struct PaymentAttempt {
     pub connector_response_reference_id: Option<String>,
     pub amount_capturable: MinorUnit,
     pub updated_by: String,
-    pub authentication_data: Option<serde_json::Value>,
+    pub authentication_data: Option<Value>,
     pub encoded_data: Option<String>,
     pub merchant_connector_id: Option<id_type::MerchantConnectorAccountId>,
     pub unified_code: Option<String>,
     pub unified_message: Option<String>,
     pub external_three_ds_authentication_attempted: Option<bool>,
+    pub external_threeds_authentication_type: Option<common_enums::DecoupledAuthenticationType>,
     pub authentication_connector: Option<String>,
     pub authentication_id: Option<id_type::AuthenticationId>,
     pub mandate_data: Option<MandateDetails>,
     pub payment_method_billing_address_id: Option<String>,
     pub fingerprint_id: Option<String>,
+    pub fingerprint_type: Option<common_enums::FingerprintType>,
     pub charge_id: Option<String>,
     pub client_source: Option<String>,
     pub client_version: Option<String>,
@@ -1020,8 +1479,10 @@ pub struct PaymentAttempt {
     pub profile_id: id_type::ProfileId,
     pub organization_id: id_type::OrganizationId,
     pub connector_mandate_detail: Option<ConnectorMandateReferenceId>,
+    pub tokenization: Option<common_enums::Tokenization>,
     pub request_extended_authorization: Option<RequestExtendedAuthorizationBool>,
     pub extended_authorization_applied: Option<ExtendedAuthorizationAppliedBool>,
+    pub extended_authorization_last_applied_at: Option<PrimitiveDateTime>,
     pub capture_before: Option<PrimitiveDateTime>,
     pub card_discovery: Option<common_enums::CardDiscovery>,
     pub charges: Option<common_types::payments::ConnectorChargeResponseData>,
@@ -1029,15 +1490,39 @@ pub struct PaymentAttempt {
     pub issuer_error_message: Option<String>,
     /// merchant who owns the credentials of the processor, i.e. processor owner
     pub processor_merchant_id: id_type::MerchantId,
-    /// merchantwho invoked the resource based api (identifier) and through what source (Api, Jwt(Dashboard))
+    /// merchant or user who invoked the resource-based API (identifier) and the source (Api, Jwt(Dashboard))
     pub created_by: Option<CreatedBy>,
     pub setup_future_usage_applied: Option<storage_enums::FutureUsage>,
     pub routing_approach: Option<storage_enums::RoutingApproach>,
     pub connector_request_reference_id: Option<String>,
     pub debit_routing_savings: Option<MinorUnit>,
     pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
     pub is_overcapture_enabled: Option<OvercaptureEnabledBool>,
     pub network_details: Option<NetworkDetails>,
+    pub is_stored_credential: Option<bool>,
+    /// stores the authorized amount in case of partial authorization
+    pub authorized_amount: Option<MinorUnit>,
+    #[encrypt(ty = Value)]
+    pub encrypted_payment_method_data: Option<Encryptable<pii::SecretSerdeValue>>,
+    /// Complete error details containing unified, issuer, and connector-level error information
+    pub error_details: Option<PaymentAttemptErrorDetails>,
+    /// Indicates the type of retry for this payment attempt (None for initial attempt)
+    pub retry_type: Option<storage_enums::RetryType>,
+    /// Installment data selected by the customer (number of installments and billing frequency)
+    pub installment_data: Option<common_types::payments::InstallmentData>,
+    /// External surcharge details from InterPayments (stored as JSONB)
+    pub external_surcharge_details: Option<common_types::payments::ExternalSurchargeDetails>,
+    /// Normalized applied-offer details from Offer Engine
+    pub applied_offer_details: Option<common_types::payments::AppliedOfferDetails>,
+    /// Values applied to this attempt in place of what was requested (e.g. capture method fallback)
+    pub applied_overrides: Option<common_types::payments::AppliedOverrides>,
+    /// Payment Account Reference (PAR) returned by the connector for the underlying card
+    pub payment_account_reference: Option<String>,
+    /// Sender payment instrument ID
+    pub sender_payment_instrument_id: Option<String>,
+    /// Fraud-check id currently associated with this attempt.
+    pub active_frm_id: Option<String>,
 }
 
 #[cfg(feature = "v1")]
@@ -1053,6 +1538,10 @@ pub struct NetAmount {
     surcharge_amount: Option<MinorUnit>,
     /// tax on surcharge amount
     tax_on_surcharge: Option<MinorUnit>,
+    /// Installment interest amount for installment payments
+    installment_interest: Option<MinorUnit>,
+    /// Offer Engine charge-reducing discount amount, subtracted from the total
+    offer_amount: Option<MinorUnit>,
 }
 
 #[cfg(feature = "v1")]
@@ -1063,6 +1552,8 @@ impl NetAmount {
         order_tax_amount: Option<MinorUnit>,
         surcharge_amount: Option<MinorUnit>,
         tax_on_surcharge: Option<MinorUnit>,
+        installment_interest: Option<MinorUnit>,
+        offer_amount: Option<MinorUnit>,
     ) -> Self {
         Self {
             order_amount,
@@ -1070,6 +1561,8 @@ impl NetAmount {
             order_tax_amount,
             surcharge_amount,
             tax_on_surcharge,
+            installment_interest,
+            offer_amount,
         }
     }
 
@@ -1093,6 +1586,18 @@ impl NetAmount {
         self.tax_on_surcharge
     }
 
+    pub fn get_installment_interest(&self) -> Option<MinorUnit> {
+        self.installment_interest
+    }
+
+    pub fn get_offer_amount(&self) -> Option<MinorUnit> {
+        self.offer_amount
+    }
+
+    pub fn set_offer_amount(&mut self, offer_amount: Option<MinorUnit>) {
+        self.offer_amount = offer_amount;
+    }
+
     pub fn get_total_surcharge_amount(&self) -> Option<MinorUnit> {
         self.surcharge_amount
             .map(|surcharge_amount| surcharge_amount + self.tax_on_surcharge.unwrap_or_default())
@@ -1104,6 +1609,8 @@ impl NetAmount {
             + self.order_tax_amount.unwrap_or_default()
             + self.surcharge_amount.unwrap_or_default()
             + self.tax_on_surcharge.unwrap_or_default()
+            + self.installment_interest.unwrap_or_default()
+            - self.offer_amount.unwrap_or_default()
     }
 
     pub fn get_additional_amount(&self) -> MinorUnit {
@@ -1128,6 +1635,14 @@ impl NetAmount {
         self.tax_on_surcharge = surcharge_details.map(|details| details.tax_on_surcharge_amount);
     }
 
+    pub fn set_external_surcharge_amount(&mut self, surcharge_amount: Option<MinorUnit>) {
+        self.surcharge_amount = surcharge_amount;
+    }
+
+    pub fn set_installment_interest(&mut self, installment_interest: Option<MinorUnit>) {
+        self.installment_interest = installment_interest;
+    }
+
     pub fn from_payments_request(
         payments_request: &api_models::payments::PaymentsRequest,
         order_amount: MinorUnit,
@@ -1144,6 +1659,8 @@ impl NetAmount {
             order_tax_amount: payments_request.order_tax_amount,
             surcharge_amount,
             tax_on_surcharge,
+            installment_interest: None,
+            offer_amount: None,
         }
     }
 
@@ -1178,12 +1695,18 @@ impl NetAmount {
                         payment_attempt.net_amount.get_tax_on_surcharge()
                     })
                 });
+            let installment_interest = payment_attempt
+                .and_then(|payment_attempt| payment_attempt.net_amount.get_installment_interest());
+            let offer_amount = payment_attempt
+                .and_then(|payment_attempt| payment_attempt.net_amount.get_offer_amount());
             Self {
                 order_amount,
                 shipping_cost,
                 order_tax_amount,
                 surcharge_amount,
                 tax_on_surcharge,
+                installment_interest,
+                offer_amount,
             }
         })
     }
@@ -1200,15 +1723,181 @@ impl PaymentAttempt {
         self.amount_details.surcharge_amount
     }
 
+    /// Network of the card, as stored on the attempt's payment method data.
     pub fn extract_card_network(&self) -> Option<common_enums::CardNetwork> {
-        todo!()
+        self.extract_additional_card_info()
+            .and_then(|card_info| card_info.card_network)
+    }
+
+    /// Funding type of the card, as stored on the attempt's payment method data.
+    pub fn extract_card_type(&self) -> Option<String> {
+        self.extract_additional_card_info()
+            .and_then(|card_info| card_info.card_type)
+    }
+
+    /// Country in which the card was issued, as stored on the attempt's payment method data.
+    pub fn extract_card_issuing_country(&self) -> Option<String> {
+        self.extract_additional_card_info()
+            .and_then(|card_info| card_info.card_issuing_country)
+    }
+
+    /// Issuer identification number of the card, as stored on the attempt's payment method data.
+    pub fn extract_card_isin(&self) -> Option<String> {
+        self.extract_additional_card_info()
+            .and_then(|card_info| card_info.card_isin)
+    }
+
+    /// The card details recorded on the attempt, if the payment method data holds a card.
+    fn extract_additional_card_info(&self) -> Option<api_models::payments::AdditionalCardInfo> {
+        self.get_payment_method_data()
+            .ok()
+            .flatten()
+            .and_then(|data| data.get_additional_card_info())
+    }
+
+    fn get_connector_metadata_value(&self) -> Option<&Value> {
+        self.connector_metadata
+            .as_ref()
+            .map(|metadata| metadata.peek())
+    }
+
+    /// Get the additional payment method data from the payment attempt
+    pub fn get_payment_method_data(
+        &self,
+    ) -> CustomResult<Option<AdditionalPaymentData>, errors::api_error_response::ApiErrorResponse>
+    {
+        self.payment_method_data
+            .as_ref()
+            .and_then(|data| {
+                let value = data.clone().expose();
+                match value {
+                    Value::Null => None,
+                    _ => Some(value.parse_value("AdditionalPaymentData")),
+                }
+            })
+            .transpose()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse AdditionalPaymentData from payment_method_data")
+    }
+
+    pub fn get_upi_next_action(
+        &self,
+    ) -> CustomResult<
+        Option<api_models::payments::NextActionData>,
+        errors::api_error_response::ApiErrorResponse,
+    > {
+        let sdk_uri_opt = self
+            .get_connector_metadata_value()
+            .and_then(|metadata| metadata.get("SdkUpiUriInformation"))
+            .map(|uri_info_value| {
+                serde_json::from_value::<api_models::payments::SdkUpiUriInformation>(
+                    uri_info_value.clone(),
+                )
+                .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+                .and_then(|uri_info| {
+                    Url::parse(&uri_info.sdk_uri).change_context(
+                        errors::api_error_response::ApiErrorResponse::InternalServerError,
+                    )
+                })
+            })
+            .transpose()
+            .attach_printable("Failed to parse SdkUpiUriInformation from connector_metadata")?;
+
+        let wait_screen_info = self
+            .get_connector_metadata_value()
+            .and_then(|metadata| metadata.get("WaitScreenInstructions"))
+            .map(|wait_screen_value| {
+                serde_json::from_value::<api_models::payments::WaitScreenInstructions>(
+                    wait_screen_value.clone(),
+                )
+            })
+            .transpose()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to deserialize WaitScreenInstructions from connector_metadata",
+            )?;
+
+        Ok(
+            match (self.payment_method_type, self.payment_method_subtype) {
+                (
+                    storage_enums::PaymentMethod::Upi,
+                    Some(storage_enums::PaymentMethodType::UpiIntent),
+                ) => sdk_uri_opt
+                    .zip(wait_screen_info)
+                    .map(|(sdk_uri, wait_info)| {
+                        api_models::payments::NextActionData::from_upi_intent(sdk_uri, wait_info)
+                    }),
+                (
+                    storage_enums::PaymentMethod::Upi,
+                    Some(storage_enums::PaymentMethodType::UpiQr),
+                ) => sdk_uri_opt
+                    .zip(wait_screen_info)
+                    .map(|(sdk_uri, wait_info)| {
+                        api_models::payments::NextActionData::from_upi_qr(sdk_uri, wait_info)
+                    }),
+                (
+                    storage_enums::PaymentMethod::Upi,
+                    Some(storage_enums::PaymentMethodType::UpiCollect),
+                ) => wait_screen_info.map(api_models::payments::NextActionData::from_wait_screen),
+                _ => None,
+            },
+        )
     }
 }
 
 #[cfg(feature = "v1")]
 impl PaymentAttempt {
+    /// Uses the attempt's applied future usage, falling back to the intent only when absent.
+    pub fn get_setup_future_usage_with_fallback(
+        &self,
+        payment_intent: &PaymentIntent,
+    ) -> Option<storage_enums::FutureUsage> {
+        match self.setup_future_usage_applied {
+            Some(setup_future_usage) => Some(setup_future_usage),
+            None => payment_intent.setup_future_usage,
+        }
+    }
+
+    /// Capture method actually used with the connector for this attempt.
+    ///
+    /// `capture_method` keeps what the payment requested; when the profile's
+    /// `auto_fallback_capture_method` replaced it, the replacement is recorded in
+    /// `applied_overrides` and takes precedence here.
+    pub fn get_effective_capture_method(&self) -> Option<storage_enums::CaptureMethod> {
+        self.applied_overrides
+            .as_ref()
+            .and_then(|overrides| overrides.capture_method_applied)
+            .or(self.capture_method)
+    }
+
     pub fn get_total_amount(&self) -> MinorUnit {
         self.net_amount.get_total_amount()
+    }
+
+    /// Infer the payment type (Normal / NewMandate / SetupMandate / RecurringMandate)
+    /// from the attempt's mandate state and whether this is a CIT transaction.
+    pub fn infer_payment_type(&self, is_cit_transaction: bool) -> api_models::enums::PaymentType {
+        let amount = Amount::from(self.net_amount.get_order_amount());
+        let mandate_type = if self.mandate_id.is_some() {
+            Some(MandateTransactionType::RecurringMandateTransaction)
+        } else if is_cit_transaction {
+            Some(MandateTransactionType::NewMandateTransaction)
+        } else {
+            None
+        };
+        match mandate_type {
+            Some(MandateTransactionType::NewMandateTransaction) => {
+                if let Amount::Value(_) = amount {
+                    api_models::enums::PaymentType::NewMandate
+                } else {
+                    api_models::enums::PaymentType::SetupMandate
+                }
+            }
+            Some(MandateTransactionType::RecurringMandateTransaction) => {
+                api_models::enums::PaymentType::RecurringMandate
+            }
+            None => api_models::enums::PaymentType::Normal,
+        }
     }
 
     pub fn get_total_surcharge_amount(&self) -> Option<MinorUnit> {
@@ -1230,21 +1919,183 @@ impl PaymentAttempt {
                     )
                     .ok()
             })
-            .and_then(|data| data.get_additional_card_info())
-            .and_then(|card_info| card_info.card_network)
+            .and_then(|data| match data {
+                api_models::payments::AdditionalPaymentData::Card(additional_card_info) => {
+                    additional_card_info.card_network
+                }
+                wallet_data => wallet_data.get_wallet_card_network().and_then(|network| {
+                    common_enums::CardNetwork::from_str(network)
+                        .map_err(|err| {
+                            logger::error!("Failed to parse card network {network}: {err:?}")
+                        })
+                        .ok()
+                }),
+            })
     }
 
     pub fn get_payment_method_data(&self) -> Option<api_models::payments::AdditionalPaymentData> {
-        self.payment_method_data
+        self.check_and_get_payment_method_data_based_on_encryption_strategy()
             .clone()
             .and_then(|data| match data {
-                serde_json::Value::Null => None,
+                Value::Null => None,
                 _ => Some(data.parse_value("AdditionalPaymentData")),
             })
             .transpose()
             .map_err(|err| logger::error!("Failed to parse AdditionalPaymentData {err:?}"))
             .ok()
             .flatten()
+    }
+    pub fn get_tokenization_strategy(&self) -> Option<common_enums::Tokenization> {
+        match self.setup_future_usage_applied {
+            Some(common_enums::FutureUsage::OnSession) | None => None,
+            Some(common_enums::FutureUsage::OffSession) => Some(
+                self.connector_mandate_detail
+                    .as_ref()
+                    .and_then(|detail| detail.connector_mandate_id.as_ref())
+                    .map(|_| common_enums::Tokenization::TokenizeAtPsp)
+                    .unwrap_or(common_enums::Tokenization::SkipPsp),
+            ),
+        }
+    }
+
+    fn get_connector_metadata_value(&self) -> Option<&Value> {
+        self.connector_metadata.as_ref()
+    }
+    pub fn get_upi_next_action(
+        &self,
+    ) -> CustomResult<
+        Option<api_models::payments::NextActionData>,
+        errors::api_error_response::ApiErrorResponse,
+    > {
+        let sdk_uri_opt = self
+            .get_connector_metadata_value()
+            .and_then(|metadata| metadata.get("SdkUpiUriInformation"))
+            .map(|uri_info_value| {
+                serde_json::from_value::<api_models::payments::SdkUpiUriInformation>(
+                    uri_info_value.clone(),
+                )
+                .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+                .and_then(|uri_info| {
+                    Url::parse(&uri_info.sdk_uri).change_context(
+                        errors::api_error_response::ApiErrorResponse::InternalServerError,
+                    )
+                })
+            })
+            .transpose()
+            .attach_printable("Failed to parse SdkUpiUriInformation from connector_metadata")?;
+
+        let wait_screen_info = self
+            .get_connector_metadata_value()
+            .and_then(|metadata| metadata.get("WaitScreenInstructions"))
+            .map(|wait_screen_value| {
+                serde_json::from_value::<api_models::payments::WaitScreenInstructions>(
+                    wait_screen_value.clone(),
+                )
+            })
+            .transpose()
+            .change_context(errors::api_error_response::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to deserialize WaitScreenInstructions from connector_metadata",
+            )?;
+
+        Ok(match (self.payment_method, self.payment_method_type) {
+            (
+                Some(storage_enums::PaymentMethod::Upi),
+                Some(storage_enums::PaymentMethodType::UpiIntent),
+            ) => sdk_uri_opt
+                .zip(wait_screen_info)
+                .map(|(sdk_uri, wait_info)| {
+                    api_models::payments::NextActionData::from_upi_intent(sdk_uri, wait_info)
+                }),
+            (
+                Some(storage_enums::PaymentMethod::Upi),
+                Some(storage_enums::PaymentMethodType::UpiQr),
+            ) => sdk_uri_opt
+                .zip(wait_screen_info)
+                .map(|(sdk_uri, wait_info)| {
+                    api_models::payments::NextActionData::from_upi_qr(sdk_uri, wait_info)
+                }),
+            (
+                Some(storage_enums::PaymentMethod::Upi),
+                Some(storage_enums::PaymentMethodType::UpiCollect),
+            ) => wait_screen_info.map(api_models::payments::NextActionData::from_wait_screen),
+            _ => None,
+        })
+    }
+
+    pub fn check_and_get_payment_method_data_based_on_encryption_strategy(&self) -> Option<Value> {
+        if self
+            .payment_method
+            .map(|payment_method| {
+                payment_method.is_additional_payment_method_data_sensitive(self.payment_method_type)
+            })
+            .unwrap_or(false)
+        {
+            self.encrypted_payment_method_data
+                .clone()
+                .map(|encrypted_payment_method_data| {
+                    encrypted_payment_method_data.get_inner().peek().clone()
+                })
+                .or(self.payment_method_data.clone())
+        } else {
+            self.payment_method_data.clone()
+        }
+    }
+
+    // Check if the payment method type does not support saving during on-session payments
+    pub fn is_save_payment_method_not_supported_for_on_session(
+        &self,
+        unsupported_payment_methods: &std::collections::HashMap<
+            common_enums::PaymentMethod,
+            std::collections::HashSet<common_enums::PaymentMethodType>,
+        >,
+    ) -> bool {
+        self.payment_method_type.is_some_and(|pm_type| {
+            self.payment_method
+                .as_ref()
+                .and_then(|method| unsupported_payment_methods.get(method))
+                .is_some_and(|unsupported_set| unsupported_set.contains(&pm_type))
+        })
+    }
+
+    /// Extract connector response metadata from the payment attempt metadata based on the connector's configuration
+    pub fn get_connector_response_metadata_from_attempt_metadata(
+        &self,
+    ) -> Option<api_models::payments::ConnectorMetadataResponse> {
+        let connector = self
+            .connector
+            .as_deref()
+            .and_then(|s| Connector::from_str(s).ok())?;
+
+        self.connector_metadata
+            .clone()
+            .and_then(|metadata| match connector {
+                Connector::Santander => metadata
+                    .parse_value::<api_models::payments::SantanderData>("SantanderData")
+                    .map_err(|_| {
+                        router_env::logger::warn!(
+                            "Failed to parse payment_attempt.connector_metadata to SantanderData"
+                        )
+                    })
+                    .ok()
+                    .map(api_models::payments::ConnectorMetadataResponse::Santander),
+                Connector::Revolv3 => metadata
+                    .parse_value::<api_models::payments::Revolv3Data>("Revolv3Data")
+                    .map_err(|_| {
+                        router_env::logger::warn!(
+                            "Failed to parse payment_attempt.connector_metadata to Revolv3Data"
+                        )
+                    })
+                    .ok()
+                    .filter(|revolv3_data| revolv3_data.processor.is_some())
+                    .map(api_models::payments::ConnectorMetadataResponse::Revolv3),
+                _ => None,
+            })
+    }
+
+    /// Extract the customer_acceptance stored on the payment attempt
+    pub fn get_customer_acceptance(&self) -> Option<pii::SecretSerdeValue> {
+        self.customer_acceptance.clone()
     }
 }
 
@@ -1259,87 +2110,7 @@ pub struct PaymentListFilters {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct PaymentAttemptNew {
-    pub payment_id: id_type::PaymentId,
-    pub merchant_id: id_type::MerchantId,
-    pub attempt_id: String,
-    pub status: storage_enums::AttemptStatus,
-    /// amount + surcharge_amount + tax_amount
-    /// This field will always be derived before updating in the Database
-    pub net_amount: NetAmount,
-    pub currency: Option<storage_enums::Currency>,
-    // pub auto_capture: Option<bool>,
-    pub save_to_locker: Option<bool>,
-    pub connector: Option<String>,
-    pub error_message: Option<String>,
-    pub offer_amount: Option<MinorUnit>,
-    pub payment_method_id: Option<String>,
-    pub payment_method: Option<storage_enums::PaymentMethod>,
-    pub capture_method: Option<storage_enums::CaptureMethod>,
-    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
-    pub capture_on: Option<PrimitiveDateTime>,
-    pub confirm: bool,
-    pub authentication_type: Option<storage_enums::AuthenticationType>,
-    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
-    pub created_at: Option<PrimitiveDateTime>,
-    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
-    pub modified_at: Option<PrimitiveDateTime>,
-    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
-    pub last_synced: Option<PrimitiveDateTime>,
-    pub cancellation_reason: Option<String>,
-    pub amount_to_capture: Option<MinorUnit>,
-    pub mandate_id: Option<String>,
-    pub browser_info: Option<serde_json::Value>,
-    pub payment_token: Option<String>,
-    pub error_code: Option<String>,
-    pub connector_metadata: Option<serde_json::Value>,
-    pub payment_experience: Option<storage_enums::PaymentExperience>,
-    pub payment_method_type: Option<storage_enums::PaymentMethodType>,
-    pub payment_method_data: Option<serde_json::Value>,
-    pub business_sub_label: Option<String>,
-    pub straight_through_algorithm: Option<serde_json::Value>,
-    pub preprocessing_step_id: Option<String>,
-    pub mandate_details: Option<MandateDataType>,
-    pub error_reason: Option<String>,
-    pub connector_response_reference_id: Option<String>,
-    pub multiple_capture_count: Option<i16>,
-    pub amount_capturable: MinorUnit,
-    pub updated_by: String,
-    pub authentication_data: Option<serde_json::Value>,
-    pub encoded_data: Option<String>,
-    pub merchant_connector_id: Option<id_type::MerchantConnectorAccountId>,
-    pub unified_code: Option<String>,
-    pub unified_message: Option<String>,
-    pub external_three_ds_authentication_attempted: Option<bool>,
-    pub authentication_connector: Option<String>,
-    pub authentication_id: Option<id_type::AuthenticationId>,
-    pub mandate_data: Option<MandateDetails>,
-    pub payment_method_billing_address_id: Option<String>,
-    pub fingerprint_id: Option<String>,
-    pub client_source: Option<String>,
-    pub client_version: Option<String>,
-    pub customer_acceptance: Option<pii::SecretSerdeValue>,
-    pub profile_id: id_type::ProfileId,
-    pub organization_id: id_type::OrganizationId,
-    pub connector_mandate_detail: Option<ConnectorMandateReferenceId>,
-    pub request_extended_authorization: Option<RequestExtendedAuthorizationBool>,
-    pub extended_authorization_applied: Option<ExtendedAuthorizationAppliedBool>,
-    pub capture_before: Option<PrimitiveDateTime>,
-    pub card_discovery: Option<common_enums::CardDiscovery>,
-    /// merchant who owns the credentials of the processor, i.e. processor owner
-    pub processor_merchant_id: id_type::MerchantId,
-    /// merchantwho invoked the resource based api (identifier) and through what source (Api, Jwt(Dashboard))
-    pub created_by: Option<CreatedBy>,
-    pub setup_future_usage_applied: Option<storage_enums::FutureUsage>,
-    pub routing_approach: Option<storage_enums::RoutingApproach>,
-    pub connector_request_reference_id: Option<String>,
-    pub network_transaction_id: Option<String>,
-    pub network_details: Option<NetworkDetails>,
-}
-
-#[cfg(feature = "v1")]
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub enum PaymentAttemptUpdate {
     Update {
         net_amount: NetAmount,
@@ -1348,65 +2119,84 @@ pub enum PaymentAttemptUpdate {
         authentication_type: Option<storage_enums::AuthenticationType>,
         payment_method: Option<storage_enums::PaymentMethod>,
         payment_token: Option<String>,
-        payment_method_data: Option<serde_json::Value>,
+        payment_method_data: Option<Value>,
         payment_method_type: Option<storage_enums::PaymentMethodType>,
         payment_experience: Option<storage_enums::PaymentExperience>,
         business_sub_label: Option<String>,
         amount_to_capture: Option<MinorUnit>,
         capture_method: Option<storage_enums::CaptureMethod>,
         fingerprint_id: Option<String>,
+        fingerprint_type: Option<common_enums::FingerprintType>,
         payment_method_billing_address_id: Option<String>,
         updated_by: String,
         network_transaction_id: Option<String>,
+        network_transaction_link_id: Option<String>,
+        shipping_cost: Option<MinorUnit>,
+        order_tax_amount: Option<MinorUnit>,
     },
     UpdateTrackers {
         payment_token: Option<String>,
         connector: Option<String>,
-        straight_through_algorithm: Option<serde_json::Value>,
+        account_information: Option<MerchantConnectorAccountInformation>,
+        straight_through_algorithm: Option<Value>,
         amount_capturable: Option<MinorUnit>,
         surcharge_amount: Option<MinorUnit>,
         tax_amount: Option<MinorUnit>,
         updated_by: String,
         merchant_connector_id: Option<id_type::MerchantConnectorAccountId>,
         routing_approach: Option<storage_enums::RoutingApproach>,
+        is_stored_credential: Option<bool>,
     },
     AuthenticationTypeUpdate {
         authentication_type: storage_enums::AuthenticationType,
         updated_by: String,
     },
     ConfirmUpdate {
+        setup_future_usage_applied: Option<storage_enums::FutureUsage>,
         net_amount: NetAmount,
         currency: storage_enums::Currency,
         status: storage_enums::AttemptStatus,
         authentication_type: Option<storage_enums::AuthenticationType>,
         capture_method: Option<storage_enums::CaptureMethod>,
         payment_method: Option<storage_enums::PaymentMethod>,
-        browser_info: Option<serde_json::Value>,
+        browser_info: Option<Value>,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         payment_token: Option<String>,
-        payment_method_data: Option<serde_json::Value>,
+        payment_method_data: Option<Value>,
         payment_method_type: Option<storage_enums::PaymentMethodType>,
         payment_experience: Option<storage_enums::PaymentExperience>,
         business_sub_label: Option<String>,
-        straight_through_algorithm: Option<serde_json::Value>,
+        straight_through_algorithm: Option<Value>,
         error_code: Option<Option<String>>,
         error_message: Option<Option<String>>,
         updated_by: String,
         merchant_connector_id: Option<id_type::MerchantConnectorAccountId>,
         external_three_ds_authentication_attempted: Option<bool>,
+        external_threeds_authentication_type: Option<common_enums::DecoupledAuthenticationType>,
         authentication_connector: Option<String>,
         authentication_id: Option<id_type::AuthenticationId>,
         payment_method_billing_address_id: Option<String>,
         fingerprint_id: Option<String>,
+        fingerprint_type: Option<common_enums::FingerprintType>,
         payment_method_id: Option<String>,
         client_source: Option<String>,
         client_version: Option<String>,
         customer_acceptance: Option<pii::SecretSerdeValue>,
+        installment_data: Option<common_types::payments::InstallmentData>,
         connector_mandate_detail: Option<ConnectorMandateReferenceId>,
+        tokenization: Option<common_enums::Tokenization>,
         card_discovery: Option<common_enums::CardDiscovery>,
         routing_approach: Option<storage_enums::RoutingApproach>,
         connector_request_reference_id: Option<String>,
         network_transaction_id: Option<String>,
+        network_transaction_link_id: Option<String>,
+        is_stored_credential: Option<bool>,
+        request_extended_authorization: Option<RequestExtendedAuthorizationBool>,
+        external_surcharge_details: Option<common_types::payments::ExternalSurchargeDetails>,
+        applied_offer_details: Option<common_types::payments::AppliedOfferDetails>,
+        applied_overrides: Option<common_types::payments::AppliedOverrides>,
+        active_frm_id: Option<String>,
     },
     RejectUpdate {
         status: storage_enums::AttemptStatus,
@@ -1426,6 +2216,11 @@ pub enum PaymentAttemptUpdate {
     },
     ConnectorMandateDetailUpdate {
         connector_mandate_detail: Option<ConnectorMandateReferenceId>,
+        tokenization: Option<common_enums::Tokenization>,
+        updated_by: String,
+    },
+    AssociatedDataUpdate {
+        sender_payment_instrument_id: Option<String>,
         updated_by: String,
     },
     VoidUpdate {
@@ -1436,12 +2231,14 @@ pub enum PaymentAttemptUpdate {
     ResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         network_transaction_id: Option<String>,
+        network_transaction_link_id: Option<String>,
         authentication_type: Option<storage_enums::AuthenticationType>,
         payment_method_id: Option<String>,
         mandate_id: Option<String>,
-        connector_metadata: Option<serde_json::Value>,
+        connector_metadata: Option<Value>,
         payment_token: Option<String>,
         error_code: Option<Option<String>>,
         error_message: Option<Option<String>>,
@@ -1449,22 +2246,39 @@ pub enum PaymentAttemptUpdate {
         connector_response_reference_id: Option<String>,
         amount_capturable: Option<MinorUnit>,
         updated_by: String,
-        authentication_data: Option<serde_json::Value>,
+        authentication_data: Option<Value>,
         encoded_data: Option<String>,
         unified_code: Option<Option<String>>,
         unified_message: Option<Option<String>>,
+        standardised_code: Option<Option<storage_enums::StandardisedCode>>,
+        description: Option<Option<String>>,
+        user_guidance_message: Option<Option<String>>,
         capture_before: Option<PrimitiveDateTime>,
+        extended_authorization_last_applied_at: Option<PrimitiveDateTime>,
         extended_authorization_applied: Option<ExtendedAuthorizationAppliedBool>,
-        payment_method_data: Option<serde_json::Value>,
-        connector_mandate_detail: Option<ConnectorMandateReferenceId>,
+        payment_method_data: Option<Value>,
+        encrypted_payment_method_data: Option<Encryptable<pii::SecretSerdeValue>>,
+        connector_mandate_detail: Box<Option<ConnectorMandateReferenceId>>,
+        tokenization: Option<common_enums::Tokenization>,
         charges: Option<common_types::payments::ConnectorChargeResponseData>,
         setup_future_usage_applied: Option<storage_enums::FutureUsage>,
         debit_routing_savings: Option<MinorUnit>,
         is_overcapture_enabled: Option<OvercaptureEnabledBool>,
+        authorized_amount: Option<MinorUnit>,
+        issuer_error_code: Option<Option<String>>,
+        issuer_error_message: Option<Option<String>>,
+        network_details: Option<Option<NetworkDetails>>,
+        network_error_message: Option<Option<String>>,
+        advice_message: Option<Option<String>>,
+        recommended_action: Option<Option<storage_enums::RecommendedAction>>,
+        card_network: Option<storage_enums::CardNetwork>,
+        sender_payment_instrument_id: Option<String>,
+        payment_account_reference: Option<String>,
     },
     UnresolvedResponseUpdate {
         status: storage_enums::AttemptStatus,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         connector_transaction_id: Option<String>,
         payment_method_id: Option<String>,
         error_code: Option<Option<String>>,
@@ -1479,6 +2293,7 @@ pub enum PaymentAttemptUpdate {
     },
     ErrorUpdate {
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         status: storage_enums::AttemptStatus,
         error_code: Option<Option<String>>,
         error_message: Option<Option<String>>,
@@ -1487,12 +2302,21 @@ pub enum PaymentAttemptUpdate {
         updated_by: String,
         unified_code: Option<Option<String>>,
         unified_message: Option<Option<String>>,
+        standardised_code: Option<Option<storage_enums::StandardisedCode>>,
+        description: Option<Option<String>>,
+        user_guidance_message: Option<Option<String>>,
         connector_transaction_id: Option<String>,
-        payment_method_data: Option<serde_json::Value>,
+        connector_response_reference_id: Option<String>,
+        payment_method_data: Option<Value>,
+        encrypted_payment_method_data: Option<Encryptable<pii::SecretSerdeValue>>,
         authentication_type: Option<storage_enums::AuthenticationType>,
-        issuer_error_code: Option<String>,
-        issuer_error_message: Option<String>,
-        network_details: Option<NetworkDetails>,
+        issuer_error_code: Option<Option<String>>,
+        issuer_error_message: Option<Option<String>>,
+        network_details: Option<Option<NetworkDetails>>,
+        network_error_message: Option<Option<String>>,
+        advice_message: Option<Option<String>>,
+        recommended_action: Option<Option<storage_enums::RecommendedAction>>,
+        card_network: Option<storage_enums::CardNetwork>,
     },
     CaptureUpdate {
         amount_to_capture: Option<MinorUnit>,
@@ -1507,17 +2331,18 @@ pub enum PaymentAttemptUpdate {
     PreprocessingUpdate {
         status: storage_enums::AttemptStatus,
         payment_method_id: Option<String>,
-        connector_metadata: Option<serde_json::Value>,
+        connector_metadata: Option<Value>,
         preprocessing_step_id: Option<String>,
         connector_transaction_id: Option<String>,
         connector_response_reference_id: Option<String>,
         updated_by: String,
     },
     ConnectorResponse {
-        authentication_data: Option<serde_json::Value>,
+        authentication_data: Option<Value>,
         encoded_data: Option<String>,
         connector_transaction_id: Option<String>,
         connector: Option<String>,
+        account_information: Option<MerchantConnectorAccountInformation>,
         charges: Option<common_types::payments::ConnectorChargeResponseData>,
         updated_by: String,
     },
@@ -1528,6 +2353,7 @@ pub enum PaymentAttemptUpdate {
     AuthenticationUpdate {
         status: storage_enums::AttemptStatus,
         external_three_ds_authentication_attempted: Option<bool>,
+        external_threeds_authentication_type: Option<common_enums::DecoupledAuthenticationType>,
         authentication_connector: Option<String>,
         authentication_id: Option<id_type::AuthenticationId>,
         updated_by: String,
@@ -1541,10 +2367,24 @@ pub enum PaymentAttemptUpdate {
         unified_code: Option<String>,
         unified_message: Option<String>,
         connector_transaction_id: Option<String>,
+        amount_capturable: Option<MinorUnit>,
     },
     PostSessionTokensUpdate {
         updated_by: String,
-        connector_metadata: Option<serde_json::Value>,
+        connector_metadata: Option<Value>,
+    },
+    RecurrenceUpdate {
+        status: storage_enums::AttemptStatus,
+        error_code: Option<String>,
+        error_message: Option<String>,
+        error_reason: Option<String>,
+        updated_by: String,
+        connector_mandate_detail: Option<ConnectorMandateReferenceId>,
+        active_frm_id: Option<String>,
+    },
+    ExternalSurchargeUpdate {
+        external_surcharge_details: common_types::payments::ExternalSurchargeDetails,
+        updated_by: String,
     },
 }
 
@@ -1566,9 +2406,13 @@ impl PaymentAttemptUpdate {
                 amount_to_capture,
                 capture_method,
                 fingerprint_id,
+                fingerprint_type,
                 network_transaction_id,
+                network_transaction_link_id,
                 payment_method_billing_address_id,
                 updated_by,
+                order_tax_amount,
+                shipping_cost,
             } => DieselPaymentAttemptUpdate::Update {
                 amount: net_amount.get_order_amount(),
                 currency,
@@ -1585,13 +2429,18 @@ impl PaymentAttemptUpdate {
                 surcharge_amount: net_amount.get_surcharge_amount(),
                 tax_amount: net_amount.get_tax_on_surcharge(),
                 fingerprint_id,
+                fingerprint_type,
                 payment_method_billing_address_id,
                 network_transaction_id,
+                network_transaction_link_id,
                 updated_by,
+                order_tax_amount,
+                shipping_cost,
             },
             Self::UpdateTrackers {
                 payment_token,
                 connector,
+                account_information,
                 straight_through_algorithm,
                 amount_capturable,
                 updated_by,
@@ -1599,9 +2448,11 @@ impl PaymentAttemptUpdate {
                 tax_amount,
                 merchant_connector_id,
                 routing_approach,
+                is_stored_credential,
             } => DieselPaymentAttemptUpdate::UpdateTrackers {
                 payment_token,
                 connector,
+                account_information,
                 straight_through_algorithm,
                 amount_capturable,
                 surcharge_amount,
@@ -1616,6 +2467,7 @@ impl PaymentAttemptUpdate {
                     }
                     _ => approach,
                 }),
+                is_stored_credential,
             },
             Self::AuthenticationTypeUpdate {
                 authentication_type,
@@ -1637,9 +2489,18 @@ impl PaymentAttemptUpdate {
             },
             Self::ConnectorMandateDetailUpdate {
                 connector_mandate_detail,
+                tokenization,
                 updated_by,
             } => DieselPaymentAttemptUpdate::ConnectorMandateDetailUpdate {
                 connector_mandate_detail,
+                tokenization,
+                updated_by,
+            },
+            Self::AssociatedDataUpdate {
+                sender_payment_instrument_id,
+                updated_by,
+            } => DieselPaymentAttemptUpdate::AssociatedDataUpdate {
+                sender_payment_instrument_id,
                 updated_by,
             },
             Self::PaymentMethodDetailsUpdate {
@@ -1650,6 +2511,7 @@ impl PaymentAttemptUpdate {
                 updated_by,
             },
             Self::ConfirmUpdate {
+                setup_future_usage_applied,
                 net_amount,
                 currency,
                 status,
@@ -1658,6 +2520,7 @@ impl PaymentAttemptUpdate {
                 payment_method,
                 browser_info,
                 connector,
+                account_information,
                 payment_token,
                 payment_method_data,
                 payment_method_type,
@@ -1667,22 +2530,34 @@ impl PaymentAttemptUpdate {
                 error_code,
                 error_message,
                 fingerprint_id,
+                fingerprint_type,
                 updated_by,
                 merchant_connector_id: connector_id,
                 payment_method_id,
                 external_three_ds_authentication_attempted,
+                external_threeds_authentication_type,
                 authentication_connector,
                 authentication_id,
                 payment_method_billing_address_id,
                 client_source,
                 client_version,
                 customer_acceptance,
+                installment_data,
                 connector_mandate_detail,
+                tokenization,
                 card_discovery,
                 routing_approach,
                 connector_request_reference_id,
                 network_transaction_id,
+                network_transaction_link_id,
+                is_stored_credential,
+                request_extended_authorization,
+                external_surcharge_details,
+                applied_offer_details,
+                applied_overrides,
+                active_frm_id,
             } => DieselPaymentAttemptUpdate::ConfirmUpdate {
+                setup_future_usage_applied,
                 amount: net_amount.get_order_amount(),
                 currency,
                 status,
@@ -1691,6 +2566,7 @@ impl PaymentAttemptUpdate {
                 payment_method,
                 browser_info,
                 connector,
+                account_information,
                 payment_token,
                 payment_method_data,
                 payment_method_type,
@@ -1702,10 +2578,12 @@ impl PaymentAttemptUpdate {
                 surcharge_amount: net_amount.get_surcharge_amount(),
                 tax_amount: net_amount.get_tax_on_surcharge(),
                 fingerprint_id,
+                fingerprint_type,
                 updated_by,
                 merchant_connector_id: connector_id,
                 payment_method_id,
                 external_three_ds_authentication_attempted,
+                external_threeds_authentication_type,
                 authentication_connector,
                 authentication_id,
                 payment_method_billing_address_id,
@@ -1714,7 +2592,9 @@ impl PaymentAttemptUpdate {
                 customer_acceptance,
                 shipping_cost: net_amount.get_shipping_cost(),
                 order_tax_amount: net_amount.get_order_tax_amount(),
+                installment_data,
                 connector_mandate_detail,
+                tokenization,
                 card_discovery,
                 routing_approach: routing_approach.map(|approach| match approach {
                     // we need to make sure Other variant is not stored in DB, in the rare case
@@ -1726,6 +2606,13 @@ impl PaymentAttemptUpdate {
                 }),
                 connector_request_reference_id,
                 network_transaction_id,
+                network_transaction_link_id,
+                is_stored_credential,
+                request_extended_authorization,
+                external_surcharge_details: external_surcharge_details.map(Box::new),
+                applied_offer_details,
+                applied_overrides,
+                active_frm_id,
             },
             Self::VoidUpdate {
                 status,
@@ -1739,6 +2626,7 @@ impl PaymentAttemptUpdate {
             Self::ResponseUpdate {
                 status,
                 connector,
+                account_information,
                 connector_transaction_id,
                 authentication_type,
                 payment_method_id,
@@ -1755,46 +2643,106 @@ impl PaymentAttemptUpdate {
                 encoded_data,
                 unified_code,
                 unified_message,
+                standardised_code,
+                description,
+                user_guidance_message,
                 capture_before,
                 extended_authorization_applied,
+                extended_authorization_last_applied_at,
                 payment_method_data,
+                encrypted_payment_method_data,
                 connector_mandate_detail,
+                tokenization,
                 charges,
                 setup_future_usage_applied,
                 network_transaction_id,
+                network_transaction_link_id,
                 debit_routing_savings: _,
                 is_overcapture_enabled,
-            } => DieselPaymentAttemptUpdate::ResponseUpdate {
-                status,
-                connector,
-                connector_transaction_id,
-                authentication_type,
-                payment_method_id,
-                mandate_id,
-                connector_metadata,
-                payment_token,
-                error_code,
-                error_message,
-                error_reason,
-                connector_response_reference_id,
-                amount_capturable,
-                updated_by,
-                authentication_data,
-                encoded_data,
-                unified_code,
-                unified_message,
-                capture_before,
-                extended_authorization_applied,
-                payment_method_data,
-                connector_mandate_detail,
-                charges,
-                setup_future_usage_applied,
-                network_transaction_id,
-                is_overcapture_enabled,
-            },
+                authorized_amount,
+                issuer_error_code,
+                issuer_error_message,
+                network_details,
+                network_error_message: _,
+                advice_message,
+                recommended_action,
+                card_network,
+                sender_payment_instrument_id,
+                payment_account_reference,
+            } => {
+                let connector_details = ConnectorErrorDetails::new(
+                    error_code.clone(),
+                    error_message.clone(),
+                    error_reason.clone(),
+                );
+                let unified_details = UnifiedErrorDetails::new(
+                    unified_code.clone(),
+                    unified_message.clone(),
+                    standardised_code,
+                    description.clone(),
+                    user_guidance_message.clone(),
+                    recommended_action,
+                );
+                let network_advice_code =
+                    network_details.map(|opt| opt.and_then(|n| n.network_advice_code));
+                let network_error_details =
+                    NetworkErrorDetails::new(network_advice_code, advice_message, card_network);
+                let issuer_details = IssuerErrorDetails::new(
+                    issuer_error_code.clone(),
+                    issuer_error_message.clone(),
+                    network_error_details,
+                );
+                let error_details = Box::new(
+                    PaymentAttemptErrorDetails::new(
+                        unified_details,
+                        issuer_details,
+                        connector_details,
+                    )
+                    .map(|opt| opt.map(Into::into)),
+                );
+                DieselPaymentAttemptUpdate::ResponseUpdate {
+                    status,
+                    connector,
+                    account_information,
+                    connector_transaction_id,
+                    authentication_type,
+                    payment_method_id,
+                    mandate_id,
+                    connector_metadata,
+                    payment_token,
+                    error_code,
+                    error_message,
+                    error_reason,
+                    connector_response_reference_id,
+                    amount_capturable,
+                    updated_by,
+                    authentication_data,
+                    encoded_data,
+                    unified_code,
+                    unified_message,
+                    capture_before,
+                    extended_authorization_applied,
+                    extended_authorization_last_applied_at,
+                    payment_method_data,
+                    connector_mandate_detail: *connector_mandate_detail,
+                    tokenization,
+                    charges,
+                    setup_future_usage_applied,
+                    network_transaction_id,
+                    network_transaction_link_id,
+                    is_overcapture_enabled,
+                    authorized_amount,
+                    encrypted_payment_method_data: encrypted_payment_method_data
+                        .map(Encryption::from),
+                    error_details,
+                    sender_payment_instrument_id,
+                    payment_account_reference,
+                }
+            }
             Self::UnresolvedResponseUpdate {
                 status,
                 connector,
+                account_information,
                 connector_transaction_id,
                 payment_method_id,
                 error_code,
@@ -1802,22 +2750,52 @@ impl PaymentAttemptUpdate {
                 error_reason,
                 connector_response_reference_id,
                 updated_by,
-            } => DieselPaymentAttemptUpdate::UnresolvedResponseUpdate {
-                status,
-                connector,
-                connector_transaction_id,
-                payment_method_id,
-                error_code,
-                error_message,
-                error_reason,
-                connector_response_reference_id,
-                updated_by,
-            },
+            } => {
+                let connector_details = ConnectorErrorDetails::new(
+                    error_code.clone(),
+                    error_message.clone(),
+                    error_reason.clone(),
+                );
+                // This flow is used by crypto payment connectors (Coinbase, OpenNode) for ambiguous payment states
+                // (e.g., underpayment, context issues) that require manual resolution in the connector's dashboard.
+                // Since these are not standard payment failures, unified error details (GSM codes, user guidance) are not applicable.
+                let unified_details = UnifiedErrorDetails::new(
+                    None, // unified_code
+                    None, // unified_message
+                    None, // standardised_code
+                    None, // description
+                    None, // user_guidance_message
+                    None, // recommended_action
+                );
+                let issuer_details = IssuerErrorDetails::new(None, None, None);
+                let error_details = Box::new(
+                    PaymentAttemptErrorDetails::new(
+                        unified_details,
+                        issuer_details,
+                        connector_details,
+                    )
+                    .map(|opt| opt.map(Into::into)),
+                );
+                DieselPaymentAttemptUpdate::UnresolvedResponseUpdate {
+                    status,
+                    connector,
+                    account_information,
+                    connector_transaction_id,
+                    payment_method_id,
+                    error_code,
+                    error_message,
+                    error_reason,
+                    connector_response_reference_id,
+                    updated_by,
+                    error_details,
+                }
+            }
             Self::StatusUpdate { status, updated_by } => {
                 DieselPaymentAttemptUpdate::StatusUpdate { status, updated_by }
             }
             Self::ErrorUpdate {
                 connector,
+                account_information,
                 status,
                 error_code,
                 error_message,
@@ -1826,29 +2804,76 @@ impl PaymentAttemptUpdate {
                 updated_by,
                 unified_code,
                 unified_message,
+                standardised_code,
+                description,
+                user_guidance_message,
                 connector_transaction_id,
+                connector_response_reference_id,
                 payment_method_data,
                 authentication_type,
                 issuer_error_code,
                 issuer_error_message,
                 network_details,
-            } => DieselPaymentAttemptUpdate::ErrorUpdate {
-                connector,
-                status,
-                error_code,
-                error_message,
-                error_reason,
-                amount_capturable,
-                updated_by,
-                unified_code,
-                unified_message,
-                connector_transaction_id,
-                payment_method_data,
-                authentication_type,
-                issuer_error_code,
-                issuer_error_message,
-                network_details,
-            },
+                network_error_message: _,
+                advice_message,
+                encrypted_payment_method_data,
+                recommended_action,
+                card_network,
+            } => {
+                let connector_details = ConnectorErrorDetails::new(
+                    error_code.clone(),
+                    error_message.clone(),
+                    error_reason.clone(),
+                );
+                let unified_details = UnifiedErrorDetails::new(
+                    unified_code.clone(),
+                    unified_message.clone(),
+                    standardised_code,
+                    description.clone(),
+                    user_guidance_message.clone(),
+                    recommended_action,
+                );
+                let network_advice_code = network_details
+                    .clone()
+                    .map(|opt| opt.and_then(|n| n.network_advice_code));
+                let network_error_details =
+                    NetworkErrorDetails::new(network_advice_code, advice_message, card_network);
+                let issuer_details = IssuerErrorDetails::new(
+                    issuer_error_code.clone(),
+                    issuer_error_message.clone(),
+                    network_error_details,
+                );
+                let error_details = Box::new(
+                    PaymentAttemptErrorDetails::new(
+                        unified_details,
+                        issuer_details,
+                        connector_details,
+                    )
+                    .map(|opt| opt.map(Into::into)),
+                );
+                DieselPaymentAttemptUpdate::ErrorUpdate {
+                    connector,
+                    account_information,
+                    status,
+                    error_code,
+                    error_message,
+                    error_reason,
+                    amount_capturable,
+                    updated_by,
+                    unified_code,
+                    unified_message,
+                    connector_transaction_id,
+                    connector_response_reference_id,
+                    payment_method_data,
+                    authentication_type,
+                    issuer_error_code,
+                    issuer_error_message,
+                    network_details,
+                    encrypted_payment_method_data: encrypted_payment_method_data
+                        .map(Encryption::from),
+                    error_details,
+                }
+            }
             Self::CaptureUpdate {
                 multiple_capture_count,
                 updated_by,
@@ -1900,6 +2925,7 @@ impl PaymentAttemptUpdate {
                 encoded_data,
                 connector_transaction_id,
                 connector,
+                account_information,
                 charges,
                 updated_by,
             } => DieselPaymentAttemptUpdate::ConnectorResponse {
@@ -1908,6 +2934,7 @@ impl PaymentAttemptUpdate {
                 connector_transaction_id,
                 charges,
                 connector,
+                account_information,
                 updated_by,
             },
             Self::IncrementalAuthorizationAmountUpdate {
@@ -1920,12 +2947,14 @@ impl PaymentAttemptUpdate {
             Self::AuthenticationUpdate {
                 status,
                 external_three_ds_authentication_attempted,
+                external_threeds_authentication_type,
                 authentication_connector,
                 authentication_id,
                 updated_by,
             } => DieselPaymentAttemptUpdate::AuthenticationUpdate {
                 status,
                 external_three_ds_authentication_attempted,
+                external_threeds_authentication_type,
                 authentication_connector,
                 authentication_id,
                 updated_by,
@@ -1939,6 +2968,7 @@ impl PaymentAttemptUpdate {
                 unified_code,
                 unified_message,
                 connector_transaction_id,
+                amount_capturable,
             } => DieselPaymentAttemptUpdate::ManualUpdate {
                 status,
                 error_code,
@@ -1948,6 +2978,7 @@ impl PaymentAttemptUpdate {
                 unified_code,
                 unified_message,
                 connector_transaction_id,
+                amount_capturable,
             },
             Self::PostSessionTokensUpdate {
                 updated_by,
@@ -1955,6 +2986,30 @@ impl PaymentAttemptUpdate {
             } => DieselPaymentAttemptUpdate::PostSessionTokensUpdate {
                 updated_by,
                 connector_metadata,
+            },
+            Self::RecurrenceUpdate {
+                status,
+                error_code,
+                error_message,
+                error_reason,
+                updated_by,
+                connector_mandate_detail,
+                active_frm_id,
+            } => DieselPaymentAttemptUpdate::RecurrenceUpdate {
+                status,
+                error_code,
+                error_message,
+                error_reason,
+                updated_by,
+                connector_mandate_detail,
+                active_frm_id,
+            },
+            Self::ExternalSurchargeUpdate {
+                external_surcharge_details,
+                updated_by,
+            } => DieselPaymentAttemptUpdate::ExternalSurchargeUpdate {
+                external_surcharge_details,
+                updated_by,
             },
         }
     }
@@ -1973,6 +3028,7 @@ impl PaymentAttemptUpdate {
             | Self::BlocklistUpdate { .. }
             | Self::PaymentMethodDetailsUpdate { .. }
             | Self::ConnectorMandateDetailUpdate { .. }
+            | Self::AssociatedDataUpdate { .. }
             | Self::VoidUpdate { .. }
             | Self::UnresolvedResponseUpdate { .. }
             | Self::StatusUpdate { .. }
@@ -1984,7 +3040,9 @@ impl PaymentAttemptUpdate {
             | Self::IncrementalAuthorizationAmountUpdate { .. }
             | Self::AuthenticationUpdate { .. }
             | Self::ManualUpdate { .. }
-            | Self::PostSessionTokensUpdate { .. } => None,
+            | Self::PostSessionTokensUpdate { .. }
+            | Self::RecurrenceUpdate { .. }
+            | Self::ExternalSurchargeUpdate { .. } => None,
         }
     }
 }
@@ -2000,6 +3058,8 @@ pub struct ConfirmIntentResponseUpdate {
     pub amount_capturable: Option<MinorUnit>,
     pub connector_token_details: Option<diesel_models::ConnectorTokenDetails>,
     pub connector_response_reference_id: Option<String>,
+    pub amount_captured: Option<MinorUnit>,
+    pub payment_method_data: Option<pii::SecretSerdeValue>,
 }
 
 #[cfg(feature = "v2")]
@@ -2023,6 +3083,7 @@ pub enum PaymentAttemptUpdate {
         merchant_connector_id: id_type::MerchantConnectorAccountId,
         authentication_type: storage_enums::AuthenticationType,
         payment_method_id: id_type::GlobalPaymentMethodId,
+        connector_request_reference_id: Option<String>,
     },
     /// Update the payment attempt on confirming the intent, after calling the connector on success response
     ConfirmIntentResponse(Box<ConfirmIntentResponseUpdate>),
@@ -2031,9 +3092,17 @@ pub enum PaymentAttemptUpdate {
         status: storage_enums::AttemptStatus,
         amount_capturable: Option<MinorUnit>,
         updated_by: String,
+        amount_captured: Option<MinorUnit>,
+        payment_method_data: Option<Value>,
     },
     PreCaptureUpdate {
         amount_to_capture: Option<MinorUnit>,
+        updated_by: String,
+    },
+    /// Update the attempt's feature metadata after recording the payment back to the
+    /// billing connector. Touches nothing else.
+    RecordBackUpdate {
+        feature_metadata: Option<PaymentAttemptFeatureMetadata>,
         updated_by: String,
     },
     /// Update the payment after attempting capture with the connector
@@ -2046,9 +3115,11 @@ pub enum PaymentAttemptUpdate {
     ErrorUpdate {
         status: storage_enums::AttemptStatus,
         amount_capturable: Option<MinorUnit>,
-        error: ErrorDetails,
+        error: Box<ErrorDetails>,
         updated_by: String,
         connector_payment_id: Option<String>,
+        connector_response_reference_id: Option<String>,
+        payment_method_data: Option<pii::SecretSerdeValue>,
     },
     VoidUpdate {
         status: storage_enums::AttemptStatus,
@@ -2071,1063 +3142,6 @@ impl ForeignIDRef for PaymentAttempt {
     }
 }
 
-#[cfg(feature = "v1")]
-#[async_trait::async_trait]
-impl behaviour::Conversion for PaymentAttempt {
-    type DstType = DieselPaymentAttempt;
-    type NewDstType = DieselPaymentAttemptNew;
-
-    async fn convert(self) -> CustomResult<Self::DstType, ValidationError> {
-        let card_network = self
-            .payment_method_data
-            .as_ref()
-            .and_then(|data| data.as_object())
-            .and_then(|card| card.get("card"))
-            .and_then(|data| data.as_object())
-            .and_then(|card| card.get("card_network"))
-            .and_then(|network| network.as_str())
-            .map(|network| network.to_string());
-        let (connector_transaction_id, processor_transaction_data) = self
-            .connector_transaction_id
-            .map(ConnectorTransactionId::form_id_and_data)
-            .map(|(txn_id, txn_data)| (Some(txn_id), txn_data))
-            .unwrap_or((None, None));
-        Ok(DieselPaymentAttempt {
-            payment_id: self.payment_id,
-            merchant_id: self.merchant_id,
-            attempt_id: self.attempt_id,
-            status: self.status,
-            amount: self.net_amount.get_order_amount(),
-            currency: self.currency,
-            save_to_locker: self.save_to_locker,
-            connector: self.connector,
-            error_message: self.error_message,
-            offer_amount: self.offer_amount,
-            surcharge_amount: self.net_amount.get_surcharge_amount(),
-            tax_amount: self.net_amount.get_tax_on_surcharge(),
-            payment_method_id: self.payment_method_id,
-            payment_method: self.payment_method,
-            connector_transaction_id,
-            capture_method: self.capture_method,
-            capture_on: self.capture_on,
-            confirm: self.confirm,
-            authentication_type: self.authentication_type,
-            created_at: self.created_at,
-            modified_at: self.modified_at,
-            last_synced: self.last_synced,
-            cancellation_reason: self.cancellation_reason,
-            amount_to_capture: self.amount_to_capture,
-            mandate_id: self.mandate_id,
-            browser_info: self.browser_info,
-            error_code: self.error_code,
-            payment_token: self.payment_token,
-            connector_metadata: self.connector_metadata,
-            payment_experience: self.payment_experience,
-            payment_method_type: self.payment_method_type,
-            payment_method_data: self.payment_method_data,
-            business_sub_label: self.business_sub_label,
-            straight_through_algorithm: self.straight_through_algorithm,
-            preprocessing_step_id: self.preprocessing_step_id,
-            mandate_details: self.mandate_details.map(Into::into),
-            error_reason: self.error_reason,
-            multiple_capture_count: self.multiple_capture_count,
-            connector_response_reference_id: self.connector_response_reference_id,
-            amount_capturable: self.amount_capturable,
-            updated_by: self.updated_by,
-            merchant_connector_id: self.merchant_connector_id,
-            authentication_data: self.authentication_data,
-            encoded_data: self.encoded_data,
-            unified_code: self.unified_code,
-            unified_message: self.unified_message,
-            net_amount: Some(self.net_amount.get_total_amount()),
-            external_three_ds_authentication_attempted: self
-                .external_three_ds_authentication_attempted,
-            authentication_connector: self.authentication_connector,
-            authentication_id: self.authentication_id,
-            mandate_data: self.mandate_data.map(Into::into),
-            fingerprint_id: self.fingerprint_id,
-            payment_method_billing_address_id: self.payment_method_billing_address_id,
-            charge_id: self.charge_id,
-            client_source: self.client_source,
-            client_version: self.client_version,
-            customer_acceptance: self.customer_acceptance,
-            profile_id: self.profile_id,
-            organization_id: self.organization_id,
-            card_network,
-            order_tax_amount: self.net_amount.get_order_tax_amount(),
-            shipping_cost: self.net_amount.get_shipping_cost(),
-            connector_mandate_detail: self.connector_mandate_detail,
-            request_extended_authorization: self.request_extended_authorization,
-            extended_authorization_applied: self.extended_authorization_applied,
-            capture_before: self.capture_before,
-            processor_transaction_data,
-            card_discovery: self.card_discovery,
-            charges: self.charges,
-            issuer_error_code: self.issuer_error_code,
-            issuer_error_message: self.issuer_error_message,
-            setup_future_usage_applied: self.setup_future_usage_applied,
-            // Below fields are deprecated. Please add any new fields above this line.
-            connector_transaction_data: None,
-            processor_merchant_id: Some(self.processor_merchant_id),
-            created_by: self.created_by.map(|cb| cb.to_string()),
-            routing_approach: self.routing_approach,
-            connector_request_reference_id: self.connector_request_reference_id,
-            network_transaction_id: self.network_transaction_id,
-            is_overcapture_enabled: self.is_overcapture_enabled,
-            network_details: self.network_details,
-        })
-    }
-
-    async fn convert_back(
-        _state: &KeyManagerState,
-        storage_model: Self::DstType,
-        _key: &Secret<Vec<u8>>,
-        _key_manager_identifier: keymanager::Identifier,
-    ) -> CustomResult<Self, ValidationError>
-    where
-        Self: Sized,
-    {
-        async {
-            let connector_transaction_id = storage_model
-                .get_optional_connector_transaction_id()
-                .cloned();
-            Ok::<Self, error_stack::Report<common_utils::errors::CryptoError>>(Self {
-                payment_id: storage_model.payment_id,
-                merchant_id: storage_model.merchant_id.clone(),
-                attempt_id: storage_model.attempt_id,
-                status: storage_model.status,
-                net_amount: NetAmount::new(
-                    storage_model.amount,
-                    storage_model.shipping_cost,
-                    storage_model.order_tax_amount,
-                    storage_model.surcharge_amount,
-                    storage_model.tax_amount,
-                ),
-                currency: storage_model.currency,
-                save_to_locker: storage_model.save_to_locker,
-                connector: storage_model.connector,
-                error_message: storage_model.error_message,
-                offer_amount: storage_model.offer_amount,
-                payment_method_id: storage_model.payment_method_id,
-                payment_method: storage_model.payment_method,
-                connector_transaction_id,
-                capture_method: storage_model.capture_method,
-                capture_on: storage_model.capture_on,
-                confirm: storage_model.confirm,
-                authentication_type: storage_model.authentication_type,
-                created_at: storage_model.created_at,
-                modified_at: storage_model.modified_at,
-                last_synced: storage_model.last_synced,
-                cancellation_reason: storage_model.cancellation_reason,
-                amount_to_capture: storage_model.amount_to_capture,
-                mandate_id: storage_model.mandate_id,
-                browser_info: storage_model.browser_info,
-                error_code: storage_model.error_code,
-                payment_token: storage_model.payment_token,
-                connector_metadata: storage_model.connector_metadata,
-                payment_experience: storage_model.payment_experience,
-                payment_method_type: storage_model.payment_method_type,
-                payment_method_data: storage_model.payment_method_data,
-                business_sub_label: storage_model.business_sub_label,
-                straight_through_algorithm: storage_model.straight_through_algorithm,
-                preprocessing_step_id: storage_model.preprocessing_step_id,
-                mandate_details: storage_model.mandate_details.map(Into::into),
-                error_reason: storage_model.error_reason,
-                multiple_capture_count: storage_model.multiple_capture_count,
-                connector_response_reference_id: storage_model.connector_response_reference_id,
-                amount_capturable: storage_model.amount_capturable,
-                updated_by: storage_model.updated_by,
-                authentication_data: storage_model.authentication_data,
-                encoded_data: storage_model.encoded_data,
-                merchant_connector_id: storage_model.merchant_connector_id,
-                unified_code: storage_model.unified_code,
-                unified_message: storage_model.unified_message,
-                external_three_ds_authentication_attempted: storage_model
-                    .external_three_ds_authentication_attempted,
-                authentication_connector: storage_model.authentication_connector,
-                authentication_id: storage_model.authentication_id,
-                mandate_data: storage_model.mandate_data.map(Into::into),
-                payment_method_billing_address_id: storage_model.payment_method_billing_address_id,
-                fingerprint_id: storage_model.fingerprint_id,
-                charge_id: storage_model.charge_id,
-                client_source: storage_model.client_source,
-                client_version: storage_model.client_version,
-                customer_acceptance: storage_model.customer_acceptance,
-                profile_id: storage_model.profile_id,
-                organization_id: storage_model.organization_id,
-                connector_mandate_detail: storage_model.connector_mandate_detail,
-                request_extended_authorization: storage_model.request_extended_authorization,
-                extended_authorization_applied: storage_model.extended_authorization_applied,
-                capture_before: storage_model.capture_before,
-                card_discovery: storage_model.card_discovery,
-                charges: storage_model.charges,
-                issuer_error_code: storage_model.issuer_error_code,
-                issuer_error_message: storage_model.issuer_error_message,
-                processor_merchant_id: storage_model
-                    .processor_merchant_id
-                    .unwrap_or(storage_model.merchant_id),
-                created_by: storage_model
-                    .created_by
-                    .and_then(|created_by| created_by.parse::<CreatedBy>().ok()),
-                setup_future_usage_applied: storage_model.setup_future_usage_applied,
-                routing_approach: storage_model.routing_approach,
-                connector_request_reference_id: storage_model.connector_request_reference_id,
-                debit_routing_savings: None,
-                network_transaction_id: storage_model.network_transaction_id,
-                is_overcapture_enabled: storage_model.is_overcapture_enabled,
-                network_details: storage_model.network_details,
-            })
-        }
-        .await
-        .change_context(ValidationError::InvalidValue {
-            message: "Failed while decrypting payment attempt".to_string(),
-        })
-    }
-
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        let card_network = self
-            .payment_method_data
-            .as_ref()
-            .and_then(|data| data.as_object())
-            .and_then(|card| card.get("card"))
-            .and_then(|data| data.as_object())
-            .and_then(|card| card.get("card_network"))
-            .and_then(|network| network.as_str())
-            .map(|network| network.to_string());
-        Ok(DieselPaymentAttemptNew {
-            payment_id: self.payment_id,
-            merchant_id: self.merchant_id,
-            attempt_id: self.attempt_id,
-            status: self.status,
-            amount: self.net_amount.get_order_amount(),
-            currency: self.currency,
-            save_to_locker: self.save_to_locker,
-            connector: self.connector,
-            error_message: self.error_message,
-            offer_amount: self.offer_amount,
-            surcharge_amount: self.net_amount.get_surcharge_amount(),
-            tax_amount: self.net_amount.get_tax_on_surcharge(),
-            payment_method_id: self.payment_method_id,
-            payment_method: self.payment_method,
-            capture_method: self.capture_method,
-            capture_on: self.capture_on,
-            confirm: self.confirm,
-            authentication_type: self.authentication_type,
-            created_at: self.created_at,
-            modified_at: self.modified_at,
-            last_synced: self.last_synced,
-            cancellation_reason: self.cancellation_reason,
-            amount_to_capture: self.amount_to_capture,
-            mandate_id: self.mandate_id,
-            browser_info: self.browser_info,
-            payment_token: self.payment_token,
-            error_code: self.error_code,
-            connector_metadata: self.connector_metadata,
-            payment_experience: self.payment_experience,
-            payment_method_type: self.payment_method_type,
-            payment_method_data: self.payment_method_data,
-            business_sub_label: self.business_sub_label,
-            straight_through_algorithm: self.straight_through_algorithm,
-            preprocessing_step_id: self.preprocessing_step_id,
-            mandate_details: self.mandate_details.map(Into::into),
-            error_reason: self.error_reason,
-            connector_response_reference_id: self.connector_response_reference_id,
-            multiple_capture_count: self.multiple_capture_count,
-            amount_capturable: self.amount_capturable,
-            updated_by: self.updated_by,
-            merchant_connector_id: self.merchant_connector_id,
-            authentication_data: self.authentication_data,
-            encoded_data: self.encoded_data,
-            unified_code: self.unified_code,
-            unified_message: self.unified_message,
-            net_amount: Some(self.net_amount.get_total_amount()),
-            external_three_ds_authentication_attempted: self
-                .external_three_ds_authentication_attempted,
-            authentication_connector: self.authentication_connector,
-            authentication_id: self.authentication_id,
-            mandate_data: self.mandate_data.map(Into::into),
-            fingerprint_id: self.fingerprint_id,
-            payment_method_billing_address_id: self.payment_method_billing_address_id,
-            client_source: self.client_source,
-            client_version: self.client_version,
-            customer_acceptance: self.customer_acceptance,
-            profile_id: self.profile_id,
-            organization_id: self.organization_id,
-            card_network,
-            order_tax_amount: self.net_amount.get_order_tax_amount(),
-            shipping_cost: self.net_amount.get_shipping_cost(),
-            connector_mandate_detail: self.connector_mandate_detail,
-            request_extended_authorization: self.request_extended_authorization,
-            extended_authorization_applied: self.extended_authorization_applied,
-            capture_before: self.capture_before,
-            card_discovery: self.card_discovery,
-            processor_merchant_id: Some(self.processor_merchant_id),
-            created_by: self.created_by.map(|cb| cb.to_string()),
-            setup_future_usage_applied: self.setup_future_usage_applied,
-            routing_approach: self.routing_approach,
-            connector_request_reference_id: self.connector_request_reference_id,
-            network_transaction_id: self.network_transaction_id,
-            network_details: self.network_details,
-        })
-    }
-}
-
-#[cfg(feature = "v2")]
-#[async_trait::async_trait]
-impl behaviour::Conversion for PaymentAttempt {
-    type DstType = DieselPaymentAttempt;
-    type NewDstType = DieselPaymentAttemptNew;
-
-    async fn convert(self) -> CustomResult<Self::DstType, ValidationError> {
-        use common_utils::encryption::Encryption;
-
-        let card_network = self
-            .payment_method_data
-            .as_ref()
-            .and_then(|data| data.peek().as_object())
-            .and_then(|card| card.get("card"))
-            .and_then(|data| data.as_object())
-            .and_then(|card| card.get("card_network"))
-            .and_then(|network| network.as_str())
-            .map(|network| network.to_string());
-
-        let Self {
-            payment_id,
-            merchant_id,
-            attempts_group_id,
-            status,
-            error,
-            amount_details,
-            authentication_type,
-            created_at,
-            modified_at,
-            last_synced,
-            cancellation_reason,
-            browser_info,
-            payment_token,
-            connector_metadata,
-            payment_experience,
-            payment_method_data,
-            routing_result,
-            preprocessing_step_id,
-            multiple_capture_count,
-            connector_response_reference_id,
-            updated_by,
-            redirection_data,
-            encoded_data,
-            merchant_connector_id,
-            external_three_ds_authentication_attempted,
-            authentication_connector,
-            authentication_id,
-            fingerprint_id,
-            client_source,
-            client_version,
-            customer_acceptance,
-            profile_id,
-            organization_id,
-            payment_method_type,
-            connector_payment_id,
-            payment_method_subtype,
-            authentication_applied,
-            external_reference_id,
-            id,
-            payment_method_id,
-            payment_method_billing_address,
-            connector,
-            connector_token_details,
-            card_discovery,
-            charges,
-            feature_metadata,
-            processor_merchant_id,
-            created_by,
-            connector_request_reference_id,
-            network_transaction_id,
-        } = self;
-
-        let AttemptAmountDetails {
-            net_amount,
-            tax_on_surcharge,
-            surcharge_amount,
-            order_tax_amount,
-            shipping_cost,
-            amount_capturable,
-            amount_to_capture,
-        } = amount_details;
-
-        let (connector_payment_id, connector_payment_data) = connector_payment_id
-            .map(ConnectorTransactionId::form_id_and_data)
-            .map(|(txn_id, txn_data)| (Some(txn_id), txn_data))
-            .unwrap_or((None, None));
-        let feature_metadata = feature_metadata.as_ref().map(From::from);
-
-        Ok(DieselPaymentAttempt {
-            payment_id,
-            merchant_id,
-            id,
-            status,
-            error_message: error.as_ref().map(|details| details.message.clone()),
-            payment_method_id,
-            payment_method_type_v2: payment_method_type,
-            connector_payment_id,
-            authentication_type,
-            created_at,
-            modified_at,
-            last_synced,
-            cancellation_reason,
-            amount_to_capture,
-            browser_info,
-            error_code: error.as_ref().map(|details| details.code.clone()),
-            payment_token,
-            connector_metadata,
-            payment_experience,
-            payment_method_subtype,
-            payment_method_data,
-            preprocessing_step_id,
-            error_reason: error.as_ref().and_then(|details| details.reason.clone()),
-            multiple_capture_count,
-            connector_response_reference_id,
-            amount_capturable,
-            updated_by,
-            merchant_connector_id,
-            redirection_data: redirection_data.map(From::from),
-            encoded_data,
-            unified_code: error
-                .as_ref()
-                .and_then(|details| details.unified_code.clone()),
-            unified_message: error
-                .as_ref()
-                .and_then(|details| details.unified_message.clone()),
-            net_amount,
-            external_three_ds_authentication_attempted,
-            authentication_connector,
-            authentication_id,
-            fingerprint_id,
-            client_source,
-            client_version,
-            customer_acceptance,
-            profile_id,
-            organization_id,
-            card_network,
-            order_tax_amount,
-            shipping_cost,
-            routing_result,
-            authentication_applied,
-            external_reference_id,
-            connector,
-            surcharge_amount,
-            tax_on_surcharge,
-            payment_method_billing_address: payment_method_billing_address.map(Encryption::from),
-            connector_payment_data,
-            connector_token_details,
-            card_discovery,
-            request_extended_authorization: None,
-            extended_authorization_applied: None,
-            capture_before: None,
-            charges,
-            feature_metadata,
-            network_advice_code: error
-                .as_ref()
-                .and_then(|details| details.network_advice_code.clone()),
-            network_decline_code: error
-                .as_ref()
-                .and_then(|details| details.network_decline_code.clone()),
-            network_error_message: error
-                .as_ref()
-                .and_then(|details| details.network_error_message.clone()),
-            processor_merchant_id: Some(processor_merchant_id),
-            created_by: created_by.map(|cb| cb.to_string()),
-            connector_request_reference_id,
-            network_transaction_id,
-            is_overcapture_enabled: None,
-            network_details: None,
-            attempts_group_id,
-        })
-    }
-
-    async fn convert_back(
-        state: &KeyManagerState,
-        storage_model: Self::DstType,
-        key: &Secret<Vec<u8>>,
-        key_manager_identifier: keymanager::Identifier,
-    ) -> CustomResult<Self, ValidationError>
-    where
-        Self: Sized,
-    {
-        async {
-            let connector_payment_id = storage_model
-                .get_optional_connector_transaction_id()
-                .cloned();
-
-            let decrypted_data = crypto_operation(
-                state,
-                common_utils::type_name!(Self::DstType),
-                CryptoOperation::BatchDecrypt(EncryptedPaymentAttempt::to_encryptable(
-                    EncryptedPaymentAttempt {
-                        payment_method_billing_address: storage_model
-                            .payment_method_billing_address,
-                    },
-                )),
-                key_manager_identifier,
-                key.peek(),
-            )
-            .await
-            .and_then(|val| val.try_into_batchoperation())?;
-
-            let decrypted_data = EncryptedPaymentAttempt::from_encryptable(decrypted_data)
-                .change_context(common_utils::errors::CryptoError::DecodingFailed)
-                .attach_printable("Invalid batch operation data")?;
-
-            let payment_method_billing_address = decrypted_data
-                .payment_method_billing_address
-                .map(|billing| {
-                    billing.deserialize_inner_value(|value| value.parse_value("Address"))
-                })
-                .transpose()
-                .change_context(common_utils::errors::CryptoError::DecodingFailed)
-                .attach_printable("Error while deserializing Address")?;
-
-            let amount_details = AttemptAmountDetails {
-                net_amount: storage_model.net_amount,
-                tax_on_surcharge: storage_model.tax_on_surcharge,
-                surcharge_amount: storage_model.surcharge_amount,
-                order_tax_amount: storage_model.order_tax_amount,
-                shipping_cost: storage_model.shipping_cost,
-                amount_capturable: storage_model.amount_capturable,
-                amount_to_capture: storage_model.amount_to_capture,
-            };
-
-            let error = storage_model
-                .error_code
-                .zip(storage_model.error_message)
-                .map(|(error_code, error_message)| ErrorDetails {
-                    code: error_code,
-                    message: error_message,
-                    reason: storage_model.error_reason,
-                    unified_code: storage_model.unified_code,
-                    unified_message: storage_model.unified_message,
-                    network_advice_code: storage_model.network_advice_code,
-                    network_decline_code: storage_model.network_decline_code,
-                    network_error_message: storage_model.network_error_message,
-                });
-
-            Ok::<Self, error_stack::Report<common_utils::errors::CryptoError>>(Self {
-                payment_id: storage_model.payment_id,
-                merchant_id: storage_model.merchant_id.clone(),
-                attempts_group_id: storage_model.attempts_group_id,
-                id: storage_model.id,
-                status: storage_model.status,
-                amount_details,
-                error,
-                payment_method_id: storage_model.payment_method_id,
-                payment_method_type: storage_model.payment_method_type_v2,
-                connector_payment_id,
-                authentication_type: storage_model.authentication_type,
-                created_at: storage_model.created_at,
-                modified_at: storage_model.modified_at,
-                last_synced: storage_model.last_synced,
-                cancellation_reason: storage_model.cancellation_reason,
-                browser_info: storage_model.browser_info,
-                payment_token: storage_model.payment_token,
-                connector_metadata: storage_model.connector_metadata,
-                payment_experience: storage_model.payment_experience,
-                payment_method_data: storage_model.payment_method_data,
-                routing_result: storage_model.routing_result,
-                preprocessing_step_id: storage_model.preprocessing_step_id,
-                multiple_capture_count: storage_model.multiple_capture_count,
-                connector_response_reference_id: storage_model.connector_response_reference_id,
-                updated_by: storage_model.updated_by,
-                redirection_data: storage_model.redirection_data.map(From::from),
-                encoded_data: storage_model.encoded_data,
-                merchant_connector_id: storage_model.merchant_connector_id,
-                external_three_ds_authentication_attempted: storage_model
-                    .external_three_ds_authentication_attempted,
-                authentication_connector: storage_model.authentication_connector,
-                authentication_id: storage_model.authentication_id,
-                fingerprint_id: storage_model.fingerprint_id,
-                charges: storage_model.charges,
-                client_source: storage_model.client_source,
-                client_version: storage_model.client_version,
-                customer_acceptance: storage_model.customer_acceptance,
-                profile_id: storage_model.profile_id,
-                organization_id: storage_model.organization_id,
-                payment_method_subtype: storage_model.payment_method_subtype,
-                authentication_applied: storage_model.authentication_applied,
-                external_reference_id: storage_model.external_reference_id,
-                connector: storage_model.connector,
-                payment_method_billing_address,
-                connector_token_details: storage_model.connector_token_details,
-                card_discovery: storage_model.card_discovery,
-                feature_metadata: storage_model.feature_metadata.map(From::from),
-                processor_merchant_id: storage_model
-                    .processor_merchant_id
-                    .unwrap_or(storage_model.merchant_id),
-                created_by: storage_model
-                    .created_by
-                    .and_then(|created_by| created_by.parse::<CreatedBy>().ok()),
-                connector_request_reference_id: storage_model.connector_request_reference_id,
-                network_transaction_id: storage_model.network_transaction_id,
-            })
-        }
-        .await
-        .change_context(ValidationError::InvalidValue {
-            message: "Failed while decrypting payment attempt".to_string(),
-        })
-    }
-
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        use common_utils::encryption::Encryption;
-        let Self {
-            payment_id,
-            merchant_id,
-            attempts_group_id,
-            status,
-            error,
-            amount_details,
-            authentication_type,
-            created_at,
-            modified_at,
-            last_synced,
-            cancellation_reason,
-            browser_info,
-            payment_token,
-            connector_metadata,
-            payment_experience,
-            payment_method_data,
-            routing_result: _,
-            preprocessing_step_id,
-            multiple_capture_count,
-            connector_response_reference_id,
-            updated_by,
-            redirection_data,
-            encoded_data,
-            merchant_connector_id,
-            external_three_ds_authentication_attempted,
-            authentication_connector,
-            authentication_id,
-            fingerprint_id,
-            client_source,
-            client_version,
-            customer_acceptance,
-            profile_id,
-            organization_id,
-            payment_method_type,
-            connector_payment_id,
-            payment_method_subtype,
-            authentication_applied: _,
-            external_reference_id: _,
-            id,
-            payment_method_id,
-            payment_method_billing_address,
-            connector,
-            connector_token_details,
-            card_discovery,
-            charges,
-            feature_metadata,
-            processor_merchant_id,
-            created_by,
-            connector_request_reference_id,
-            network_transaction_id,
-        } = self;
-
-        let card_network = payment_method_data
-            .as_ref()
-            .and_then(|data| data.peek().as_object())
-            .and_then(|card| card.get("card"))
-            .and_then(|data| data.as_object())
-            .and_then(|card| card.get("card_network"))
-            .and_then(|network| network.as_str())
-            .map(|network| network.to_string());
-
-        let error_details = error;
-
-        Ok(DieselPaymentAttemptNew {
-            payment_id,
-            merchant_id,
-            status,
-            network_transaction_id,
-            error_message: error_details
-                .as_ref()
-                .map(|details| details.message.clone()),
-            surcharge_amount: amount_details.surcharge_amount,
-            tax_on_surcharge: amount_details.tax_on_surcharge,
-            payment_method_id,
-            authentication_type,
-            created_at,
-            modified_at,
-            last_synced,
-            cancellation_reason,
-            browser_info,
-            payment_token,
-            error_code: error_details.as_ref().map(|details| details.code.clone()),
-            connector_metadata,
-            payment_experience,
-            payment_method_data,
-            preprocessing_step_id,
-            error_reason: error_details
-                .as_ref()
-                .and_then(|details| details.reason.clone()),
-            connector_response_reference_id,
-            multiple_capture_count,
-            amount_capturable: amount_details.amount_capturable,
-            updated_by,
-            merchant_connector_id,
-            redirection_data: redirection_data.map(From::from),
-            encoded_data,
-            unified_code: error_details
-                .as_ref()
-                .and_then(|details| details.unified_code.clone()),
-            unified_message: error_details
-                .as_ref()
-                .and_then(|details| details.unified_message.clone()),
-            net_amount: amount_details.net_amount,
-            external_three_ds_authentication_attempted,
-            authentication_connector,
-            authentication_id,
-            fingerprint_id,
-            client_source,
-            client_version,
-            customer_acceptance,
-            profile_id,
-            organization_id,
-            card_network,
-            order_tax_amount: amount_details.order_tax_amount,
-            shipping_cost: amount_details.shipping_cost,
-            amount_to_capture: amount_details.amount_to_capture,
-            payment_method_billing_address: payment_method_billing_address.map(Encryption::from),
-            payment_method_subtype,
-            connector_payment_id: connector_payment_id
-                .as_ref()
-                .map(|txn_id| ConnectorTransactionId::TxnId(txn_id.clone())),
-            payment_method_type_v2: payment_method_type,
-            id,
-            charges,
-            connector_token_details,
-            card_discovery,
-            extended_authorization_applied: None,
-            request_extended_authorization: None,
-            capture_before: None,
-            feature_metadata: feature_metadata.as_ref().map(From::from),
-            connector,
-            network_advice_code: error_details
-                .as_ref()
-                .and_then(|details| details.network_advice_code.clone()),
-            network_decline_code: error_details
-                .as_ref()
-                .and_then(|details| details.network_decline_code.clone()),
-            network_error_message: error_details
-                .as_ref()
-                .and_then(|details| details.network_error_message.clone()),
-            processor_merchant_id: Some(processor_merchant_id),
-            created_by: created_by.map(|cb| cb.to_string()),
-            connector_request_reference_id,
-            network_details: None,
-            attempts_group_id,
-        })
-    }
-}
-
-#[cfg(feature = "v2")]
-impl From<PaymentAttemptUpdate> for diesel_models::PaymentAttemptUpdateInternal {
-    fn from(update: PaymentAttemptUpdate) -> Self {
-        match update {
-            PaymentAttemptUpdate::ConfirmIntent {
-                status,
-                updated_by,
-                connector,
-                merchant_connector_id,
-                authentication_type,
-                connector_request_reference_id,
-                connector_response_reference_id,
-            } => Self {
-                status: Some(status),
-                payment_method_id: None,
-                error_message: None,
-                modified_at: common_utils::date_time::now(),
-                browser_info: None,
-                error_code: None,
-                error_reason: None,
-                updated_by,
-                merchant_connector_id,
-                unified_code: None,
-                unified_message: None,
-                connector_payment_id: None,
-                connector_payment_data: None,
-                connector: Some(connector),
-                redirection_data: None,
-                connector_metadata: None,
-                amount_capturable: None,
-                amount_to_capture: None,
-                connector_token_details: None,
-                authentication_type: Some(authentication_type),
-                feature_metadata: None,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                connector_request_reference_id,
-                connector_response_reference_id,
-                cancellation_reason: None,
-            },
-            PaymentAttemptUpdate::ErrorUpdate {
-                status,
-                error,
-                connector_payment_id,
-                amount_capturable,
-                updated_by,
-            } => {
-                // Apply automatic hashing for long connector payment IDs
-                let (connector_payment_id, connector_payment_data) = connector_payment_id
-                    .map(ConnectorTransactionId::form_id_and_data)
-                    .map(|(txn_id, txn_data)| (Some(txn_id), txn_data))
-                    .unwrap_or((None, None));
-
-                Self {
-                    status: Some(status),
-                    payment_method_id: None,
-                    error_message: Some(error.message),
-                    error_code: Some(error.code),
-                    modified_at: common_utils::date_time::now(),
-                    browser_info: None,
-                    error_reason: error.reason,
-                    updated_by,
-                    merchant_connector_id: None,
-                    unified_code: None,
-                    unified_message: None,
-                    connector_payment_id,
-                    connector_payment_data,
-                    connector: None,
-                    redirection_data: None,
-                    connector_metadata: None,
-                    amount_capturable,
-                    amount_to_capture: None,
-                    connector_token_details: None,
-                    authentication_type: None,
-                    feature_metadata: None,
-                    network_advice_code: error.network_advice_code,
-                    network_decline_code: error.network_decline_code,
-                    network_error_message: error.network_error_message,
-                    connector_request_reference_id: None,
-                    connector_response_reference_id: None,
-                    cancellation_reason: None,
-                }
-            }
-            PaymentAttemptUpdate::ConfirmIntentResponse(confirm_intent_response_update) => {
-                let ConfirmIntentResponseUpdate {
-                    status,
-                    connector_payment_id,
-                    updated_by,
-                    redirection_data,
-                    connector_metadata,
-                    amount_capturable,
-                    connector_token_details,
-                    connector_response_reference_id,
-                } = *confirm_intent_response_update;
-
-                // Apply automatic hashing for long connector payment IDs
-                let (connector_payment_id, connector_payment_data) = connector_payment_id
-                    .map(ConnectorTransactionId::form_id_and_data)
-                    .map(|(txn_id, txn_data)| (Some(txn_id), txn_data))
-                    .unwrap_or((None, None));
-                Self {
-                    status: Some(status),
-                    payment_method_id: None,
-                    amount_capturable,
-                    error_message: None,
-                    error_code: None,
-                    modified_at: common_utils::date_time::now(),
-                    browser_info: None,
-                    error_reason: None,
-                    updated_by,
-                    merchant_connector_id: None,
-                    unified_code: None,
-                    unified_message: None,
-                    connector_payment_id,
-                    connector_payment_data,
-                    connector: None,
-                    redirection_data: redirection_data
-                        .map(diesel_models::payment_attempt::RedirectForm::from),
-                    connector_metadata,
-                    amount_to_capture: None,
-                    connector_token_details,
-                    authentication_type: None,
-                    feature_metadata: None,
-                    network_advice_code: None,
-                    network_decline_code: None,
-                    network_error_message: None,
-                    connector_request_reference_id: None,
-                    connector_response_reference_id,
-                    cancellation_reason: None,
-                }
-            }
-            PaymentAttemptUpdate::SyncUpdate {
-                status,
-                amount_capturable,
-                updated_by,
-            } => Self {
-                status: Some(status),
-                payment_method_id: None,
-                amount_capturable,
-                error_message: None,
-                error_code: None,
-                modified_at: common_utils::date_time::now(),
-                browser_info: None,
-                error_reason: None,
-                updated_by,
-                merchant_connector_id: None,
-                unified_code: None,
-                unified_message: None,
-                connector_payment_id: None,
-                connector_payment_data: None,
-                connector: None,
-                redirection_data: None,
-                connector_metadata: None,
-                amount_to_capture: None,
-                connector_token_details: None,
-                authentication_type: None,
-                feature_metadata: None,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                connector_request_reference_id: None,
-                connector_response_reference_id: None,
-                cancellation_reason: None,
-            },
-            PaymentAttemptUpdate::CaptureUpdate {
-                status,
-                amount_capturable,
-                updated_by,
-            } => Self {
-                status: Some(status),
-                payment_method_id: None,
-                amount_capturable,
-                amount_to_capture: None,
-                error_message: None,
-                error_code: None,
-                modified_at: common_utils::date_time::now(),
-                browser_info: None,
-                error_reason: None,
-                updated_by,
-                merchant_connector_id: None,
-                unified_code: None,
-                unified_message: None,
-                connector_payment_id: None,
-                connector_payment_data: None,
-                connector: None,
-                redirection_data: None,
-                connector_metadata: None,
-                connector_token_details: None,
-                authentication_type: None,
-                feature_metadata: None,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                connector_request_reference_id: None,
-                connector_response_reference_id: None,
-                cancellation_reason: None,
-            },
-            PaymentAttemptUpdate::PreCaptureUpdate {
-                amount_to_capture,
-                updated_by,
-            } => Self {
-                amount_to_capture,
-                payment_method_id: None,
-                error_message: None,
-                modified_at: common_utils::date_time::now(),
-                browser_info: None,
-                error_code: None,
-                error_reason: None,
-                updated_by,
-                merchant_connector_id: None,
-                unified_code: None,
-                unified_message: None,
-                connector_payment_id: None,
-                connector_payment_data: None,
-                connector: None,
-                redirection_data: None,
-                status: None,
-                connector_metadata: None,
-                amount_capturable: None,
-                connector_token_details: None,
-                authentication_type: None,
-                feature_metadata: None,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                connector_request_reference_id: None,
-                connector_response_reference_id: None,
-                cancellation_reason: None,
-            },
-            PaymentAttemptUpdate::ConfirmIntentTokenized {
-                status,
-                updated_by,
-                connector,
-                merchant_connector_id,
-                authentication_type,
-                payment_method_id,
-            } => Self {
-                status: Some(status),
-                payment_method_id: Some(payment_method_id),
-                error_message: None,
-                modified_at: common_utils::date_time::now(),
-                browser_info: None,
-                error_code: None,
-                error_reason: None,
-                updated_by,
-                merchant_connector_id: Some(merchant_connector_id),
-                unified_code: None,
-                unified_message: None,
-                connector_payment_id: None,
-                connector_payment_data: None,
-                connector: Some(connector),
-                redirection_data: None,
-                connector_metadata: None,
-                amount_capturable: None,
-                amount_to_capture: None,
-                connector_token_details: None,
-                authentication_type: Some(authentication_type),
-                feature_metadata: None,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                connector_request_reference_id: None,
-                connector_response_reference_id: None,
-                cancellation_reason: None,
-            },
-            PaymentAttemptUpdate::VoidUpdate {
-                status,
-                cancellation_reason,
-                updated_by,
-            } => Self {
-                status: Some(status),
-                cancellation_reason,
-                error_message: None,
-                error_code: None,
-                modified_at: common_utils::date_time::now(),
-                browser_info: None,
-                error_reason: None,
-                updated_by,
-                merchant_connector_id: None,
-                unified_code: None,
-                unified_message: None,
-                connector_payment_id: None,
-                connector_payment_data: None,
-                connector: None,
-                redirection_data: None,
-                connector_metadata: None,
-                amount_capturable: None,
-                amount_to_capture: None,
-                connector_token_details: None,
-                authentication_type: None,
-                feature_metadata: None,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                connector_request_reference_id: None,
-                connector_response_reference_id: None,
-                payment_method_id: None,
-            },
-        }
-    }
-}
 #[cfg(feature = "v2")]
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct PaymentAttemptFeatureMetadata {
@@ -3140,6 +3154,14 @@ pub struct PaymentAttemptRevenueRecoveryData {
     pub attempt_triggered_by: common_enums::TriggeredBy,
     // stripe specific field used to identify duplicate attempts.
     pub charge_id: Option<String>,
+    /// Transaction id returned by the billing connector at record-back time.
+    pub billing_connector_transaction_id: Option<String>,
+    /// Whether the customer was present for the transaction of this attempt, as reported.
+    pub customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
+    /// How the payment method of this attempt's transaction is set up for future use, as reported.
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    /// Id of the recovery request that recorded this transaction.
+    pub recovery_request_id: Option<String>,
 }
 
 #[cfg(feature = "v2")]
@@ -3151,6 +3173,12 @@ impl From<&PaymentAttemptFeatureMetadata> for DieselPaymentAttemptFeatureMetadat
                 .map(|recovery_data| DieselPassiveChurnRecoveryData {
                     attempt_triggered_by: recovery_data.attempt_triggered_by,
                     charge_id: recovery_data.charge_id.clone(),
+                    billing_connector_transaction_id: recovery_data
+                        .billing_connector_transaction_id
+                        .clone(),
+                    customer_present: recovery_data.customer_present,
+                    setup_future_usage: recovery_data.setup_future_usage,
+                    recovery_request_id: recovery_data.recovery_request_id.clone(),
                 });
         Self { revenue_recovery }
     }
@@ -3164,7 +3192,67 @@ impl From<DieselPaymentAttemptFeatureMetadata> for PaymentAttemptFeatureMetadata
                 .map(|recovery_data| PaymentAttemptRevenueRecoveryData {
                     attempt_triggered_by: recovery_data.attempt_triggered_by,
                     charge_id: recovery_data.charge_id,
+                    billing_connector_transaction_id: recovery_data
+                        .billing_connector_transaction_id,
+                    customer_present: recovery_data.customer_present,
+                    setup_future_usage: recovery_data.setup_future_usage,
+                    recovery_request_id: recovery_data.recovery_request_id,
                 });
         Self { revenue_recovery }
+    }
+}
+
+#[cfg(all(test, feature = "v2"))]
+mod card_info_extraction_tests {
+    use api_models::payments::{AdditionalCardInfo, AdditionalPaymentData};
+    use common_utils::ext_traits::{Encode, ValueExt};
+
+    /// The enriched card details are stored on the attempt's `payment_method_data` and read back
+    /// from there when the payment intent's feature metadata is built, so the fields have to
+    /// survive that json round trip.
+    #[test]
+    fn enriched_card_details_survive_the_payment_method_data_round_trip() {
+        let card_info = AdditionalCardInfo {
+            card_issuer: Some("JP MORGAN CHASE".to_string()),
+            card_type: Some("credit".to_string()),
+            card_issuing_country: Some("UNITED STATES".to_string()),
+            card_isin: Some("424242".to_string()),
+            ..Default::default()
+        };
+
+        let stored_value = AdditionalPaymentData::Card(Box::new(card_info))
+            .encode_to_value()
+            .expect("additional payment data should serialize");
+
+        let parsed = stored_value
+            .parse_value::<AdditionalPaymentData>("AdditionalPaymentData")
+            .expect("additional payment data should deserialize")
+            .get_additional_card_info()
+            .expect("card details should be present");
+
+        assert_eq!(parsed.card_type.as_deref(), Some("credit"));
+        assert_eq!(
+            parsed.card_issuing_country.as_deref(),
+            Some("UNITED STATES")
+        );
+        assert_eq!(parsed.card_issuer.as_deref(), Some("JP MORGAN CHASE"));
+        assert_eq!(parsed.card_isin.as_deref(), Some("424242"));
+    }
+
+    /// A webhook without a card bin leaves the enriched fields empty rather than failing.
+    #[test]
+    fn missing_card_details_round_trip_as_none() {
+        let stored_value = AdditionalPaymentData::Card(Box::default())
+            .encode_to_value()
+            .expect("additional payment data should serialize");
+
+        let parsed = stored_value
+            .parse_value::<AdditionalPaymentData>("AdditionalPaymentData")
+            .expect("additional payment data should deserialize")
+            .get_additional_card_info()
+            .expect("card details should be present");
+
+        assert_eq!(parsed.card_type, None);
+        assert_eq!(parsed.card_issuing_country, None);
     }
 }

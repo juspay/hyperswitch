@@ -9,17 +9,24 @@ pub mod user;
 /// types that are wrappers around primitive types
 pub mod primitive_wrappers;
 
+/// List-query pagination and sorting types
+pub mod list;
+
+/// Vault proxy transformation instructions
+pub mod proxy;
+
 use std::{
     borrow::Cow,
     fmt::Display,
     iter::Sum,
-    num::NonZeroI64,
-    ops::{Add, Mul, Sub},
+    num::{NonZeroI64, NonZeroU8},
+    ops::{Add, Div, Mul, Sub},
     primitive::i64,
     str::FromStr,
 };
 
 use common_enums::enums;
+#[cfg(feature = "diesel")]
 use diesel::{
     backend::Backend,
     deserialize,
@@ -46,19 +53,20 @@ use utoipa::ToSchema;
 
 use crate::{
     consts::{
-        self, MAX_DESCRIPTION_LENGTH, MAX_STATEMENT_DESCRIPTOR_LENGTH, PUBLISHABLE_KEY_LENGTH,
+        self, MAX_BLOCKLIST_LOOKUP_DATA_LENGTH, MAX_DESCRIPTION_LENGTH,
+        MAX_STATEMENT_DESCRIPTOR_LENGTH, PUBLISHABLE_KEY_LENGTH,
     },
     errors::{CustomResult, ParsingError, PercentageError, ValidationError},
     fp_utils::when,
-    impl_enum_str,
+    generate_uuid_v7, id_type, impl_enum_str,
 };
 
 /// Represents Percentage Value between 0 and 100 both inclusive
-#[derive(Clone, Default, Debug, PartialEq, Serialize)]
+#[derive(Clone, Default, Debug, PartialEq, Serialize, ToSchema)]
 pub struct Percentage<const PRECISION: u8> {
     // this value will range from 0 to 100, decimal length defined by precision macro
     /// Percentage value ranging between 0 and 100
-    percentage: f32,
+    percentage: f64,
 }
 
 fn get_invalid_percentage_error_message(precision: u8) -> String {
@@ -74,7 +82,7 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
         if Self::is_valid_string_value(&value)? {
             Ok(Self {
                 percentage: value
-                    .parse::<f32>()
+                    .parse::<f64>()
                     .change_context(PercentageError::InvalidPercentageValue)?,
             })
         } else {
@@ -83,7 +91,7 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
         }
     }
     /// function to get percentage value
-    pub fn get_percentage(&self) -> f32 {
+    pub fn get_percentage(&self) -> f64 {
         self.percentage
     }
 
@@ -105,8 +113,7 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
                 "Cannot calculate percentage for amount greater than {max_amount}",
             ))
         } else {
-            let percentage_f64 = f64::from(self.percentage);
-            let result = (amount as f64 * (percentage_f64 / 100.0)).ceil() as i64;
+            let result = (amount as f64 * (self.percentage / 100.0)).ceil() as i64;
             Ok(MinorUnit::new(result))
         }
     }
@@ -115,12 +122,12 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
         let float_value = Self::is_valid_float_string(value)?;
         Ok(Self::is_valid_range(float_value) && Self::is_valid_precision_length(value))
     }
-    fn is_valid_float_string(value: &str) -> CustomResult<f32, PercentageError> {
+    fn is_valid_float_string(value: &str) -> CustomResult<f64, PercentageError> {
         value
-            .parse::<f32>()
+            .parse::<f64>()
             .change_context(PercentageError::InvalidPercentageValue)
     }
-    fn is_valid_range(value: f32) -> bool {
+    fn is_valid_range(value: f64) -> bool {
         (0.0..=100.0).contains(&value)
     }
     fn is_valid_precision_length(value: &str) -> bool {
@@ -187,6 +194,38 @@ impl<'de, const PRECISION: u8> Deserialize<'de> for Percentage<PRECISION> {
     }
 }
 
+/// A percentage validated with [`Percentage`] and represented as a JSON number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScalarPercentage<const PRECISION: u8>(Percentage<PRECISION>);
+
+impl<const PRECISION: u8> ScalarPercentage<PRECISION> {
+    /// Return the percentage as a floating-point number.
+    pub fn get_percentage(&self) -> f64 {
+        self.0.get_percentage()
+    }
+}
+
+impl<const PRECISION: u8> Serialize for ScalarPercentage<PRECISION> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_f64(self.get_percentage())
+    }
+}
+
+impl<'de, const PRECISION: u8> Deserialize<'de> for ScalarPercentage<PRECISION> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = f64::deserialize(deserializer)?;
+        Percentage::from_string(value.to_string())
+            .map(Self)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
 /// represents surcharge type and value
 #[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case", tag = "type", content = "value")]
@@ -198,8 +237,9 @@ pub enum Surcharge {
 }
 
 /// This struct lets us represent a semantic version type
-#[derive(Debug, Clone, PartialEq, Eq, FromSqlRow, AsExpression, Ord, PartialOrd)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Debug, Clone, PartialEq, Eq, Ord, PartialOrd)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[derive(Serialize, serde::Deserialize)]
 pub struct SemanticVersion(#[serde(with = "Version")] Version);
 
@@ -235,6 +275,7 @@ impl FromStr for SemanticVersion {
     }
 }
 
+#[cfg(feature = "diesel")]
 crate::impl_to_sql_from_sql_json!(SemanticVersion);
 
 /// Amount convertor trait for connector
@@ -373,7 +414,6 @@ impl AmountConvertor for MinorUnitForConnector {
     Default,
     Debug,
     serde::Deserialize,
-    AsExpression,
     serde::Serialize,
     Clone,
     Copy,
@@ -382,8 +422,10 @@ impl AmountConvertor for MinorUnitForConnector {
     Hash,
     ToSchema,
     PartialOrd,
+    Ord,
 )]
-#[diesel(sql_type = sql_types::BigInt)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::BigInt))]
 pub struct MinorUnit(i64);
 
 impl MinorUnit {
@@ -426,7 +468,7 @@ impl MinorUnit {
     }
 
     /// Convert the amount to its major denomination based on Currency and return f64
-    fn to_major_unit_as_f64(
+    pub fn to_major_unit_as_f64(
         self,
         currency: enums::Currency,
     ) -> Result<FloatMajorUnit, error_stack::Report<ParsingError>> {
@@ -464,6 +506,7 @@ impl Display for MinorUnit {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::BigInt, DB> for MinorUnit
 where
     DB: Backend,
@@ -475,6 +518,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::BigInt, DB> for MinorUnit
 where
     DB: Backend,
@@ -485,6 +529,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::BigInt, DB> for MinorUnit
 where
     DB: Backend,
@@ -519,6 +564,14 @@ impl Mul<u16> for MinorUnit {
     }
 }
 
+impl Div<NonZeroU8> for MinorUnit {
+    type Output = Self;
+
+    fn div(self, a2: NonZeroU8) -> Self::Output {
+        Self(self.0 / i64::from(a2.get()))
+    }
+}
+
 impl Sum for MinorUnit {
     fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
         iter.fold(Self(0), |a, b| a + b)
@@ -530,7 +583,6 @@ impl Sum for MinorUnit {
     Default,
     Debug,
     serde::Deserialize,
-    AsExpression,
     serde::Serialize,
     Clone,
     PartialEq,
@@ -539,7 +591,8 @@ impl Sum for MinorUnit {
     ToSchema,
     PartialOrd,
 )]
-#[diesel(sql_type = sql_types::Text)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub struct StringMinorUnit(String);
 
 impl StringMinorUnit {
@@ -569,6 +622,7 @@ impl Display for StringMinorUnit {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for StringMinorUnit
 where
     DB: Backend,
@@ -580,6 +634,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for StringMinorUnit
 where
     DB: Backend,
@@ -590,6 +645,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for StringMinorUnit
 where
     DB: Backend,
@@ -615,6 +671,11 @@ impl FloatMajorUnit {
     /// forms a new major unit with zero amount
     pub fn zero() -> Self {
         Self(0.0)
+    }
+
+    /// gets amount as i64
+    pub fn get_amount_as_f64(self) -> f64 {
+        self.0
     }
 
     /// converts to minor unit as i64 from FloatMajorUnit
@@ -681,21 +742,17 @@ impl StringMajorUnit {
     pub fn get_amount_as_string(&self) -> String {
         self.0.clone()
     }
+    /// forms a new default 2-decimal major unit
+    pub fn zero_decimal() -> Self {
+        Self("0.00".to_string())
+    }
 }
 
 #[derive(
-    Debug,
-    serde::Deserialize,
-    AsExpression,
-    serde::Serialize,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    ToSchema,
-    PartialOrd,
+    Debug, serde::Deserialize, serde::Serialize, Clone, PartialEq, Eq, Hash, ToSchema, PartialOrd,
 )]
-#[diesel(sql_type = sql_types::Text)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 /// This domain type can be used for any url
 pub struct Url(url::Url);
 
@@ -727,6 +784,7 @@ impl Url {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for Url
 where
     DB: Backend,
@@ -738,6 +796,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for Url
 where
     DB: Backend,
@@ -767,7 +826,6 @@ pub struct TimeRange {
 
 #[cfg(test)]
 mod amount_conversion_tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     const TWO_DECIMAL_CURRENCY: enums::Currency = enums::Currency::USD;
     const THREE_DECIMAL_CURRENCY: enums::Currency = enums::Currency::BHD;
@@ -872,10 +930,9 @@ mod amount_conversion_tests {
 }
 
 // Charges structs
-#[derive(
-    Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, FromSqlRow, AsExpression, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 /// Charge specific fields for controlling the revert of funds from either platform or connected account. Check sub-fields for more details.
 pub struct ChargeRefunds {
     /// Identifier for charge created for the payment
@@ -890,11 +947,13 @@ pub struct ChargeRefunds {
     pub revert_transfer: Option<bool>,
 }
 
+#[cfg(feature = "diesel")]
 crate::impl_to_sql_from_sql_json!(ChargeRefunds);
 
 /// A common type of domain type that can be used for fields that contain a string with restriction of length
-#[derive(Debug, Clone, Serialize, Hash, PartialEq, Eq, AsExpression)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, Serialize, Hash, PartialEq, Eq)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub(crate) struct LengthString<const MAX_LENGTH: u16, const MIN_LENGTH: u16>(String);
 
 /// Error generated from violation of constraints for MerchantReferenceId
@@ -944,6 +1003,7 @@ impl<'de, const MAX_LENGTH: u16, const MIN_LENGTH: u16> Deserialize<'de>
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB, const MAX_LENGTH: u16, const MIN_LENGTH: u16> FromSql<sql_types::Text, DB>
     for LengthString<MAX_LENGTH, MIN_LENGTH>
 where
@@ -956,6 +1016,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB, const MAX_LENGTH: u16, const MIN_LENGTH: u16> ToSql<sql_types::Text, DB>
     for LengthString<MAX_LENGTH, MIN_LENGTH>
 where
@@ -967,6 +1028,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB, const MAX_LENGTH: u16, const MIN_LENGTH: u16> Queryable<sql_types::Text, DB>
     for LengthString<MAX_LENGTH, MIN_LENGTH>
 where
@@ -980,8 +1042,9 @@ where
 }
 
 /// Domain type for description
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, AsExpression)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub struct Description(LengthString<MAX_DESCRIPTION_LENGTH, 1>);
 
 impl Description {
@@ -998,10 +1061,26 @@ impl Description {
 }
 
 /// Domain type for Statement Descriptor
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, AsExpression)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub struct StatementDescriptor(LengthString<MAX_STATEMENT_DESCRIPTOR_LENGTH, 1>);
 
+/// Domain type for a blocklist lookup value - a card BIN or a locker fingerprint id.
+///
+/// Length is enforced on deserialization, so a value too long to ever match a `fingerprint_id` is
+/// rejected at the API boundary rather than reaching a query.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct BlocklistLookupData(LengthString<MAX_BLOCKLIST_LOOKUP_DATA_LENGTH, 1>);
+
+impl BlocklistLookupData {
+    /// Get the string representation of the lookup value
+    pub fn get_string_repr(&self) -> &str {
+        &self.0 .0
+    }
+}
+
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for Description
 where
     DB: Backend,
@@ -1014,6 +1093,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for Description
 where
     DB: Backend,
@@ -1025,6 +1105,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for Description
 where
     DB: Backend,
@@ -1035,6 +1116,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for StatementDescriptor
 where
     DB: Backend,
@@ -1047,6 +1129,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for StatementDescriptor
 where
     DB: Backend,
@@ -1058,6 +1141,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for StatementDescriptor
 where
     DB: Backend,
@@ -1069,10 +1153,9 @@ where
 }
 
 /// Domain type for unified code
-#[derive(
-    Debug, Clone, PartialEq, Eq, Queryable, serde::Deserialize, serde::Serialize, AsExpression,
-)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(Queryable, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub struct UnifiedCode(pub String);
 
 impl TryFrom<String> for UnifiedCode {
@@ -1088,6 +1171,7 @@ impl TryFrom<String> for UnifiedCode {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for UnifiedCode
 where
     DB: Backend,
@@ -1099,6 +1183,7 @@ where
         Ok(row)
     }
 }
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for UnifiedCode
 where
     DB: Backend,
@@ -1110,6 +1195,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for UnifiedCode
 where
     DB: Backend,
@@ -1121,10 +1207,9 @@ where
 }
 
 /// Domain type for unified messages
-#[derive(
-    Debug, Clone, PartialEq, Eq, Queryable, serde::Deserialize, serde::Serialize, AsExpression,
-)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(Queryable, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub struct UnifiedMessage(pub String);
 
 impl TryFrom<String> for UnifiedMessage {
@@ -1140,6 +1225,7 @@ impl TryFrom<String> for UnifiedMessage {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for UnifiedMessage
 where
     DB: Backend,
@@ -1151,6 +1237,7 @@ where
         Ok(row)
     }
 }
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for UnifiedMessage
 where
     DB: Backend,
@@ -1162,6 +1249,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for UnifiedMessage
 where
     DB: Backend,
@@ -1175,17 +1263,9 @@ where
 #[cfg(feature = "v2")]
 /// Browser information to be used for 3DS 2.0
 // If any of the field is PII, then we can make them as secret
-#[derive(
-    ToSchema,
-    Debug,
-    Clone,
-    serde::Deserialize,
-    serde::Serialize,
-    Eq,
-    PartialEq,
-    diesel::AsExpression,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(ToSchema, Debug, Clone, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
+#[cfg_attr(feature = "diesel", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct BrowserInformation {
     /// Color depth supported by the browser
     pub color_depth: Option<u8>,
@@ -1238,15 +1318,118 @@ pub struct BrowserInformation {
 }
 
 #[cfg(feature = "v2")]
+#[cfg(feature = "diesel")]
 crate::impl_to_sql_from_sql_json!(BrowserInformation);
+
+/// A single co-badge / secondary network entry enriched from the Pagos BIN data.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SecondaryNetwork {
+    /// The co-badged network (e.g. NYCE, PULSE, CULIANCE). Always present.
+    pub card_network: common_enums::CoBadgedCardNetwork,
+
+    /// PAN vs token on this rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_iin_type: Option<String>,
+    /// Whether bill-pay is enabled on this rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billpay_enabled: Option<bool>,
+    /// Card subtype on this rail (issuer product name).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_subtype: Option<String>,
+    /// Network card subtype code on this rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_subtype_code: Option<String>,
+    /// Rail operator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_issuer: Option<String>,
+    /// Whether e-commerce transactions are enabled on this rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ecom_enabled: Option<bool>,
+    /// Card type on this rail (e.g. credit, debit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_type: Option<String>,
+    /// ISO 3166-1 alpha-2 country code for this rail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
+}
+
+/// Co-badged card networks for a card BIN, stored as a JSONB array of [`SecondaryNetwork`] objects
+/// in the `co_badged_card_networks` column of `cards_info`. The newtype is serde-transparent, so it
+/// serializes/deserializes as a plain JSON array.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct CoBadgedCardNetworkMetadata(pub Vec<SecondaryNetwork>);
+
+#[cfg(feature = "diesel")]
+crate::impl_to_sql_from_sql_json!(CoBadgedCardNetworkMetadata);
+
+/// A single interchange cap entry within the [`CardCost`] array. All values are kept as strings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ToSchema)]
+pub struct InterchangeCap {
+    /// An abbreviated region name where the interchange cap applies
+    #[schema(example = "Dom")]
+    pub cap_region_shortname: Option<String>,
+    /// The interchange percentage assessed, shown in decimals for the capped interchange
+    #[schema(example = "0.002")]
+    pub cap_advalorem_amount: Option<String>,
+    /// The name of the regulated interchange cap
+    #[schema(example = "US Durbin Regulation Debit Visa")]
+    pub cap_type_name: Option<String>,
+    /// If a fixed or regulated interchange amount applies, the amount will be shown here
+    #[schema(example = "0.21")]
+    pub cap_fixed_amount: Option<String>,
+    /// The currency of the qualified fixed_amount for the regulated or capped interchange
+    #[schema(example = "usd")]
+    pub cap_type_qualifier_currency: Option<String>,
+    /// The description of the interchange cap or regulation
+    #[schema(example = "US Durbin Regulation Debit Visa")]
+    pub cap_type_qualifier_text: Option<String>,
+    /// The minimum merchant processing volume amount limit for the interchange cap
+    #[schema(example = "101mm")]
+    pub cap_type_qualifier_lower: Option<String>,
+    /// The maximum merchant processing volume amount limit for the interchange cap
+    #[schema(example = "500mm")]
+    pub cap_type_qualifier_upper: Option<String>,
+}
+
+/// The `cost` column of `cards_info` — a JSON array of interchange caps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct CardCost(pub Vec<InterchangeCap>);
+
+#[cfg(feature = "diesel")]
+crate::impl_to_sql_from_sql_json!(CardCost);
+
+/// A single customer-authentication requirement within the [`CardAuthentication`] array.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ToSchema)]
+pub struct AuthenticationInfo {
+    /// If additional customer authentication is required, this indicates the authentication program
+    /// name; hardcoded based on issuer-country law.
+    #[schema(example = "EU PSD2 - SCA")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authentication_name: Option<String>,
+}
+
+/// The `authentication` column of `cards_info` — a JSON array of required authentication programs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct CardAuthentication(pub Vec<AuthenticationInfo>);
+
+#[cfg(feature = "diesel")]
+crate::impl_to_sql_from_sql_json!(CardAuthentication);
+
 /// Domain type for connector_transaction_id
 /// Maximum length for connector's transaction_id can be 128 characters in HS DB.
 /// In case connector's use an identifier whose length exceeds 128 characters,
 /// the hash value of such identifiers will be stored as connector_transaction_id.
 /// The actual connector's identifier will be stored in a separate column -
 /// processor_transaction_data or something with a similar name.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, AsExpression)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub enum ConnectorTransactionId {
     /// Actual transaction identifier
     TxnId(String),
@@ -1317,6 +1500,7 @@ impl From<String> for ConnectorTransactionId {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for ConnectorTransactionId
 where
     DB: Backend,
@@ -1329,6 +1513,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for ConnectorTransactionId
 where
     DB: Backend,
@@ -1340,6 +1525,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for ConnectorTransactionId
 where
     DB: Backend,
@@ -1373,14 +1559,15 @@ pub trait ConnectorTransactionIdTrait {
 }
 
 /// Domain type for PublishableKey
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, AsExpression)]
-#[diesel(sql_type = sql_types::Text)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
 pub struct PublishableKey(LengthString<PUBLISHABLE_KEY_LENGTH, PUBLISHABLE_KEY_LENGTH>);
 
 impl PublishableKey {
     /// Create a new PublishableKey Domain type without any length check from a static str
     pub fn generate(env_prefix: &'static str) -> Self {
-        let publishable_key_string = format!("pk_{env_prefix}_{}", uuid::Uuid::now_v7().simple());
+        let publishable_key_string = format!("pk_{env_prefix}_{}", generate_uuid_v7().simple());
         Self(LengthString::new_unchecked(publishable_key_string))
     }
 
@@ -1390,6 +1577,7 @@ impl PublishableKey {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> Queryable<sql_types::Text, DB> for PublishableKey
 where
     DB: Backend,
@@ -1402,6 +1590,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> FromSql<sql_types::Text, DB> for PublishableKey
 where
     DB: Backend,
@@ -1413,6 +1602,7 @@ where
     }
 }
 
+#[cfg(feature = "diesel")]
 impl<DB> ToSql<sql_types::Text, DB> for PublishableKey
 where
     DB: Backend,
@@ -1439,5 +1629,47 @@ impl_enum_str!(
             /// user id of creator.
             user_id: String,
         },
+        /// EmbeddedToken variant
+        EmbeddedToken {
+            /// merchant id of creator.
+            merchant_id: String,
+        },
+        /// AccountUpdater variant, for writes made while applying a reported card change
+        AccountUpdater {
+            /// account updater service that reported the change.
+            service: String,
+        },
     }
 );
+
+impl CreatedBy {
+    /// Returns `true` if the creator is the provider (platform) merchant, i.e. an API-triggered
+    /// creation whose `merchant_id` matches `provider_merchant_id`.
+    pub fn is_provider_initiated(&self, provider_merchant_id: &id_type::MerchantId) -> bool {
+        match self {
+            Self::Api { merchant_id } => id_type::MerchantId::wrap(merchant_id.clone())
+                .map(|parsed_merchant_id| parsed_merchant_id == *provider_merchant_id)
+                .unwrap_or_default(),
+            Self::Jwt { .. }
+            | Self::Invalid
+            | Self::EmbeddedToken { .. }
+            | Self::AccountUpdater { .. } => false,
+        }
+    }
+}
+
+/// Trait for enums created with `impl_enum_str!` macro that have an `Invalid` variant.
+/// This trait allows generic functions to check if a parsed enum value is invalid.
+pub trait HasInvalidVariant {
+    /// Returns true if this instance is the `Invalid` variant
+    fn is_invalid(&self) -> bool;
+}
+
+#[allow(missing_docs)]
+pub trait TenantConfig: Send + Sync {
+    fn get_tenant_id(&self) -> &id_type::TenantId;
+    fn get_schema(&self) -> &str;
+    fn get_accounts_schema(&self) -> &str;
+    fn get_redis_key_prefix(&self) -> &str;
+    fn get_clickhouse_database(&self) -> &str;
+}

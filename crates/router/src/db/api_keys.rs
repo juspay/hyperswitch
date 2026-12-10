@@ -1,7 +1,7 @@
 use error_stack::report;
-use router_env::{instrument, tracing};
+use router_env::instrument;
 #[cfg(feature = "accounts_cache")]
-use storage_impl::redis::cache::{self, CacheKind, ACCOUNTS_CACHE};
+use storage_impl::redis::cache::{self, CacheKind};
 
 use super::{MockDb, Store};
 use crate::{
@@ -10,6 +10,7 @@ use crate::{
     types::storage,
 };
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait ApiKeyInterface {
     async fn insert_api_key(
@@ -26,8 +27,7 @@ pub trait ApiKeyInterface {
 
     async fn revoke_api_key(
         &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        key_id: &common_utils::id_type::ApiKeyId,
+        api_key: &storage::ApiKey,
     ) -> CustomResult<bool, errors::StorageError>;
 
     async fn find_api_key_by_merchant_id_key_id_optional(
@@ -115,14 +115,17 @@ impl ApiKeyInterface for Store {
     #[instrument(skip_all)]
     async fn revoke_api_key(
         &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        key_id: &common_utils::id_type::ApiKeyId,
+        api_key: &storage::ApiKey,
     ) -> CustomResult<bool, errors::StorageError> {
         let conn = connection::pg_connection_write(self).await?;
         let delete_call = || async {
-            storage::ApiKey::revoke_by_merchant_id_key_id(&conn, merchant_id, key_id)
-                .await
-                .map_err(|error| report!(errors::StorageError::from(error)))
+            storage::ApiKey::revoke_by_merchant_id_key_id(
+                &conn,
+                &api_key.merchant_id,
+                &api_key.key_id,
+            )
+            .await
+            .map_err(|error| report!(errors::StorageError::from(error)))
         };
         #[cfg(not(feature = "accounts_cache"))]
         {
@@ -131,24 +134,9 @@ impl ApiKeyInterface for Store {
 
         #[cfg(feature = "accounts_cache")]
         {
-            use error_stack::report;
-
-            // We need to fetch api_key here because the key that's saved in cache in HashedApiKey.
-            // Used function from storage model to reuse the connection that made here instead of
-            // creating new.
-
-            let api_key =
-                storage::ApiKey::find_optional_by_merchant_id_key_id(&conn, merchant_id, key_id)
-                    .await
-                    .map_err(|error| report!(errors::StorageError::from(error)))?
-                    .ok_or(report!(errors::StorageError::ValueNotFound(format!(
-                        "ApiKey of {} not found",
-                        key_id.get_string_repr()
-                    ))))?;
-
             cache::publish_and_redact(
                 self,
-                CacheKind::Accounts(api_key.hashed_api_key.into_inner().into()),
+                CacheKind::Accounts(api_key.hashed_api_key.clone().into_inner().into()),
                 delete_call,
             )
             .await
@@ -187,12 +175,12 @@ impl ApiKeyInterface for Store {
 
         #[cfg(feature = "accounts_cache")]
         {
-            cache::get_or_populate_in_memory(
+            Box::pin(cache::get_or_populate_in_memory_redis(
                 self,
                 &_hashed_api_key.into_inner(),
-                find_call,
-                &ACCOUNTS_CACHE,
-            )
+                find_call(),
+                cache::CacheId::Accounts,
+            ))
             .await
         }
     }
@@ -283,14 +271,13 @@ impl ApiKeyInterface for MockDb {
 
     async fn revoke_api_key(
         &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        key_id: &common_utils::id_type::ApiKeyId,
+        api_key: &storage::ApiKey,
     ) -> CustomResult<bool, errors::StorageError> {
         let mut locked_api_keys = self.api_keys.lock().await;
         // find the key to remove, if it exists
         if let Some(pos) = locked_api_keys
             .iter()
-            .position(|k| k.merchant_id == *merchant_id && k.key_id == *key_id)
+            .position(|k| k.merchant_id == api_key.merchant_id && k.key_id == api_key.key_id)
         {
             // use `remove` instead of `swap_remove` so we have a consistent order, which might
             // matter to someone using limit/offset in `list_api_keys_by_merchant_id`
@@ -374,10 +361,11 @@ impl ApiKeyInterface for MockDb {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
+    use std::{borrow::Cow, sync::Arc};
 
+    use common_utils::types::keymanager::KeyManagerState;
     use storage_impl::redis::{
-        cache::{self, CacheKey, CacheKind, ACCOUNTS_CACHE},
+        cache::{self, CacheInterface, CacheKey, CacheKind},
         kv_store::RedisConnInterface,
         pub_sub::PubSubInterface,
     };
@@ -388,13 +376,15 @@ mod tests {
         types::storage,
     };
 
-    #[allow(clippy::unwrap_used)]
     #[tokio::test]
     async fn test_mockdb_api_key_interface() {
         #[allow(clippy::expect_used)]
-        let mockdb = MockDb::new(&redis_interface::RedisSettings::default())
-            .await
-            .expect("Failed to create Mock store");
+        let mockdb = MockDb::new(
+            &redis_interface::RedisSettings::default(),
+            KeyManagerState::mock(),
+        )
+        .await
+        .expect("Failed to create Mock store");
 
         let merchant_id =
             common_utils::id_type::MerchantId::try_from(Cow::from("merchant1")).unwrap();
@@ -473,7 +463,8 @@ mod tests {
                 .len(),
             2
         );
-        mockdb.revoke_api_key(&merchant_id, &key_id1).await.unwrap();
+        assert!(mockdb.revoke_api_key(&key1).await.unwrap());
+        assert!(!mockdb.revoke_api_key(&key1).await.unwrap());
         assert_eq!(
             mockdb
                 .list_api_keys_by_merchant_id(&merchant_id, None, None)
@@ -484,20 +475,21 @@ mod tests {
         );
     }
 
-    #[allow(clippy::unwrap_used)]
     #[tokio::test]
     async fn test_api_keys_cache() {
         let merchant_id =
             common_utils::id_type::MerchantId::try_from(Cow::from("test_merchant")).unwrap();
 
-        #[allow(clippy::expect_used)]
-        let db = MockDb::new(&redis_interface::RedisSettings::default())
-            .await
-            .expect("Failed to create Mock store");
+        let db = MockDb::new(
+            &redis_interface::RedisSettings::default(),
+            KeyManagerState::mock(),
+        )
+        .await
+        .expect("Failed to create Mock store");
 
         let redis_conn = db.get_redis_conn().unwrap();
         redis_conn
-            .subscribe("hyperswitch_invalidate")
+            .subscribe(&db.caches().invalidation_channel, Arc::clone(&db.caches))
             .await
             .unwrap();
 
@@ -522,20 +514,20 @@ mod tests {
             db.find_api_key_by_hash_optional(hashed_api_key.clone())
                 .await
         };
-        let _: Option<storage::ApiKey> = cache::get_or_populate_in_memory(
+        let _: Option<storage::ApiKey> = Box::pin(cache::get_or_populate_in_memory_redis(
             &db,
             &format!(
                 "{}_{}",
                 merchant_id.get_string_repr(),
                 hashed_api_key.clone().into_inner()
             ),
-            find_call,
-            &ACCOUNTS_CACHE,
-        )
+            find_call(),
+            cache::CacheId::Accounts,
+        ))
         .await
         .unwrap();
 
-        let delete_call = || async { db.revoke_api_key(&merchant_id, &api.key_id).await };
+        let delete_call = || async { db.revoke_api_key(&api).await };
 
         cache::publish_and_redact(
             &db,
@@ -552,7 +544,9 @@ mod tests {
         .await
         .unwrap();
 
-        assert!(ACCOUNTS_CACHE
+        assert!(db
+            .caches()
+            .accounts
             .get_val::<storage::ApiKey>(CacheKey {
                 key: format!(
                     "{}_{}",

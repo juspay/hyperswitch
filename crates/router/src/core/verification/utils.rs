@@ -1,5 +1,9 @@
-use common_utils::{errors::CustomResult, id_type::PaymentId};
+use common_utils::{
+    errors::CustomResult,
+    id_type::{PaymentId, PayoutId},
+};
 use error_stack::{Report, ResultExt};
+use storage_impl::behaviour::ForeignInto;
 
 use crate::{
     core::{
@@ -8,54 +12,62 @@ use crate::{
     },
     logger,
     routes::SessionState,
-    services::authentication::AuthenticationData,
-    types::{self, storage},
+    types::{self, domain, storage},
 };
 
-pub async fn check_existence_and_add_domain_to_db(
+pub async fn get_apple_pay_merchant_connector_account(
     state: &SessionState,
-    merchant_id: common_utils::id_type::MerchantId,
+    merchant_id: &common_utils::id_type::MerchantId,
     profile_id_from_auth_layer: Option<common_utils::id_type::ProfileId>,
-    merchant_connector_id: common_utils::id_type::MerchantConnectorAccountId,
-    domain_from_req: Vec<String>,
-) -> CustomResult<Vec<String>, errors::ApiErrorResponse> {
-    let key_manager_state = &state.into();
+    merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+) -> CustomResult<
+    (domain::MerchantKeyStore, domain::MerchantConnectorAccount),
+    errors::ApiErrorResponse,
+> {
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            key_manager_state,
-            &merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(merchant_id, &key_store_master_key)
         .await
-        .to_not_found_response(errors::ApiErrorResponse::InternalServerError)?;
+        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
     #[cfg(feature = "v1")]
     let merchant_connector_account = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
-            key_manager_state,
-            &merchant_id,
-            &merchant_connector_id,
+            merchant_id,
+            merchant_connector_id,
             &key_store,
         )
         .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)?;
+        .change_context(errors::ApiErrorResponse::ResourceIdNotFound)?;
 
     #[cfg(feature = "v2")]
     let merchant_connector_account = state
-        .store
-        .find_merchant_connector_account_by_id(
-            key_manager_state,
-            &merchant_connector_id,
-            &key_store,
-        )
+        .accounts_store
+        .find_merchant_connector_account_by_id(merchant_connector_id, &key_store)
         .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)?;
-    utils::validate_profile_id_from_auth_layer(
-        profile_id_from_auth_layer,
-        &merchant_connector_account,
-    )?;
+        .change_context(errors::ApiErrorResponse::ResourceIdNotFound)?;
+
+    match &merchant_connector_account.merchant_id {
+        merchant_connector_account_id if merchant_connector_account_id == merchant_id => {
+            utils::validate_profile_id_from_auth_layer(
+                profile_id_from_auth_layer,
+                &merchant_connector_account,
+            )?;
+
+            Ok((key_store, merchant_connector_account))
+        }
+        _ => Err(errors::ApiErrorResponse::ResourceIdNotFound.into()),
+    }
+}
+
+pub async fn add_domain_to_apple_pay_merchant_connector_account(
+    state: &SessionState,
+    key_store: &domain::MerchantKeyStore,
+    merchant_connector_account: domain::MerchantConnectorAccount,
+    domain_from_req: Vec<String>,
+) -> CustomResult<Vec<String>, errors::ApiErrorResponse> {
     let mut already_verified_domains = merchant_connector_account
         .applepay_verified_domains
         .clone()
@@ -103,20 +115,20 @@ pub async fn check_existence_and_add_domain_to_db(
         additional_merchant_data: Box::new(None),
         feature_metadata: Box::new(None),
     };
+    let merchant_connector_id = merchant_connector_account.get_id();
     state
-        .store
+        .accounts_store
         .update_merchant_connector_account(
-            key_manager_state,
             merchant_connector_account,
-            updated_mca.into(),
-            &key_store,
+            updated_mca.foreign_into(),
+            key_store,
         )
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable_lazy(|| {
             format!(
-                "Failed while updating MerchantConnectorAccount: id: {merchant_connector_id:?}",
-
+                "Failed while updating MerchantConnectorAccount: id: {:?}",
+                merchant_connector_id,
             )
         })?;
 
@@ -139,28 +151,92 @@ pub fn log_applepay_verification_response_if_error(
 pub async fn check_if_profile_id_is_present_in_payment_intent(
     payment_id: PaymentId,
     state: &SessionState,
-    auth_data: &AuthenticationData,
+    processor: &domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     todo!()
+}
+
+#[cfg(feature = "v2")]
+pub async fn check_if_profile_id_is_present_in_intent_table(
+    payment_id: Option<PaymentId>,
+    payout_id: Option<PayoutId>,
+    state: &SessionState,
+    processor: &domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+) -> CustomResult<(), errors::ApiErrorResponse> {
+    todo!()
+}
+
+#[cfg(feature = "v2")]
+pub async fn check_if_profile_id_is_present_in_payouts(
+    payout_id: PayoutId,
+    state: &SessionState,
+    processor: &domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+) -> CustomResult<(), errors::ApiErrorResponse> {
+    todo!()
+}
+
+#[cfg(feature = "v1")]
+pub async fn check_if_profile_id_is_present_in_intent_table(
+    payment_id: Option<PaymentId>,
+    payout_id: Option<PayoutId>,
+    state: &SessionState,
+    processor: &domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+) -> CustomResult<(), errors::ApiErrorResponse> {
+    match (payment_id, payout_id) {
+        (Some(payment_id), _) => {
+            check_if_profile_id_is_present_in_payment_intent(
+                payment_id, state, processor, profile_id,
+            )
+            .await
+        }
+        (None, Some(payout_id)) => {
+            check_if_profile_id_is_present_in_payouts(payout_id, state, processor, profile_id).await
+        }
+        (None, None) => Err(errors::ApiErrorResponse::Unauthorized.into()),
+    }
 }
 
 #[cfg(feature = "v1")]
 pub async fn check_if_profile_id_is_present_in_payment_intent(
     payment_id: PaymentId,
     state: &SessionState,
-    auth_data: &AuthenticationData,
+    processor: &domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let db = &*state.store;
     let payment_intent = db
-        .find_payment_intent_by_payment_id_merchant_id(
-            &state.into(),
+        .find_payment_intent_by_payment_id_processor_merchant_id(
             &payment_id,
-            auth_data.merchant_account.get_id(),
-            &auth_data.key_store,
-            auth_data.merchant_account.storage_scheme,
+            &processor.get_processor_merchant_id(),
+            processor.get_key_store(),
+            processor.get_storage_scheme(),
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::Unauthorized)?;
+    utils::validate_profile_id_from_auth_layer(profile_id, &payment_intent)
+}
+
+#[cfg(feature = "v1")]
+pub async fn check_if_profile_id_is_present_in_payouts(
+    payout_id: PayoutId,
+    state: &SessionState,
+    processor: &domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+) -> CustomResult<(), errors::ApiErrorResponse> {
+    let db = &*state.store;
+    let payouts = db
+        .find_payout_by_merchant_id_payout_id(
+            processor.get_account().get_id(),
+            &payout_id,
+            processor.get_key_store(),
+            processor.get_account().storage_scheme,
         )
         .await
         .change_context(errors::ApiErrorResponse::Unauthorized)?;
 
-    utils::validate_profile_id_from_auth_layer(auth_data.profile_id.clone(), &payment_intent)
+    utils::validate_profile_id_from_auth_layer(profile_id, &payouts)
 }

@@ -9,7 +9,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors;
-use masking::Secret;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -42,8 +42,8 @@ pub struct BreadpayCartRequest {
 #[serde(rename_all = "camelCase")]
 pub struct BreadpayCartOptions {
     order_ref: Option<String>,
-    complete_url: String,
-    callback_url: String,
+    complete_url: Secret<String>,
+    callback_url: Secret<String>,
     // billing_contact: Option<BillingContact>,
 }
 
@@ -95,7 +95,8 @@ impl TryFrom<&BreadpayRouterData<&PaymentsAuthorizeRouterData>> for BreadpayCart
                             hyperswitch_domain_models::payment_method_data::PayLaterData::AfterpayClearpayRedirect {  } |
                             hyperswitch_domain_models::payment_method_data::PayLaterData::PayBrightRedirect {  } |
                             hyperswitch_domain_models::payment_method_data::PayLaterData::AlmaRedirect {  } |
-                            hyperswitch_domain_models::payment_method_data::PayLaterData::AtomeRedirect {  } => {
+                            hyperswitch_domain_models::payment_method_data::PayLaterData::AtomeRedirect {  } |
+                            hyperswitch_domain_models::payment_method_data::PayLaterData::PayjustnowRedirect {  } => {
                                 Err(errors::ConnectorError::NotImplemented(
                                 utils::get_unimplemented_payment_method_error_message("breadpay"),
                             ))
@@ -105,6 +106,10 @@ impl TryFrom<&BreadpayRouterData<&PaymentsAuthorizeRouterData>> for BreadpayCart
             | PaymentMethodData::CardDetailsForNetworkTransactionId(
                 _,
             )
+            | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::CardWithOptionalCVC(_) | PaymentMethodData::CardWithNetworkTokenDetails(_)
+            | PaymentMethodData::CardWithLimitedDetails(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::Wallet(_)
             | PaymentMethodData::BankRedirect(_)
@@ -197,9 +202,12 @@ impl<F, T> TryFrom<ResponseRouterData<F, BreadpayTransactionResponse, T, Payment
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -243,9 +251,12 @@ impl<F, T> TryFrom<ResponseRouterData<F, BreadpayPaymentsResponse, T, PaymentsRe
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
                 network_txn_id: None,
+                network_txn_link_id: None,
                 connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
+                authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })

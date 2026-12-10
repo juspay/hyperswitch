@@ -7,13 +7,17 @@ use common_utils::{
 };
 #[cfg(feature = "v1")]
 use error_stack::ResultExt;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use utoipa::ToSchema;
 
 #[cfg(feature = "v1")]
 use crate::payments::{Address, BrowserInformation, PaymentMethodData};
-use crate::payments::{CustomerDetails, DeviceChannel, SdkInformation, ThreeDsCompletionIndicator};
+use crate::payments::{
+    ClickToPaySessionResponse, CustomerDetails, DeviceChannel, SdkInformation,
+    ThreeDsCompletionIndicator,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AuthenticationCreateRequest {
@@ -24,10 +28,6 @@ pub struct AuthenticationCreateRequest {
     /// The business profile that is associated with this authentication
     #[schema(value_type = Option<String>)]
     pub profile_id: Option<id_type::ProfileId>,
-
-    /// Customer details.
-    #[schema(value_type = Option<CustomerDetails>)]
-    pub customer: Option<CustomerDetails>,
 
     /// The amount for the transaction, required.
     #[schema(value_type = MinorUnit, example = 1000)]
@@ -43,7 +43,7 @@ pub struct AuthenticationCreateRequest {
 
     /// The URL to which the user should be redirected after authentication.
     #[schema(value_type = Option<String>, example = "https://example.com/redirect")]
-    pub return_url: Option<String>,
+    pub return_url: Option<Secret<String>>,
 
     /// Force 3DS challenge.
     #[serde(default)]
@@ -60,6 +60,10 @@ pub struct AuthenticationCreateRequest {
     /// Acquirer details information
     #[schema(value_type = Option<AcquirerDetails>)]
     pub acquirer_details: Option<AcquirerDetails>,
+
+    /// Customer details.
+    #[schema(value_type = Option<CustomerDetails>)]
+    pub customer_details: Option<CustomerDetails>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -92,7 +96,7 @@ pub struct AuthenticationResponse {
 
     /// The client secret for this authentication, to be used for client-side operations.
     #[schema(value_type = Option<String>, example = "auth_mbabizu24mvu3mela5njyhpit4_secret_el9ksDkiB8hi6j9N78yo")]
-    pub client_secret: Option<masking::Secret<String>>,
+    pub client_secret: Option<Secret<String>>,
 
     /// The amount for the transaction.
     #[schema(value_type = MinorUnit, example = 1000)]
@@ -110,7 +114,8 @@ pub struct AuthenticationResponse {
     pub force_3ds_challenge: Option<bool>,
 
     /// The URL to which the user should be redirected after authentication, if provided.
-    pub return_url: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub return_url: Option<Secret<String>>,
 
     #[schema(example = "2022-09-10T10:11:12Z")]
     #[serde(with = "common_utils::custom_serde::iso8601::option")]
@@ -138,6 +143,10 @@ pub struct AuthenticationResponse {
     /// Profile Acquirer ID get from profile acquirer configuration
     #[schema(value_type = Option<String>)]
     pub profile_acquirer_id: Option<id_type::ProfileAcquirerId>,
+
+    /// Customer details.
+    #[schema(value_type = Option<CustomerDetails>)]
+    pub customer_details: Option<CustomerDetails>,
 }
 
 impl ApiEventMetric for AuthenticationCreateRequest {
@@ -159,7 +168,43 @@ impl ApiEventMetric for AuthenticationResponse {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+impl ApiEventMetric for AuthenticationEligibilityCheckRequest {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Authentication {
+            authentication_id: self.authentication_id.clone(),
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl ApiEventMetric for AuthenticationEligibilityCheckResponse {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Authentication {
+            authentication_id: self.authentication_id.clone(),
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl ApiEventMetric for AuthenticationRetrieveEligibilityCheckRequest {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Authentication {
+            authentication_id: self.authentication_id.clone(),
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl ApiEventMetric for AuthenticationRetrieveEligibilityCheckResponse {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Authentication {
+            authentication_id: self.authentication_id.clone(),
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AuthenticationEligibilityRequest {
     /// Payment method-specific data such as card details, wallet info, etc.
     /// This holds the raw information required to process the payment method.
@@ -171,10 +216,14 @@ pub struct AuthenticationEligibilityRequest {
     #[schema(value_type = PaymentMethod)]
     pub payment_method: common_enums::PaymentMethod,
 
+    /// Can be used to specify the Payment Method Type
+    #[schema(value_type = Option<PaymentMethodType>, example = "debit")]
+    pub payment_method_type: Option<enums::PaymentMethodType>,
+
     /// Optional secret value used to identify and authorize the client making the request.
     /// This can help ensure that the payment session is secure and valid.
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<masking::Secret<String>>,
+    pub client_secret: Option<Secret<String>>,
 
     /// Optional identifier for the business profile associated with the payment.
     /// This determines which configurations, rules, and branding are applied to the transaction.
@@ -230,7 +279,7 @@ impl AuthenticationEligibilityRequest {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AuthenticationEligibilityResponse {
     /// The unique identifier for this authentication.
     #[schema(value_type = String, example = "auth_mbabizu24mvu3mela5njyhpit4")]
@@ -276,12 +325,153 @@ pub struct AuthenticationEligibilityResponse {
     pub acquirer_details: Option<AcquirerDetails>,
 }
 
+#[cfg(feature = "v1")]
+impl AuthenticationEligibilityResponse {
+    pub fn is_separate_authn_required(&self) -> bool {
+        match &self.eligibility_response_params {
+            Some(params) => match params {
+                EligibilityResponseParams::ThreeDsData(threeds) => threeds
+                    .maximum_supported_3ds_version
+                    .as_ref()
+                    .is_some_and(|version| version.get_major() == 2),
+            },
+            None => false,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct AuthenticationEligibilityCheckRequest {
+    /// The unique identifier for this authentication.
+    /// Added in the request for api event metrics, populated from path parameter
+    #[serde(skip)]
+    pub authentication_id: id_type::AuthenticationId,
+    /// Optional secret value used to identify and authorize the client making the request.
+    /// This can help ensure that the payment session is secure and valid.
+    #[schema(value_type = Option<String>)]
+    pub client_secret: Option<Secret<String>>,
+    /// The data for this authentication eligibility check.
+    pub eligibility_check_data: AuthenticationEligibilityCheckData,
+}
+
+#[cfg(feature = "v1")]
 #[derive(Debug, Serialize, ToSchema)]
+pub struct AuthenticationEligibilityCheckResponse {
+    /// The unique identifier for this authentication.
+    #[schema(value_type = String, example = "auth_mbabizu24mvu3mela5njyhpit4")]
+    pub authentication_id: id_type::AuthenticationId,
+    // The next action for this authentication eligibility check.
+    pub sdk_next_action: AuthenticationSdkNextAction,
+}
+
+#[derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize, Clone, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationSdkNextAction {
+    /// The next action is to await for a merchant callback
+    AwaitMerchantCallback,
+    /// The next action is to deny the payment with an error message
+    Deny { message: String },
+    /// The next action is to proceed with the payment
+    Proceed,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct AuthenticationRetrieveEligibilityCheckRequest {
+    /// The unique identifier for this authentication.
+    /// Added in the request for api event metrics, populated from path parameter
+    #[serde(skip)]
+    pub authentication_id: id_type::AuthenticationId,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct AuthenticationRetrieveEligibilityCheckResponse {
+    /// The unique identifier for this authentication.
+    /// Added in the request for api event metrics, populated from path parameter
+    #[serde(skip)]
+    pub authentication_id: id_type::AuthenticationId,
+    /// The data for this authentication eligibility check.
+    pub eligibility_check_data: AuthenticationEligibilityCheckResponseData,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationEligibilityCheckData {
+    ClickToPay(ClickToPayEligibilityCheckData),
+}
+
+#[cfg(feature = "v1")]
+impl AuthenticationEligibilityCheckData {
+    pub fn get_click_to_pay_data(&self) -> Option<&ClickToPayEligibilityCheckData> {
+        match self {
+            Self::ClickToPay(data) => Some(data),
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationEligibilityCheckResponseData {
+    ClickToPayEnrollmentStatus(ClickToPayEligibilityCheckResponseData),
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ClickToPayEligibilityCheckData {
+    // Visa specific eligibility check data
+    pub visa: Option<VisaEligibilityCheckData>,
+    // MasterCard specific eligibility check data
+    pub mastercard: Option<MasterCardEligibilityCheckData>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ClickToPayEligibilityCheckResponseData {
+    // Visa specific eligibility check data
+    pub visa: Option<bool>,
+    // MasterCard specific eligibility check data
+    pub mastercard: Option<bool>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VisaEligibilityCheckData {
+    // Indicates whether the consumer is enrolled in Visa Secure program
+    pub consumer_present: bool,
+    // Status of the consumer in Visa Secure program]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consumer_status: Option<String>,
+    // Additional data for eligibility check
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<BrowserInformation>)]
+    pub custom_data: Option<common_utils::pii::SecretSerdeValue>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MasterCardEligibilityCheckData {
+    // Indicates whether the consumer is enrolled in MasterCard Identity Check program
+    pub consumer_present: bool,
+    // Session ID from MasterCard Identity Check program
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_lookup_session_id: Option<String>,
+    // Timestamp of the last time the card was used
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_used_card_timestamp: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub enum EligibilityResponseParams {
     ThreeDsData(ThreeDsData),
 }
 
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ThreeDsData {
     /// The unique identifier for this authentication from the 3DS server.
     #[schema(value_type = String)]
@@ -306,7 +496,7 @@ pub struct ThreeDsData {
     pub directory_server_id: Option<String>,
 }
 
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct NextAction {
     /// The URL for authenticatating the user.
     #[schema(value_type = String)]
@@ -339,7 +529,7 @@ pub struct AuthenticationAuthenticateRequest {
     pub authentication_id: id_type::AuthenticationId,
     /// Client secret for the authentication
     #[schema(value_type = String)]
-    pub client_secret: Option<masking::Secret<String>>,
+    pub client_secret: Option<Secret<String>>,
     /// SDK Information if request is from SDK
     pub sdk_information: Option<SdkInformation>,
     /// Device Channel indicating whether request is coming from App or Browser
@@ -363,6 +553,7 @@ pub struct AuthenticationAuthenticateResponse {
     #[schema(value_type = Option<TransactionStatus>)]
     pub transaction_status: Option<common_enums::TransactionStatus>,
     /// Access Server URL to be used for challenge submission
+    #[schema(value_type = String, example = "https://example.com/redirect")]
     pub acs_url: Option<url::Url>,
     /// Challenge request which should be sent to acs_url
     pub challenge_request: Option<String>,
@@ -387,7 +578,7 @@ pub struct AuthenticationAuthenticateResponse {
     pub error_code: Option<String>,
     /// The authentication value for this authentication, only available in case of server to server request. Unavailable in case of client request due to security concern.
     #[schema(value_type = String)]
-    pub authentication_value: Option<masking::Secret<String>>,
+    pub authentication_value: Option<Secret<String>>,
 
     /// The current status of the authentication (e.g., Started).
     #[schema(value_type = AuthenticationStatus)]
@@ -419,7 +610,7 @@ impl ApiEventMetric for AuthenticationAuthenticateResponse {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AuthenticationSyncResponse {
     // Core Authentication Fields (from AuthenticationResponse)
     /// The unique identifier for this authentication.
@@ -436,7 +627,7 @@ pub struct AuthenticationSyncResponse {
 
     /// The client secret for this authentication.
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<masking::Secret<String>>,
+    pub client_secret: Option<Secret<String>>,
 
     /// The amount for the transaction.
     #[schema(value_type = MinorUnit, example = 1000)]
@@ -454,7 +645,8 @@ pub struct AuthenticationSyncResponse {
     pub force_3ds_challenge: Option<bool>,
 
     /// The URL to which the user should be redirected after authentication.
-    pub return_url: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub return_url: Option<Secret<String>>,
 
     #[schema(example = "2022-09-10T10:11:12Z")]
     #[serde(with = "common_utils::custom_serde::iso8601")]
@@ -504,6 +696,16 @@ pub struct AuthenticationSyncResponse {
     #[schema(value_type = Option<String>)]
     pub directory_server_id: Option<String>,
 
+    /// The insensitive payment method data
+    pub payment_method_data: Option<AuthenticationPaymentMethodDataResponse>,
+
+    /// The tokens for vaulted data
+    pub vault_token_data: Option<AuthenticationVaultTokenData>,
+
+    /// The authentication details after external authentication
+    #[schema(value_type = Option<AuthenticationDetails>)]
+    pub authentication_details: Option<AuthenticationDetails>,
+
     /// Billing address.
     #[schema(value_type = Option<Address>)]
     pub billing: Option<Address>,
@@ -546,10 +748,6 @@ pub struct AuthenticationSyncResponse {
     /// Merchant app URL for OOB authentication.
     pub three_ds_requestor_app_url: Option<String>,
 
-    /// The authentication value for this authentication, only available in case of server to server request. Unavailable in case of client request due to security concern.
-    #[schema(value_type = Option<String>)]
-    pub authentication_value: Option<masking::Secret<String>>,
-
     /// ECI value for this authentication, only available in case of server to server request. Unavailable in case of client request due to security concern.
     pub eci: Option<String>,
 
@@ -567,6 +765,115 @@ pub struct AuthenticationSyncResponse {
     pub profile_acquirer_id: Option<id_type::ProfileAcquirerId>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AuthenticationDetails {
+    // Three Ds Data after external authentication
+    pub three_ds_data: Option<ExternalThreeDsData>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+pub struct ExternalThreeDsData {
+    /// Contains the authentication cryptogram data (CAVV or TAVV).
+    #[schema(value_type = Option<Cryptogram>)]
+    pub authentication_cryptogram: Option<Cryptogram>,
+    /// Directory Server Transaction ID generated during the 3DS process.
+    #[schema(value_type = Option<String>)]
+    pub ds_trans_id: Option<String>,
+    /// The version of the 3DS protocol used (e.g., "2.1.0" or "2.2.0").
+    #[schema(value_type = Option<String>)]
+    pub version: Option<common_utils::types::SemanticVersion>,
+    /// Electronic Commerce Indicator (ECI) value representing the 3DS authentication result.
+    #[schema(value_type = Option<String>)]
+    pub eci: Option<String>,
+    /// Indicates the transaction status from the 3DS authentication flow.
+    #[schema(value_type = TransactionStatus)]
+    pub transaction_status: common_enums::TransactionStatus,
+}
+
+/// Represents the 3DS cryptogram data returned after authentication.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Cryptogram {
+    /// Cardholder Authentication Verification Value (CAVV) cryptogram.
+    Cavv {
+        /// The authentication cryptogram provided by the issuer or ACS.
+        #[schema(value_type = Option<String>)]
+        authentication_cryptogram: Secret<String>,
+    },
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AuthenticationPaymentMethodDataResponse {
+    CardData {
+        /// card expiry year
+        #[schema(value_type = Option<String>)]
+        card_expiry_year: Option<Secret<String>>,
+
+        /// card expiry month
+        #[schema(value_type = Option<String>)]
+        card_expiry_month: Option<Secret<String>>,
+    },
+    NetworkTokenData {
+        /// network token expiry month
+        #[schema(value_type = Option<String>)]
+        network_token_expiry_month: Option<Secret<String>>,
+
+        /// network token expiry year
+        #[schema(value_type = Option<String>)]
+        network_token_expiry_year: Option<Secret<String>>,
+    },
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AuthenticationVaultTokenData {
+    CardData {
+        /// token representing card_number
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "card_number")]
+        tokenized_card_number: Option<Secret<String>>,
+
+        /// token representing card_expiry_year
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "card_expiry_year")]
+        tokenized_card_expiry_year: Option<Secret<String>>,
+
+        /// token representing card_expiry_month
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "card_expiry_month")]
+        tokenized_card_expiry_month: Option<Secret<String>>,
+
+        /// token representing card_cvc
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "card_cvc")]
+        tokenized_card_cvc: Option<Secret<String>>,
+    },
+    NetworkTokenData {
+        /// token representing payment_token
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "network_token")]
+        tokenized_network_token: Option<Secret<String>>,
+
+        /// token representing token_expiry_year
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "network_token_expiry_year")]
+        tokenized_expiry_year: Option<Secret<String>>,
+
+        /// token representing token_expiry_month
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "network_token_expiry_month")]
+        tokenized_expiry_month: Option<Secret<String>>,
+
+        /// token representing token_cryptogram
+        #[schema(value_type = Option<String>)]
+        #[serde(rename = "network_token_cryptogram")]
+        tokenized_cryptogram: Option<Secret<String>>,
+    },
+}
+
 #[cfg(feature = "v1")]
 impl ApiEventMetric for AuthenticationSyncResponse {
     fn get_api_event_type(&self) -> Option<ApiEventsType> {
@@ -580,10 +887,54 @@ impl ApiEventMetric for AuthenticationSyncResponse {
 pub struct AuthenticationSyncRequest {
     /// The client secret for this authentication.
     #[schema(value_type = String)]
-    pub client_secret: Option<masking::Secret<String>>,
+    pub client_secret: Option<Secret<String>>,
+    /// Payment method data for Post Authentication sync
+    pub payment_method_details: Option<PostAuthenticationRequestPaymentMethodData>,
     /// Authentication ID for the authentication
     #[serde(skip_deserializing)]
     pub authentication_id: id_type::AuthenticationId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PostAuthenticationRequestPaymentMethodData {
+    pub payment_method_type: AuthenticationPaymentMethodType,
+    pub payment_method_data: AuthenticationPaymentMethodData,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub enum AuthenticationPaymentMethodType {
+    #[serde(rename = "ctp")]
+    ClickToPay,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum AuthenticationPaymentMethodData {
+    ClickToPayDetails(ClickToPayDetails),
+}
+
+impl AuthenticationPaymentMethodData {
+    pub fn get_click_to_pay_details(&self) -> Option<&ClickToPayDetails> {
+        match self {
+            Self::ClickToPayDetails(details) => Some(details),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ClickToPayDetails {
+    /// merchant transaction id
+    pub merchant_transaction_id: Option<String>,
+    /// network transaction correlation id
+    pub correlation_id: Option<String>,
+    /// session transaction flow id
+    pub x_src_flow_id: Option<String>,
+    /// provider Eg: Visa, Mastercard
+    #[schema(value_type = Option<CtpServiceProvider>)]
+    pub provider: Option<super::enums::CtpServiceProvider>,
+    /// Encrypted payload
+    #[schema(value_type = Option<String>)]
+    pub encrypted_payload: Option<Secret<String>>,
 }
 
 impl ApiEventMetric for AuthenticationSyncRequest {
@@ -602,6 +953,50 @@ pub struct AuthenticationSyncPostUpdateRequest {
 }
 
 impl ApiEventMetric for AuthenticationSyncPostUpdateRequest {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Authentication {
+            authentication_id: self.authentication_id.clone(),
+        })
+    }
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
+pub struct AuthenticationSessionTokenRequest {
+    /// Authentication ID for the authentication
+    #[serde(skip_deserializing)]
+    pub authentication_id: id_type::AuthenticationId,
+    /// Client Secret for the authentication
+    #[schema(value_type = String)]
+    pub client_secret: Option<Secret<String>>,
+}
+
+#[derive(Debug, serde::Serialize, Clone, ToSchema)]
+pub struct AuthenticationSessionResponse {
+    /// The identifier for the payment
+    #[schema(value_type = String)]
+    pub authentication_id: id_type::AuthenticationId,
+    /// The list of session token object
+    pub session_token: Vec<AuthenticationSessionToken>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, ToSchema)]
+#[serde(tag = "wallet_name")]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationSessionToken {
+    /// The sessions response structure for ClickToPay
+    ClickToPay(Box<ClickToPaySessionResponse>),
+    NoSessionTokenReceived,
+}
+
+impl ApiEventMetric for AuthenticationSessionTokenRequest {
+    fn get_api_event_type(&self) -> Option<ApiEventsType> {
+        Some(ApiEventsType::Authentication {
+            authentication_id: self.authentication_id.clone(),
+        })
+    }
+}
+
+impl ApiEventMetric for AuthenticationSessionResponse {
     fn get_api_event_type(&self) -> Option<ApiEventsType> {
         Some(ApiEventsType::Authentication {
             authentication_id: self.authentication_id.clone(),

@@ -83,7 +83,7 @@ pub fn populate_browser_info(
     {
         *req_ip = req_ip
             .clone()
-            .or_else(|| ip_address.map(|ip| masking::Secret::new(ip.to_string())));
+            .or_else(|| ip_address.map(|ip| hyperswitch_masking::Secret::new(ip.to_string())));
     }
 
     let encoded = browser_info
@@ -95,4 +95,54 @@ pub fn populate_browser_info(
 
     payload.browser_info = Some(encoded);
     Ok(())
+}
+
+#[cfg(feature = "v1")]
+pub fn should_call_proxy_for_payments_core(payment_request: api::PaymentsRequest) -> bool {
+    payment_request
+        .recurring_details
+        .clone()
+        .map(|recurring_details| {
+            recurring_details
+                .clone()
+                .is_network_transaction_id_and_card_details_flow()
+                || recurring_details
+                    .clone()
+                    .is_network_transaction_id_and_network_token_details_flow()
+                || recurring_details
+                    .clone()
+                    .is_network_transaction_id_and_decrypted_wallet_token_details_flow()
+                || recurring_details.clone().is_card_limited_details_flow()
+        })
+        .unwrap_or(false)
+}
+
+/// The external vault counterpart of [`should_call_proxy_for_payments_core`].
+#[cfg(feature = "v1")]
+pub fn should_call_external_vault_proxy_for_payments_core(
+    payment_request: &api::PaymentsRequest,
+) -> bool {
+    payment_request
+        .recurring_details
+        .clone()
+        .map(|recurring_details| {
+            recurring_details.is_network_transaction_id_and_vault_card_details_flow()
+        })
+        .unwrap_or(false)
+}
+
+/// The fallback payload, when the request carries one. Returns the payload rather than a bool so
+/// the caller need not match twice.
+#[cfg(feature = "v1")]
+pub fn network_token_with_vault_card_fallback_details(
+    payment_request: &api::PaymentsRequest,
+) -> Option<Box<api_models::mandates::NetworkTokenWithVaultCardFallback>> {
+    payment_request.recurring_details.clone().and_then(
+        |recurring_details| match recurring_details {
+            api_models::mandates::RecurringDetails::NetworkTokenWithVaultCardFallback(fallback) => {
+                Some(fallback)
+            }
+            _ => None,
+        },
+    )
 }
