@@ -6406,13 +6406,8 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
             // Require a configured secure link before exposing saved payment methods.
             // Public and secure URLs still share the same payment client secret.
             utils::when(payment_link.secure_link.is_none(), || {
-                Err(errors::ApiErrorResponse::AccessForbidden {
-                    resource: "customer_payment_methods".to_string(),
-                })
-            })
-            .attach_printable(
-                "Saved payment methods are unavailable for unsecured payment links",
-            )?;
+                Err(errors::ApiErrorResponse::SavedPaymentMethodsNotAllowedForOpenPaymentLink)
+            })?;
         }
 
         let payment_attempt = payment_intent
