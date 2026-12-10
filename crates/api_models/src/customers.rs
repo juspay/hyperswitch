@@ -495,7 +495,7 @@ pub struct CustomerDocumentDetails {
     #[schema(value_type = DocumentKind, example = "cpf")]
     pub document_type: DocumentKind,
     /// The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid
-    /// Brazilian number (11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type
+    /// Brazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type
     /// `other` aren't checked.
     #[schema(max_length = 255, value_type = String, example = "12345678911")]
     pub document_number: Secret<String>,

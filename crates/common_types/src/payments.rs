@@ -169,7 +169,7 @@ pub struct PayloadLedgerItem {
     #[schema(value_type = i64, example = 995)]
     #[smithy(value_type = "i64")]
     pub amount: MinorUnit,
-    /// The Payload processing account ID of the receiver.
+    /// The processing ID of the receiver.
     #[smithy(value_type = "String")]
     pub receiver_id: String,
 }
@@ -1589,7 +1589,7 @@ pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub transaction_link_id: Option<String>,
 
-    /// The Electronic Commerce Indicator (ECI) value from the token's authentication.
+    /// The Electronic Commerce Indicator (ECI) for the card.
     pub eci: Option<String>,
 
     /// Source of the token

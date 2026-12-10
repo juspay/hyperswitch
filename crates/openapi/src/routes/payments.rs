@@ -161,13 +161,10 @@
                     "amount": 6540,
                     "currency": "USD",
                     "confirm": true,
+                    "client_secret": "{{client_secret}}",
                     "payment_method": "card",
                     "payment_token": "{{payment_token}}",
-                    "payment_method_data": {
-                      "card_token": {
-                        "card_cvc": "123"
-                      }
-                    }
+                    "card_cvc": "123"
                   })
                 )
             ),
@@ -222,6 +219,9 @@
                   },
                   "authentication_type": "no_three_ds",
                   "return_url": "https://hyperswitch.io",
+                  "name": "John Doe",
+                  "phone": "999999999",
+                  "phone_country_code": "+65",
                   "description": "It's my first payment request",
                   "payment_method": "card",
                   "payment_method_type": "debit",
@@ -888,9 +888,8 @@ pub fn payments_update() {}
      content = PaymentsConfirmRequest,
      examples(
       (
-        "Confirm a payment and save the card for later payments" = (
+        "Confirm a payment with payment method data" = (
           value = json!({
-              "setup_future_usage": "off_session",
               "payment_method": "card",
               "payment_method_type": "credit",
               "payment_method_data": {
@@ -938,11 +937,9 @@ pub fn payments_confirm() {}
 /// that can't be captured, such as one that is already fully captured, returns an error.
 ///
 /// When authentication restricts access to a profile, the payment must belong to that profile.
-/// This is checked before a capture record is created, including for multiple captures. Payments
-/// outside the authenticated merchant or profile scope are treated as not found.
-///
-/// With a profile-level API key, you can capture only payments in that profile. Other payments
-/// return `404`.
+/// This profile check happens before a capture record is created, including for multiple
+/// captures. Payments outside the authenticated merchant or profile scope are treated as not
+/// found and return `404`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/capture",

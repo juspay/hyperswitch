@@ -2352,7 +2352,7 @@ pub struct CardDetailFromLocker {
     pub card_segment_type: Option<api_enums::CardSegmentType>,
     #[schema(value_type = Option<FundingSource>)]
     pub funding_source: Option<api_enums::FundingSource>,
-    /// Whether the card is saved in the Hyperswitch vault.
+    /// Whether the card is saved in the locker.
     pub saved_to_locker: bool,
 }
 
@@ -2409,7 +2409,7 @@ pub struct CardDetailFromLocker {
     pub card_segment_type: Option<api_enums::CardSegmentType>,
     #[schema(value_type = Option<FundingSource>)]
     pub funding_source: Option<api_enums::FundingSource>,
-    /// Whether the card is saved in the Hyperswitch vault.
+    /// Whether the card is saved in the locker.
     #[schema(value_type=bool, example = true)]
     pub saved_to_locker: bool,
 }
@@ -3864,7 +3864,7 @@ pub struct NetworkTokenDetailsResponse {
     #[schema(value_type = Option<String>)]
     pub nick_name: Option<hyperswitch_masking::Secret<String>>,
 
-    /// The Electronic Commerce Indicator (ECI) value from the token's authentication.
+    /// The Electronic Commerce Indicator (ECI) for the card.
     pub eci: Option<String>,
 }
 

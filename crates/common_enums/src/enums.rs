@@ -11759,7 +11759,7 @@ pub enum PaymentChargeType {
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// The Stripe Connect charge type: `direct` creates the charge on the connected account; `destination` creates it on the platform account and transfers funds to the connected account.
+/// The Stripe Connect charge type: `direct` or `destination`.
 pub enum StripeChargeType {
     #[default]
     Direct,

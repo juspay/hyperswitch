@@ -1276,11 +1276,11 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// Your unique identifier for the payment, exactly 30 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
+    /// Your unique identifier for the payment, up to 64 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
     #[schema(
         value_type = Option<String>,
-        min_length = 30,
-        max_length = 30,
+        min_length = 1,
+        max_length = 64,
         example = "pay_mbabizu24mvu3mela5njyhpit4"
     )]
     #[serde(default, deserialize_with = "payment_id_type::deserialize_option")]
@@ -11004,8 +11004,8 @@ pub struct PaymentsUpdateMetadataRequest {
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Object, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// Additional data that Hyperswitch may need for features the merchant has requested. Use the
-    /// payments update API to change it instead.
+    /// Additional data that Hyperswitch may need for features the merchant has requested.
+    /// Deprecated: use the payments update API to change it instead.
     #[schema(value_type = Option<FeatureMetadata>, deprecated)]
     pub feature_metadata: Option<FeatureMetadata>,
 }
@@ -11022,8 +11022,8 @@ pub struct PaymentsUpdateMetadataResponse {
     /// update doesn't change the status, and the field might confuse integrators.
     #[schema(value_type = Option<IntentStatus>, example = "failed", default = "requires_confirmation", deprecated)]
     pub status: Option<api_enums::IntentStatus>,
-    /// Additional data that Hyperswitch may need to enable specific features. Use the payments
-    /// update API to change it instead.
+    /// Additional data that Hyperswitch may need to enable specific features. Deprecated: use the
+    /// payments update API to change it instead.
     #[deprecated(note = "feature_metadata update will be done via the /update api from now on")]
     #[schema(value_type = Option<FeatureMetadata>)]
     pub feature_metadata: Option<FeatureMetadata>,
@@ -13874,8 +13874,8 @@ pub struct BoletoAdditionalDetails {
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
     pub due_date: Option<PrimitiveDateTime>,
     /// The type of commercial document behind the boleto: what kind of transaction or contract it
-    /// was issued for. Use `connector_metadata` instead.
-    #[schema(value_type = Option<BoletoDocumentKind>, example="commercial_invoice", deprecated)]
+    /// was issued for. Deprecated: it has been moved to `connector_metadata`.
+    #[schema(value_type = Option<BoletoDocumentKind>, example="commercial_invoice")]
     pub document_kind: Option<common_enums::BoletoDocumentKind>,
     /// How the boleto can be paid: the exact amount only, a different amount, or in parts. Use
     /// `connector_metadata` instead.

@@ -63,11 +63,13 @@ If the request body isn't valid JSON or doesn't match the expected field types, 
 | IR_05 | 422 | `{field_name} contains invalid data. Expected format is {expected_format}` | Please pass the data in the expected format. Refer to our API documentation |
 | IR_06 | 422 | A message describing what's wrong with the request | Refer to our API documentation for required fields and format |
 | IR_07 | 400 | `Invalid value provided: {field_name}` | Provide a valid value for the required fields in the expected format. Refer to our API documentation |
+| IR_07 | 400 | `Invalid value provided:{message}`, from the Customers API | Provide a valid value for the field named in the message. Refer to our API documentation |
 | IR_08 | 400 | client_secret was not provided. Or: The provided client_secret has expired | Provide a valid client secret, as received in the payment create response |
 | IR_09 | 400 | The client_secret provided does not match the client_secret associated with the Payment | Provide the same client secret received in the payment create response for the corresponding payment |
 | IR_10 | 400 | Customer has active mandate/subsciption | Cancel the active mandates/subscriptions for the customer before proceeding to delete the customer data |
 | IR_11 | 400 | Customer has already been redacted. Or: Payment method has already been redacted | The customer or payment method has already been redacted. No action required |
 | IR_12 | 400 | Reached maximum refund attempts | Maximum refund attempts reached for this payment. Please contact Hyperswitch support for attempting more refunds for the same payment |
+| IR_12 | 400 | Customer with the given `customer_id` already exists | Use a different `customer_id`, or retrieve the existing customer. |
 | IR_13 | 400 | The refund amount exceeds the amount captured | Please verify and pass a refund amount equal to or less than the captured amount |
 | IR_14 | 400 | `This Payment could not be {current_flow} because it has a {field_name} of {current_value}. The expected state is {states}` | Please verify the status of the payment and make sure that you are performing an action that is allowed for the current status of the payment |
 | IR_16 | 400 | A message describing the condition that failed | Typically used when information involving multiple fields or previously provided information doesn’t satisfy a condition. Refer to our API documentation for required fields and format |

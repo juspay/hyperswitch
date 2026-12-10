@@ -60,7 +60,7 @@ pub async fn create_payment_method_api() {}
     responses(
         (status = 200, description = "Payment methods retrieved.", body = PaymentMethodListResponse),
         (status = 400, description = "Invalid data."),
-        (status = 404, description = "Profile id not found", body = GenericErrorResponseOpenApi)
+        (status = 404, description = "Profile id not found, or the business profile does not exist.", body = GenericErrorResponseOpenApi)
     ),
     tag = "Payment Methods",
     operation_id = "List all Payment Methods for a Merchant",

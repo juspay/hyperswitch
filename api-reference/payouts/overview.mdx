@@ -19,7 +19,7 @@ The Payouts API authenticates with the `api-key` header. See [Authentication](/p
 
 ## Create the Customer First
 
-Every payout needs a customer. Create the customer with [Customers - Create](/v2/customers/customers--create-v1), then pass the `id` from the response as `customer.id` when you create the payout.
+A payout needs a customer when it includes payout method details, a `payout_token` or a payout link. Create the customer with [Customers - Create](/v2/customers/customers--create-v1), then pass the `id` from the response as `customer.id` when you create the payout.
 
 If the customer doesn't exist, Payouts - Create fails with `404` `HE_02`: "Customer does not exist in our records". The customer can't be changed after the payout is created.
 

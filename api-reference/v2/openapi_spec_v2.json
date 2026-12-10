@@ -7763,7 +7763,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "The account holder's name.",
+            "description": "The bank account number, partly masked.",
             "example": "0001****3456"
           },
           "bank_name": {
@@ -12258,7 +12258,7 @@
           },
           "saved_to_locker": {
             "type": "boolean",
-            "description": "Whether the card is saved in the Hyperswitch vault.",
+            "description": "Whether the card is saved in the locker.",
             "example": true
           }
         }
@@ -15172,7 +15172,7 @@
           },
           "document_number": {
             "type": "string",
-            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
+            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
             "example": "12345678911",
             "maxLength": 255
           }
@@ -22129,7 +22129,7 @@
           },
           "eci": {
             "type": "string",
-            "description": "The Electronic Commerce Indicator (ECI) value from the token's authentication.",
+            "description": "The Electronic Commerce Indicator (ECI) for the card.",
             "nullable": true
           }
         }
@@ -22458,7 +22458,7 @@
           },
           "eci": {
             "type": "string",
-            "description": "The Electronic Commerce Indicator (ECI) value from the token's authentication.",
+            "description": "The Electronic Commerce Indicator (ECI) for the card.",
             "nullable": true
           },
           "token_source": {
@@ -24088,7 +24088,7 @@
           },
           "receiver_id": {
             "type": "string",
-            "description": "The Payload processing account ID of the receiver."
+            "description": "The processing ID of the receiver."
           }
         }
       },
@@ -37645,7 +37645,7 @@
       },
       "StripeChargeType": {
         "type": "string",
-        "description": "The Stripe Connect charge type: `direct` creates the charge on the connected account; `destination` creates it on the platform account and transfers funds to the connected account.",
+        "description": "The Stripe Connect charge type: `direct` or `destination`.",
         "enum": [
           "direct",
           "destination"

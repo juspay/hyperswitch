@@ -197,14 +197,11 @@
                 "08. Create a payment using an already saved card's token": {
                   "value": {
                     "amount": 6540,
+                    "card_cvc": "123",
+                    "client_secret": "{{client_secret}}",
                     "confirm": true,
                     "currency": "USD",
                     "payment_method": "card",
-                    "payment_method_data": {
-                      "card_token": {
-                        "card_cvc": "123"
-                      }
-                    },
                     "payment_token": "{{payment_token}}"
                   }
                 },
@@ -271,6 +268,7 @@
                       }
                     },
                     "description": "It's my first payment request",
+                    "name": "John Doe",
                     "payment_method": "card",
                     "payment_method_data": {
                       "card": {
@@ -282,6 +280,8 @@
                       }
                     },
                     "payment_method_type": "debit",
+                    "phone": "999999999",
+                    "phone_country_code": "+65",
                     "profile_id": "pro_abcdefghijklmnop",
                     "return_url": "https://hyperswitch.io",
                     "setup_future_usage": "off_session",
@@ -1088,7 +1088,7 @@
                 "$ref": "#/components/schemas/PaymentsConfirmRequest"
               },
               "examples": {
-                "Confirm a payment and save the card for later payments": {
+                "Confirm a payment with payment method data": {
                   "value": {
                     "customer_acceptance": {
                       "acceptance_type": "online",
@@ -1108,8 +1108,7 @@
                         "card_number": "4242424242424242"
                       }
                     },
-                    "payment_method_type": "credit",
-                    "setup_future_usage": "off_session"
+                    "payment_method_type": "credit"
                   }
                 }
               }
@@ -1155,7 +1154,7 @@
           "Payments"
         ],
         "summary": "Payments - Capture",
-        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is\nin `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's\n`amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment\nthat can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile.\nThis is checked before a capture record is created, including for multiple captures. Payments\noutside the authenticated merchant or profile scope are treated as not found.\n\nWith a profile-level API key, you can capture only payments in that profile. Other payments\nreturn `404`.",
+        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is\nin `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's\n`amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment\nthat can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile.\nThis profile check happens before a capture record is created, including for multiple\ncaptures. Payments outside the authenticated merchant or profile scope are treated as not\nfound and return `404`.",
         "operationId": "Capture a Payment",
         "parameters": [
           {
@@ -4379,7 +4378,7 @@
             "description": "Invalid data."
           },
           "404": {
-            "description": "Profile id not found",
+            "description": "Profile id not found, or the business profile does not exist.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14125,7 +14124,7 @@
           },
           "bank_account_number": {
             "type": "string",
-            "description": "The account holder's name.",
+            "description": "The bank account number, partly masked.",
             "example": "0001****3456"
           },
           "bank_name": {
@@ -19097,7 +19096,7 @@
           },
           "saved_to_locker": {
             "type": "boolean",
-            "description": "Whether the card is saved in the Hyperswitch vault."
+            "description": "Whether the card is saved in the locker."
           }
         }
       },
@@ -22924,7 +22923,7 @@
           },
           "document_number": {
             "type": "string",
-            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
+            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
             "example": "12345678911",
             "maxLength": 255
           }
@@ -31664,7 +31663,7 @@
           },
           "eci": {
             "type": "string",
-            "description": "The Electronic Commerce Indicator (ECI) value from the token's authentication.",
+            "description": "The Electronic Commerce Indicator (ECI) for the card.",
             "nullable": true
           },
           "token_source": {
@@ -33410,7 +33409,7 @@
           },
           "receiver_id": {
             "type": "string",
-            "description": "The Payload processing account ID of the receiver."
+            "description": "The processing ID of the receiver."
           }
         }
       },
@@ -36751,11 +36750,11 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, exactly 30 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
-            "maxLength": 30,
-            "minLength": 30
+            "maxLength": 64,
+            "minLength": 1
           },
           "routing": {
             "allOf": [
@@ -37342,11 +37341,11 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, exactly 30 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
-            "maxLength": 30,
-            "minLength": 30
+            "maxLength": 64,
+            "minLength": 1
           },
           "routing": {
             "allOf": [
@@ -39208,11 +39207,11 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, exactly 30 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
-            "maxLength": 30,
-            "minLength": 30
+            "maxLength": 64,
+            "minLength": 1
           },
           "merchant_id": {
             "type": "string",
@@ -41033,11 +41032,11 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, exactly 30 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
-            "maxLength": 30,
-            "minLength": 30
+            "maxLength": 64,
+            "minLength": 1
           },
           "routing": {
             "allOf": [
@@ -50423,7 +50422,7 @@
       },
       "StripeChargeType": {
         "type": "string",
-        "description": "The Stripe Connect charge type: `direct` creates the charge on the connected account; `destination` creates it on the platform account and transfers funds to the connected account.",
+        "description": "The Stripe Connect charge type: `direct` or `destination`.",
         "enum": [
           "direct",
           "destination"
