@@ -301,3 +301,6 @@ impl CardBackend for ServiceCardBackend<'_> {
         confirm_details(payload, &updated)
     }
 }
+
+#[cfg(test)]
+pub(super) mod tests;

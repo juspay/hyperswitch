@@ -156,3 +156,6 @@ hyperswitch_interfaces::impl_microservice_flow!(
     path_params = ListCustomers::build_path_params,
     query_params = ListCustomers::build_query_params
 );
+
+#[cfg(test)]
+mod tests;

@@ -476,3 +476,6 @@ impl Default for RecordMigrationStatusBuilder {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests;

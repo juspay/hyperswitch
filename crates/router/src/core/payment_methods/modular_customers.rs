@@ -1139,3 +1139,6 @@ impl CustomerBackend for ServiceBackend<'_> {
         .map_err(|error| customer_error(error, ErrorCode::CustomerInputInvalid))
     }
 }
+
+#[cfg(test)]
+mod tests;
