@@ -127,6 +127,9 @@ pub async fn customers_list() {}
 ///
 /// If the customer already exists, the API returns a `400` error with code `IR_12`:
 /// "Customer with the given `customer_id` already exists".
+///
+/// `document_details` is validated, but this API version doesn't save it yet, so responses
+/// return it as `null`.
 #[utoipa::path(
     post,
     path = "/v2/customers",
@@ -164,6 +167,9 @@ pub async fn customers_create() {}
 ///
 /// If the customer already exists, the API returns a `400` error with code `IR_12`:
 /// "Customer with the given `customer_id` already exists".
+///
+/// `document_details` is validated, but this API version doesn't save it yet, so responses
+/// return it as `null`.
 #[utoipa::path(
     post,
     path = "/v1/customers",
@@ -300,6 +306,8 @@ pub async fn customers_retrieve_v1() {}
 /// Customers - Update
 ///
 /// Updates a customer's details.
+///
+/// This API version doesn't save `document_details` yet, so responses return it as `null`.
 #[utoipa::path(
     put,
     path = "/v2/customers/{id}",
@@ -334,6 +342,8 @@ pub async fn customers_update() {}
 /// Customers - Update
 ///
 /// Updates a customer's details.
+///
+/// This API version doesn't save `document_details` yet, so responses return it as `null`.
 #[utoipa::path(
     put,
     path = "/v1/customers/{id}",

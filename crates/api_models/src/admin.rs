@@ -2506,7 +2506,7 @@ pub struct MerchantConnectorDetailsWrap {
 #[derive(Debug, Clone, Deserialize, Serialize, SmithyModel, ToSchema)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct MerchantConnectorDetails {
-    /// Account details of the Connector. You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Useful for storing additional, structured information on an object.
+    /// Account details of the Connector.
     #[schema(value_type = Option<Object>,example = json!({ "auth_type": "HeaderKey","api_key": "Basic MyVerySecretApiKey" }))]
     #[smithy(value_type = "Option<Object>")]
     pub connector_account_details: pii::SecretSerdeValue,

@@ -1594,7 +1594,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses\nreturn it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1654,7 +1654,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses\nreturn it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1763,7 +1763,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.",
+        "description": "Updates a customer's details.\n\nThis API version doesn't save `document_details` yet, so responses return it as `null`.",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -1984,7 +1984,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.",
+        "description": "Updates a customer's details.\n\nThis API version doesn't save `document_details` yet, so responses return it as `null`.",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -15026,7 +15026,6 @@
         "description": "The result of deleting a customer.",
         "required": [
           "id",
-          "merchant_reference_id",
           "customer_deleted",
           "address_deleted",
           "payment_methods_deleted"
@@ -15041,9 +15040,10 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "Your own reference ID for the customer, or `null` if none was set.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
-            "maxLength": 255
+            "nullable": true,
+            "maxLength": 64
           },
           "customer_deleted": {
             "type": "boolean",
@@ -15292,7 +15292,7 @@
         "properties": {
           "merchant_reference_id": {
             "type": "string",
-            "description": "The merchant identifier for the customer.",
+            "description": "Your own reference ID for the customer. It isn't generated if you leave it out.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,
@@ -15374,7 +15374,6 @@
         "description": "A customer.",
         "required": [
           "id",
-          "merchant_reference_id",
           "created_at"
         ],
         "properties": {
@@ -15387,8 +15386,9 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "Your own reference ID for the customer, or `null` if none was set.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
+            "nullable": true,
             "maxLength": 64,
             "minLength": 1
           },
@@ -15486,21 +15486,19 @@
       "CustomerUpdateRequest": {
         "type": "object",
         "description": "The customer details to update.",
-        "required": [
-          "name",
-          "email"
-        ],
         "properties": {
           "name": {
             "type": "string",
             "description": "The customer's name.",
             "example": "Jon Test",
+            "nullable": true,
             "maxLength": 255
           },
           "email": {
             "type": "string",
             "description": "The customer's email address.",
             "example": "JonTest@test.com",
+            "nullable": true,
             "maxLength": 255
           },
           "phone": {
@@ -15547,7 +15545,7 @@
           },
           "default_payment_method_id": {
             "type": "string",
-            "description": "The unique identifier of the payment method.",
+            "description": "The ID of the payment method to set as the customer's default.",
             "example": "0a_pm_01926c58bc6e77c09e809964e72af8c8",
             "nullable": true
           },
@@ -21046,7 +21044,7 @@
         "properties": {
           "connector_account_details": {
             "type": "object",
-            "description": "Account details of the Connector. You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Useful for storing additional, structured information on an object.",
+            "description": "Account details of the Connector.",
             "nullable": true
           },
           "metadata": {

@@ -126,7 +126,7 @@ impl CustomerRequest {
 #[cfg(feature = "v2")]
 #[derive(Debug, Default, Clone, Deserialize, Serialize, ToSchema)]
 pub struct CustomerRequest {
-    /// The merchant identifier for the customer.
+    /// Your own reference ID for the customer. It isn't generated if you leave it out.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub merchant_reference_id: Option<id_type::CustomerId>,
     /// The customer's name.
@@ -157,7 +157,7 @@ pub struct CustomerRequest {
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
     /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes.
+    /// purposes. It's validated, but this API version doesn't save it yet, so responses return `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -257,8 +257,8 @@ pub struct CustomerResponse {
         value_type = String
     )]
     pub id: id_type::GlobalCustomerId,
-    /// The identifier for the customer.
-    #[schema(value_type = String, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
+    /// Your own reference ID for the customer, or `null` if none was set.
+    #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub merchant_reference_id: Option<id_type::CustomerId>,
     /// Connector-specific customer reference IDs, keyed by merchant connector account ID.
     #[schema(value_type = Option<Object>, example = json!({"mca_hwySG2NtpzX0qr7toOy8": "cus_Rnm2pDKGyQi506"}))]
@@ -298,7 +298,7 @@ pub struct CustomerResponse {
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: crypto::OptionalEncryptableSecretString,
     /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes.
+    /// purposes. This API version doesn't save it yet, so it's `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -345,8 +345,8 @@ pub struct CustomerDeleteResponse {
         value_type = String
     )]
     pub id: id_type::GlobalCustomerId,
-    /// The identifier for the customer.
-    #[schema(value_type = String, max_length = 255, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
+    /// Your own reference ID for the customer, or `null` if none was set.
+    #[schema(value_type = Option<String>, max_length = 64, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub merchant_reference_id: Option<id_type::CustomerId>,
     /// Whether the customer was deleted.
     #[schema(example = true)]
@@ -419,10 +419,10 @@ impl CustomerUpdateRequest {
 #[derive(Debug, Default, Clone, Deserialize, Serialize, ToSchema)]
 pub struct CustomerUpdateRequest {
     /// The customer's name.
-    #[schema(max_length = 255, value_type = String, example = "Jon Test")]
+    #[schema(max_length = 255, value_type = Option<String>, example = "Jon Test")]
     pub name: Option<Secret<String>>,
     /// The customer's email address.
-    #[schema(value_type = String, max_length = 255, example = "JonTest@test.com")]
+    #[schema(value_type = Option<String>, max_length = 255, example = "JonTest@test.com")]
     pub email: Option<pii::Email>,
     /// The customer's phone number.
     #[schema(value_type = Option<String>, max_length = 255, example = "9123456789")]
@@ -442,14 +442,14 @@ pub struct CustomerUpdateRequest {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// The unique identifier of the payment method.
+    /// The ID of the payment method to set as the customer's default.
     #[schema(value_type = Option<String>, example = "0a_pm_01926c58bc6e77c09e809964e72af8c8")]
     pub default_payment_method_id: Option<id_type::GlobalPaymentMethodId>,
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
     /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes.
+    /// purposes. This API version doesn't save it yet, so responses return `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }

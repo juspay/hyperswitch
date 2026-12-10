@@ -30220,7 +30220,7 @@
         "properties": {
           "connector_account_details": {
             "type": "object",
-            "description": "Account details of the Connector. You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Useful for storing additional, structured information on an object.",
+            "description": "Account details of the Connector.",
             "nullable": true
           },
           "metadata": {
