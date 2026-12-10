@@ -233,8 +233,8 @@ impl TokenSet {
             |record: &TokenRecord| record.token.ct_matches(presented) && record.is_live(now);
         let matched_active = check(&self.active);
         let mut matched_retiring = false;
-        for record in &self.retiring {
-            matched_retiring |= check(record);
+        if let Some(record) = &self.retiring {
+            matched_retiring = check(record);
         }
         let mut matched_candidate = false;
         for record in &self.candidates {
