@@ -46,9 +46,6 @@ pub struct PaymentProcessorTokenStatus {
     pub scheduled_at: Option<PrimitiveDateTime>,
     /// Indicates if the token is a hard decline (no retries allowed)
     pub is_hard_decline: Option<bool>,
-    /// Hard declines of the token in the last 30 days (hour -> hard_decline_count)
-    #[serde(default, deserialize_with = "parse_datetime_key")]
-    pub daily_hard_decline_history: HashMap<PrimitiveDateTime, i32>,
     /// Timestamp of the last modification to this token status
     pub modified_at: Option<PrimitiveDateTime>,
     /// Indicates if the token is active or not
@@ -534,11 +531,6 @@ impl RedisTokenManager {
         }
 
         payment_processor_token.daily_retry_history = normalized_retry_history;
-        payment_processor_token
-            .daily_hard_decline_history
-            .retain(|date, _| {
-                *date > reference_time - Duration::hours(RETRY_WINDOW_IN_HOUR.into())
-            });
     }
 
     /// Get all payment processor tokens with retry information and wait times.
@@ -705,8 +697,8 @@ impl RedisTokenManager {
         }
     }
 
-    // Upsert payment processor token. For a stored token, `daily_retry_history` and
-    // `daily_hard_decline_history` of `token_data` are added to what it holds.
+    // Upsert payment processor token. For a stored token, `daily_retry_history` of `token_data` is
+    // added to what it holds.
     #[instrument(skip_all)]
     pub async fn upsert_payment_processor_token(
         state: &SessionState,
@@ -742,13 +734,6 @@ impl RedisTokenManager {
                 for (date, &value) in &token_data.daily_retry_history {
                     existing_token
                         .daily_retry_history
-                        .entry(*date)
-                        .and_modify(|v| *v += value)
-                        .or_insert(value);
-                }
-                for (date, &value) in &token_data.daily_hard_decline_history {
-                    existing_token
-                        .daily_hard_decline_history
                         .entry(*date)
                         .and_modify(|v| *v += value)
                         .or_insert(value);
@@ -879,12 +864,6 @@ impl RedisTokenManager {
                             modified_at: Some(date_time::now()),
                             ..status.clone()
                         };
-                        if *is_hard_decline == Some(true) {
-                            *token
-                                .daily_hard_decline_history
-                                .entry(reference_time)
-                                .or_insert(0) += 1;
-                        }
                         token.record_merchant_transaction(last_transaction);
                         token
                     })
@@ -961,7 +940,6 @@ impl RedisTokenManager {
                 daily_retry_history: status.daily_retry_history.clone(),
                 scheduled_at: None,
                 is_hard_decline: status.is_hard_decline,
-                daily_hard_decline_history: status.daily_hard_decline_history.clone(),
                 modified_at: Some(date_time::now()),
                 is_active: status.is_active,
                 account_update_history: status.account_update_history.clone(),
@@ -1012,8 +990,7 @@ impl RedisTokenManager {
                     daily_retry_history: status.daily_retry_history.clone(),
                     scheduled_at: schedule_time,
                     is_hard_decline: status.is_hard_decline,
-                    daily_hard_decline_history: status.daily_hard_decline_history.clone(),
-                    modified_at: Some(date_time::now()),
+                        modified_at: Some(date_time::now()),
                     is_active: status.is_active,
                     account_update_history: status.account_update_history.clone(),
                     decision_threshold: decision_threshold.or(status.decision_threshold),
@@ -1551,9 +1528,8 @@ impl AccountUpdaterAction {
                 let mut updated_token = scheduled_token.clone();
                 updated_token.is_active = Some(false);
                 updated_token.modified_at = Some(date_time::now());
-                // The upsert adds both histories to the stored ones, which already hold them
+                // The upsert adds the retry history to the stored one, which already holds it
                 updated_token.daily_retry_history = HashMap::new();
-                updated_token.daily_hard_decline_history = HashMap::new();
 
                 RedisTokenManager::upsert_payment_processor_token(
                     state,
@@ -1596,7 +1572,6 @@ impl AccountUpdaterAction {
                     daily_retry_history: HashMap::new(),
                     scheduled_at: None,
                     is_hard_decline: Some(false),
-                    daily_hard_decline_history: HashMap::new(),
                     modified_at: Some(date_time::now()),
                     is_active: Some(true),
                     account_update_history: Some(vec![AccountUpdateHistoryRecord {
@@ -1642,9 +1617,8 @@ impl AccountUpdaterAction {
                 updated_token.payment_processor_token_details.card_isin =
                     updated_mandate_details.card_isin.clone();
                 updated_token.modified_at = Some(date_time::now());
-                // The upsert adds both histories to the stored ones, which already hold them
+                // The upsert adds the retry history to the stored one, which already holds it
                 updated_token.daily_retry_history = HashMap::new();
-                updated_token.daily_hard_decline_history = HashMap::new();
                 updated_token
                     .account_update_history
                     .get_or_insert_with(Vec::new)

@@ -1353,9 +1353,6 @@ impl RevenueRecoveryAttempt {
 
         let is_hard_decline =
             is_hard_declined_transaction(recovery_attempt.attempt_status, gsm_record);
-        // Like the invoice's count, the card's counts only merchant-initiated hard declines.
-        let is_merchant_initiated_hard_decline = is_hard_decline
-            && is_merchant_initiated_attempt(recovery_attempt.feature_metadata.as_ref());
 
         let reference_time = time::PrimitiveDateTime::new(
             recovery_attempt.created_at.date(),
@@ -1389,11 +1386,6 @@ impl RevenueRecoveryAttempt {
             daily_retry_history: HashMap::from([(reference_time, 1)]),
             scheduled_at: None,
             is_hard_decline: Some(is_hard_decline),
-            daily_hard_decline_history: if is_merchant_initiated_hard_decline {
-                HashMap::from([(reference_time, 1)])
-            } else {
-                HashMap::new()
-            },
             modified_at: Some(recovery_attempt.created_at),
             payment_processor_token_details: PaymentProcessorTokenDetails {
                 payment_processor_token,
