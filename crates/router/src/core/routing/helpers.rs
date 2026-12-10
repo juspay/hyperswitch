@@ -870,6 +870,11 @@ pub async fn update_gateway_score_helper_with_open_router(
         routing::format_connector_for_logging(routable_connector.connector, routable_connector.merchant_connector_id.as_ref()),
         profile_id.get_string_repr()
     );
+
+    let is_smart_retry = matches!(
+        payment_attempt.retry_type,
+        Some(common_enums::RetryType::AutoRetry)
+    );
     routing::payments_routing::update_gateway_score_with_open_router(
         state,
         routable_connector,
@@ -877,12 +882,36 @@ pub async fn update_gateway_score_helper_with_open_router(
         &payment_attempt.merchant_id,
         &payment_attempt.payment_id,
         payment_attempt.status,
+        is_smart_retry,
     )
     .await
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("failed to update gateway score in open_router service")?;
 
     Ok(())
+}
+
+#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+pub fn spawn_update_gateway_score_with_open_router(
+    state: &SessionState,
+    payment_attempt: storage::PaymentAttempt,
+    dimensions: crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    profile_id: id_type::ProfileId,
+) {
+    use router_env::tracing::Instrument;
+
+    let state = state.clone();
+    tokio::spawn(
+        async move {
+            if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
+                update_gateway_score_helper_with_open_router(&state, &payment_attempt, &profile_id)
+                    .await
+                    .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
+                    .ok();
+            }
+        }
+        .in_current_span(),
+    );
 }
 
 /// metrics for success based dynamic routing
