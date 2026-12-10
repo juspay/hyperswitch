@@ -1,6 +1,6 @@
 use common_enums::observability::alert_actions::AlertActionStatus;
 use common_types::observability::alert_actions::AlertActionConfiguration;
-use diesel::{Identifiable, Insertable, Queryable, Selectable};
+use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
 use crate::observability::schema::alert_action;
@@ -37,4 +37,25 @@ pub struct AlertAction {
     pub priority: i32,
     pub created_by: String,
     pub created_at: PrimitiveDateTime,
+}
+
+#[derive(Clone, Debug, AsChangeset)]
+#[diesel(table_name = alert_action)]
+pub struct AlertActionUpdateInternal {
+    pub priority: Option<i32>,
+}
+
+#[derive(Clone, Debug)]
+pub enum AlertActionUpdate {
+    PriorityUpdate { priority: i32 },
+}
+
+impl From<AlertActionUpdate> for AlertActionUpdateInternal {
+    fn from(update: AlertActionUpdate) -> Self {
+        match update {
+            AlertActionUpdate::PriorityUpdate { priority } => Self {
+                priority: Some(priority),
+            },
+        }
+    }
 }

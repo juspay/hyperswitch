@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// A condition on one label of an occurrence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Matcher {
+pub struct MatchRules {
     /// Label key.
     pub key: String,
     /// Comparison applied to the label value.
@@ -14,14 +14,17 @@ pub struct Matcher {
     pub value: String,
 }
 
-impl Matcher {
-    /// Returns whether the labels satisfy this matcher.
+impl MatchRules {
+    /// Returns whether the labels satisfy this rule.
     pub fn matches(&self, labels: &BTreeMap<String, String>) -> bool {
-        (labels.get(&self.key) == Some(&self.value)) == (self.op == MatchOperator::Eq)
+        match self.op {
+            MatchOperator::Eq => labels.get(&self.key) == Some(&self.value),
+            MatchOperator::Ne => labels.get(&self.key) != Some(&self.value),
+        }
     }
 }
 
-/// Comparison a matcher applies.
+/// Comparison a match rule applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchOperator {

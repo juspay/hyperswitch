@@ -1,5 +1,5 @@
 use diesel_models::{
-    observability::alert_action::{AlertAction, AlertActionNew},
+    observability::alert_action::{AlertAction, AlertActionNew, AlertActionUpdate},
     StorageResult,
 };
 
@@ -13,10 +13,11 @@ pub trait AlertActionInterface {
         &self,
         rule_id: Option<String>,
     ) -> StorageResult<Vec<AlertAction>>;
-    async fn update_alert_action_priorities(
+    async fn update_alert_action_by_id(
         &self,
-        priorities: Vec<(String, i32)>,
-    ) -> StorageResult<()>;
+        id: String,
+        update: AlertActionUpdate,
+    ) -> StorageResult<AlertAction>;
 }
 
 #[async_trait::async_trait]
@@ -39,11 +40,12 @@ impl AlertActionInterface for Store {
         AlertAction::list_latest(&conn, rule_id).await
     }
 
-    async fn update_alert_action_priorities(
+    async fn update_alert_action_by_id(
         &self,
-        priorities: Vec<(String, i32)>,
-    ) -> StorageResult<()> {
+        id: String,
+        update: AlertActionUpdate,
+    ) -> StorageResult<AlertAction> {
         let conn = self.get_connection().await?;
-        AlertAction::update_priorities(&conn, priorities).await
+        AlertAction::update_by_id(&conn, id, update.into()).await
     }
 }

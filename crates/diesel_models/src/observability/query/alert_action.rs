@@ -1,11 +1,10 @@
-use common_utils::errors::ReportSwitchExt;
 use diesel::prelude::*;
 use error_stack::{report, ResultExt};
 
 use crate::{
     errors::DatabaseError,
     observability::{
-        alert_action::{AlertAction, AlertActionNew},
+        alert_action::{AlertAction, AlertActionNew, AlertActionUpdateInternal},
         schema::alert_action::{self, dsl},
     },
     query::generics::{self, db_metrics::DatabaseOperation},
@@ -56,21 +55,11 @@ impl AlertAction {
             .change_context(DatabaseError::Others)
     }
 
-    pub async fn update_priorities(
+    pub async fn update_by_id(
         conn: &DatabaseConnectionWithContext<'_>,
-        priorities: Vec<(String, i32)>,
-    ) -> StorageResult<()> {
-        conn.transaction_async(move |conn| async move {
-            for (id, priority) in priorities {
-                let query = diesel::update(dsl::alert_action.filter(dsl::id.eq(id)))
-                    .set(dsl::priority.eq(priority));
-                conn.track_execute::<alert_action::table, _>(DatabaseOperation::Update, query)
-                    .await?;
-            }
-            Ok::<(), diesel::result::Error>(())
-        })
-        .await
-        .map_err(|error| report!(error))
-        .switch()
+        id: String,
+        update: AlertActionUpdateInternal,
+    ) -> StorageResult<Self> {
+        generics::generic_update_by_id::<alert_action::table, _, _, _>(conn, id, update).await
     }
 }

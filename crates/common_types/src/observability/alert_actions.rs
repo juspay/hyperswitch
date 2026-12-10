@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{alert_match_rules::Matcher, notify::chat::ChatDestination};
+use super::{alert_match_rules::MatchRules, notify::chat::ChatDestination};
 
 /// An alert action's configuration as stored, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -14,7 +14,7 @@ pub enum AlertActionConfiguration {
 
 /// What an alert action does to the occurrences of its rule.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", content = "config", rename_all = "snake_case")]
 pub enum AlertActionConfig {
     /// Sends matching occurrences to a chat destination.
     Notification(NotificationConfig),
@@ -24,23 +24,39 @@ pub enum AlertActionConfig {
     Grouping(GroupingConfig),
 }
 
-/// Configuration of a notification action.
+/// Configuration of a notification action, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum NotificationConfig {
+    /// The first shape.
+    V1(NotificationConfigV1),
+}
+
+/// The first shape of a notification action's configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NotificationConfig {
+pub struct NotificationConfigV1 {
     /// Chat channel the occurrences are sent to.
     pub destination: ChatDestination,
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
-    pub match_rules: Vec<Matcher>,
+    pub match_rules: Vec<MatchRules>,
 }
 
-/// Configuration of a silence action.
+/// Configuration of a silence action, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum SilenceConfig {
+    /// The first shape.
+    V1(SilenceConfigV1),
+}
+
+/// The first shape of a silence action's configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SilenceConfig {
+pub struct SilenceConfigV1 {
     /// Labels an occurrence must match to be muted.
-    pub match_rules: Vec<Matcher>,
+    pub match_rules: Vec<MatchRules>,
     /// Start of the window, inclusive.
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub starts_at: time::PrimitiveDateTime,
@@ -51,12 +67,20 @@ pub struct SilenceConfig {
     pub description: String,
 }
 
-/// Configuration of a grouping action.
+/// Configuration of a grouping action, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "version", rename_all = "snake_case")]
+pub enum GroupingConfig {
+    /// The first shape.
+    V1(GroupingConfigV1),
+}
+
+/// The first shape of a grouping action's configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GroupingConfig {
+pub struct GroupingConfigV1 {
     /// Labels an occurrence must match to be grouped.
-    pub match_rules: Vec<Matcher>,
+    pub match_rules: Vec<MatchRules>,
     /// Label keys whose values form the group.
     pub group_by: Vec<String>,
 }
