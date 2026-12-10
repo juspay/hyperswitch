@@ -19,7 +19,8 @@ pub(crate) fn stored() -> StoredCard {
     }
 }
 
-/// Each create takes the next queued result; the last one repeats.
+/// Each create takes the next queued result; the last one repeats. An update stores what it is
+/// sent, unless a failure is queued for it.
 #[derive(Clone, Default)]
 pub(crate) struct FakeCards {
     results: Arc<Mutex<VecDeque<CardResult<StoredCard>>>>,
@@ -27,6 +28,9 @@ pub(crate) struct FakeCards {
     locked: Arc<AtomicBool>,
     unlock_fails: Arc<AtomicBool>,
     create_is_slow: Arc<AtomicBool>,
+    updates: Arc<Mutex<Vec<update::UpdatePaymentMethodV1Payload>>>,
+    update_failures: Arc<Mutex<VecDeque<ErrorCode>>>,
+    update_is_slow: Arc<AtomicBool>,
 }
 
 impl FakeCards {
@@ -39,6 +43,25 @@ impl FakeCards {
 
     pub(crate) fn creates(&self) -> usize {
         self.creates.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn updates(&self) -> serde_json::Value {
+        serde_json::to_value(&*self.updates.lock().expect("updates")).expect("payloads")
+    }
+
+    pub(crate) fn update_count(&self) -> usize {
+        self.updates.lock().expect("updates").len()
+    }
+
+    pub(crate) fn fail_next_update(&self, code: ErrorCode) {
+        self.update_failures
+            .lock()
+            .expect("update failures")
+            .push_back(code);
+    }
+
+    pub(crate) fn slow_updates(&self, slow: bool) {
+        self.update_is_slow.store(slow, Ordering::SeqCst);
     }
 
     fn is_locked(&self) -> bool {
@@ -84,6 +107,30 @@ impl CardBackend for FakeCards {
             results.front().cloned()
         }
         .expect("unexpected card create")
+    }
+    async fn update(
+        &self,
+        _: &id_type::ProfileId,
+        payment_method_id: &str,
+        payload: &update::UpdatePaymentMethodV1Payload,
+    ) -> CardResult<StoredDetails> {
+        assert_eq!(payment_method_id, stored().payment_method_id);
+        self.updates.lock().expect("updates").push(payload.clone());
+        if self.update_is_slow.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+        let failure = self
+            .update_failures
+            .lock()
+            .expect("update failures")
+            .pop_front();
+        failure.map_or(
+            Ok(StoredDetails {
+                network_transaction_id: payload.network_transaction_id.is_some(),
+                connector_token: payload.connector_token_details.is_some(),
+            }),
+            Err,
+        )
     }
 }
 
@@ -358,12 +405,154 @@ fn error_codes_are_stable() {
             "migration_card_lock_unavailable",
         ),
         (ErrorCode::CardAuthRejected, "migration_card_auth_rejected"),
+        (
+            ErrorCode::CardTokenConnectorInvalid,
+            "migration_card_token_connector_invalid",
+        ),
+        (
+            ErrorCode::CardConnectorDetailsFailed,
+            "migration_card_connector_details_failed",
+        ),
     ];
     for (code, text) in codes {
         assert_eq!(code.to_string(), text);
         assert_eq!(
             serde_json::to_value(code).expect("code"),
             serde_json::json!(text)
+        );
+    }
+}
+
+// ---- Network transaction ID and connector token ----
+
+fn payload(details: serde_json::Value) -> update::UpdatePaymentMethodV1Payload {
+    let record: api_models::payment_methods::PaymentMethodRecord =
+        serde_json::from_value(serde_json::json!({
+            "customer_id": "45630_user_one", "raw_card_number": "4242424242424242",
+            "card_expiry_month": "7", "card_expiry_year": "35", "payment_method_type": "credit",
+            "original_transaction_id": details.get("ntid"),
+            "payment_instrument_id": details.get("token"),
+            "connector_customer_id": details.get("customer"),
+        }))
+        .expect("fixture");
+    card_migration::MigrationCardInput::try_from(&record)
+        .expect("card")
+        .connector_details
+        .update_payload(Some(&mca()))
+        .expect("update")
+}
+
+fn mca() -> id_type::MerchantConnectorAccountId {
+    id_type::MerchantConnectorAccountId::wrap("mca_one".to_string()).expect("connector")
+}
+
+fn updated(body: serde_json::Value) -> update::UpdatePaymentMethodResponse {
+    let mut response = serde_json::json!({
+        "id": stored().payment_method_id, "merchant_id": "merchant_one",
+        "customer_id": "0a_cus_01926c58bc6e77c09e809964e72af8c8",
+        "payment_method_type": "card", "payment_method_subtype": "credit"
+    });
+    response
+        .as_object_mut()
+        .expect("response")
+        .extend(body.as_object().expect("body").clone());
+    serde_json::from_value(response).expect("update response")
+}
+
+fn stored_token(token: &str, customer: &str, status: &str) -> serde_json::Value {
+    serde_json::json!([{
+        "connector_id": "mca_one", "token_type": "multi_use", "status": status,
+        "connector_token_request_reference_id": null, "original_payment_authorized_amount": null,
+        "original_payment_authorized_currency": null, "metadata": null,
+        "connector_customer_id": customer, "token": token
+    }])
+}
+
+async fn run_details(
+    cards: &FakeCards,
+    payload: Option<update::UpdatePaymentMethodV1Payload>,
+    budget: Duration,
+) -> CardResult<StoredDetails> {
+    store_details(
+        cards,
+        &profile(),
+        &stored().payment_method_id,
+        payload,
+        budget,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_card_without_details_makes_no_update_call() {
+    let cards = FakeCards::new(vec![]);
+    assert_eq!(
+        run_details(&cards, None, BUDGET).await,
+        Ok(StoredDetails::default())
+    );
+    assert_eq!(cards.update_count(), 0);
+}
+
+#[tokio::test]
+async fn a_slow_update_times_out_as_a_retryable_failure() {
+    let cards = FakeCards::new(vec![]);
+    cards.slow_updates(true);
+    let details = payload(serde_json::json!({ "ntid": "123456789012345" }));
+    let code = run_details(&cards, Some(details), Duration::from_millis(50))
+        .await
+        .expect_err("timeout");
+    assert_eq!(code, ErrorCode::CardConnectorDetailsFailed);
+    assert!(code.is_retryable() && !code.is_outcome_uncertain());
+}
+
+#[test]
+fn details_count_as_stored_only_when_the_service_returns_what_was_sent() {
+    let both = payload(serde_json::json!({
+        "ntid": "123456789012345", "token": "pm_one", "customer": "cus_one"
+    }));
+    let confirmed = updated(serde_json::json!({
+        "network_transaction_id": "123456789012345",
+        "connector_tokens": stored_token("pm_one", "cus_one", "active")
+    }));
+    assert_eq!(
+        confirm_details(&both, &confirmed),
+        Ok(StoredDetails {
+            network_transaction_id: true,
+            connector_token: true
+        })
+    );
+    let ntid_only = payload(serde_json::json!({ "ntid": "123456789012345" }));
+    assert_eq!(
+        confirm_details(&ntid_only, &confirmed),
+        Ok(StoredDetails {
+            network_transaction_id: true,
+            connector_token: false
+        })
+    );
+    for response in [
+        serde_json::json!({ "connector_tokens": stored_token("pm_one", "cus_one", "active") }),
+        serde_json::json!({
+            "network_transaction_id": "other",
+            "connector_tokens": stored_token("pm_one", "cus_one", "active")
+        }),
+        serde_json::json!({ "network_transaction_id": "123456789012345" }),
+        serde_json::json!({
+            "network_transaction_id": "123456789012345",
+            "connector_tokens": stored_token("pm_other", "cus_one", "active")
+        }),
+        serde_json::json!({
+            "network_transaction_id": "123456789012345",
+            "connector_tokens": stored_token("pm_one", "cus_other", "active")
+        }),
+        serde_json::json!({
+            "network_transaction_id": "123456789012345",
+            "connector_tokens": stored_token("pm_one", "cus_one", "inactive")
+        }),
+    ] {
+        assert_eq!(
+            confirm_details(&both, &updated(response.clone())),
+            Err(ErrorCode::CardConnectorDetailsFailed),
+            "{response}"
         );
     }
 }

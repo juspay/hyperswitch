@@ -224,12 +224,23 @@ async fn migrate<B: CustomerBackend, C: cards::CardBackend>(
     cards: C,
     rows: Vec<PreparedRow>,
 ) -> serde_json::Value {
+    migrate_within(customers, cards, rows, None, BUDGET).await
+}
+
+async fn migrate_within<B: CustomerBackend, C: cards::CardBackend>(
+    customers: B,
+    cards: C,
+    rows: Vec<PreparedRow>,
+    token_connector: Option<id_type::MerchantConnectorAccountId>,
+    budget: Duration,
+) -> serde_json::Value {
     let migrator = Migrator {
         customers,
         cards,
         tenant_id: &tenant("tenant"),
         merchant_id: &merchant("merchant_one"),
-        budget: BUDGET,
+        token_connector,
+        budget,
     };
     serde_json::to_value(finish(migrator.migrate(rows).await)).expect("results")
 }
@@ -875,12 +886,13 @@ fn customer_headers_use_the_masked_merchant_key_and_the_row_profile() {
 }
 
 #[test]
-fn capability_contract_is_unchanged() {
+fn capability_contract_keeps_its_keys_and_adds_token_storage() {
     assert_eq!(
         serde_json::to_value(capabilities()).expect("capabilities"),
         serde_json::json!({
             "contract_version": 1, "legacy_migration": true,
-            "modular_customer_creation": true, "modular_card_storage": true
+            "modular_customer_creation": true, "modular_card_storage": true,
+            "modular_connector_token_storage": true
         })
     );
 }
@@ -917,7 +929,8 @@ async fn batch_reuses_customers_and_the_service_returns_one_method_per_card() {
         "migration_operation_id": json_at(&rows, "/0/migration_operation_id"),
         "customer_created": true, "customer_migration_status": "Success",
         "migration_status": "Success", "migration_error": null, "errors": [],
-        "card_migrated": true, "payment_method_migrated": true
+        "card_migrated": true, "payment_method_migrated": true,
+        "network_transaction_id_migrated": false, "connector_mandate_details_migrated": false
     });
     assert_eq!(json_at(&rows, "/0"), row);
     let mut expected = row;
@@ -1180,6 +1193,17 @@ impl cards::CardBackend for FakeService {
             .push(nick_name.unwrap_or_default());
         Ok(stored())
     }
+    async fn update(
+        &self,
+        _: &id_type::ProfileId,
+        _: &str,
+        payload: &client::update::UpdatePaymentMethodV1Payload,
+    ) -> Result<cards::StoredDetails, ErrorCode> {
+        Ok(cards::StoredDetails {
+            network_transaction_id: payload.network_transaction_id.is_some(),
+            connector_token: payload.connector_token_details.is_some(),
+        })
+    }
 }
 
 #[tokio::test]
@@ -1361,4 +1385,350 @@ async fn synthetic_wire_contract_exports_real_rust_results_for_the_tool() {
         "customer_request.json",
         &serde_json::to_value(request).expect("customer"),
     );
+}
+
+// ---- Network transaction ID and connector token ----
+
+const NTID: &str = "123456789012345";
+const TOKEN: &str = "pm_synthetic_token_one";
+const CONNECTOR_CUSTOMER: &str = "cus_synthetic_one";
+
+fn record_with(fields: serde_json::Value) -> pm_api::PaymentMethodRecord {
+    let mut value = serde_json::to_value(record()).expect("record");
+    value
+        .as_object_mut()
+        .expect("record")
+        .extend(fields.as_object().expect("fields").clone());
+    serde_json::from_value(value).expect("record")
+}
+
+fn input_with(fields: serde_json::Value) -> PreparedInput {
+    PreparedInput {
+        card: card_migration::MigrationCardInput::try_from(&record_with(fields)).expect("card"),
+        ..input()
+    }
+}
+
+fn ntid() -> serde_json::Value {
+    serde_json::json!({ "original_transaction_id": NTID })
+}
+
+fn token() -> serde_json::Value {
+    serde_json::json!({ "payment_instrument_id": TOKEN, "connector_customer_id": CONNECTOR_CUSTOMER })
+}
+
+fn both() -> serde_json::Value {
+    serde_json::json!({
+        "original_transaction_id": NTID,
+        "payment_instrument_id": TOKEN, "connector_customer_id": CONNECTOR_CUSTOMER
+    })
+}
+
+/// One row of an existing customer, in a request whose one connector is `mca_one`.
+async fn migrate_details(
+    cards: &FakeCards,
+    input: PreparedInput,
+    budget: Duration,
+) -> serde_json::Value {
+    migrate_within(
+        FakeBackend::new(vec![Ok(vec![response()])], Ok(response())),
+        cards.clone(),
+        vec![Ok(input)],
+        Some(mca("mca_one")),
+        budget,
+    )
+    .await
+}
+
+fn flags(rows: &serde_json::Value) -> (serde_json::Value, serde_json::Value) {
+    (
+        json_at(rows, "/0/network_transaction_id_migrated"),
+        json_at(rows, "/0/connector_mandate_details_migrated"),
+    )
+}
+
+#[tokio::test]
+async fn rows_without_connector_details_make_no_update_call() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let rows = migrate_details(&cards, input(), BUDGET).await;
+    assert_eq!(json_at(&rows, "/0/migration_status"), "Success");
+    assert_eq!(flags(&rows), (false.into(), false.into()));
+    assert_eq!(cards.update_count(), 0);
+}
+
+#[tokio::test]
+async fn ntid_only_row_stores_only_the_ntid() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let rows = migrate_details(&cards, input_with(ntid()), BUDGET).await;
+    assert_eq!(json_at(&rows, "/0/migration_status"), "Success");
+    assert_eq!(flags(&rows), (true.into(), false.into()));
+    let updates = cards.updates();
+    assert_eq!(cards.update_count(), 1);
+    assert_eq!(json_at(&updates, "/0/network_transaction_id"), NTID);
+    assert!(json_at(&updates, "/0/connector_token_details").is_null());
+}
+
+#[tokio::test]
+async fn token_only_row_stores_the_token_under_the_request_connector() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let rows = migrate_details(&cards, input_with(token()), BUDGET).await;
+    assert_eq!(json_at(&rows, "/0/migration_status"), "Success");
+    assert_eq!(flags(&rows), (false.into(), true.into()));
+    let updates = cards.updates();
+    assert_eq!(cards.update_count(), 1);
+    assert!(json_at(&updates, "/0/network_transaction_id").is_null());
+    for (pointer, value) in [
+        ("/connector_token_details/connector_id", "mca_one"),
+        ("/connector_token_details/token_type", "multi_use"),
+        ("/connector_token_details/status", "active"),
+        ("/connector_token_details/token", TOKEN),
+        (
+            "/connector_token_details/connector_customer_id",
+            CONNECTOR_CUSTOMER,
+        ),
+    ] {
+        assert_eq!(
+            json_at(&updates, &format!("/0{pointer}")),
+            value,
+            "{pointer}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ntid_and_token_are_stored_in_one_update() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    let rows = migrate_details(&cards, input_with(both()), BUDGET).await;
+    assert_eq!(json_at(&rows, "/0/migration_status"), "Success");
+    assert_eq!(json_at(&rows, "/0/errors"), serde_json::json!([]));
+    assert_eq!(flags(&rows), (true.into(), true.into()));
+    let updates = cards.updates();
+    assert_eq!(cards.update_count(), 1);
+    assert_eq!(json_at(&updates, "/0/network_transaction_id"), NTID);
+    assert_eq!(json_at(&updates, "/0/connector_token_details/token"), TOKEN);
+}
+
+fn assert_card_kept_but_details_failed(rows: &serde_json::Value) {
+    for (pointer, value) in [
+        ("/0/migration_status", serde_json::json!("Failed")),
+        ("/0/customer_migration_status", serde_json::json!("Success")),
+        ("/0/card_migrated", serde_json::json!(true)),
+        ("/0/payment_method_migrated", serde_json::json!(true)),
+        (
+            "/0/payment_method_id",
+            serde_json::json!(stored().payment_method_id),
+        ),
+        (
+            "/0/network_transaction_id_migrated",
+            serde_json::json!(false),
+        ),
+        (
+            "/0/connector_mandate_details_migrated",
+            serde_json::json!(false),
+        ),
+        (
+            "/0/migration_error",
+            serde_json::json!("migration_card_connector_details_failed"),
+        ),
+        (
+            "/0/errors",
+            serde_json::json!([{
+                "stage": "card", "code": "migration_card_connector_details_failed",
+                "retryable": true, "outcome_uncertain": false, "fields": []
+            }]),
+        ),
+    ] {
+        assert_eq!(json_at(rows, pointer), value, "{pointer}: {rows}");
+    }
+    assert!(json_at(rows, "/0/migration_operation_id").is_string());
+}
+
+#[tokio::test]
+async fn failed_update_keeps_the_stored_card_and_is_retryable() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    cards.fail_next_update(ErrorCode::CardConnectorDetailsFailed);
+    let rows = migrate_details(&cards, input_with(both()), BUDGET).await;
+    assert_card_kept_but_details_failed(&rows);
+}
+
+#[tokio::test]
+async fn timed_out_update_keeps_the_stored_card_and_is_retryable() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    cards.slow_updates(true);
+    let rows = migrate_details(&cards, input_with(both()), SHORT_BUDGET).await;
+    assert_card_kept_but_details_failed(&rows);
+}
+
+#[tokio::test]
+async fn retry_after_a_partial_success_reaches_the_same_card() {
+    let cards = FakeCards::new(vec![Ok(stored())]);
+    cards.fail_next_update(ErrorCode::CardConnectorDetailsFailed);
+    let first = migrate_details(&cards, input_with(both()), BUDGET).await;
+    assert_card_kept_but_details_failed(&first);
+
+    // The service returns the same payment method for the same card, and the update repeats.
+    let retry = migrate_details(&cards, input_with(both()), BUDGET).await;
+    assert_eq!(json_at(&retry, "/0/migration_status"), "Success");
+    assert_eq!(flags(&retry), (true.into(), true.into()));
+    for field in ["/0/payment_method_id", "/0/migration_operation_id"] {
+        assert_eq!(json_at(&retry, field), json_at(&first, field));
+    }
+    assert_eq!(cards.creates(), 2);
+    assert_eq!(cards.update_count(), 2);
+    let updates = cards.updates();
+    assert_eq!(json_at(&updates, "/0"), json_at(&updates, "/1"));
+}
+
+fn validated(records: Vec<serde_json::Value>, fallback: Option<Vec<&str>>) -> Vec<ValidatedRow> {
+    let rows = records
+        .into_iter()
+        .zip(1..)
+        .map(|(fields, line_number)| migration::ModularMigrationRow {
+            line_number,
+            record: Some(record_with(fields)),
+            invalid_columns: Some(vec![]),
+        })
+        .collect();
+    let fallback = fallback.map(|ids| ids.into_iter().map(mca).collect::<Vec<_>>());
+    validate(rows, &merchant("merchant_one"), fallback.as_deref())
+}
+
+fn is_connector_rejection(
+    result: Result<Option<id_type::MerchantConnectorAccountId>, errors::ApiErrorResponse>,
+) -> bool {
+    matches!(
+        result,
+        Err(errors::ApiErrorResponse::InvalidRequestData { message })
+            if message == "migration_card_token_connector_invalid"
+    )
+}
+
+#[test]
+fn a_request_with_tokens_needs_exactly_one_connector() {
+    let no_column = serde_json::json!({ "merchant_connector_ids": null });
+    let with = |extra: serde_json::Value, base: serde_json::Value| {
+        let mut value = base;
+        value
+            .as_object_mut()
+            .expect("fields")
+            .extend(extra.as_object().expect("extra").clone());
+        value
+    };
+    // No connector at all.
+    assert!(is_connector_rejection(token_connector(&validated(
+        vec![with(no_column.clone(), token())],
+        None
+    ))));
+    // Two connectors, in the form or in a row.
+    assert!(is_connector_rejection(token_connector(&validated(
+        vec![with(no_column.clone(), token())],
+        Some(vec!["mca_one", "mca_two"])
+    ))));
+    assert!(is_connector_rejection(token_connector(&validated(
+        vec![with(
+            serde_json::json!({ "merchant_connector_ids": "mca_one,mca_two" }),
+            token()
+        )],
+        None
+    ))));
+    // A row without a token still counts: the request names two connectors.
+    assert!(is_connector_rejection(token_connector(&validated(
+        vec![
+            token(),
+            serde_json::json!({ "merchant_connector_ids": "mca_two" })
+        ],
+        None
+    ))));
+    assert_eq!(
+        token_connector(&validated(vec![token(), ntid()], None)).ok(),
+        Some(Some(mca("mca_one")))
+    );
+    assert_eq!(
+        token_connector(&validated(
+            vec![with(no_column.clone(), token())],
+            Some(vec!["mca_one"])
+        ))
+        .ok(),
+        Some(Some(mca("mca_one")))
+    );
+    // Without tokens the connector rules of today apply unchanged.
+    assert_eq!(
+        token_connector(&validated(
+            vec![with(no_column, ntid())],
+            Some(vec!["mca_one", "mca_two"])
+        ))
+        .ok(),
+        Some(None)
+    );
+}
+
+fn row_errors(row: ValidatedRow) -> serde_json::Value {
+    let result = pm_api::ModularMigrationResult::new(
+        row.line_number,
+        row.merchant_reference_id,
+        Some(profile("pro_one")),
+    )
+    .with_errors(match row.details {
+        Err(errors) => errors,
+        Ok(_) => panic!("invalid row expected"),
+    });
+    serde_json::to_value(result).expect("result")
+}
+
+#[test]
+fn token_without_its_connector_customer_fails_only_its_row() {
+    let rows = validated(
+        vec![
+            serde_json::json!({ "payment_instrument_id": TOKEN }),
+            both(),
+        ],
+        None,
+    );
+    // The request itself is accepted: it has one connector.
+    assert_eq!(token_connector(&rows).ok(), Some(Some(mca("mca_one"))));
+    let mut rows = rows.into_iter();
+    let invalid = row_errors(rows.next().expect("first row"));
+    assert_eq!(json_at(&invalid, "/line_number"), 1);
+    assert_eq!(
+        json_at(&invalid, "/errors"),
+        serde_json::json!([{
+            "stage": "input", "code": "migration_card_input_invalid",
+            "retryable": false, "outcome_uncertain": false, "fields": ["connector_customer_id"]
+        }])
+    );
+    assert!(rows.next().expect("second row").details.is_ok());
+}
+
+#[test]
+fn bad_connector_values_report_line_and_field_without_the_value() {
+    let rows = validated(
+        vec![
+            serde_json::json!({ "original_transaction_id": "1045 secret NTID" }),
+            serde_json::json!({
+                "payment_instrument_id": "pm_secret\u{0000}token", "connector_customer_id": CONNECTOR_CUSTOMER
+            }),
+            serde_json::json!({
+                "payment_instrument_id": TOKEN, "connector_customer_id": "cus_secret_".repeat(20)
+            }),
+        ],
+        None,
+    );
+    let expected = [
+        (1, "original_transaction_id"),
+        (2, "payment_instrument_id"),
+        (3, "connector_customer_id"),
+    ];
+    for (row, (line_number, field)) in rows.into_iter().zip(expected) {
+        let result = row_errors(row);
+        assert_eq!(json_at(&result, "/line_number"), line_number);
+        assert_eq!(
+            json_at(&result, "/errors/0/fields"),
+            serde_json::json!([field])
+        );
+        assert_eq!(
+            json_at(&result, "/migration_error"),
+            "migration_card_input_invalid"
+        );
+        assert!(!result.to_string().contains("secret"), "leaked: {result}");
+    }
 }

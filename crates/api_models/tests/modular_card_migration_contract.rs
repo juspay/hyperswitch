@@ -77,3 +77,27 @@ fn v2_accepts_the_v1_migration_wire_contract_without_cvc() {
         "Address line three"
     );
 }
+
+#[test]
+fn v2_accepts_the_v1_migration_update_contract() {
+    let request: api_models::payment_methods::PaymentMethodUpdate = serde_json::from_str(
+        include_str!("../../payment_methods/src/client/migration/fixtures/update.json"),
+    )
+    .expect("v2 update contract");
+    assert_eq!(
+        request
+            .network_transaction_id
+            .expect("network transaction ID")
+            .peek(),
+        "123456789012345"
+    );
+    let token = request.connector_token_details.expect("connector token");
+    assert_eq!(token.connector_id.get_string_repr(), "mca_one");
+    assert_eq!(token.token_type, common_enums::TokenizationType::MultiUse);
+    assert_eq!(token.status, common_enums::ConnectorTokenStatus::Active);
+    assert_eq!(token.token.peek(), "pm_synthetic_token_one");
+    assert_eq!(
+        token.connector_customer_id.as_deref(),
+        Some("cus_synthetic_one")
+    );
+}

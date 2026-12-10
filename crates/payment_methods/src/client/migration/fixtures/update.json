@@ -1,0 +1,18 @@
+{
+  "update_last_used_at": null,
+  "payment_method_data": null,
+  "connector_token_details": {
+    "connector_id": "mca_one",
+    "token_type": "multi_use",
+    "status": "active",
+    "connector_token_request_reference_id": null,
+    "original_payment_authorized_amount": null,
+    "original_payment_authorized_currency": null,
+    "metadata": null,
+    "connector_customer_id": "cus_synthetic_one",
+    "token": "pm_synthetic_token_one"
+  },
+  "network_transaction_id": "123456789012345",
+  "acknowledgement_status": null,
+  "customer_acceptance": null
+}
