@@ -5,6 +5,7 @@ use time::PrimitiveDateTime;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct AlertActionCreateRequest {
+    pub user_id: String,
     pub rule_id: String,
     #[serde(flatten)]
     pub config: AlertActionConfig,
@@ -12,15 +13,18 @@ pub struct AlertActionCreateRequest {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct AlertActionUpdateRequest {
+pub struct AlertActionConfigUpdateRequest {
+    pub user_id: String,
     pub version: i32,
     #[serde(flatten)]
     pub config: AlertActionConfig,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct AlertActionPriorityUpdateRequest {
-    pub priority: i32,
+#[serde(tag = "update_type", rename_all = "snake_case")]
+pub enum AlertActionUpdateRequest {
+    Status { status: AlertActionStatus },
+    Priority { priority: i32 },
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

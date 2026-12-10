@@ -1,6 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::observability::alert_action::{
-    AlertActionCreateRequest, AlertActionListConstraints, AlertActionPriorityUpdateRequest,
+    AlertActionConfigUpdateRequest, AlertActionCreateRequest, AlertActionListConstraints,
     AlertActionUpdateRequest,
 };
 use router_env::instrument;
@@ -8,10 +8,7 @@ use router_env::instrument;
 use super::AppState;
 use crate::{
     core,
-    services::{
-        api,
-        auth::{get_user_id_from_jwt, InternalApiKeyAuth},
-    },
+    services::{api, auth::InternalApiKeyAuth},
 };
 
 #[instrument(skip_all)]
@@ -20,13 +17,12 @@ pub async fn create_alert_action(
     http_req: HttpRequest,
     payload: web::Json<AlertActionCreateRequest>,
 ) -> impl Responder {
-    let user_id = get_user_id_from_jwt(&http_req).unwrap_or_default();
     api::server_wrap(
         InternalApiKeyAuth,
         &http_req,
         state,
         |state, _auth| async move {
-            core::alert_action::create_alert_action(state, user_id, payload.into_inner()).await
+            core::alert_action::create_alert_action(state, payload.into_inner()).await
         },
     )
     .await
@@ -67,21 +63,19 @@ pub async fn get_alert_action_by_id(
 }
 
 #[instrument(skip_all)]
-pub async fn update_alert_action(
+pub async fn update_alert_action_config(
     state: web::Data<AppState>,
     http_req: HttpRequest,
     alert_action_id: web::Path<String>,
-    payload: web::Json<AlertActionUpdateRequest>,
+    payload: web::Json<AlertActionConfigUpdateRequest>,
 ) -> impl Responder {
-    let user_id = get_user_id_from_jwt(&http_req).unwrap_or_default();
     api::server_wrap(
         InternalApiKeyAuth,
         &http_req,
         state,
         |state, _auth| async move {
-            core::alert_action::update_alert_action(
+            core::alert_action::update_alert_action_config(
                 state,
-                user_id,
                 alert_action_id.into_inner(),
                 payload.into_inner(),
             )
@@ -92,35 +86,18 @@ pub async fn update_alert_action(
 }
 
 #[instrument(skip_all)]
-pub async fn deactivate_alert_action(
+pub async fn update_alert_action(
     state: web::Data<AppState>,
     http_req: HttpRequest,
     alert_action_id: web::Path<String>,
+    payload: web::Json<AlertActionUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
         InternalApiKeyAuth,
         &http_req,
         state,
         |state, _auth| async move {
-            core::alert_action::deactivate_alert_action(state, alert_action_id.into_inner()).await
-        },
-    )
-    .await
-}
-
-#[instrument(skip_all)]
-pub async fn update_alert_action_priority(
-    state: web::Data<AppState>,
-    http_req: HttpRequest,
-    alert_action_id: web::Path<String>,
-    payload: web::Json<AlertActionPriorityUpdateRequest>,
-) -> impl Responder {
-    api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
-        state,
-        |state, _auth| async move {
-            core::alert_action::update_alert_action_priority(
+            core::alert_action::update_alert_action(
                 state,
                 alert_action_id.into_inner(),
                 payload.into_inner(),

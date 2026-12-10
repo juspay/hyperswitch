@@ -17,7 +17,6 @@ use crate::{
 
 pub async fn create_alert_action(
     state: AppState,
-    user_id: String,
     request: api::AlertActionCreateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
     let priority = match request.priority {
@@ -36,7 +35,7 @@ pub async fn create_alert_action(
         config: request.config,
         status: AlertActionStatus::Active,
         priority,
-        created_by: user_id,
+        created_by: request.user_id,
         created_at: date_time::now(),
     };
     let stored = state
@@ -76,11 +75,10 @@ pub async fn get_alert_action_by_id(
     Ok(ApplicationResponse::json(action.into()))
 }
 
-pub async fn update_alert_action(
+pub async fn update_alert_action_config(
     state: AppState,
-    user_id: String,
     alert_action_id: String,
-    request: api::AlertActionUpdateRequest,
+    request: api::AlertActionConfigUpdateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
     let latest = find_latest_alert_action(&state, alert_action_id).await?;
     if latest.version != request.version {
@@ -90,7 +88,7 @@ pub async fn update_alert_action(
         id: generate_time_ordered_id("act"),
         version: latest.version.saturating_add(1),
         config: request.config,
-        created_by: user_id,
+        created_by: request.user_id,
         created_at: date_time::now(),
         ..latest
     };
@@ -105,33 +103,28 @@ pub async fn update_alert_action(
     ))
 }
 
-pub async fn deactivate_alert_action(
+pub async fn update_alert_action(
     state: AppState,
     alert_action_id: String,
+    request: api::AlertActionUpdateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    update_latest_alert_action(
-        &state,
-        alert_action_id,
-        AlertActionUpdate::StatusUpdate {
-            status: AlertActionStatus::Inactive,
-        },
-    )
-    .await
-}
-
-pub async fn update_alert_action_priority(
-    state: AppState,
-    alert_action_id: String,
-    request: api::AlertActionPriorityUpdateRequest,
-) -> AlertActionResponse<api::AlertActionResponse> {
-    update_latest_alert_action(
-        &state,
-        alert_action_id,
-        AlertActionUpdate::PriorityUpdate {
-            priority: request.priority,
-        },
-    )
-    .await
+    let update = match request {
+        api::AlertActionUpdateRequest::Status { status } => {
+            AlertActionUpdate::StatusUpdate { status }
+        }
+        api::AlertActionUpdateRequest::Priority { priority } => {
+            AlertActionUpdate::PriorityUpdate { priority }
+        }
+    };
+    let latest = find_latest_alert_action(&state, alert_action_id).await?;
+    let updated = state
+        .store
+        .update_alert_action_by_id(latest.id, update)
+        .await
+        .to_not_found_response(AlertActionError::ActionNotFound)?;
+    Ok(ApplicationResponse::json(
+        AlertAction::convert_back(updated).into(),
+    ))
 }
 
 pub async fn list_rule_actions(
@@ -165,20 +158,4 @@ async fn find_latest_alert_action(
         .await
         .to_not_found_response(AlertActionError::ActionNotFound)
         .map(AlertAction::convert_back)
-}
-
-async fn update_latest_alert_action(
-    state: &AppState,
-    alert_action_id: String,
-    update: AlertActionUpdate,
-) -> AlertActionResponse<api::AlertActionResponse> {
-    let latest = find_latest_alert_action(state, alert_action_id).await?;
-    let updated = state
-        .store
-        .update_alert_action_by_id(latest.id, update)
-        .await
-        .to_not_found_response(AlertActionError::ActionNotFound)?;
-    Ok(ApplicationResponse::json(
-        AlertAction::convert_back(updated).into(),
-    ))
 }
