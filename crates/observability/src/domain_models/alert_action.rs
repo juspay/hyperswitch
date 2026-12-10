@@ -1,9 +1,13 @@
+use api_models::observability::alert_action as api;
 use common_enums::observability::alert_action::AlertActionStatus;
 use common_types::observability::alert_action::{AlertActionConfig, AlertActionConfiguration};
+use common_utils::{date_time, generate_time_ordered_id};
 use diesel_models::observability::alert_action as storage;
 use time::PrimitiveDateTime;
 
 use super::behaviour::Conversion;
+
+const ALERT_ACTION_ID_PREFIX: &str = "act";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertAction {
@@ -16,6 +20,42 @@ pub struct AlertAction {
     pub priority: i32,
     pub created_by: String,
     pub created_at: PrimitiveDateTime,
+}
+
+impl AlertAction {
+    pub fn new(
+        rule_id: String,
+        config: AlertActionConfig,
+        priority: i32,
+        created_by: String,
+    ) -> Self {
+        let id = generate_time_ordered_id(ALERT_ACTION_ID_PREFIX);
+        Self {
+            id: id.clone(),
+            alert_action_id: id,
+            version: 1,
+            rule_id,
+            config,
+            status: AlertActionStatus::Active,
+            priority,
+            created_by,
+            created_at: date_time::now(),
+        }
+    }
+
+    pub fn update_config(self, config: AlertActionConfig, updated_by: String) -> Self {
+        Self {
+            id: generate_time_ordered_id(ALERT_ACTION_ID_PREFIX),
+            alert_action_id: self.alert_action_id,
+            version: self.version.saturating_add(1),
+            rule_id: self.rule_id,
+            config,
+            status: self.status,
+            priority: self.priority,
+            created_by: updated_by,
+            created_at: date_time::now(),
+        }
+    }
 }
 
 impl Conversion for AlertAction {
@@ -62,6 +102,21 @@ impl Conversion for AlertAction {
             priority: item.priority,
             created_by: item.created_by,
             created_at: item.created_at,
+        }
+    }
+}
+
+impl From<AlertAction> for api::AlertActionResponse {
+    fn from(action: AlertAction) -> Self {
+        Self {
+            id: action.alert_action_id,
+            version: action.version,
+            rule_id: action.rule_id,
+            config: action.config,
+            status: action.status,
+            priority: action.priority,
+            created_by: action.created_by,
+            created_at: action.created_at,
         }
     }
 }

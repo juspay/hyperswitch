@@ -9,4 +9,5 @@ use serde::{Deserialize, Serialize};
 pub enum AlertActionStatus {
     Active,
     Inactive,
+    Archived,
 }
