@@ -93,10 +93,18 @@ pub enum AlertActionMetadata {
     V1(AlertActionMetadataV1),
 }
 
-/// The first shape of what an alert action recorded for one occurrence.
+/// The first shape of what an alert action recorded for one occurrence, by action type.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct AlertActionMetadataV1 {
-    /// What the action did.
+#[serde(tag = "alert_action_type", rename_all = "snake_case")]
+pub enum AlertActionMetadataV1 {
+    /// What a notification action recorded.
+    Notification(NotificationMetadata),
+}
+
+/// What a notification action recorded for one occurrence.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NotificationMetadata {
+    /// Whether the notification was sent.
     pub status: AlertActionDataStatus,
     /// Chat thread the occurrence belongs to.
     pub thread_id: Option<String>,
