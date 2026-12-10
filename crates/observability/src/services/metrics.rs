@@ -51,9 +51,13 @@ impl MetricsSources {
             .await
     }
 
-    pub async fn health_check(&self, source: MetricSource) -> MetricsResult<()> {
+    pub async fn grafana_server_health(&self) -> MetricsResult<()> {
+        self.grafana.server_health().await
+    }
+
+    pub async fn test_datasource(&self, source: MetricSource) -> MetricsResult<()> {
         let datasource = self.datasource(source)?;
-        self.grafana.health_check(&datasource.uid).await
+        self.grafana.test_datasource(&datasource.uid).await
     }
 
     fn datasource(&self, source: MetricSource) -> MetricsResult<&DatasourceSettings> {

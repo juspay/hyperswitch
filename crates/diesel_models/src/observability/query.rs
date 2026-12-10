@@ -10,7 +10,7 @@ use crate::{
     DatabaseConnectionWithContext, StorageResult,
 };
 
-pub async fn health_check(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<()> {
+pub async fn select_one(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<()> {
     let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1"));
     conn.track_get_result::<(), _, i32>(DatabaseOperation::FindOne, query)
         .await

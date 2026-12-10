@@ -97,9 +97,49 @@ impl GrafanaClient {
         Ok((status, body))
     }
 
-    /// Grafana's "Save & test" for a datasource. It needs the same `datasources:query` permission
-    /// as `/api/ds/query`, and answers `400` with a reason when the datasource is unhealthy.
-    pub async fn health_check(&self, datasource_uid: &str) -> MetricsResult<()> {
+    /// Grafana's own `GET /api/health`: `200` when its web server answers and it can reach its
+    /// database, `503` when it cannot. It needs no token, so it does not show whether ours works.
+    pub async fn server_health(&self) -> MetricsResult<()> {
+        let base_url = self
+            .config
+            .base_url
+            .as_ref()
+            .ok_or_else(|| report!(MetricsError::MissingGrafanaBaseUrl))?;
+        let url = format!("{}/api/health", base_url.as_str().trim_end_matches('/'));
+        let request = RequestBuilder::new()
+            .method(Method::Get)
+            .url(&url)
+            .attach_default_headers()
+            .build();
+        let response = external_services::http_client::send_request(
+            &self.proxy,
+            request,
+            Some(QUERY_TIMEOUT_SECONDS),
+        )
+        .await
+        .map_err(|error| match error.current_context() {
+            HttpClientError::RequestTimeoutReceived => {
+                error.change_context(MetricsError::RequestTimedOut)
+            }
+            _ => error.change_context(MetricsError::RequestFailed),
+        })?;
+        match response.status() {
+            status if status.is_success() => Ok(()),
+            StatusCode::SERVICE_UNAVAILABLE => Err(report!(MetricsError::Unhealthy {
+                reason: "Grafana cannot reach its own database".to_owned(),
+            })),
+            status => Err(report!(MetricsError::HttpStatus {
+                status: status.as_u16(),
+            })),
+        }
+    }
+
+    /// Grafana's datasource test (`GET /api/datasources/uid/{uid}/health`, its "Save & test"
+    /// button): Grafana runs the datasource's own check. CloudWatch calls `ListMetrics` and
+    /// `DescribeLogGroups` with the datasource's AWS credentials; Loki runs `vector(1)+vector(1)`.
+    /// It needs the same `datasources:query` permission as `/api/ds/query`, and answers `400` with
+    /// a reason when the datasource is unhealthy.
+    pub async fn test_datasource(&self, datasource_uid: &str) -> MetricsResult<()> {
         let base_url = self
             .config
             .base_url

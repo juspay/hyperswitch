@@ -4,13 +4,13 @@ use super::Store;
 
 #[async_trait::async_trait]
 pub trait HealthCheckDbInterface {
-    async fn health_check_db(&self) -> StorageResult<()>;
+    async fn select_one(&self) -> StorageResult<()>;
 }
 
 #[async_trait::async_trait]
 impl HealthCheckDbInterface for Store {
-    async fn health_check_db(&self) -> StorageResult<()> {
+    async fn select_one(&self) -> StorageResult<()> {
         let conn = self.get_connection().await?;
-        query::health_check(&conn).await
+        query::select_one(&conn).await
     }
 }
