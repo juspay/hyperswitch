@@ -18,8 +18,7 @@ impl BlacklistEntry {
     pub async fn list_active(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
         let query = dsl::alert_blacklist
             .filter(dsl::is_deleted.eq(false))
-            .order((dsl::merchant_id, dsl::profile_id))
-            .select(Self::as_select());
+            .order((dsl::merchant_id, dsl::profile_id));
         conn.track_load::<alert_blacklist::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)
@@ -79,8 +78,7 @@ impl BlacklistEntryNew {
                     dsl::created_by.eq(diesel::upsert::excluded(dsl::created_by)),
                     dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
                     dsl::is_deleted.eq(false),
-                ))
-                .returning(BlacklistEntry::as_returning());
+                ));
             conn.track_get_result::<alert_blacklist::table, _, _>(DatabaseOperation::Insert, query)
                 .await
                 .map(BlacklistUpsertOutcome::Stored)
@@ -102,8 +100,7 @@ impl BlacklistEntryNew {
                 dsl::created_by.eq(diesel::upsert::excluded(dsl::created_by)),
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
                 dsl::is_deleted.eq(true),
-            ))
-            .returning(BlacklistEntry::as_returning());
+            ));
         conn.track_get_result::<alert_blacklist::table, _, _>(DatabaseOperation::Insert, query)
             .await
             .change_context(DatabaseError::Others)

@@ -24,6 +24,8 @@ pub enum MetricsError {
     UnexpectedResponse,
     #[error("The evaluation time range is invalid")]
     InvalidTimeRange,
+    #[error("The alert rules could not be read")]
+    RulesUnavailable,
 }
 
 pub type MetricsResult<T> = CustomResult<T, MetricsError>;
@@ -40,7 +42,8 @@ impl ErrorSwitchFrom<MetricsError> for ApiErrorResponse {
             | MetricsError::HttpStatus { .. }
             | MetricsError::QueryRefused
             | MetricsError::UnexpectedResponse
-            | MetricsError::InvalidTimeRange => {
+            | MetricsError::InvalidTimeRange
+            | MetricsError::RulesUnavailable => {
                 Self::InternalServerError(ApiError::new("HE", 0, "Something went wrong", None))
             }
         }

@@ -13,7 +13,7 @@ use crate::{
 
 impl AlertMetadataEntry {
     pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        let query = dsl::alert_metadata.order(dsl::id).select(Self::as_select());
+        let query = dsl::alert_metadata.order(dsl::id);
         conn.track_load::<alert_metadata::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)
@@ -33,8 +33,7 @@ impl AlertMetadataNew {
             .set((
                 changeset,
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
-            ))
-            .returning(AlertMetadataEntry::as_returning());
+            ));
         conn.track_get_result::<alert_metadata::table, _, _>(DatabaseOperation::Insert, query)
             .await
             .change_context(DatabaseError::Others)

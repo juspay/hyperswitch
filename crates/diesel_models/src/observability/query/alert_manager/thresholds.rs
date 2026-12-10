@@ -17,8 +17,7 @@ impl ThresholdOverride {
     pub async fn list_active(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
         let query = dsl::success_rate_threshold_overrides
             .filter(dsl::is_deleted.eq(false))
-            .order((dsl::merchant_id, dsl::profile_id, dsl::name, dsl::product))
-            .select(Self::as_select());
+            .order((dsl::merchant_id, dsl::profile_id, dsl::name, dsl::product));
         conn.track_load::<success_rate_threshold_overrides::table, _, _>(
             DatabaseOperation::Filter,
             query,
@@ -74,8 +73,7 @@ impl ThresholdOverrideNew {
                 dsl::updated_by.eq(diesel::upsert::excluded(dsl::updated_by)),
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
                 dsl::is_deleted.eq(false),
-            ))
-            .returning(ThresholdOverride::as_returning());
+            ));
         conn.track_get_result::<success_rate_threshold_overrides::table, _, _>(
             DatabaseOperation::Insert,
             query,
@@ -101,8 +99,7 @@ impl ThresholdOverrideNew {
                 dsl::updated_by.eq(diesel::upsert::excluded(dsl::updated_by)),
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
                 dsl::is_deleted.eq(true),
-            ))
-            .returning(ThresholdOverride::as_returning());
+            ));
         conn.track_get_result::<success_rate_threshold_overrides::table, _, _>(
             DatabaseOperation::Insert,
             query,

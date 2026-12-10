@@ -1,39 +1,73 @@
-use api_models::observability::metrics::{EvaluationOutcome, EvaluationResponse, RuleEvaluation};
-use common_enums::observability::alert_rules::MetricSource;
 use common_utils::date_time;
+use diesel_models::observability::alert_rules::AlertRuleUpdate;
+use error_stack::ResultExt;
 use futures::future::join_all;
+use router_env::logger;
 
 use crate::{
-    domain::metrics::implementations::{
-        outcome::EvaluationOutcomeExt, query::AlertQueryExt, rule_config::AlertRuleConfigExt,
+    db::{alert_occurrence::AlertOccurrenceInterface, alert_rules::AlertRulesInterface},
+    domain::metrics::{
+        implementations::{query::AlertQueryExt, rule_config::AlertRuleConfigExt},
+        Verdict,
     },
-    errors::metrics::MetricsResponse,
+    domain_models::{
+        alert_occurrence::AlertOccurrence, alert_rules::StoredAlertRule, behaviour::Conversion,
+    },
+    errors::metrics::{MetricsError, MetricsResponse},
     routes::AppState,
     services::metrics::MetricsSources,
     types::ApplicationResponse,
 };
 
-pub async fn evaluate(
-    state: AppState,
-    source: MetricSource,
-) -> MetricsResponse<EvaluationResponse> {
+pub async fn run_due_alert_rules(state: AppState) -> MetricsResponse<()> {
     let now = date_time::now();
     let metrics = MetricsSources::from_settings(&state);
-    let rules = state.conf.metrics.get_inner().rules_for(source);
+    let due = state
+        .store
+        .list_due_alert_rules(now)
+        .await
+        .change_context(MetricsError::RulesUnavailable)
+        .attach_printable("Failed to list due alert rules")?;
+    let rules: Vec<StoredAlertRule> = due.into_iter().map(StoredAlertRule::convert_back).collect();
 
-    let evaluations = join_all(rules.map(|rule| async {
+    join_all(rules.iter().map(|rule| async {
+        let rescheduled = state
+            .store
+            .update_alert_rule_by_id(
+                rule.id.clone(),
+                AlertRuleUpdate::ScheduleUpdate {
+                    next_run_at: rule.next_run_after(now),
+                },
+            )
+            .await;
+        if let Err(failure) = rescheduled {
+            logger::error!(tag = "metrics_rule_not_rescheduled", rule_id = %rule.id, ?failure);
+        }
         let readings = rule.config.query.measure(&metrics, now).await;
         let verdicts = rule.config.judge(readings);
-        let outcomes = EvaluationOutcome::from_verdicts(rule, verdicts, now);
-        RuleEvaluation {
-            rule_id: rule.id.clone(),
-            outcomes,
+        for verdict in verdicts {
+            match verdict {
+                Ok(Verdict::Breach(breach)) => {
+                    let occurrence = AlertOccurrence::from_breach(rule, &breach, now);
+                    let labels = occurrence.construct_labels(&breach.labels);
+                    let recorded = state
+                        .store
+                        .insert_alert_occurrence_with_labels(occurrence.construct_new(), labels)
+                        .await;
+                    if let Err(failure) = recorded {
+                        logger::error!(tag = "metrics_occurrence_not_recorded", rule_id = %rule.id, ?failure);
+                    }
+                }
+                Ok(Verdict::NoData { labels }) => {
+                    logger::info!(tag = "metrics_rule_no_data", rule_id = %rule.id, ?labels);
+                }
+                Err(failure) => {
+                    logger::error!(tag = "metrics_rule_failed", rule_id = %rule.id, ?failure);
+                }
+            }
         }
     }))
     .await;
 
-    Ok(ApplicationResponse::json(EvaluationResponse {
-        evaluated_at: now,
-        rules: evaluations,
-    }))
+    Ok(ApplicationResponse::StatusOk)
 }

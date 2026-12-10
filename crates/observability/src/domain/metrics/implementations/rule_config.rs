@@ -57,6 +57,9 @@ impl AlertRuleConfigExt for AlertRuleConfig {
                 metric_source
             }));
         }
+        if self.interval_seconds == 0 {
+            return Err(report!(AlertRulesError::InvalidInterval));
+        }
         self.query.validate()?;
         self.thresholds.validate()
     }

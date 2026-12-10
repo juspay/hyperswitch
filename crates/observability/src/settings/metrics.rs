@@ -1,21 +1,16 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use common_enums::observability::alert_rules::MetricSource;
 use hyperswitch_masking::PeekInterface;
 use serde::Deserialize;
 
-use crate::{
-    domain::metrics::AlertRule, errors::ConfigurationError,
-    services::metrics::grafana::GrafanaConfig,
-};
+use crate::{errors::ConfigurationError, services::metrics::grafana::GrafanaConfig};
 
 #[derive(Debug, Deserialize, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetricsSettings {
     pub grafana: GrafanaConfig,
     pub datasources: HashMap<MetricSource, DatasourceSettings>,
-    #[serde(deserialize_with = "common_utils::custom_serde::json_string::deserialize")]
-    pub rules: Vec<AlertRule>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -25,18 +20,11 @@ pub struct DatasourceSettings {
 }
 
 impl MetricsSettings {
-    pub fn rules_for(&self, source: MetricSource) -> impl Iterator<Item = &AlertRule> {
-        self.rules
-            .iter()
-            .filter(move |rule| rule.config.query.metric_source() == source)
-    }
-
     pub fn validate(&self) -> Result<(), ConfigurationError> {
-        if !self.rules.is_empty() {
+        if !self.datasources.is_empty() {
             self.validate_grafana()?;
         }
-        self.validate_datasources()?;
-        self.validate_rule_ids()
+        self.validate_datasources()
     }
 
     fn validate_grafana(&self) -> Result<(), ConfigurationError> {
@@ -69,21 +57,5 @@ impl MetricsSettings {
             ))),
             None => Ok(()),
         }
-    }
-
-    fn validate_rule_ids(&self) -> Result<(), ConfigurationError> {
-        let has_blank_id = self.rules.iter().any(|rule| rule.id.trim().is_empty());
-        if has_blank_id {
-            return Err(ConfigurationError::ConfigParsingError(
-                "metrics rule id must not be empty".into(),
-            ));
-        }
-        let distinct_ids: HashSet<&str> = self.rules.iter().map(|rule| rule.id.as_str()).collect();
-        if distinct_ids.len() != self.rules.len() {
-            return Err(ConfigurationError::ConfigParsingError(
-                "metrics rule ids must be unique".into(),
-            ));
-        }
-        Ok(())
     }
 }

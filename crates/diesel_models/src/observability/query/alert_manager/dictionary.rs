@@ -13,9 +13,7 @@ use crate::{
 
 impl DictionaryEntry {
     pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        let query = dsl::alert_dictionary
-            .order((dsl::name, dsl::key))
-            .select(Self::as_select());
+        let query = dsl::alert_dictionary.order((dsl::name, dsl::key));
         conn.track_load::<alert_dictionary::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)
@@ -37,8 +35,7 @@ impl DictionaryEntryNew {
                 dsl::metadata.eq(diesel::upsert::excluded(dsl::metadata)),
                 dsl::updated_by.eq(diesel::upsert::excluded(dsl::updated_by)),
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
-            ))
-            .returning(DictionaryEntry::as_returning());
+            ));
         conn.track_get_result::<alert_dictionary::table, _, _>(DatabaseOperation::Insert, query)
             .await
             .change_context(DatabaseError::Others)

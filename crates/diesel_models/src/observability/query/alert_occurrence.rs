@@ -66,9 +66,7 @@ impl AlertOccurrence {
             query.order((dsl::created_at.desc(), dsl::id.desc()))
         };
         // One row beyond the page tells whether more exist.
-        let query = query
-            .limit(i64::from(pagination.fetch_limit).saturating_add(1))
-            .select(Self::as_select());
+        let query = query.limit(i64::from(pagination.fetch_limit).saturating_add(1));
         let mut occurrences = conn
             .track_load::<alert_occurrence::table, _, _>(DatabaseOperation::Filter, query)
             .await

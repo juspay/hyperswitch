@@ -3,7 +3,7 @@ use common_enums::observability::alert_rules::AlertRuleStatus;
 use common_types::observability::alert_rules::{AlertConfiguration, AlertRuleConfig};
 use diesel_models::observability::alert_rules as storage;
 use error_stack::report;
-use time::PrimitiveDateTime;
+use time::{Duration, PrimitiveDateTime};
 
 use super::behaviour::Conversion;
 use crate::{
@@ -96,6 +96,17 @@ impl StoredAlertRule {
             created_at: now,
             last_modified_at: now,
         })
+    }
+
+    // Runs land on multiples of the interval, so the schedule does not drift with the caller's
+    // timing, and the next one is always after `now`.
+    pub fn next_run_after(&self, now: PrimitiveDateTime) -> PrimitiveDateTime {
+        let interval = i64::from(self.config.interval_seconds);
+        let seconds_now = now.assume_utc().unix_timestamp();
+        let seconds_into_interval = seconds_now.checked_rem_euclid(interval).unwrap_or(0);
+        let seconds_until_next_interval = interval.saturating_sub(seconds_into_interval);
+        let start_of_this_second = now.replace_nanosecond(0).unwrap_or(now);
+        start_of_this_second.saturating_add(Duration::seconds(seconds_until_next_interval))
     }
 
     pub fn try_update_from_request(

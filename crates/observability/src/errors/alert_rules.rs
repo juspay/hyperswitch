@@ -22,6 +22,8 @@ pub enum AlertRulesError {
     InvalidName,
     #[error("No datasource is configured for `{metric_source}`")]
     DatasourceNotConfigured { metric_source: MetricSource },
+    #[error("interval_seconds must be greater than 0")]
+    InvalidInterval,
     #[error("query.period must be greater than 0")]
     InvalidPeriod,
     #[error("query.end_offset_seconds must be at most {}", MAX_END_OFFSET_SECONDS)]
@@ -48,6 +50,7 @@ impl ErrorSwitchFrom<AlertRulesError> for ApiErrorResponse {
             AlertRulesError::InvalidId
             | AlertRulesError::InvalidName
             | AlertRulesError::DatasourceNotConfigured { .. }
+            | AlertRulesError::InvalidInterval
             | AlertRulesError::InvalidPeriod
             | AlertRulesError::EndOffsetTooLarge
             | AlertRulesError::NoSeverities
