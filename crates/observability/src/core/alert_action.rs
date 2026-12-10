@@ -2,7 +2,7 @@ use api_models::observability::alert_action as api;
 use common_enums::observability::alert_action::AlertActionStatus;
 use common_utils::{date_time, generate_time_ordered_id};
 use diesel_models::observability::alert_action::AlertActionUpdate;
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 
 use crate::{
     db::alert_action::AlertActionInterface,
@@ -84,9 +84,6 @@ pub async fn update_alert_action(
         .await
         .to_not_found_response(AlertActionError::ActionNotFound)
         .map(AlertAction::convert_back)?;
-    if latest.version != request.version {
-        return Err(report!(AlertActionError::VersionConflict));
-    }
     let stored = match request.config {
         Some(config) => {
             let next = AlertAction {

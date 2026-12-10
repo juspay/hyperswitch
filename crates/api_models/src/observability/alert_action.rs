@@ -14,7 +14,6 @@ pub struct AlertActionCreateRequest {
 #[derive(Clone, Debug, Deserialize)]
 pub struct AlertActionUpdateRequest {
     pub user_id: String,
-    pub version: i32,
     pub config: Option<AlertActionConfig>,
     pub status: Option<AlertActionStatus>,
     pub priority: Option<i32>,

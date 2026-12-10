@@ -10,8 +10,6 @@ pub enum AlertActionError {
     InternalServerError,
     #[error("The alert action does not exist")]
     ActionNotFound,
-    #[error("The alert action was changed by someone else; reload and retry")]
-    VersionConflict,
 }
 
 pub type AlertActionResult<T> = CustomResult<T, AlertActionError>;
@@ -25,9 +23,6 @@ impl ErrorSwitchFrom<AlertActionError> for ApiErrorResponse {
             }
             AlertActionError::ActionNotFound => {
                 Self::NotFound(ApiError::new("HE", 2, error.to_string(), None))
-            }
-            AlertActionError::VersionConflict => {
-                Self::BadRequest(ApiError::new("HE", 1, error.to_string(), None))
             }
         }
     }
