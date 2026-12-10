@@ -1317,6 +1317,28 @@ impl<F>
                 status_code: err.status_code,
                 reason: err.reason,
             })?;
+        // The attempt is not updated yet, so the original authorization data comes from the
+        // authorization itself: its network transaction ids, and the request's payment method data
+        // merged with what the connector returned (auth code, payment checks), the same way
+        // payment_response stores it on the attempt.
+        let network_transaction_id = response.get_network_transaction_id();
+        let network_transaction_link_id = response.get_network_transaction_link_id();
+        let additional_payment_method_data = match (
+            item.request.additional_payment_method_data.clone(),
+            item.connector_response
+                .as_ref()
+                .and_then(|connector_response| {
+                    connector_response.additional_payment_method_data.clone()
+                }),
+        ) {
+            (Some(additional_payment_method_data), Some(connector_response_pm_data)) => {
+                Some(helpers::add_connector_response_to_additional_payment_data(
+                    additional_payment_method_data,
+                    connector_response_pm_data,
+                ))
+            }
+            (additional_payment_method_data, _) => additional_payment_method_data,
+        };
 
         Ok(Self {
             amount_to_capture: item.request.amount,
@@ -1346,6 +1368,14 @@ impl<F>
                 common_types::primitive_wrappers::OvercaptureEnabledBool::new(*enable_overcapture)
             }),
             payment_method_data: None,
+            // Original authorization data that follow-ups (e.g. Rapid Connect) repeat
+            network_transaction_id,
+            additional_payment_method_data,
+            network_transaction_link_id,
+            setup_future_usage: item.request.setup_future_usage,
+            customer_acceptance: item.request.customer_acceptance,
+            mit_category: item.request.mit_category,
+            original_payment_off_session: item.request.off_session,
             mandate_id: item.request.mandate_id,
         })
     }

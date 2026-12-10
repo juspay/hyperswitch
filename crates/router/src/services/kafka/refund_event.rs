@@ -171,6 +171,7 @@ impl<'a> KafkaRefundEvent<'a> {
             refund_surcharge_amount: _,
             net_refund_amount: _,
             external_surcharge_refund_details: _,
+            connector_request_reference_id: _,
         } = refund;
 
         Self {

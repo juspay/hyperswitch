@@ -1819,6 +1819,10 @@ fn get_cards_required_fields() -> HashMap<Connector, RequiredFieldFinal> {
                 ],
             ),
         ),
+        (
+            Connector::Rapidconnect,
+            fields(vec![], card_basic(), vec![]),
+        ),
         (Connector::Tsys, fields(vec![], card_basic(), vec![])),
         (
             // TSYS Transit hard-requires billing addressLine1 + zip on every

@@ -403,6 +403,21 @@ pub struct PaymentsCaptureData {
     pub feature_metadata: Option<api_models::payments::CaptureFeatureMetadata>,
     // Contains the connector specific metadata coming from payments request
     pub connector_intent_metadata: Option<ConnectorMetadata>,
+    /// Brand network transaction id returned by the original authorization
+    pub network_transaction_id: Option<String>,
+    /// Additional payment method data of the original authorization (auth code, payment checks,
+    /// card network, ...). Never holds a card number, DPAN or cryptogram.
+    pub additional_payment_method_data: Option<AdditionalPaymentData>,
+    /// Network transaction link id returned by the original authorization (e.g. Mastercard TLID)
+    pub network_transaction_link_id: Option<String>,
+    /// Future usage the original payment set up
+    pub setup_future_usage: Option<storage_enums::FutureUsage>,
+    /// Customer acceptance given on the original payment
+    pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
+    /// MIT category the original payment declared
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// `off_session` value the original payment was sent with
+    pub original_payment_off_session: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1190,6 +1205,21 @@ pub struct PaymentsCancelData {
     pub feature_metadata: Option<api_models::payments::FeatureMetadata>,
     pub payment_method_data: Option<PaymentMethodData>,
     pub mandate_id: Option<mandates::MandateIds>,
+    /// Brand network transaction id returned by the original authorization
+    pub network_transaction_id: Option<String>,
+    /// Additional payment method data of the original authorization (auth code, payment checks,
+    /// card network, ...). Never holds a card number, DPAN or cryptogram.
+    pub additional_payment_method_data: Option<AdditionalPaymentData>,
+    /// Network transaction link id returned by the original authorization (e.g. Mastercard TLID)
+    pub network_transaction_link_id: Option<String>,
+    /// Future usage the original payment set up
+    pub setup_future_usage: Option<storage_enums::FutureUsage>,
+    /// Customer acceptance given on the original payment
+    pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
+    /// MIT category the original payment declared
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// `off_session` value the original payment was sent with
+    pub original_payment_off_session: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -1203,6 +1233,21 @@ pub struct PaymentsCancelPostCaptureData {
     pub capture_method: Option<storage_enums::CaptureMethod>,
     pub payment_method_data: Option<PaymentMethodData>,
     pub mandate_id: Option<mandates::MandateIds>,
+    /// Brand network transaction id returned by the original authorization
+    pub network_transaction_id: Option<String>,
+    /// Additional payment method data of the original authorization (auth code, payment checks,
+    /// card network, ...). Never holds a card number, DPAN or cryptogram.
+    pub additional_payment_method_data: Option<AdditionalPaymentData>,
+    /// Network transaction link id returned by the original authorization (e.g. Mastercard TLID)
+    pub network_transaction_link_id: Option<String>,
+    /// Future usage the original payment set up
+    pub setup_future_usage: Option<storage_enums::FutureUsage>,
+    /// Customer acceptance given on the original payment
+    pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
+    /// MIT category the original payment declared
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// `off_session` value the original payment was sent with
+    pub original_payment_off_session: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]

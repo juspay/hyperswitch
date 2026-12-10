@@ -2614,29 +2614,29 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
 
     let additional_payment_data = payment_data.payment_attempt.get_payment_method_data();
 
-    let additional_payment_method_data_intermediate = match payment_data.payment_method_data.clone() {
-        Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::NetworkToken(_))
-        | Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::CardDetailsForNetworkTransactionId(_))
-        | Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_))
-        | Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)) => {
-            payment_data.payment_attempt.payment_method_data.clone()
-        }
-        _ => {
-            additional_payment_data
-                .map(|_| {
-                    update_additional_payment_data_with_connector_response_pm_data(
-                        payment_data.payment_attempt.payment_method_data.clone(),
-                        router_data
-                            .connector_response
-                            .as_ref()
-                            .and_then(|connector_response| {
-                                connector_response.additional_payment_method_data.clone()
-                            }),
-                    )
-                })
-                .transpose()?
-                .flatten()
-        }
+    let additional_payment_method_data_intermediate = match payment_data.payment_method_data.clone()
+    {
+        // NTID MITs (CardDetailsForNetworkTransactionId, DecryptedWalletTokenDetailsForNetworkTransactionId,
+        // NetworkTokenDetailsForNetworkTransactionId) are merged like any other payment method: a MIT
+        // sent as an authorization needs its auth code and payment checks for the later
+        // capture / void. Data shapes without a merge arm are kept unchanged.
+        Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::NetworkToken(
+            _,
+        )) => payment_data.payment_attempt.payment_method_data.clone(),
+        _ => additional_payment_data
+            .map(|_| {
+                update_additional_payment_data_with_connector_response_pm_data(
+                    payment_data.payment_attempt.payment_method_data.clone(),
+                    router_data
+                        .connector_response
+                        .as_ref()
+                        .and_then(|connector_response| {
+                            connector_response.additional_payment_method_data.clone()
+                        }),
+                )
+            })
+            .transpose()?
+            .flatten(),
     };
 
     // If the additional PM data is sensitive, encrypt it and populate encrypted_payment_method_data; otherwise populate additional_payment_method_data
