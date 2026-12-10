@@ -68,7 +68,7 @@ Check the Docker Compose example for extra clarity:
 [See example in the Hyperswitch repository](https://github.com/juspay/hyperswitch/blob/main/config/docker_compose.toml)
 
 
-Send admin credentials using the same header format in v1 and v2:
+Send admin credentials using the same header format wherever it is required:
 
 ```http
 Authorization: admin-api-key=<admin-key>
@@ -89,9 +89,6 @@ Send the publishable key in the `api-key` header, and send the payment's `client
 api-key: <publishable-key>
 ```
 
-If you send a publishable key without `client_secret`, the request fails with `400` `IR_04`: "Missing required param: client_secret".
-
-Endpoints that accept a publishable key in this section include Session Tokens, Payment Methods - List for a payment, Submit Eligibility Data, 3DS Authentication, Complete Authorize and the Authentication eligibility check. Payments Confirm, Retrieve and Update and Payment Link Retrieve accept either a publishable key or an API key.
 
 <Check>
 Get your [API Key](https://app.hyperswitch.io/developers?tabIndex=1) and [Publishable Key](https://app.hyperswitch.io/home) from the Hyperswitch dashboard.

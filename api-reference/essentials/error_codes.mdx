@@ -31,16 +31,6 @@ Some errors include extra fields in the `error` object, such as `reason`, `conne
 
 If the request body isn't valid JSON or doesn't match the expected field types, the response uses the key `error_type` instead of `type`, with the code `IR_06`.
 
-### Error Types
-
-| Type | When it's returned |
-|------|--------------------|
-| `invalid_request` | Any 4xx error |
-| `api` | A 500 error |
-| `connector` | `CE_00`: an error returned by the connector |
-| `blocked` | `HE_03` when the payment is blocked. The HTTP status is 200. |
-| `integrity_check_failed` | `IE_00`. The HTTP status is 200. |
-
 ### Error Code Prefixes
 
 | Prefix | Type | Description |
@@ -62,8 +52,7 @@ If the request body isn't valid JSON or doesn't match the expected field types, 
 | IR_04 | 400 | `Missing required param: {field_name}` | Please pass the missing required parameter. Refer to our API documentation |
 | IR_05 | 422 | `{field_name} contains invalid data. Expected format is {expected_format}` | Please pass the data in the expected format. Refer to our API documentation |
 | IR_06 | 422 | A message describing what's wrong with the request | Refer to our API documentation for required fields and format |
-| IR_07 | 400 | `Invalid value provided: {field_name}` | Provide a valid value for the required fields in the expected format. Refer to our API documentation |
-| IR_07 | 400 | `Invalid value provided:{message}`, from the Customers API | Provide a valid value for the field named in the message. Refer to our API documentation |
+| IR_07 | 400 | `Invalid value provided: {field_name}`. Or, from the Customers API: `Invalid value provided:{message}` | Provide a valid value for the required fields in the expected format. Refer to our API documentation |
 | IR_08 | 400 | client_secret was not provided. Or: The provided client_secret has expired | Provide a valid client secret, as received in the payment create response |
 | IR_09 | 400 | The client_secret provided does not match the client_secret associated with the Payment | Provide the same client secret received in the payment create response for the corresponding payment |
 | IR_10 | 400 | Customer has active mandate/subsciption | Cancel the active mandates/subscriptions for the customer before proceeding to delete the customer data |
@@ -139,7 +128,7 @@ If the request body isn't valid JSON or doesn't match the expected field types, 
 | HE_03 | 404 | Return URL is not configured and not passed in payments request | Pass `return_url` in the payment request, or configure one in the business profile. |
 | HE_03 | 500 | Something went wrong | Please wait for a few moments and try again. If the error still persists, please reach out to Hyperswitch support |
 | HE_03 | 200 | A message describing why the payment was blocked. The `type` is `blocked`. | The payment was blocked. Check the `reason` field. |
-| HE_04 | 404 | A message naming the resource that wasn't found, for example: Dispute does not exist in our records. Or: The connector provided in the request is incorrect or not available | Please verify the details (dispute, file, address, connector, as applicable on the basis of request) and enter valid details. |
+| HE_04 | 404 | A message naming the resource that wasn't found, for example: Dispute does not exist in our records | Please verify the details (dispute, file, address, connector, as applicable on the basis of request) and enter valid details. |
 | HE_05 | 500 | `Invalid Tenant {tenant_id}`. Or: Missing Tenant ID in the request | Please verify the tenant details and try again. |
 | HE_06 | 500 | `Failed to convert amount to {amount_type} type` | Please wait for a few moments and try again. If the error still persists, please reach out to Hyperswitch support |
 
