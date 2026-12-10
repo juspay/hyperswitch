@@ -11,17 +11,15 @@ use super::{PayoutBlockDetails, PayoutGuard, PayoutGuardOutcome};
 use crate::{
     consts,
     core::{
-        card_testing_guard::utils as card_testing_guard_utils, configs::dimension_state,
-        errors::RouterResult, payouts::PayoutData,
+        card_testing_guard::utils as card_testing_guard_utils,
+        configs::dimension_state,
+        errors::{self, RouterResult},
+        payouts::PayoutData,
     },
     routes::SessionState,
     services::card_testing_guard,
     types::{api::payouts, domain},
 };
-
-// Same as a payment blocked by the card testing guard
-const CARD_TESTING_GUARD_ERROR_CODE: &str = "IR_16";
-const CARD_TESTING_GUARD_ERROR_MESSAGE: &str = "Blocked due to suspicious activity";
 
 /// Blocks a card or customer after too many failed or ineligible card payouts
 pub(in crate::core::payouts) struct CardTestingGuard {
@@ -191,9 +189,13 @@ impl PayoutGuard for CardTestingGuard {
                     is_customer_id_blocked,
                     "Payout blocked by the card testing guard"
                 );
+                // Same error as a payment the card testing guard blocks
+                let block_error = errors::ApiErrorResponse::PreconditionFailed {
+                    message: "Blocked due to suspicious activity".to_string(),
+                };
                 Ok(PayoutGuardOutcome::Block(PayoutBlockDetails {
-                    error_code: CARD_TESTING_GUARD_ERROR_CODE.to_string(),
-                    error_message: Some(CARD_TESTING_GUARD_ERROR_MESSAGE.to_string()),
+                    error_code: block_error.error_code(),
+                    error_message: Some(block_error.error_message()),
                 }))
             }
             false => {
