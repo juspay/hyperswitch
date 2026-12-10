@@ -3,7 +3,12 @@ use common_utils::{
     request::{Request, RequestContent},
 };
 use hyperswitch_interfaces::errors::HttpClientError;
-use hyperswitch_masking::{ExposeInterface, Maskable, PeekInterface, Secret};
+// What this module captured is wrapped only to keep it out of logs, and a masked header is read
+// here to be recorded: neither is a use of a secret.
+use hyperswitch_masking::{
+    unobserved::{ExposeInterface, PeekInterface},
+    Maskable, Secret,
+};
 use reqwest::ResponseBuilderExt;
 use serde_json::json;
 
@@ -38,7 +43,7 @@ pub(super) fn request_args(
         .into_iter()
         .map(|(key, value)| json!({ "key": key, "value": value }))
         .collect();
-    Secret::new(json!({
+    let mut args = json!({
         "method": format!("{:?}", request.method),
         "url": request.url.as_str(),
         "request_id": request_id(request),
@@ -51,7 +56,10 @@ pub(super) fn request_args(
             "certificate_key": request.certificate_key.is_some(),
             "ca_certificate": request.ca_certificate.is_some(),
         },
-    }))
+    });
+    // A URL, a plain header or a raw body can hold a copy of a secret that no type describes.
+    router_env::deja_stand_in::sweep(&mut args);
+    Secret::new(args)
 }
 
 // Captured payloads travel as `Secret<serde_json::Value>` between helpers so
@@ -82,31 +90,31 @@ pub(super) fn response_result(
     result: &CustomResult<reqwest::Response, HttpClientError>,
     body: Result<&[u8], &str>,
 ) -> (Secret<serde_json::Value>, bool) {
-    (
-        Secret::new(match result {
-            Ok(response) => json!({
-                "status": response.status().as_u16(),
-                "reason": response.status().canonical_reason(),
-                "response_headers": response_headers_json(response).expose(),
-                // A failed read records why; replay fails the body the same way.
-                "response_body": match body {
-                    Ok(body) => deja::http::body(body),
-                    Err(reason) => json!({ "captured": false, "read_error": reason }),
-                },
-            }),
-            // The typed variant, not report text: callers branch on it, and report
-            // text varies per build.
-            Err(error) => json!({
-                "version": 1,
-                "result": "Err",
-                "kind": error.current_context(),
-                "response_body": {
-                    "captured": false,
-                },
-            }),
+    // A connector can echo a secret back; the response is as it arrived, with no type.
+    let mut recorded = match result {
+        Ok(response) => json!({
+            "status": response.status().as_u16(),
+            "reason": response.status().canonical_reason(),
+            "response_headers": response_headers_json(response).expose(),
+            // A failed read records why; replay fails the body the same way.
+            "response_body": match body {
+                Ok(body) => deja::http::body(body),
+                Err(reason) => json!({ "captured": false, "read_error": reason }),
+            },
         }),
-        result.is_err(),
-    )
+        // The typed variant, not report text: callers branch on it, and report
+        // text varies per build.
+        Err(error) => json!({
+            "version": 1,
+            "result": "Err",
+            "kind": error.current_context(),
+            "response_body": {
+                "captured": false,
+            },
+        }),
+    };
+    router_env::deja_stand_in::sweep(&mut recorded);
+    (Secret::new(recorded), result.is_err())
 }
 
 /// Capture and rebuild a `send_request` outcome on the `http_outgoing`
@@ -236,12 +244,7 @@ fn byte_from_json(value: &serde_json::Value) -> Option<u8> {
 fn header_value(value: &Maskable<String>) -> String {
     match value {
         // A recording holds a masked header as its stand-in.
-        Maskable::Masked(value) => router_env::deja_stand_in::capture(value)
-            .as_str()
-            .map_or_else(
-                || router_env::deja_stand_in::CAPTURE_FAILED.to_owned(),
-                str::to_owned,
-            ),
+        Maskable::Masked(value) => router_env::deja_stand_in::header_stand_in(value.peek()),
         Maskable::Normal(value) => value.clone(),
     }
 }

@@ -65,4 +65,6 @@ strip = "none"
 debug = false
 
 [patch.crates-io]
-hyperswitch_masking = { git = "https://github.com/juspay/framework-libs-rs", rev = "f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6" }
+# Every crate gets the masking library through this wrapper, which re-exports it unchanged and
+# routes each opening of a secret (`peek`, `expose`) through one place.
+hyperswitch_masking = { path = "crates/masking" }

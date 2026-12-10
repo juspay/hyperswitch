@@ -603,7 +603,12 @@ mod encrypt {
 
     #[async_trait]
     impl<
-            T: std::fmt::Debug + Clone + serde::Serialize + serde::de::DeserializeOwned + Send,
+            T: std::fmt::Debug
+                + Clone
+                + serde::Serialize
+                + serde::de::DeserializeOwned
+                + Send
+                + 'static,
             V: crypto::DecodeMessage + crypto::EncodeMessage + Send + 'static,
             S: hyperswitch_masking::Strategy<EncryptedJsonType<T>> + Send + Sync,
         > TypeEncryption<EncryptedJsonType<T>, V, S>
@@ -1304,11 +1309,159 @@ pub enum CryptoOutput<T: Clone, S: hyperswitch_masking::Strategy<T>> {
     BatchOperation(FxHashMap<String, crypto::Encryptable<Secret<T, S>>>),
 }
 
-// deja: intentionally NOT a boundary — see `docs/design/deja-non-boundaries.md`.
-//
+/// What deja needs of a value that is encrypted or decrypted here: to write it into a
+/// recording and read it back. Nothing when deja is compiled out.
+#[cfg(feature = "deja")]
+pub trait DejaCryptoValue: serde::Serialize + serde::de::DeserializeOwned + 'static {}
+#[cfg(feature = "deja")]
+impl<T> DejaCryptoValue for T where T: serde::Serialize + serde::de::DeserializeOwned + 'static {}
+#[cfg(not(feature = "deja"))]
+pub trait DejaCryptoValue {}
+#[cfg(not(feature = "deja"))]
+impl<T> DejaCryptoValue for T {}
+
+/// deja: the one place every field is encrypted and decrypted, recorded as one call.
+///
+/// A recording holds stand-ins, and real cryptography cannot turn a stand-in ciphertext back
+/// into a stand-in plaintext. So replay answers this call from the recording, by the operation
+/// and its data; the key is not part of what is matched, as replay has its own. A call the
+/// recording has no answer for runs for real.
+#[cfg(feature = "deja")]
+mod deja_crypto {
+    use common_utils::{crypto::Encryptable, encryption::Encryption, errors::CryptoError};
+    use error_stack::report;
+    use hyperswitch_masking::{PeekInterface, Secret, Strategy};
+    use router_env::deja_stand_in::{capture, capture_secret};
+    use serde_json::{json, Value};
+
+    use super::{CryptoOperation, CryptoOutput, DejaCryptoValue, Identifier};
+    use crate::type_encryption::EncryptionStrategy;
+
+    pub(super) const BOUNDARY: &str = "crypto";
+    pub(super) const COMPONENT: &str = "hyperswitch_domain_models::type_encryption";
+    pub(super) const OPERATION: &str = "crypto_operation";
+
+    pub(super) fn args<T, S>(
+        table_name: &str,
+        operation: &CryptoOperation<T, S>,
+        identifier: &Identifier,
+    ) -> Value
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        let (name, data) = match operation {
+            CryptoOperation::Encrypt(data) => ("Encrypt", capture_secret(data.peek())),
+            CryptoOperation::EncryptOptional(data) => (
+                "EncryptOptional",
+                data.as_ref()
+                    .map_or(Value::Null, |data| capture_secret(data.peek())),
+            ),
+            CryptoOperation::EncryptLocally(data) => {
+                ("EncryptLocally", capture_secret(data.peek()))
+            }
+            CryptoOperation::Decrypt(data) => ("Decrypt", capture(data)),
+            CryptoOperation::DecryptOptional(data) => ("DecryptOptional", capture(data)),
+            CryptoOperation::DecryptLocally(data) => ("DecryptLocally", capture(data)),
+            CryptoOperation::BatchEncrypt(data) => (
+                "BatchEncrypt",
+                Value::Object(
+                    data.iter()
+                        .map(|(name, data)| (name.clone(), capture_secret(data.peek())))
+                        .collect(),
+                ),
+            ),
+            CryptoOperation::BatchDecrypt(data) => ("BatchDecrypt", capture(data)),
+        };
+        json!({ "table": table_name, "operation": name, "data": data, "identifier": identifier })
+    }
+
+    fn encryptable<T, S>(value: &Encryptable<Secret<T, S>>) -> Value
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        json!({
+            "inner": capture_secret(value.get_inner().peek()),
+            "encrypted": capture(&value.clone().into_encrypted()),
+        })
+    }
+
+    fn rebuilt<T, S>(mut recorded: Value) -> Option<Encryptable<Secret<T, S>>>
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        let inner: T = deja::canonical::from_value(recorded.get_mut("inner")?.take()).ok()?;
+        let inner: Secret<T, S> = Secret::new(inner);
+        let encrypted: Secret<Vec<u8>, EncryptionStrategy> =
+            deja::canonical::from_value(recorded.get_mut("encrypted")?.take()).ok()?;
+        Some(Encryptable::new(inner, encrypted))
+    }
+
+    pub(super) fn result<T, S>(
+        out: &error_stack::Result<CryptoOutput<T, S>, CryptoError>,
+    ) -> (Value, bool)
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        match out {
+            Ok(CryptoOutput::Operation(value)) => (json!({ "one": encryptable(value) }), false),
+            Ok(CryptoOutput::OptionalOperation(value)) => (
+                json!({ "optional": value.as_ref().map(encryptable) }),
+                false,
+            ),
+            Ok(CryptoOutput::BatchOperation(values)) => {
+                let values: serde_json::Map<String, Value> = values
+                    .iter()
+                    .map(|(name, value)| (name.clone(), encryptable(value)))
+                    .collect();
+                (json!({ "batch": values }), false)
+            }
+            Err(error) => (json!({ "error": error.current_context() }), true),
+        }
+    }
+
+    /// The outcome a recording holds as `recorded`, or `None` when it does not read back.
+    pub(super) fn recorded_result<T, S>(
+        mut recorded: Value,
+    ) -> Option<error_stack::Result<CryptoOutput<T, S>, CryptoError>>
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        let fields = recorded.as_object_mut()?;
+        if let Some(one) = fields.remove("one") {
+            return Some(Ok(CryptoOutput::Operation(rebuilt(one)?)));
+        }
+        if let Some(optional) = fields.remove("optional") {
+            return Some(Ok(CryptoOutput::OptionalOperation(match optional {
+                Value::Null => None,
+                value => Some(rebuilt(value)?),
+            })));
+        }
+        if let Some(Value::Object(batch)) = fields.remove("batch") {
+            let values = batch
+                .into_iter()
+                .map(|(name, value)| Some((name, rebuilt(value)?)))
+                .collect::<Option<_>>()?;
+            return Some(Ok(CryptoOutput::BatchOperation(values)));
+        }
+        let error: CryptoError = serde_json::from_value(fields.remove("error")?).ok()?;
+        Some(Err(report!(error)))
+    }
+
+    // `Encryption` is only named here so a change to what is captured shows up as an error.
+    #[allow(dead_code)]
+    fn captures_ciphertext(value: &Encryption) -> Value {
+        capture(value)
+    }
+}
+
 // Do not remove the `skip_all` as the key would be logged otherwise
 #[instrument(skip_all, fields(table = table_name))]
-pub async fn crypto_operation<T: Clone + Send, S: hyperswitch_masking::Strategy<T>>(
+pub async fn crypto_operation<T, S>(
     state: &KeyManagerState,
     table_name: &str,
     operation: CryptoOperation<T, S>,
@@ -1316,6 +1469,67 @@ pub async fn crypto_operation<T: Clone + Send, S: hyperswitch_masking::Strategy<
     key: &[u8],
 ) -> CustomResult<CryptoOutput<T, S>, CryptoError>
 where
+    T: Clone + Send + DejaCryptoValue,
+    S: hyperswitch_masking::Strategy<T>,
+    Secret<T, S>: Send,
+    crypto::Encryptable<Secret<T, S>>: TypeEncryption<T, crypto::GcmAes256, S>,
+{
+    #[cfg(feature = "deja")]
+    if deja::__private::observation_is_active() {
+        let caller = std::panic::Location::caller();
+        let spec = || {
+            deja::__private::BoundarySpec::new(
+                deja_crypto::BOUNDARY,
+                deja_crypto::COMPONENT,
+                deja_crypto::OPERATION,
+            )
+        };
+        let args = deja_crypto::args(table_name, &operation, &identifier);
+        if matches!(
+            deja::__private::runtime_mode(),
+            deja::__private::RuntimeMode::Replay
+        ) {
+            let deja::__private::SubstitutePeek { recorded, token } =
+                deja::__private::substitute_peek_boundary(caller, &spec(), &args, None);
+            let answer = recorded.and_then(deja_crypto::recorded_result::<T, S>);
+            if let Some(token) = token {
+                deja::__private::substitute_observe_boundary(
+                    token,
+                    if answer.is_some() {
+                        deja::__private::SubstituteOutcome::Substituted
+                    } else {
+                        deja::__private::SubstituteOutcome::Synthesized
+                    },
+                );
+            }
+            if let Some(answer) = answer {
+                return answer;
+            }
+        } else {
+            return deja::__private::record_boundary_async_lazy(
+                caller,
+                spec(),
+                None,
+                move || args,
+                run_crypto_operation(state, table_name, operation, identifier, key),
+                deja_crypto::result::<T, S>,
+            )
+            .await;
+        }
+    }
+    run_crypto_operation(state, table_name, operation, identifier, key).await
+}
+
+async fn run_crypto_operation<T, S>(
+    state: &KeyManagerState,
+    table_name: &str,
+    operation: CryptoOperation<T, S>,
+    identifier: Identifier,
+    key: &[u8],
+) -> CustomResult<CryptoOutput<T, S>, CryptoError>
+where
+    T: Clone + Send,
+    S: hyperswitch_masking::Strategy<T>,
     Secret<T, S>: Send,
     crypto::Encryptable<Secret<T, S>>: TypeEncryption<T, crypto::GcmAes256, S>,
 {

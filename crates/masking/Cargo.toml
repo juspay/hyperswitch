@@ -1,0 +1,22 @@
+[package]
+name = "hyperswitch_masking"
+description = "The masking library as hyperswitch uses it: every opening of a secret passes through here"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["alloc"]
+alloc = ["upstream/alloc"]
+diesel = ["upstream/diesel"]
+proto_tonic = ["upstream/proto_tonic"]
+serde = ["upstream/serde"]
+time = ["upstream/time"]
+
+[dependencies]
+# The masking library itself, unchanged.
+upstream = { package = "hyperswitch_masking", git = "https://github.com/juspay/framework-libs-rs", rev = "f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6", default-features = false }
+
+[lints]
+workspace = true

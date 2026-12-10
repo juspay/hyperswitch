@@ -21,6 +21,11 @@ use diesel::{
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "deja")]
+// The statement and its parameters are wrapped only to keep them out of logs; opening those
+// wrappers is not a use of a secret.
+#[cfg(feature = "deja")]
+use hyperswitch_masking::unobserved::PeekInterface;
+#[cfg(not(feature = "deja"))]
 use hyperswitch_masking::PeekInterface;
 use hyperswitch_masking::Secret;
 use router_env::logger;

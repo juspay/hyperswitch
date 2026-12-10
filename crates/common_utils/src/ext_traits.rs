@@ -220,6 +220,99 @@ impl ByteSliceExt for [u8] {
     }
 }
 
+/// deja: secret documents at the one place JSON becomes a type.
+///
+/// A secret held as untyped JSON is recorded with every value in it replaced, because nothing
+/// says which values are the secret ones. Some of those values are not secrets at all but
+/// what the type is read by: the tag of an enum, most often. With such a value replaced, the
+/// recorded document no longer parses.
+///
+/// So when a secret document is parsed while recording, each value is tried: if the document
+/// stops parsing with only that value replaced, the value is one the type needs. Those values
+/// are recorded beside the document, and replay puts them back before it parses.
+#[cfg(feature = "deja")]
+mod deja_documents {
+    use serde_json::Value;
+
+    /// The recorded repairs for a stand-in document: JSON pointer to the value the type needs.
+    /// Recording stores `repairs` under the document; replay is answered with what was stored.
+    #[deja::instrument(
+        component = "common_utils::ext_traits",
+        operation = "secret_document",
+        codec = SerdeCodec,
+        args = serde_json::json!({ "document": document }),
+        on_miss = Value::Null,
+    )]
+    fn repairs_for(document: &Value, repairs: Value) -> Value {
+        repairs
+    }
+
+    fn leaves(value: &Value, at: String, out: &mut Vec<String>) {
+        match value {
+            Value::Object(fields) => {
+                for (name, field) in fields {
+                    let name = name.replace('~', "~0").replace('/', "~1");
+                    leaves(field, format!("{at}/{name}"), out);
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    leaves(item, format!("{at}/{index}"), out);
+                }
+            }
+            Value::Null | Value::Bool(_) => {}
+            Value::Number(_) | Value::String(_) => out.push(at),
+        }
+    }
+
+    pub(super) fn from_value<T: serde::de::DeserializeOwned>(
+        document: &Value,
+    ) -> Result<T, serde_json::Error> {
+        let parsed = serde_json::from_value::<T>(document.clone());
+        if router_env::deja_stand_in::is_replaying() {
+            let Err(error) = parsed else {
+                return parsed;
+            };
+            // A stand-in document that does not parse: put back what the type needs.
+            let Value::Object(repairs) = repairs_for(document, Value::Null) else {
+                return Err(error);
+            };
+            let mut repaired = document.clone();
+            for (pointer, value) in repairs {
+                if let Some(leaf) = repaired.pointer_mut(&pointer) {
+                    *leaf = value;
+                }
+            }
+            return serde_json::from_value::<T>(repaired);
+        }
+        if parsed.is_ok() {
+            if let Some(stand_in) = router_env::deja_stand_in::secret_document(document) {
+                if serde_json::from_value::<T>(stand_in.clone()).is_err() {
+                    let mut pointers = Vec::new();
+                    leaves(document, String::new(), &mut pointers);
+                    let needed: serde_json::Map<String, Value> = pointers
+                        .into_iter()
+                        .filter_map(|pointer| {
+                            let real = document.pointer(&pointer)?.clone();
+                            let replaced = stand_in.pointer(&pointer)?.clone();
+                            // The real document with only this value replaced.
+                            let mut probe = document.clone();
+                            *probe.pointer_mut(&pointer)? = replaced;
+                            serde_json::from_value::<T>(probe)
+                                .is_err()
+                                .then_some((pointer, real))
+                        })
+                        .collect();
+                    if !needed.is_empty() {
+                        repairs_for(&stand_in, Value::Object(needed));
+                    }
+                }
+            }
+        }
+        parsed
+    }
+}
+
 /// Extending functionalities of `serde_json::Value` for performing parsing
 pub trait ValueExt {
     /// Convert `serde_json::Value` into type `<T>` by using `serde::Deserialize`
@@ -237,7 +330,11 @@ impl ValueExt for serde_json::Value {
     where
         T: serde::de::DeserializeOwned,
     {
-        serde_json::from_value::<T>(self.clone())
+        #[cfg(feature = "deja")]
+        let parsed = deja_documents::from_value::<T>(&self);
+        #[cfg(not(feature = "deja"))]
+        let parsed = serde_json::from_value::<T>(self.clone());
+        parsed
             .change_context(errors::ParsingError::StructParseFailure(type_name))
             .attach_printable_lazy(|| {
                 format!(
@@ -519,7 +616,7 @@ impl ConfigExt for String {
 
 impl<T, U> ConfigExt for Secret<T, U>
 where
-    T: ConfigExt + Default + PartialEq<T>,
+    T: ConfigExt + Default + PartialEq<T> + 'static,
     U: Strategy<T>,
 {
     fn is_default(&self) -> bool

@@ -68,7 +68,12 @@ pub(crate) mod boundary {
     };
     use bytes::Bytes;
     use deja::DejaHook;
-    use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+    // The recorder wraps what it captured only to keep it out of logs; opening those wrappers
+    // is not a use of a secret.
+    use hyperswitch_masking::{
+        unobserved::{ExposeInterface, PeekInterface},
+        Secret,
+    };
     use serde_json::json;
 
     static HOOK: OnceLock<Option<Arc<deja::RuntimeHook>>> = OnceLock::new();
