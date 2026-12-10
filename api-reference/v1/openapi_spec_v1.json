@@ -12997,6 +12997,11 @@
             "type": "string",
             "description": "Optional email address of the customer.\nUsed for customer identification, communication, and possibly for 3DS or fraud checks.",
             "nullable": true
+          },
+          "merchant_name": {
+            "type": "string",
+            "description": "Merchant Name to be sent to ACS",
+            "nullable": true
           }
         }
       },
