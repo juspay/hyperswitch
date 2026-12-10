@@ -4561,6 +4561,12 @@ pub enum ModularMigrationErrorCode {
     CardLockUnavailable,
     #[strum(serialize = "migration_card_auth_rejected")]
     CardAuthRejected,
+    /// Rows with a connector token need exactly one connector in the request.
+    #[strum(serialize = "migration_card_token_connector_invalid")]
+    CardTokenConnectorInvalid,
+    /// The card is stored, but its network transaction ID or connector token is not.
+    #[strum(serialize = "migration_card_connector_details_failed")]
+    CardConnectorDetailsFailed,
 }
 
 impl ModularMigrationErrorCode {
@@ -4576,6 +4582,7 @@ impl ModularMigrationErrorCode {
                 | Self::CardStorageUncertain
                 | Self::CardLockUnavailable
                 | Self::CardAuthRejected
+                | Self::CardConnectorDetailsFailed
         )
     }
 
@@ -4639,6 +4646,10 @@ pub struct ModularMigrationResult {
     pub errors: Vec<ModularMigrationError>,
     pub card_migrated: bool,
     pub payment_method_migrated: bool,
+    /// True only when the service confirmed it stored the row's network transaction ID.
+    pub network_transaction_id_migrated: bool,
+    /// True only when the service confirmed it stored the row's connector token.
+    pub connector_mandate_details_migrated: bool,
 }
 
 impl ModularMigrationResult {
@@ -4662,6 +4673,8 @@ impl ModularMigrationResult {
             errors: Vec::new(),
             card_migrated: false,
             payment_method_migrated: false,
+            network_transaction_id_migrated: false,
+            connector_mandate_details_migrated: false,
         }
     }
 

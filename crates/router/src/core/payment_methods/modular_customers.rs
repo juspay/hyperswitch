@@ -42,6 +42,7 @@ pub struct MigrationCapabilities {
     legacy_migration: bool,
     modular_customer_creation: bool,
     modular_card_storage: bool,
+    modular_connector_token_storage: bool,
 }
 
 impl events::ApiEventMetric for MigrationCapabilities {}
@@ -53,6 +54,7 @@ pub fn capabilities() -> MigrationCapabilities {
         legacy_migration: true,
         modular_customer_creation: true,
         modular_card_storage: true,
+        modular_connector_token_storage: true,
     }
 }
 
@@ -66,12 +68,14 @@ pub async fn migrate_batch(
     let merchant_id = platform.get_provider().get_account().get_id();
     let (customers, budget, rows) = init(state, merchant_id, &batch).await?;
     let validated = validate(rows, merchant_id, fallback_mcas.as_deref());
+    let token_connector = token_connector(&validated)?;
     let prepared = prepare(state, platform, validated).await;
     let migrator = Migrator {
         customers,
         cards: cards::ServiceCardBackend { state, merchant_id },
         tenant_id: &state.tenant.tenant_id,
         merchant_id,
+        token_connector,
         budget,
     };
     Ok(finish(migrator.migrate(prepared).await))
@@ -161,6 +165,7 @@ struct ValidatedRow {
     merchant_reference_id: Option<id_type::CustomerId>,
     mca_ids: CustomerResult<Vec<id_type::MerchantConnectorAccountId>>,
     mca_column: &'static str,
+    has_token: bool,
     details: Result<RowDetails, Vec<pm_api::ModularMigrationError>>,
 }
 
@@ -180,9 +185,32 @@ fn validate(
                 .as_ref()
                 .and_then(|record| record.merchant_connector_id.as_ref())
                 .map_or("merchant_connector_ids", |_| "merchant_connector_id"),
+            has_token: row
+                .record
+                .as_ref()
+                .is_some_and(|record| record.payment_instrument_id.is_some()),
             details: row_details(&row, merchant_id),
         })
         .collect()
+}
+
+// A token is stored under one connector, so a request with any token must name exactly one.
+// Checked before anything is written; ownership is checked with the profile, as for every row.
+fn token_connector(
+    rows: &[ValidatedRow],
+) -> Result<Option<id_type::MerchantConnectorAccountId>, errors::ApiErrorResponse> {
+    let connectors = rows
+        .iter()
+        .filter_map(|row| row.mca_ids.as_ref().ok())
+        .flatten()
+        .collect::<collections::HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    match (rows.iter().any(|row| row.has_token), connectors.as_slice()) {
+        (false, _) => Ok(None),
+        (true, [connector]) => Ok(Some((*connector).clone())),
+        (true, _) => Err(request_error(ErrorCode::CardTokenConnectorInvalid)),
+    }
 }
 
 fn connector_ids(
@@ -458,6 +486,7 @@ struct Migrator<'a, B, C> {
     cards: C,
     tenant_id: &'a id_type::TenantId,
     merchant_id: &'a id_type::MerchantId,
+    token_connector: Option<id_type::MerchantConnectorAccountId>,
     /// Time allowed for the work done while a lock is held. Waiting for the lock is not included.
     budget: tokio_time::Duration,
 }
@@ -551,19 +580,58 @@ impl<B: CustomerBackend, C: cards::CardBackend> Migrator<'_, B, C> {
                     ..result
                 };
                 match stored {
-                    Ok(card) => pm_api::ModularMigrationResult {
-                        payment_method_id: Some(card.payment_method_id),
-                        migration_status: pm_api::MigrationStatus::Success,
-                        card_migrated: true,
-                        payment_method_migrated: true,
-                        ..result
-                    },
+                    Ok(card) => {
+                        self.store_details(
+                            result,
+                            &input.profile_id,
+                            &input.card.connector_details,
+                            card,
+                        )
+                        .await
+                    }
                     Err(code) => result.with_errors(vec![pm_api::ModularMigrationError::new(
                         pm_api::ModularMigrationStage::Card,
                         code,
                     )]),
                 }
             }
+        }
+    }
+
+    // The stored card is reported even when its connector details fail, so that a retry of the
+    // row reaches the same payment method.
+    async fn store_details(
+        &self,
+        result: pm_api::ModularMigrationResult,
+        profile_id: &id_type::ProfileId,
+        details: &card_migration::MigrationConnectorDetails,
+        card: cards::StoredCard,
+    ) -> pm_api::ModularMigrationResult {
+        let stored = cards::store_details(
+            &self.cards,
+            profile_id,
+            &card.payment_method_id,
+            details.update_payload(self.token_connector.as_ref()),
+            self.budget,
+        )
+        .await;
+        let result = pm_api::ModularMigrationResult {
+            payment_method_id: Some(card.payment_method_id),
+            card_migrated: true,
+            payment_method_migrated: true,
+            ..result
+        };
+        match stored {
+            Ok(stored) => pm_api::ModularMigrationResult {
+                migration_status: pm_api::MigrationStatus::Success,
+                network_transaction_id_migrated: stored.network_transaction_id,
+                connector_mandate_details_migrated: stored.connector_token,
+                ..result
+            },
+            Err(code) => result.with_errors(vec![pm_api::ModularMigrationError::new(
+                pm_api::ModularMigrationStage::Card,
+                code,
+            )]),
         }
     }
 }

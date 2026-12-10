@@ -3,11 +3,13 @@
 //! The service already deduplicates cards per customer: it looks up the card's vault
 //! fingerprint and returns (or updates) the existing payment method instead of creating a
 //! second one. Migration therefore only creates; it never reads raw card data back and keeps
-//! no card-derived state.
+//! no card-derived state. A row's network transaction ID and connector token are then stored
+//! with the ordinary payment-method update.
 
-use common_utils::{id_type, request};
+use common_utils::{fp_utils, id_type, request};
 use hyperswitch_interfaces::micro_service;
-use payment_methods::client::{self, migration as card_migration};
+use hyperswitch_masking::PeekInterface;
+use payment_methods::client::{self, migration as card_migration, update};
 use router_env::logger;
 use tokio::time as tokio_time;
 
@@ -21,6 +23,12 @@ pub(super) struct StoredCard {
     pub payment_method_id: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct StoredDetails {
+    pub network_transaction_id: bool,
+    pub connector_token: bool,
+}
+
 #[async_trait::async_trait]
 // Keep the storage decision separate from the service and Redis adapters.
 pub(super) trait CardBackend: Sync {
@@ -32,6 +40,12 @@ pub(super) trait CardBackend: Sync {
         customer: &id_type::GlobalCustomerId,
         card: &card_migration::MigrationCardInput,
     ) -> CardResult<StoredCard>;
+    async fn update(
+        &self,
+        profile: &id_type::ProfileId,
+        payment_method_id: &str,
+        payload: &update::UpdatePaymentMethodV1Payload,
+    ) -> CardResult<StoredDetails>;
 }
 
 fn customer_scope(
@@ -99,6 +113,52 @@ pub(super) async fn store<B: CardBackend>(
         logger::warn!("Modular card migration lock was not released; it will expire");
     }
     created
+}
+
+/// Rows without these details make no call. The update can be repeated, so a failed or
+/// timed-out row is safe to retry.
+pub(super) async fn store_details<B: CardBackend>(
+    backend: &B,
+    profile: &id_type::ProfileId,
+    payment_method_id: &str,
+    payload: Option<update::UpdatePaymentMethodV1Payload>,
+    budget: tokio_time::Duration,
+) -> CardResult<StoredDetails> {
+    match payload {
+        None => Ok(StoredDetails::default()),
+        Some(payload) => {
+            tokio_time::timeout(budget, backend.update(profile, payment_method_id, &payload))
+                .await
+                .unwrap_or(Err(ErrorCode::CardConnectorDetailsFailed))
+        }
+    }
+}
+
+// A detail counts as stored only when the service returns exactly what was sent.
+fn confirm_details(
+    sent: &update::UpdatePaymentMethodV1Payload,
+    updated: &update::UpdatePaymentMethodResponse,
+) -> CardResult<StoredDetails> {
+    let network_transaction_id = sent
+        .network_transaction_id
+        .as_ref()
+        .map(|id| updated.network_transaction_id.as_deref() == Some(id.peek().as_str()));
+    let connector_token = sent.connector_token_details.as_ref().map(|sent| {
+        updated.connector_tokens.iter().flatten().any(|stored| {
+            stored.connector_id == sent.connector_id
+                && stored.token.peek() == sent.token.peek()
+                && stored.connector_customer_id == sent.connector_customer_id
+                && stored.status == common_enums::ConnectorTokenStatus::Active
+        })
+    });
+    fp_utils::when(
+        network_transaction_id == Some(false) || connector_token == Some(false),
+        || Err(ErrorCode::CardConnectorDetailsFailed),
+    )?;
+    Ok(StoredDetails {
+        network_transaction_id: network_transaction_id == Some(true),
+        connector_token: connector_token == Some(true),
+    })
 }
 
 pub(super) struct ServiceCardBackend<'a> {
@@ -206,5 +266,38 @@ impl CardBackend for ServiceCardBackend<'_> {
                 payment_method_id: created.payment_method_id,
             })
             .ok_or(ErrorCode::CardResponseInvalid)
+    }
+    async fn update(
+        &self,
+        profile: &id_type::ProfileId,
+        payment_method_id: &str,
+        payload: &update::UpdatePaymentMethodV1Payload,
+    ) -> CardResult<StoredDetails> {
+        let headers = card_headers(self.state, self.merchant_id, profile);
+        let updated = update::UpdatePaymentMethod::call(
+            self.state,
+            &client::PaymentMethodClient::new(
+                &self.state.conf.micro_services.payment_methods_base_url,
+                &headers,
+                &self.state.conf.trace_header.header_name,
+            ),
+            update::UpdatePaymentMethodV1Request {
+                payment_method_id: payment_method_id.to_string(),
+                payload: payload.clone(),
+                modular_service_prefix: self
+                    .state
+                    .conf
+                    .micro_services
+                    .payment_methods_prefix
+                    .0
+                    .clone(),
+            },
+        )
+        .await
+        .map_err(|_| ErrorCode::CardConnectorDetailsFailed)?;
+        fp_utils::when(updated.id != payment_method_id, || {
+            Err(ErrorCode::CardConnectorDetailsFailed)
+        })?;
+        confirm_details(payload, &updated)
     }
 }
