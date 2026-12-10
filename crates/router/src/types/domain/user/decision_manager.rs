@@ -63,7 +63,8 @@ impl SPTFlow {
             Self::AuthSelect => Ok(true),
             Self::SSO => Ok(true),
             // TOTP
-            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)),
+            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)
+                || utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await),
             // Main email APIs
             Self::AcceptInvitationFromEmail | Self::ResetPassword => Ok(true),
             Self::VerifyEmail => Ok(true),
@@ -274,6 +275,8 @@ impl JWTFlow {
 pub enum Origin {
     #[serde(rename = "sign_in_with_sso")]
     SignInWithSSO,
+    #[serde(rename = "sign_in_with_sso_v2")]
+    SignInWithSSOV2,
     SignIn,
     SignUp,
     MagicLink,
@@ -286,6 +289,7 @@ impl Origin {
     fn get_flows(&self) -> &'static [UserFlow] {
         match self {
             Self::SignInWithSSO => &SIGNIN_WITH_SSO_FLOW,
+            Self::SignInWithSSOV2 => &SIGNIN_WITH_SSO_V2_FLOW,
             Self::SignIn => &SIGNIN_FLOW,
             Self::SignUp => &SIGNUP_FLOW,
             Self::VerifyEmail => &VERIFY_EMAIL_FLOW,
@@ -297,6 +301,12 @@ impl Origin {
 }
 
 const SIGNIN_WITH_SSO_FLOW: [UserFlow; 2] = [
+    UserFlow::SPTFlow(SPTFlow::MerchantSelect),
+    UserFlow::JWTFlow(JWTFlow::UserInfo),
+];
+
+const SIGNIN_WITH_SSO_V2_FLOW: [UserFlow; 3] = [
+    UserFlow::SPTFlow(SPTFlow::TOTP),
     UserFlow::SPTFlow(SPTFlow::MerchantSelect),
     UserFlow::JWTFlow(JWTFlow::UserInfo),
 ];

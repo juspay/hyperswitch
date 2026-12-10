@@ -840,6 +840,7 @@ export const CONNECTOR_LISTS = {
     WEBHOOK_CONFIG: ["stripe"],
     REQUIRES_CVV: ["bankofamerica"],
     PAYMENT_ACCOUNT_REFERENCE: ["stripe", "checkout"],
+    CARD_WITH_NO_CVC: ["stripe"],
     AUTH_CODE: ["checkout", "worldpayxml"],
     ZERO_AUTH_MANDATE: ["peachpayments"],
     BLOCK_IMPLICIT_CUSTOMER_CREATION: ["adyen"],
