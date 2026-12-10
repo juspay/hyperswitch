@@ -939,6 +939,74 @@ export const connectorDetails = {
         },
       },
     },
+    CustomerAcceptanceOfflineNo3DSAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        setup_future_usage: "on_session",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          customer_acceptance: customerAcceptance,
+        },
+      },
+    },
+    CustomerAcceptanceOnlineNo3DSAutoCapture: getCustomExchange(
+      {
+        Request: { customer_acceptance: onlineCustomerAcceptance },
+        Response: {
+          body: {
+            status: "succeeded",
+            customer_acceptance: onlineCustomerAcceptance,
+          },
+        },
+      },
+      {
+        Request: {
+          payment_method: "card",
+          payment_method_data: {
+            card: successfulNo3DSCardDetails,
+          },
+          currency: "USD",
+          setup_future_usage: "on_session",
+          customer_acceptance: customerAcceptance,
+        },
+        Response: {
+          status: 200,
+          body: {
+            status: "succeeded",
+            customer_acceptance: customerAcceptance,
+          },
+        },
+      }
+    ),
+    CustomerAcceptanceConfirmWithStoredValue: getCustomExchange(
+      { Request: { customer_acceptance: null } },
+      {
+        Request: {
+          payment_method: "card",
+          payment_method_data: {
+            card: successfulNo3DSCardDetails,
+          },
+          currency: "USD",
+          setup_future_usage: "on_session",
+          customer_acceptance: customerAcceptance,
+        },
+        Response: {
+          status: 200,
+          body: {
+            status: "succeeded",
+            customer_acceptance: customerAcceptance,
+          },
+        },
+      }
+    ),
     SaveCardUseNo3DSManualCapture: {
       Request: {
         payment_method: "card",
