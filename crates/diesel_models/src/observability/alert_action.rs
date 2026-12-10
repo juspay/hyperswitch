@@ -48,16 +48,21 @@ pub struct AlertActionUpdateInternal {
 
 #[derive(Clone, Debug)]
 pub enum AlertActionUpdate {
-    Update {
-        status: Option<AlertActionStatus>,
-        priority: Option<i32>,
-    },
+    StatusUpdate { status: AlertActionStatus },
+    PriorityUpdate { priority: i32 },
 }
 
 impl From<AlertActionUpdate> for AlertActionUpdateInternal {
     fn from(update: AlertActionUpdate) -> Self {
         match update {
-            AlertActionUpdate::Update { status, priority } => Self { priority, status },
+            AlertActionUpdate::StatusUpdate { status } => Self {
+                priority: None,
+                status: Some(status),
+            },
+            AlertActionUpdate::PriorityUpdate { priority } => Self {
+                priority: Some(priority),
+                status: None,
+            },
         }
     }
 }

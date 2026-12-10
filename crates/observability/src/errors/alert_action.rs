@@ -10,6 +10,8 @@ pub enum AlertActionError {
     InternalServerError,
     #[error("The alert action does not exist")]
     ActionNotFound,
+    #[error("Another action of the rule already has this priority")]
+    PriorityAlreadyInUse,
 }
 
 pub type AlertActionResult<T> = CustomResult<T, AlertActionError>;
@@ -23,6 +25,9 @@ impl ErrorSwitchFrom<AlertActionError> for ApiErrorResponse {
             }
             AlertActionError::ActionNotFound => {
                 Self::NotFound(ApiError::new("HE", 2, error.to_string(), None))
+            }
+            AlertActionError::PriorityAlreadyInUse => {
+                Self::BadRequest(ApiError::new("HE", 1, error.to_string(), None))
             }
         }
     }

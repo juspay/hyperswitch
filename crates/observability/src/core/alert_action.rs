@@ -1,6 +1,5 @@
 use api_models::observability::alert_action as api;
 use common_enums::observability::alert_action::AlertActionStatus;
-use common_utils::{date_time, generate_time_ordered_id};
 use diesel_models::observability::alert_action::AlertActionUpdate;
 use error_stack::ResultExt;
 
@@ -8,7 +7,7 @@ use crate::{
     db::alert_action::AlertActionInterface,
     domain_models::{alert_action::AlertAction, behaviour::Conversion},
     errors::{
-        alert_action::{AlertActionError, AlertActionResponse, AlertActionResult},
+        alert_action::{AlertActionError, AlertActionResponse},
         utils::StorageErrorExt,
     },
     routes::AppState,
@@ -19,24 +18,17 @@ pub async fn create_alert_action(
     state: AppState,
     request: api::AlertActionCreateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    let id = generate_time_ordered_id("act");
-    let action = AlertAction {
-        id: id.clone(),
-        alert_action_id: id,
-        version: 1,
-        rule_id: request.rule_id,
-        config: request.config,
-        status: AlertActionStatus::Active,
-        priority: request.priority,
-        created_by: request.user_id,
-        created_at: date_time::now(),
-    };
+    let action = AlertAction::new(
+        request.rule_id,
+        request.config,
+        request.priority,
+        request.user_id,
+    );
     let stored = state
         .store
         .insert_alert_action(action.construct_new())
         .await
-        .change_context(AlertActionError::InternalServerError)
-        .attach_printable("Failed to insert alert action")?;
+        .to_duplicate_response(AlertActionError::PriorityAlreadyInUse)?;
     Ok(ApplicationResponse::json(
         AlertAction::convert_back(stored).into(),
     ))
@@ -78,65 +70,58 @@ pub async fn update_alert_action(
     alert_action_id: String,
     request: api::AlertActionUpdateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    let latest = state
+    let action = state
         .store
         .find_latest_alert_action_version_by_id(alert_action_id)
         .await
         .to_not_found_response(AlertActionError::ActionNotFound)
         .map(AlertAction::convert_back)?;
-    let stored = match request.config {
-        Some(config) => {
-            let next = AlertAction {
-                id: generate_time_ordered_id("act"),
-                version: latest.version.saturating_add(1),
-                config,
-                status: request.status.unwrap_or(latest.status),
-                priority: request.priority.unwrap_or(latest.priority),
-                created_by: request.user_id,
-                created_at: date_time::now(),
-                ..latest
-            };
-            state
-                .store
-                .insert_alert_action(next.construct_new())
-                .await
-                .change_context(AlertActionError::InternalServerError)
-                .attach_printable("Failed to insert alert action version")?
-        }
-        None => state
+
+    let action = if let Some(config) = request.config {
+        // Only one unarchived action of a rule may hold a priority, so the version being replaced
+        // gives its priority up before the next one takes it.
+        state
             .store
             .update_alert_action_by_id(
-                latest.id,
-                AlertActionUpdate::Update {
-                    status: request.status,
-                    priority: request.priority,
+                action.id.clone(),
+                AlertActionUpdate::StatusUpdate {
+                    status: AlertActionStatus::Archived,
                 },
             )
             .await
-            .to_not_found_response(AlertActionError::ActionNotFound)?,
+            .to_not_found_response(AlertActionError::ActionNotFound)?;
+        let next_version = action.update_config(config, request.user_id);
+        state
+            .store
+            .insert_alert_action(next_version.construct_new())
+            .await
+            .to_duplicate_response(AlertActionError::PriorityAlreadyInUse)
+            .map(AlertAction::convert_back)?
+    } else {
+        action
     };
-    Ok(ApplicationResponse::json(
-        AlertAction::convert_back(stored).into(),
-    ))
-}
 
-pub async fn list_rule_actions(
-    state: &AppState,
-    rule_id: &str,
-) -> AlertActionResult<Vec<AlertAction>> {
-    let mut actions: Vec<AlertAction> = state
-        .store
-        .list_latest_alert_action_versions(Some(rule_id.to_owned()))
-        .await
-        .change_context(AlertActionError::InternalServerError)
-        .attach_printable("Failed to list alert actions")?
-        .into_iter()
-        .map(AlertAction::convert_back)
-        .filter(|action| match action.status {
-            AlertActionStatus::Active => true,
-            AlertActionStatus::Inactive | AlertActionStatus::Archived => false,
-        })
-        .collect();
-    actions.sort_by_key(|action| action.priority);
-    Ok(actions)
+    let action = if let Some(status) = request.status {
+        state
+            .store
+            .update_alert_action_by_id(action.id, AlertActionUpdate::StatusUpdate { status })
+            .await
+            .to_duplicate_response(AlertActionError::PriorityAlreadyInUse)
+            .map(AlertAction::convert_back)?
+    } else {
+        action
+    };
+
+    let action = if let Some(priority) = request.priority {
+        state
+            .store
+            .update_alert_action_by_id(action.id, AlertActionUpdate::PriorityUpdate { priority })
+            .await
+            .to_duplicate_response(AlertActionError::PriorityAlreadyInUse)
+            .map(AlertAction::convert_back)?
+    } else {
+        action
+    };
+
+    Ok(ApplicationResponse::json(action.into()))
 }
