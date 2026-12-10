@@ -4232,7 +4232,7 @@ dependencies = [
 [[package]]
 name = "grpc-api-types"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.12.08.0#bec18a5bbd687d48de3cac400a7e0358dafd0c49"
+source = "git+https://github.com/juspay/connector-service?branch=jpmorgan%2F3ds-fix#825a6719180a0a529e75b1e5c2afb13eb80d6d9c"
 dependencies = [
  "axum 0.8.4",
  "bytes",
@@ -8271,7 +8271,7 @@ dependencies = [
 [[package]]
 name = "rust-grpc-client"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.12.08.0#bec18a5bbd687d48de3cac400a7e0358dafd0c49"
+source = "git+https://github.com/juspay/connector-service?branch=jpmorgan%2F3ds-fix#825a6719180a0a529e75b1e5c2afb13eb80d6d9c"
 dependencies = [
  "grpc-api-types",
 ]
@@ -10856,7 +10856,7 @@ checksum = "ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9"
 [[package]]
 name = "ucs_cards"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.12.08.0#bec18a5bbd687d48de3cac400a7e0358dafd0c49"
+source = "git+https://github.com/juspay/connector-service?branch=jpmorgan%2F3ds-fix#825a6719180a0a529e75b1e5c2afb13eb80d6d9c"
 dependencies = [
  "bytes",
  "error-stack 0.4.1",
