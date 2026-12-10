@@ -5,9 +5,38 @@ use hyperswitch_interfaces::errors::ConnectorError;
 use hyperswitch_masking::Secret;
 
 use crate::connectors::stripe::transformers::{
-    validate_shipping_address_against_payment_method, StripePaymentMethodType,
+    validate_shipping_address_against_payment_method, CancelRequest, StripePaymentMethodType,
     StripeShippingAddress,
 };
+
+#[test]
+fn void_does_not_send_free_text_cancellation_reason() {
+    let body = serde_urlencoded::to_string(CancelRequest::new(Some("customer changed their mind")))
+        .unwrap();
+
+    assert_eq!(body, "");
+}
+
+#[test]
+fn void_sends_cancellation_reason_accepted_by_stripe() {
+    for reason in [
+        "duplicate",
+        "fraudulent",
+        "requested_by_customer",
+        "abandoned",
+    ] {
+        let body = serde_urlencoded::to_string(CancelRequest::new(Some(reason))).unwrap();
+
+        assert_eq!(body, format!("cancellation_reason={reason}"));
+    }
+}
+
+#[test]
+fn void_without_cancellation_reason_sends_empty_body() {
+    let body = serde_urlencoded::to_string(CancelRequest::new(None)).unwrap();
+
+    assert_eq!(body, "");
+}
 
 #[test]
 fn should_return_ok() {
