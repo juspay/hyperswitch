@@ -79,7 +79,7 @@ jobs:
           toolchain: stable
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: git-cliff
           checksum: true

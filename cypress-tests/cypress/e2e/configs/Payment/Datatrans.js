@@ -162,8 +162,37 @@ export const blockedPaymentErrorBodyForBinUnavailable = {
   },
 };
 
+const datatransExternalSurchargeConfirm = {
+  ExpectSurcharge: { surcharge_percentage: 3 },
+  Request: {
+    payment_method: "card",
+    payment_method_data: { card: successfulNo3DSCardDetails },
+  },
+  Response: {
+    status: 200,
+    body: {
+      status: "succeeded",
+    },
+  },
+};
+
 export const connectorDetails = {
   card_pm: {
+    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm use
+    // successfulNo3DSCardDetails (4111111111111111), which Datatrans provisions as its
+    // 3DS test card, not a no-3DS success card; use Datatrans's own no-3DS success card
+    // instead. mergeConnectorDetails only fills in a key when it's entirely absent from
+    // the connector's own card_pm, so these must be complete objects, not partial overrides.
+    ExternalSurchargeConfirm: datatransExternalSurchargeConfirm,
+    ExternalSurchargeManualConfirm: {
+      ...datatransExternalSurchargeConfirm,
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",
