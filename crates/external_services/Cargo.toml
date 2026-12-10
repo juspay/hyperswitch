@@ -32,6 +32,8 @@ deja = [
     "dep:http-body",
     "dep:http-body-util",
     "dep:prost-reflect",
+    "dep:router_env",
+    "router_env/deja",
 ]
 revenue_recovery = [
     "dep:prost",

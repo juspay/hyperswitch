@@ -462,8 +462,8 @@ impl Serialize for DecryptedData {
     where
         S: serde::Serializer,
     {
-        let data = BASE64_ENGINE.encode(self.0.peek());
-        serializer.serialize_str(&data)
+        // Written as a secret, so masked serialization masks it. The wire form is unchanged.
+        StrongSecret::<String>::new(BASE64_ENGINE.encode(self.0.peek())).serialize(serializer)
     }
 }
 
@@ -519,7 +519,8 @@ impl Serialize for EncryptedData {
         S: serde::Serializer,
     {
         let data = String::from_utf8(self.data.peek().clone()).map_err(ser::Error::custom)?;
-        serializer.serialize_str(data.as_str())
+        // Written as a secret, so masked serialization masks it. The wire form is unchanged.
+        StrongSecret::<String>::new(data).serialize(serializer)
     }
 }
 

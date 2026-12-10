@@ -1604,7 +1604,7 @@ pub async fn get_payment_response_hash_key(
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,
     auth: &AuthInfo,
-) -> Result<Option<String>, error_stack::Report<AnalyticsError>> {
+) -> Result<Option<hyperswitch_masking::Secret<String>>, error_stack::Report<AnalyticsError>> {
     match auth {
         AuthInfo::ProfileLevel {
             merchant_id,
