@@ -269,6 +269,8 @@ pub async fn construct_relay_capture_router_data(
             is_overcapture_enabled: None,
             payment_method_data: None,
             mandate_id: None,
+            network_transaction_id: None,
+            additional_payment_method_data: None,
         },
 
         response: Err(ErrorResponse::default()),
@@ -539,6 +541,8 @@ pub async fn construct_relay_void_router_data(
             payment_method_type: None,
             payment_method_data: None,
             mandate_id: None,
+            network_transaction_id: None,
+            additional_payment_method_data: None,
         },
         response: Err(ErrorResponse::default()),
         access_token: None,

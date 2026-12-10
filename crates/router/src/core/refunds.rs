@@ -21,6 +21,7 @@ use hyperswitch_domain_models::{
     router_request_types::SplitRefundsRequest,
 };
 use hyperswitch_interfaces::{
+    api::ConnectorSpecifications,
     consts as interfaces_consts,
     errors::not_supported_message,
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
@@ -1849,6 +1850,24 @@ pub async fn validate_and_create_refund(
         )?;
     let (refund_amount, refund_surcharge_amount, net_refund_amount) =
         refund_amount_details.into_storage_amounts();
+    let is_config_enabled_to_send_refund_id_as_connector_request_id =
+        crate::core::configs::dimension_state::Dimensions::new()
+            .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
+            .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
+            .with_connector(connector_enum.connector_name)
+            .get_send_refund_id_as_connector_request_id(
+                state.store.as_ref(),
+                state.superposition_service.as_ref(),
+                Some(&req.payment_id),
+            )
+            .await;
+    // Generated once per refund, for connectors that cannot take refund_id (e.g. Rapid Connect)
+    let connector_request_reference_id = connector_enum
+        .connector
+        .generate_refund_connector_request_reference_id(
+            &refund_id,
+            is_config_enabled_to_send_refund_id_as_connector_request_id,
+        );
     let refund_create_req = diesel_refund::RefundNew {
         refund_id: refund_id.to_string(),
         internal_reference_id: utils::generate_id(consts::ID_LENGTH, "refid"),
@@ -1864,6 +1883,7 @@ pub async fn validate_and_create_refund(
         net_refund_amount: Some(net_refund_amount),
         // For a partial surcharge refund, Init already succeeded, so the row carries its tracking.
         external_surcharge_refund_details: surcharge_details.clone(),
+        connector_request_reference_id,
         currency,
         created_at: common_utils::date_time::now(),
         modified_at: common_utils::date_time::now(),

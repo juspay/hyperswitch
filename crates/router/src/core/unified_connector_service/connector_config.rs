@@ -708,6 +708,30 @@ pub enum ConnectorSpecificConfig {
         customer_service_phone_number: Option<Secret<String>>,
         merchant_url: Option<String>,
     },
+    /// Rapid Connect (Fiserv UMF over Datawire) connector configuration. Uses the ecommerce
+    /// channel's MID / DID; the merchant-detail overrides are omitted when unset.
+    Rapidconnect {
+        group_id: Secret<String>,
+        terminal_id: Secret<String>,
+        tpp_id: Secret<String>,
+        merchant_id: Secret<String>,
+        datawire_id: Secret<String>,
+        merchant_website_url: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        customer_service_phone_number: Option<Secret<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        merchant_category_code: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        merchant_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        merchant_street_address: Option<Secret<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        merchant_city: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        merchant_state: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        merchant_postal_code: Option<String>,
+    },
     /// Bamboraapac connector configuration
     Bamboraapac {
         username: Secret<String>,
@@ -1951,6 +1975,51 @@ impl
                     })
                 }
                 _ => Err(err("TsysTransit requires SignatureKey auth type")),
+            },
+            Connector::Rapidconnect => match auth {
+                ConnectorAuthType::SignatureKey {
+                    api_key,
+                    key1,
+                    api_secret,
+                } => {
+                    let rapidconnect_meta = metadata
+                        .ok_or_else(|| err("Rapidconnect requires merchant_details metadata"))
+                        .and_then(|meta| {
+                            serde_json::from_value::<
+                                hyperswitch_connectors::connectors::rapidconnect::transformers::RapidconnectConnectorMetadataObject,
+                            >(meta.clone())
+                            .map_err(|_| err("Invalid rapidconnect metadata format"))
+                        })?;
+                    // Only the ecommerce channel is implemented in Prism (no MOTO)
+                    let ecommerce = rapidconnect_meta
+                        .merchant_details
+                        .get(&common_enums::PaymentChannel::Ecommerce)
+                        .ok_or_else(|| {
+                            err("Rapidconnect metadata is missing merchant_details.ecommerce")
+                        })?;
+                    let merchant_website_url =
+                        ecommerce.merchant_website_url.clone().ok_or_else(|| {
+                            err("Rapidconnect metadata is missing merchant_details.ecommerce.merchant_website_url")
+                        })?;
+
+                    Ok(Self::Rapidconnect {
+                        group_id: api_key.clone(),
+                        terminal_id: key1.clone(),
+                        tpp_id: api_secret.clone(),
+                        merchant_id: ecommerce.merchant_id.clone(),
+                        datawire_id: ecommerce.datawire_id.clone(),
+                        merchant_website_url,
+                        customer_service_phone_number: rapidconnect_meta
+                            .customer_service_phone_number,
+                        merchant_category_code: rapidconnect_meta.merchant_category_code,
+                        merchant_name: rapidconnect_meta.merchant_name,
+                        merchant_street_address: rapidconnect_meta.merchant_street_address,
+                        merchant_city: rapidconnect_meta.merchant_city,
+                        merchant_state: rapidconnect_meta.merchant_state,
+                        merchant_postal_code: rapidconnect_meta.merchant_postal_code,
+                    })
+                }
+                _ => Err(err("Rapidconnect requires SignatureKey auth type")),
             },
             Connector::Wellsfargo => match auth {
                 ConnectorAuthType::SignatureKey {

@@ -2617,10 +2617,11 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
     let additional_payment_data = payment_data.payment_attempt.get_payment_method_data();
 
     let additional_payment_method_data_intermediate = match payment_data.payment_method_data.clone() {
-        Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::NetworkToken(_))
-        | Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::CardDetailsForNetworkTransactionId(_))
-        | Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_))
-        | Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)) => {
+        // NTID MITs (CardDetailsForNetworkTransactionId, DecryptedWalletTokenDetailsForNetworkTransactionId,
+        // NetworkTokenDetailsForNetworkTransactionId) are merged like any other payment method: a MIT
+        // sent as an authorization needs its auth code and payment checks for the later
+        // capture / void. Data shapes without a merge arm are kept unchanged.
+        Some(hyperswitch_domain_models::payment_method_data::PaymentMethodData::NetworkToken(_)) => {
             payment_data.payment_attempt.payment_method_data.clone()
         }
         _ => {

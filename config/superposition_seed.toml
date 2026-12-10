@@ -2682,6 +2682,7 @@ pt_mapping_outgoing_connector_webhooks = { value = { default_mapping = { frequen
 "payments.should_override_setup_future_usage_to_off_session" = { value = false, schema = { type = "boolean" }, description = "Override setup_future_usage_applied to off_session while preserving intent setup_future_usage , when customer acceptance is passed", change_reason = "Initial setup" }
 "payments.requires_cvv" = { value = true, schema = { type = "boolean" }, description = "Whether CVV is required for payments", change_reason = "Initial setup" }
 "system.allow_payment_method_data_collection" = { value = false, schema = { type = "boolean" }, description = "Whether payment method data can be collected internally for follow-up payment operations, scoped by processor merchant, provider merchant, and connector", change_reason = "Gate internal payment method data collection" }
+"refunds.send_refund_id_as_connector_request_id" = { value = false, schema = { type = "boolean" }, description = "Send the merchant's refund_id as the connector request reference id of a refund, for connectors that otherwise generate their own (e.g. Rapid Connect), scoped by processor merchant, provider merchant, and connector", change_reason = "Initial setup" }
 "payments.accept_payment_amount_mismatch" = { value = false, schema = { type = "boolean" }, description = "Whether to accept a connector-reported payment amount that differs from the requested amount for a merchant and payment method type (payments only, not refunds). When true, the amount mismatch does not fail the integrity check and the payment is updated with the amount actually received instead of being moved to conflicted", change_reason = "Initial setup" }
 "routing.routing_result_source" = { value = "hyperswitch_routing", schema = { enum = [
     "decision_engine",
@@ -2890,6 +2891,7 @@ connector = { position = 1, schema = { enum = [
     "truelayer",
     "trustly",
     "tsys_transit",
+    "rapidconnect",
 ], type = "string" }, type = "REGULAR" }
 country = { position = 4, schema = { enum = [
     "AC",
@@ -5121,6 +5123,12 @@ _context_ = { connector = "absa_sanlam", payment_method = "BankDebit", payment_m
 "dynamic_fields.bank_debit.eft_debit_order.bank_account_holder_name._is_required" = true
 "dynamic_fields.bank_debit.eft_debit_order.bank_name._is_required" = true
 "dynamic_fields.bank_debit.eft_debit_order.bank_type._is_required" = true
+
+# Rapid Connect refunds are standalone Fiserv credits that need the card number / DPAN and expiry,
+# so follow-ups fetch the payment method data from the vault
+[[overrides]]
+_context_ = { connector = "rapidconnect" }
+"system.allow_payment_method_data_collection" = true
 
 [[overrides]]
 _context_ = { connector = "tsys_transit", payment_method = "Card", payment_method_type = "Credit" }

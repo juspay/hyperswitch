@@ -9302,6 +9302,148 @@ key1="API Secret"
 merchant_secret="Source verification key"
 
 [rapidconnect]
+[[rapidconnect.credit]]
+  payment_method_type = "Visa"
+[[rapidconnect.credit]]
+  payment_method_type = "Mastercard"
+[[rapidconnect.credit]]
+  payment_method_type = "AmericanExpress"
+[[rapidconnect.credit]]
+  payment_method_type = "Discover"
+[[rapidconnect.credit]]
+  payment_method_type = "JCB"
+[[rapidconnect.debit]]
+  payment_method_type = "Visa"
+[[rapidconnect.debit]]
+  payment_method_type = "Mastercard"
+[[rapidconnect.debit]]
+  payment_method_type = "AmericanExpress"
+[[rapidconnect.debit]]
+  payment_method_type = "Discover"
+[[rapidconnect.debit]]
+  payment_method_type = "JCB"
+[[rapidconnect.wallet]]
+  payment_method_type = "apple_pay"
+[[rapidconnect.wallet]]
+  payment_method_type = "google_pay"
+[[rapidconnect.metadata.apple_pay]]
+  name = "certificate"
+  label = "Merchant Certificate (Base64 Encoded)"
+  placeholder = "Enter Merchant Certificate (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.apple_pay]]
+  name = "certificate_keys"
+  label = "Merchant PrivateKey (Base64 Encoded)"
+  placeholder = "Enter Merchant PrivateKey (Base64 Encoded)"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.apple_pay]]
+  name = "merchant_identifier"
+  label = "Apple Merchant Identifier"
+  placeholder = "Enter Apple Merchant Identifier"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.apple_pay]]
+  name = "display_name"
+  label = "Display Name"
+  placeholder = "Enter Display Name"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.apple_pay]]
+  name = "initiative"
+  label = "Domain"
+  placeholder = "Enter Domain"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.apple_pay]]
+  name = "initiative_context"
+  label = "Domain Name"
+  placeholder = "Enter Domain Name"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.apple_pay]]
+  name = "merchant_business_country"
+  label = "Merchant Business Country"
+  placeholder = "Enter Merchant Business Country"
+  required = true
+  type = "Select"
+  options = []
+[[rapidconnect.metadata.apple_pay]]
+  name = "payment_processing_details_at"
+  label = "Payment Processing Details At"
+  placeholder = "Enter Payment Processing Details At"
+  required = true
+  type = "Radio"
+  options = ["Hyperswitch"]
+[[rapidconnect.metadata.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[rapidconnect.metadata.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "merchant_name"
+  label = "Google Pay Merchant Name"
+  placeholder = "Enter Google Pay Merchant Name"
+  required = true
+  type = "Text"
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "merchant_id"
+  label = "Google Pay Merchant Id"
+  placeholder = "Enter Google Pay Merchant Id"
+  required = true
+  type = "Text"
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "gateway_merchant_id"
+  label = "Google Pay Merchant Key"
+  placeholder = "Enter Google Pay Merchant Key"
+  required = true
+  type = "Text"
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "public_key"
+  label = "Google Pay Public Key"
+  placeholder = "Enter Google Pay Public Key"
+  required = true
+  type = "Text"
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "private_key"
+  label = "Google Pay Private Key"
+  placeholder = "Enter Google Pay Private Key"
+  required = true
+  type = "Text"
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "recipient_id"
+  label = "Recipient Id"
+  placeholder = "Enter Recipient Id"
+  required = true
+  type = "Text"
+[[rapidconnect.connector_wallets_details.google_pay]]
+  name = "allowed_auth_methods"
+  label = "Allowed Auth Methods"
+  placeholder = "Enter Allowed Auth Methods"
+  required = true
+  type = "MultiSelect"
+  options = ["PAN_ONLY", "CRYPTOGRAM_3DS"]
 [rapidconnect.connector_auth.SignatureKey]
 api_key = "Group ID"
 key1 = "Terminal ID"
@@ -9320,6 +9462,62 @@ label = "Ecommerce Datawire ID"
 placeholder = "Enter the Rapid Connect Datawire ID for Ecommerce payments"
 required = true
 type = "Text"
+
+[rapidconnect.metadata.merchant_details.ecommerce.merchant_website_url]
+  name = "merchant_website_url"
+  label = "Ecommerce Merchant Website URL"
+  placeholder = "Enter the merchant website URL (1-32 characters; at most 13 for Visa and Discover)"
+  required = true
+  type = "Text"
+
+[rapidconnect.metadata.customer_service_phone_number]
+  name = "customer_service_phone_number"
+  label = "Customer Service Phone Number"
+  placeholder = "Optional override: digits only, 1-10"
+  required = false
+  type = "Text"
+
+[rapidconnect.metadata.merchant_category_code]
+  name = "merchant_category_code"
+  label = "Merchant Category Code"
+  placeholder = "Optional override: exactly 4 digits"
+  required = false
+  type = "Text"
+
+[rapidconnect.metadata.merchant_name]
+  name = "merchant_name"
+  label = "Merchant Name"
+  placeholder = "Optional override: 1-38 characters"
+  required = false
+  type = "Text"
+
+[rapidconnect.metadata.merchant_street_address]
+  name = "merchant_street_address"
+  label = "Merchant Street Address"
+  placeholder = "Optional override: 1-30 characters"
+  required = false
+  type = "Text"
+
+[rapidconnect.metadata.merchant_city]
+  name = "merchant_city"
+  label = "Merchant City"
+  placeholder = "Optional override: 1-20 characters"
+  required = false
+  type = "Text"
+
+[rapidconnect.metadata.merchant_state]
+  name = "merchant_state"
+  label = "Merchant State"
+  placeholder = "Optional override: exactly 2 letters or digits"
+  required = false
+  type = "Text"
+
+[rapidconnect.metadata.merchant_postal_code]
+  name = "merchant_postal_code"
+  label = "Merchant Postal Code"
+  placeholder = "Optional override: 1-9 letters, digits or spaces"
+  required = false
+  type = "Text"
 
 [rapidconnect.metadata.merchant_details.mail_order.merchant_id]
 name = "merchant_id"

@@ -165,11 +165,14 @@ pub enum MerchantIdConfig {
     ByCurrency(HashMap<api_models::enums::Currency, InputData>),
 }
 
-/// Rapid Connect: Merchant ID and Datawire ID inputs for a payment channel
+/// Rapid Connect: Merchant ID, Datawire ID and website URL inputs for a payment channel
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct PaymentChannelMerchantDetailsConfig {
     pub merchant_id: InputData,
     pub datawire_id: InputData,
+    /// Required for the ecommerce channel
+    pub merchant_website_url: Option<InputData>,
 }
 
 #[serde_with::skip_serializing_none]
@@ -250,6 +253,9 @@ pub struct ConfigMetadata {
     pub merchant_street_address: Option<InputData>,
     pub customer_service_phone_number: Option<InputData>,
     pub merchant_url: Option<InputData>,
+    pub merchant_city: Option<InputData>,
+    pub merchant_state: Option<InputData>,
+    pub merchant_postal_code: Option<InputData>,
 }
 
 #[serde_with::skip_serializing_none]
@@ -773,6 +779,7 @@ impl ConnectorConfig {
             Connector::Plaid => Ok(connector_data.plaid),
             Connector::Powertranz => Ok(connector_data.powertranz),
             Connector::Razorpay => Ok(connector_data.razorpay),
+            Connector::Rapidconnect => Ok(connector_data.rapidconnect),
             Connector::Rapyd => Ok(connector_data.rapyd),
             Connector::Recurly => Ok(connector_data.recurly),
             Connector::Redsys => Ok(connector_data.redsys),

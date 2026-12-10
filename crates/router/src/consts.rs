@@ -458,6 +458,10 @@ pub mod superposition {
     /// Allow payment method data to be collected internally for follow-up payment operations
     pub const ALLOW_PAYMENT_METHOD_DATA_COLLECTION: &str =
         "system.allow_payment_method_data_collection";
+    /// Send the merchant's refund_id as the connector request reference id of a refund, for
+    /// connectors that otherwise generate their own (e.g. Rapid Connect)
+    pub const SEND_REFUND_ID_AS_CONNECTOR_REQUEST_ID: &str =
+        "refunds.send_refund_id_as_connector_request_id";
     /// implicit customer update configuration key
     pub const IMPLICIT_CUSTOMER_UPDATE: &str = "payments.implicit_customer_update";
     /// Blocklist guard configuration key: when true, payments are screened against the merchant's blocklist

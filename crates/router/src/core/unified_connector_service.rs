@@ -1016,6 +1016,7 @@ const INLINE_UCS_ONLY_CONNECTORS: &[Connector] = &[
     Connector::Dlocal,
     Connector::Barclaycard,
     Connector::TsysTransit,
+    Connector::Rapidconnect,
     Connector::Jpmorgan,
     Connector::Datatrans,
     Connector::Givepayments,

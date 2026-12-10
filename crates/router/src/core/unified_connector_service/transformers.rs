@@ -2894,6 +2894,14 @@ impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, Paym
             payment_method,
             connector_transaction_id,
             merchant_capture_id: Some(router_data.connector_request_reference_id.clone()),
+            // Original authorization data that Fiserv follow-ups repeat (brand NTID, auth code,
+            // payment checks)
+            network_transaction_id: router_data.request.network_transaction_id.clone(),
+            additional_payment_data: router_data
+                .request
+                .additional_payment_method_data
+                .clone()
+                .map(payments_grpc::AdditionalPaymentData::foreign_from),
             amount_to_capture: Some(payments_grpc::Money {
                 minor_amount: router_data
                     .request
@@ -9410,7 +9418,9 @@ impl
                 .split_refunds
                 .as_ref()
                 .map(payments_grpc::SplitRefundsDetails::foreign_from),
-            merchant_refund_id: Some(router_data.request.refund_id.clone()),
+            // refund_id for every connector except those that store their own refund reference
+            // (e.g. Rapid Connect's numeric RefNum), see construct_refund_router_data
+            merchant_refund_id: Some(router_data.connector_request_reference_id.clone()),
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             payment_amount: router_data.request.payment_amount,
             refund_amount: Some(payments_grpc::Money {
@@ -9727,6 +9737,14 @@ impl transformers::ForeignTryFrom<&RouterData<api::Void, PaymentsCancelData, Pay
 
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
+            // Original authorization data that Fiserv follow-ups repeat (brand NTID, auth code,
+            // payment checks)
+            network_transaction_id: router_data.request.network_transaction_id.clone(),
+            additional_payment_data: router_data
+                .request
+                .additional_payment_method_data
+                .clone()
+                .map(payments_grpc::AdditionalPaymentData::foreign_from),
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,
@@ -9786,6 +9804,8 @@ impl
 
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
+            network_transaction_id: None,
+            additional_payment_data: None,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             split_payments: None,
             connector_feature_data: router_data
@@ -9860,6 +9880,14 @@ impl
 
         Ok(Self {
             merchant_reverse_id: Some(router_data.connector_request_reference_id.clone()),
+            // Original authorization data that Fiserv follow-ups repeat (brand NTID, auth code,
+            // payment checks)
+            network_transaction_id: router_data.request.network_transaction_id.clone(),
+            additional_payment_data: router_data
+                .request
+                .additional_payment_method_data
+                .clone()
+                .map(payments_grpc::AdditionalPaymentData::foreign_from),
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,
