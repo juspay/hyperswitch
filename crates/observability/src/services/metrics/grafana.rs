@@ -11,7 +11,7 @@ use error_stack::{report, Report, ResultExt};
 use hyperswitch_interfaces::{errors::HttpClientError, types::Proxy};
 use hyperswitch_masking::{Mask as _, PeekInterface, Secret};
 use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::{de::IgnoredAny, Deserialize, Serialize};
 use time::{OffsetDateTime, PrimitiveDateTime};
 use url::Url;
 
@@ -23,7 +23,6 @@ use crate::{
 const QUERY_PATH: &str = "/api/ds/query";
 const QUERY_TIMEOUT_SECONDS: u64 = 10;
 const QUERY_REF_ID: &str = "A";
-const REDACTED: &str = "[REDACTED]";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct GrafanaConfig {
@@ -48,7 +47,9 @@ impl GrafanaClient {
     {
         let (status, body) = self.post(QueryRequest::new(query, range)).await?;
         let response = QueryResponse::parse(&body, status)?;
-        let frames = response.frames(status, self.config.api_token.peek())?;
+        let frames = response
+            .frames(status)
+            .attach_printable_lazy(|| format!("requested range {} to {}", range.from, range.to))?;
         frames.into_iter().map(Frame::into_series).collect()
     }
 
@@ -134,7 +135,21 @@ struct QueryResponse {
 #[derive(Debug, Deserialize)]
 struct QueryResult {
     frames: Option<Vec<Frame>>,
-    error: Option<String>,
+    // The text is written by the datasource or a proxy and can name internal hosts, so it is
+    // never read into memory.
+    error: Option<IgnoredAny>,
+    status: Option<u16>,
+    #[serde(rename = "errorSource")]
+    error_source: Option<ErrorSource>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ErrorSource {
+    Downstream,
+    Plugin,
+    #[serde(other)]
+    Unrecognised,
 }
 
 impl QueryResponse {
@@ -150,17 +165,16 @@ impl QueryResponse {
         })
     }
 
-    fn frames(self, status: StatusCode, api_token: &str) -> MetricsResult<Vec<Frame>> {
+    fn frames(self, status: StatusCode) -> MetricsResult<Vec<Frame>> {
         let mut results = self.results.unwrap_or_default();
-        let refusal = results.values().find_map(|result| result.error.as_deref());
-        if let Some(reason) = refusal {
-            // Grafana can echo the request's credential back in its error text.
-            let reason = if api_token.is_empty() {
-                reason.to_owned()
-            } else {
-                reason.replace(api_token, REDACTED)
-            };
-            return Err(report!(MetricsError::QueryRefused { reason }));
+        let refused = results.values().find(|result| result.error.is_some());
+        if let Some(refused) = refused {
+            return Err(
+                report!(MetricsError::QueryRefused).attach_printable(format!(
+                "Grafana answered with HTTP status {status}; result status {:?}, error source {:?}",
+                refused.status, refused.error_source
+            )),
+            );
         }
         if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
             return Err(report!(MetricsError::Unauthorized));
