@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 /// A condition on one label of an occurrence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct MatchRule {
     /// Label key.
     pub key: String,

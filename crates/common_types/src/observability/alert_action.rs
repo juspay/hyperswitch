@@ -34,7 +34,6 @@ pub enum NotificationConfig {
 
 /// The first shape of a notification action's configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct NotificationConfigV1 {
     /// Chat channel the occurrences are sent to.
     pub destination: ChatDestination,
@@ -53,7 +52,6 @@ pub enum SilenceConfig {
 
 /// The first shape of a silence action's configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SilenceConfigV1 {
     /// Labels an occurrence must match to be muted.
     pub match_rules: Vec<MatchRule>,
@@ -77,7 +75,6 @@ pub enum GroupingConfig {
 
 /// The first shape of a grouping action's configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct GroupingConfigV1 {
     /// Labels an occurrence must match to be grouped.
     pub match_rules: Vec<MatchRule>,
