@@ -10,6 +10,4 @@ pub struct HealthCheckResponse {
     pub database: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grafana: Option<HashMap<MetricSource, bool>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub router: Option<bool>,
 }

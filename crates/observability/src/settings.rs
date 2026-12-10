@@ -42,7 +42,6 @@ pub struct Settings<S: SecretState> {
     pub log: Log,
     pub database: SecretStateContainer<Database, S>,
     pub auth: SecretStateContainer<AuthSettings, S>,
-    pub router: Option<RouterSettings>,
     pub proxy: Proxy,
     pub chat: SecretStateContainer<ChatSettings, S>,
     pub metrics: SecretStateContainer<MetricsSettings, S>,
@@ -139,15 +138,6 @@ impl Database {
             None => Ok(()),
         }
     }
-}
-
-/// Optional Router base URL; the deep health check leaves the Router out when not configured.
-#[derive(Debug, Deserialize, Clone)]
-pub struct RouterSettings {
-    /// Internal Router origin or public API base URL, such as https://app.hyperswitch.io/api/.
-    pub base_url: url::Url,
-    /// Tenant sent to Router as `x-tenant-id`.
-    pub tenant_id: String,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]

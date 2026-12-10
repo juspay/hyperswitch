@@ -10,15 +10,11 @@ pub mod settings;
 pub mod types;
 pub mod utils;
 
-use std::sync::Arc;
-
 use actix_web::{dev::Server, http::StatusCode, middleware::ErrorHandlers, web};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::secret_state::SecuredSecret;
-use router_env::logger;
 
 pub use crate::routes::AppState;
-use crate::services::router_client::RouterClient;
 
 const X_REQUEST_ID: &str = "x-request-id";
 
@@ -39,20 +35,7 @@ pub async fn build_state(
         .await
         .change_context(errors::ConfigurationError::SecretsResolutionFailed)?;
     let store = db::Store::new(conf.database.get_inner()).await?;
-    let router_transport = conf.router.as_ref().and_then(|config| {
-        match RouterClient::new(config.base_url.clone(), &config.tenant_id, &conf.proxy) {
-            Ok(client) => Some(Arc::new(client)),
-            Err(_) => {
-                logger::error!("Router client unavailable; the deep health check reports it down");
-                None
-            }
-        }
-    });
-    Ok(AppState {
-        store,
-        conf,
-        router_transport,
-    })
+    Ok(AppState { store, conf })
 }
 
 pub fn start_server(state: AppState) -> errors::ObservabilityResult<(Server, u16)> {

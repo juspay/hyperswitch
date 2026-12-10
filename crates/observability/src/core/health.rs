@@ -40,32 +40,16 @@ pub async fn deep_health_check(state: AppState) -> ObservabilityResponse<HealthC
                 .collect(),
         )
     };
-    let router = async {
-        state.conf.router.as_ref()?;
-        Some(match &state.router_transport {
-            Some(client) => check("router", client.health_check()).await,
-            // The client could not be built at startup, which was logged then.
-            None => false,
-        })
-    };
-    let (database, grafana, router) = futures::join!(
-        check("database", state.store.health_check_db()),
-        grafana,
-        router,
-    );
+    let (database, grafana) =
+        futures::join!(check("database", state.store.health_check_db()), grafana);
 
     let healthy = database
         && grafana
             .iter()
             .flat_map(HashMap::values)
-            .all(|healthy| *healthy)
-        && router != Some(false);
+            .all(|healthy| *healthy);
     Ok(ApplicationResponse::Json {
-        data: HealthCheckResponse {
-            database,
-            grafana,
-            router,
-        },
+        data: HealthCheckResponse { database, grafana },
         status: if healthy {
             StatusCode::OK
         } else {

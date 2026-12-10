@@ -34,14 +34,6 @@ secrets_manager = "no_encryption"
 [proxy]
 bypass_proxy_hosts = "localhost"
 
-# Optional internal Router origin or public API base URL (the /api prefix is preserved).
-# Uses [proxy] for outbound HTTP/HTTPS; public Router hosts must be allowed by the proxy.
-# Without it, the deep health check leaves the Router out.
-# [router]
-# base_url = "https://app.hyperswitch.io/api/"
-# Required when [router] is configured; override with OBSERVABILITY__ROUTER__TENANT_ID.
-# tenant_id = "public"
-
 # Chat providers. Configure either or both; each one's style defaults to the values below.
 # [chat.slack]
 # bot_token = "slack_bot_token"
