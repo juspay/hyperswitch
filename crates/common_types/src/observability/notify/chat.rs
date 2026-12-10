@@ -1,5 +1,24 @@
 use serde::{Deserialize, Serialize};
 
+/// Chat channel a notification is posted to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatDestination {
+    /// Provider that hosts the channel.
+    pub provider: ChatProvider,
+    /// Channel id as the provider knows it.
+    pub channel: String,
+}
+
+/// Chat provider that delivers a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatProvider {
+    /// Slack.
+    Slack,
+    /// Xyne.
+    Xyne,
+}
+
 /// Identifier a chat provider assigned to a posted message.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

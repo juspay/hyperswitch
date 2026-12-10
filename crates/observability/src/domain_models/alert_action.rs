@@ -8,6 +8,7 @@ use super::behaviour::Conversion;
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertAction {
     pub id: String,
+    pub alert_action_id: String,
     pub version: i32,
     pub rule_id: String,
     pub config: AlertActionConfig,
@@ -24,6 +25,7 @@ impl Conversion for AlertAction {
     fn convert(self) -> Self::DstType {
         storage::AlertAction {
             id: self.id,
+            alert_action_id: self.alert_action_id,
             version: self.version,
             rule_id: self.rule_id,
             config: AlertActionConfiguration::V1(self.config),
@@ -37,6 +39,7 @@ impl Conversion for AlertAction {
     fn construct_new(self) -> Self::NewDstType {
         storage::AlertActionNew {
             id: self.id,
+            alert_action_id: self.alert_action_id,
             version: self.version,
             rule_id: self.rule_id,
             config: AlertActionConfiguration::V1(self.config),
@@ -51,6 +54,7 @@ impl Conversion for AlertAction {
         let AlertActionConfiguration::V1(config) = item.config;
         Self {
             id: item.id,
+            alert_action_id: item.alert_action_id,
             version: item.version,
             rule_id: item.rule_id,
             config,

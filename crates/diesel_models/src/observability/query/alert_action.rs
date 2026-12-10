@@ -27,7 +27,7 @@ impl AlertAction {
         id: String,
     ) -> StorageResult<Self> {
         let query = dsl::alert_action
-            .filter(dsl::id.eq(id))
+            .filter(dsl::alert_action_id.eq(id))
             .order(dsl::version.desc())
             .select(Self::as_select());
         conn.track_first::<alert_action::table, _, _>(DatabaseOperation::FindOne, query)
@@ -44,8 +44,8 @@ impl AlertAction {
     ) -> StorageResult<Vec<Self>> {
         let mut query = crate::list::into_boxed_list(
             dsl::alert_action
-                .distinct_on(dsl::id)
-                .order((dsl::id, dsl::version.desc()))
+                .distinct_on(dsl::alert_action_id)
+                .order((dsl::alert_action_id, dsl::version.desc()))
                 .select(Self::as_select()),
         );
         if let Some(rule_id) = rule_id {

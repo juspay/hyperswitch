@@ -9,6 +9,7 @@ use crate::observability::schema::alert_action;
 #[diesel(table_name = alert_action)]
 pub struct AlertActionNew {
     pub id: String,
+    pub alert_action_id: String,
     pub version: i32,
     pub rule_id: String,
     pub config: AlertActionConfiguration,
@@ -23,11 +24,12 @@ pub struct AlertActionNew {
 )]
 #[diesel(
     table_name = alert_action,
-    primary_key(id, version),
+    primary_key(id),
     check_for_backend(diesel::pg::Pg)
 )]
 pub struct AlertAction {
     pub id: String,
+    pub alert_action_id: String,
     pub version: i32,
     pub rule_id: String,
     pub config: AlertActionConfiguration,

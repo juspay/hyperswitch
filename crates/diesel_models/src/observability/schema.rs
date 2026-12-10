@@ -1,9 +1,11 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    alert_action (id, version) {
+    alert_action (id) {
         #[max_length = 64]
         id -> Varchar,
+        #[max_length = 64]
+        alert_action_id -> Varchar,
         version -> Int4,
         #[max_length = 64]
         rule_id -> Varchar,
