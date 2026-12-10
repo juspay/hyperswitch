@@ -17,7 +17,7 @@ use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payments::{get_next_retry_for_intent_status, PaymentIntent, PaymentIntentData},
     platform::Platform,
-    revenue_recovery::RecoveryPaymentAttempt,
+    revenue_recovery::{is_merchant_initiated, RecoveryPaymentAttempt},
     type_encryption::{crypto_operation, CryptoOperation},
     ApiModelToDieselModelConvertor,
 };
@@ -52,7 +52,8 @@ use crate::{
     types::{
         api as api_types, domain,
         storage::{
-            self, revenue_recovery as pcr, revenue_recovery_redis_operation::RedisTokenManager,
+            self, revenue_recovery as pcr,
+            revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
         },
     },
     workflows::revenue_recovery::{self as revenue_recovery_workflow, RetryTiming},
@@ -237,20 +238,23 @@ async fn reset_card_history_after_a_charge(state: &SessionState, request: &Recov
             Some(payment_method_data),
             RecoveryTransactionStatus::Charged | RecoveryTransactionStatus::PartialCharged,
         ) => {
-            let reset =
-                RedisTokenManager::update_payment_processor_token_error_code_from_process_tracker(
-                    state,
-                    request.connector_customer_id.peek(),
-                    &None,
-                    &None,
-                    Some(
-                        payment_method_data
-                            .primary_processor_payment_method_token
-                            .peek()
-                            .as_str(),
-                    ),
-                )
-                .await;
+            let reset = RedisTokenManager::update_payment_processor_token_after_transaction(
+                state,
+                request.connector_customer_id.peek(),
+                &None,
+                &None,
+                is_merchant_initiated(request.customer_present, request.setup_future_usage)
+                    .then_some(LastTransactionDetails::charged(
+                        request.transaction_created_at,
+                    )),
+                Some(
+                    payment_method_data
+                        .primary_processor_payment_method_token
+                        .peek()
+                        .as_str(),
+                ),
+            )
+            .await;
             if let Err(error) = reset {
                 logger::error!(
                     ?error,
@@ -1406,10 +1410,8 @@ fn check_retry_eligibility(
         .filter(|last_transaction_created_at| {
             *last_transaction_created_at > request.transaction_created_at
         });
-    let is_merchant_initiated = hyperswitch_domain_models::revenue_recovery::is_merchant_initiated(
-        request.customer_present,
-        request.setup_future_usage,
-    );
+    let is_merchant_initiated =
+        is_merchant_initiated(request.customer_present, request.setup_future_usage);
 
     match (is_merchant_initiated, newer_decided_transaction) {
         (false, _) => RecoveryRequestStep::Stop(RecoveryRequestOutcome::CustomerInitiated),

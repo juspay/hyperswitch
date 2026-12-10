@@ -1,6 +1,13 @@
 ---
 openapi: post /payment_methods/{method_id}/update
+title: "Payment Method - Update (Deprecated)"
+sidebarTitle: "Payment Method - Update (Deprecated)"
 ---
+
+<Warning>
+This API is deprecated. For new integrations, use the current [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1).
+</Warning>
+
 
 Pass `"update_last_used_at": true` to set `last_used_at` to the current server UTC time.
 Passing `false`, `null`, or omitting the field leaves the timestamp unchanged.
