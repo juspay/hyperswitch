@@ -1147,6 +1147,23 @@ impl DatabaseBackedConfig for IncomingWebhookDisabledEvents {
     }
 }
 
+// Superposition only, so it can be enabled per organization or merchant as their policies are verified.
+config! {
+    superposition_key = API_KEY_IP_RESTRICTION_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for ApiKeyIpRestrictionEnabled {
+    const KEY: &'static str = "api_key_ip_restriction_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
 /// Incoming webhook allowed IP ranges, keyed by connector.
 pub type IncomingWebhookIpRangesConfig =
     HashMap<connector_enums::Connector, Vec<IncomingWebhookIpRange>>;

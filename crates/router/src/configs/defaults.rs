@@ -14,6 +14,7 @@ impl Default for super::settings::Server {
             keep_alive: 5,
             client_request_timeout: 5000,
             client_disconnect_timeout: 1000,
+            source_ip_header: None,
             #[cfg(feature = "tls")]
             tls: None,
         }

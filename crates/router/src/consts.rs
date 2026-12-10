@@ -595,6 +595,9 @@ pub mod superposition {
     /// Whether incoming webhook mTLS verification is enabled, defaults to `false`.
     pub const INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED: &str =
         "incoming_webhooks.mtls_verification_enabled";
+    /// Whether API key requests are checked against the merchant / organization IP restriction,
+    /// defaults to `false`.
+    pub const API_KEY_IP_RESTRICTION_ENABLED: &str = "api_keys.ip_restriction_enabled";
     /// Whether unverified webhook rate limiting is enabled, defaults to `false`
     pub const UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED: &str =
         "webhooks.unverified_webhook_rate_limit_enabled";

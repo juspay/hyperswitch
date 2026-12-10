@@ -63,6 +63,7 @@ pub struct MerchantAccount {
     pub apple_pay_certificates_encrypted: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
+    pub ip_restriction: Option<common_types::ip_restriction::StoredIpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -103,6 +104,7 @@ pub struct MerchantAccountSetter {
     pub offer_engine_config: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
+    pub ip_restriction: Option<common_types::ip_restriction::StoredIpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -148,6 +150,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             apple_pay_certificates_encrypted: None,
             google_pay_decryption_config: item.google_pay_decryption_config,
             google_pay_decryption_config_encrypted: item.google_pay_decryption_config_encrypted,
+            ip_restriction: item.ip_restriction,
         }
     }
 }
@@ -189,6 +192,7 @@ pub struct MerchantAccount {
     pub apple_pay_certificates_encrypted: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
+    pub ip_restriction: Option<common_types::ip_restriction::StoredIpRestriction>,
 }
 
 #[cfg(feature = "v2")]
@@ -216,6 +220,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             apple_pay_certificates_encrypted: item.apple_pay_certificates_encrypted,
             google_pay_decryption_config: item.google_pay_decryption_config,
             google_pay_decryption_config_encrypted: item.google_pay_decryption_config_encrypted,
+            ip_restriction: None,
         }
     }
 }
