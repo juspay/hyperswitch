@@ -8,6 +8,7 @@ readme = "README.md"
 license.workspace = true
 
 [features]
+deja = ["dep:deja", "router_env/deja"]
 
 [dependencies]
 error-stack = "0.4.1"
@@ -21,6 +22,7 @@ common_utils = { version = "0.1.0", path = "../common_utils" }
 hyperswitch_masking = "0.0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
 router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra_implicit_fields", "log_custom_entries_to_extra"], default-features = false }
 
 [dev-dependencies]

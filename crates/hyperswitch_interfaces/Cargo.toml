@@ -7,6 +7,7 @@ readme = "README.md"
 license.workspace = true
 
 [features]
+deja = ["dep:deja", "router_env/deja"]
 default = ["dummy_connector", "frm", "payouts"]
 dummy_connector = []
 v1 = ["hyperswitch_domain_models/v1", "api_models/v1", "common_utils/v1"]
@@ -17,6 +18,7 @@ revenue_recovery = []
 ext_services_latency = []
 
 [dependencies]
+deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
 tracing = { workspace = true }
 actix-web = "4.11.0"
 async-trait = "0.1.92"

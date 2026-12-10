@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
+deja = ["dep:deja", "router_env/deja"]
 frm = ["hyperswitch_domain_models/frm", "hyperswitch_interfaces/frm"]
 payouts = ["hyperswitch_domain_models/payouts", "api_models/payouts", "hyperswitch_interfaces/payouts"]
 v1 = ["api_models/v1", "hyperswitch_domain_models/v1", "hyperswitch_interfaces/v1", "common_utils/v1"]
@@ -18,6 +19,7 @@ dummy_connector = [
 ]
 
 [dependencies]
+deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
 tracing = { workspace = true }
 actix-web = "4.11.0"
 async-trait = "0.1.92"

@@ -214,6 +214,10 @@ impl NetworkToken {
 impl FromStr for CardNumber {
     type Err = CardNumberValidationErr;
 
+    #[cfg_attr(
+        feature = "deja",
+        deja::auto(host = router_env::deja_stand_in::Host, site = "CardNumber::from_str", makes)
+    )]
     fn from_str(card_number: &str) -> Result<Self, Self::Err> {
         // Valid test cards for threedsecureio
         let valid_test_cards = vec![
@@ -231,6 +235,9 @@ impl FromStr for CardNumber {
         let card_number = card_number.split_whitespace().collect::<String>();
 
         let is_card_valid = sanitize_card_number(&card_number)?;
+        // deja: a value rebuilt from a recording passed this check when it was recorded.
+        #[cfg(feature = "deja")]
+        let is_card_valid = is_card_valid || deja::auto::rebuilding();
 
         if valid_test_cards.contains(&card_number.as_str()) || is_card_valid {
             Ok(Self(StrongSecret::new(card_number)))
@@ -243,6 +250,10 @@ impl FromStr for CardNumber {
 impl FromStr for NetworkToken {
     type Err = CardNumberValidationErr;
 
+    #[cfg_attr(
+        feature = "deja",
+        deja::auto(host = router_env::deja_stand_in::Host, site = "NetworkToken::from_str", makes)
+    )]
     fn from_str(network_token: &str) -> Result<Self, Self::Err> {
         // Valid test cards for threedsecureio
         let valid_test_network_tokens = vec![
@@ -260,6 +271,9 @@ impl FromStr for NetworkToken {
         let network_token = network_token.split_whitespace().collect::<String>();
 
         let is_network_token_valid = sanitize_card_number(&network_token)?;
+        // deja: a value rebuilt from a recording passed this check when it was recorded.
+        #[cfg(feature = "deja")]
+        let is_network_token_valid = is_network_token_valid || deja::auto::rebuilding();
 
         if valid_test_network_tokens.contains(&network_token.as_str()) || is_network_token_valid {
             Ok(Self(StrongSecret::new(network_token)))

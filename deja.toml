@@ -1,0 +1,208 @@
+# deja.toml: the replace-boundary rule for hyperswitch.
+#
+# `cargo deja` (deja-rule) picks the functions that USE a secret and marks them as replace
+# boundaries. The tool's code names no hyperswitch type, method or function: every name the
+# rule looks for is in this file.
+#
+#   cargo deja report            boundaries by crate and rule, dark share, what cannot be marked
+#   cargo deja why <file>:<line> the verdict for one function, with the reason
+#   cargo deja check             fails on a parse error, a name below with no hits, or the budget
+#   cargo deja attach --write    puts the attribute on every marked function
+#   cargo deja attach --revert --write   takes those lines out again
+
+[workspace]
+crates_dir = "crates"
+# Not analysed: integration-test trees, build scripts, generated output.
+skip_dirs = ["tests", "target"]
+skip_files = ["tests.rs", "build.rs"]
+skip_file_suffixes = ["_test.rs"]
+# Test code: `#[cfg(test)]` always, plus these attributes and inline modules of these names.
+test_attributes = ["test", "rstest", "test_case", "bench"]
+test_modules = ["tests"]
+# Still analysed and counted, but never marked: functions below these directories, and in the
+# file of an out-of-line `#[cfg(test)] mod name;`.
+test_dirs = ["tests", "benches"]
+# One connector is one unit: `.../connectors/<name>/...` or `.../connectors/<name>.rs`.
+# Used to choose between same-named call targets (dark share).
+unit_marker = "/connectors/"
+# A type name that the imports do not resolve is looked up outside the connectors and in the
+# same connector, never in another connector.
+type_unit_prefix = "hyperswitch_connectors/src/connectors/"
+
+[attach]
+# The attribute line put before each marked function.
+#   {site}   the call site's name, from the syntax around the function: `name` for a free
+#            function, `Type::name` for an inherent method, `<Type as Trait>::name` for a trait
+#            impl method (generics as written, whitespace normalised, `"` and `\` escaped).
+#   {makes}  `, makes` when rule 2 or rule 3 picked the function (it makes a protected value
+#            out of plain input, parsing included); nothing when only rule 1 did.
+attribute = '#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "{site}"{makes}))]'
+# The recorder's own code: never marked.
+exclude_files = [
+    "crates/router_env/src/deja_stand_in.rs",
+    "crates/diesel_models/src/query/deja_rows.rs",
+    "crates/router_env/src/request_id.rs",
+    "crates/diesel_models/src/query/generics.rs",
+    "crates/external_services/src/http_client/boundary.rs",
+    "crates/external_services/src/grpc_client/deja_transport.rs",
+    "crates/router/src/deja_boot.rs",
+    "crates/router/src/services/kafka/deja_record_sink.rs",
+]
+
+# What a crate with a marked function needs in its Cargo.toml. `cargo deja report` lists, per
+# such crate, whether the feature is declared and the dependencies are there.
+[build]
+feature = "deja"
+dependencies = ["deja", "router_env"]
+
+[budget]
+# `check` fails when the upper end of the dark share of function lines is above this.
+max_dark_share_percent = 20.0
+
+[check]
+# Names below that the sources do not use today. `check` fails on any other configured rule
+# name with no hits, because that would mean a rename silently emptied the rule.
+#   SecretBytesMut  a wrapper of the masking library that no hyperswitch type or signature names
+#   from_reader     no `serde_json::from_reader` (or serde_urlencoded / serde_qs) call exists
+allow_no_hits = ["secret_types.wrappers:SecretBytesMut", "rule3.parse_functions:from_reader"]
+
+# ---------------------------------------------------------------------------------------------
+# Which types are secrets. Only the seeds are listed. Derived by the tool: an alias or a
+# one-field tuple struct over a secret type is a secret type; a type with a field of a
+# secret-carrying type carries a secret.
+# ---------------------------------------------------------------------------------------------
+[secret_types]
+# The masking library's wrappers (defined outside the workspace, matched by name).
+wrappers = ["Secret", "StrongSecret", "SecretBytesMut"]
+# Workspace types that are secrets by themselves, as `crate::Name`.
+named = [
+    "common_utils::Encryption",
+    "common_utils::Encryptable",
+    "common_utils::Email",
+    "common_utils::PhoneNumber",
+    "cards::CardNumber",
+    "cards::NetworkToken",
+    "cards::CardSecurityCode",
+    "cards::CardExpiration",
+    "cards::CardExpirationMonth",
+    "cards::CardExpirationYear",
+    "hyperswitch_domain_models::ConnectorAuthType",
+    "api_models::ConnectorAuthType",
+    "pm_auth::ConnectorAuthType",
+    "test_utils::ConnectorAuthType",
+]
+# Markers that hold no value: their type arguments are not looked into.
+ignore_arguments_of = ["PhantomData"]
+
+# ---------------------------------------------------------------------------------------------
+# Rule 1: the function opens a secret and does more than move the value on.
+# ---------------------------------------------------------------------------------------------
+[rule1]
+# Zero-argument methods that open a secret.
+open_methods = ["expose", "expose_option"]
+# `.peek()` is also `Peekable::peek`: it counts only in a function whose signature names a
+# type that carries a secret.
+open_methods_when_signature_carries_secret = ["peek"]
+
+# Only moving: copying, converting, re-wrapping or unwrapping the opened value.
+# `switch_strategy` re-wraps under another masking strategy: a copy, not a computation.
+move_methods = [
+    "switch_strategy", "to_string", "into", "clone", "to_owned", "as_str", "as_ref", "cloned",
+    "to_vec", "as_deref", "deref", "borrow", "as_slice", "into_masked", "expose", "peek",
+    "expose_option", "into_inner", "unwrap_or", "unwrap_or_default", "as_mut", "ok_or", "map",
+    "and_then", "unwrap", "ok", "clone_into",
+]
+# Functions that only move their argument on. A call whose last path segment starts with an
+# upper-case letter (a tuple struct or an enum variant) is always treated this way.
+move_functions = ["Some", "Ok", "Err", "new", "from", "Box", "Arc"]
+
+# Shape-only questions: they do not count as a use.
+shape_methods = [
+    "is_empty", "len", "trim", "trim_start", "trim_end", "to_lowercase", "to_uppercase",
+    "to_ascii_lowercase", "to_ascii_uppercase", "is_some", "is_none", "is_default_or_empty",
+    "is_empty_after_trim",
+]
+
+# The three lists below only word the reason; any method not in `move_methods` or
+# `shape_methods` is a use.
+inspect_methods = [
+    "is_empty", "len", "chars", "trim", "trim_start", "trim_end", "get", "first", "last", "find",
+    "starts_with", "ends_with", "contains", "eq", "ne", "parse", "split", "split_once", "rsplit",
+    "rsplit_once", "splitn", "to_lowercase", "to_uppercase", "to_ascii_lowercase",
+    "to_ascii_uppercase", "replace", "matches", "bytes", "lines", "eq_ignore_ascii_case",
+    "strip_prefix", "strip_suffix", "split_whitespace", "is_default_or_empty",
+    "is_empty_after_trim", "get_card_isin", "get_last4", "is_some", "is_none", "iter", "keys",
+    "values", "contains_key", "cmp",
+]
+bytes_methods = ["as_bytes", "into_bytes", "to_bytes"]
+parse_calls = ["parse_value", "parse_struct", "as_object", "as_array", "from_value", "from_str"]
+
+# ---------------------------------------------------------------------------------------------
+# Rule 2: the function is a validating constructor of a secret type
+# (for example `CardNumber::from_str`).
+# ---------------------------------------------------------------------------------------------
+[rule2]
+# Methods of these trait impls on a secret type ...
+traits = ["FromStr", "TryFrom", "Deserialize", "From"]
+# ... and functions of these names on a secret type.
+functions = ["new", "from_str", "try_from", "new_password_without_validation"]
+# A constructor that only stores its argument is not a boundary: it must have more than
+# one statement or more than two calls.
+plain_max_statements = 1
+plain_max_calls = 2
+
+# ---------------------------------------------------------------------------------------------
+# Rule 3: the function creates a secret from plain data.
+# ---------------------------------------------------------------------------------------------
+[rule3]
+# `Type::function(plain)`.
+wrap_types = ["Secret", "StrongSecret", "Encryptable", "Encryption"]
+wrap_functions = ["new", "from"]
+# `plain.method()`.
+wrap_methods = ["into_masked"]
+# Parse entry points. The target type is read from the turbofish or the string argument.
+parse_methods = ["parse_struct", "parse_value"]
+parse_modules = ["serde_json", "serde_urlencoded", "serde_qs"]
+parse_functions = ["from_str", "from_slice", "from_value", "from_reader"]
+# How the target of a parse call is matched:
+#   "secret-type"     the target names a secret type itself (a seed above, or an alias or
+#                     one-field tuple struct over one). This is the set the analyzer prototype
+#                     measured as 1,299 boundaries, the figure the 20% budget was accepted on.
+#   "carrying-imports" the target resolves through the file's imports to definitions that
+#                     all carry a secret.
+#   "carrying"        the same; and where the imports lead nowhere, every definition of that
+#                     name nearby (same crate, not in another connector) carries a secret.
+# The two "carrying" settings are the readings of rule 3 as worded ("parses into a type that
+# carries a secret", ambiguous names left out). They are not supersets of "secret-type": a
+# parse into a secret type whose name also has a definition without a secret
+# (`ConnectorAuthType`) counts only under "secret-type" and "carrying-loose".
+#   "carrying-loose"  any same-named type anywhere carries a secret (1,928 in the prototype).
+# `cargo deja report` prints the count and the dark share under each.
+parse_target = "secret-type"
+
+# ---------------------------------------------------------------------------------------------
+# Dark share: method names so common in libraries that a call to one is not taken to be a call
+# to a same-named hyperswitch function (unless it is called on `self`).
+# ---------------------------------------------------------------------------------------------
+[call_graph]
+stop_list = [
+    "clone", "into", "try_into", "to_string", "default", "eq", "ne", "fmt", "hash", "as_ref",
+    "as_mut", "from", "try_from", "next", "deref", "deref_mut", "drop", "to_owned", "borrow",
+    "from_str", "cmp", "partial_cmp", "serialize", "deserialize", "into_iter", "iter", "len",
+    "is_empty", "get", "insert", "map", "new", "expose", "peek", "expose_option", "into_inner",
+    "get_inner", "as_str", "as_bytes", "to_vec", "unwrap", "ok", "err", "and_then", "or_else",
+    "push", "contains", "extend", "take", "is_some", "is_none", "filter", "find", "first",
+    "last", "join", "split", "trim", "parse", "collect", "keys", "values", "remove", "set",
+    "build", "send", "lock", "read", "write", "add", "sub", "mul", "div", "display",
+    "to_lowercase", "to_uppercase", "starts_with", "ends_with", "unwrap_or",
+    "unwrap_or_default", "unwrap_or_else", "ok_or", "ok_or_else", "map_err", "flatten",
+    "cloned", "copied", "rev", "zip", "chain", "any", "all", "count", "sum", "min", "max",
+    "sort", "dedup", "retain", "clear", "pop", "get_mut", "entry", "or_default",
+    "contains_key", "is_ok", "is_err", "expect", "then", "then_some", "as_deref", "replace",
+    "to_bytes", "encode", "decode", "finish", "update", "finalize", "start", "end", "abs",
+    "await", "poll", "flush", "close", "connect", "bind", "call", "apply", "run", "execute",
+    "exec", "id", "name", "key", "value", "kind", "status", "code", "message", "source",
+    "description", "get_ref", "inner", "get_or_insert_with", "with_capacity", "capacity",
+    "append", "truncate", "iter_mut", "drain", "position", "enumerate", "skip", "step_by",
+    "last_mut", "first_mut", "delete",
+]
