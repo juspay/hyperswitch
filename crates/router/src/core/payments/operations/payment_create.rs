@@ -274,11 +274,31 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let payment_link_data = match request.payment_link {
             Some(true) => {
                 let default_domain_name = state.base_url.clone();
+                let dimensions = dimensions
+                    .without_provider_merchant_id()
+                    .with_profile_id(profile_id.clone());
+                let superposition_config = dimensions
+                    .get_payment_link_config(db, state.superposition_service.as_ref(), None)
+                    .await;
+                let business_link_config = if superposition_config == serde_json::json!({}) {
+                    business_profile.payment_link_config.clone()
+                } else {
+                    Some(
+                        serde_json::from_value::<api_models::admin::BusinessPaymentLinkConfig>(
+                            superposition_config,
+                        )
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable(
+                            "Invalid payment link config received from Superposition",
+                        )?
+                        .foreign_into(),
+                    )
+                };
 
                 let (payment_link_config, domain_name) =
                     payment_link::get_payment_link_config_based_on_priority(
                         request.payment_link_config.clone(),
-                        business_profile.payment_link_config.clone(),
+                        business_link_config,
                         platform.get_processor(),
                         default_domain_name,
                         request.payment_link_config_id.clone(),
