@@ -174,7 +174,38 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
                 ),
             )
         ),
-        (status = 400, description = "Missing or invalid mandatory fields, or, under Fully Managed Recovery, the invoice takes no more transactions", body = GenericErrorResponseOpenApi),
+        (
+            status = 400,
+            description = "Missing or invalid mandatory fields, the transaction is already reported for the invoice, or, under Fully Managed Recovery, the invoice takes no more transactions",
+            body = serde_json::Value,
+            content_type = "application/json",
+            examples(
+                (
+                    "Missing required field" = (
+                        summary = "Missing required field",
+                        value = json!({
+                            "error": {
+                                "type": "invalid_request",
+                                "message": "Missing required param: payment_method_data",
+                                "code": "IR_04"
+                            }
+                        })
+                    )
+                ),
+                (
+                    "Duplicate transaction" = (
+                        summary = "Duplicate transaction",
+                        value = json!({
+                            "error": {
+                                "type": "invalid_request",
+                                "message": "The transaction 993672945374576J is already reported for the invoice invoice_mbabizu24mvu3mela5njyh",
+                                "code": "IR_38"
+                            }
+                        })
+                    )
+                ),
+            )
+        ),
         (status = 404, description = "Resource missing"),
         (status = 500, description = "Internal server error"),
     ),

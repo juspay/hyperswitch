@@ -5082,11 +5082,31 @@
             }
           },
           "400": {
-            "description": "Missing or invalid mandatory fields, or, under Fully Managed Recovery, the invoice takes no more transactions",
+            "description": "Missing or invalid mandatory fields, the transaction is already reported for the invoice, or, under Fully Managed Recovery, the invoice takes no more transactions",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                "schema": {},
+                "examples": {
+                  "Duplicate transaction": {
+                    "summary": "Duplicate transaction",
+                    "value": {
+                      "error": {
+                        "code": "IR_38",
+                        "message": "The transaction 993672945374576J is already reported for the invoice invoice_mbabizu24mvu3mela5njyh",
+                        "type": "invalid_request"
+                      }
+                    }
+                  },
+                  "Missing required field": {
+                    "summary": "Missing required field",
+                    "value": {
+                      "error": {
+                        "code": "IR_04",
+                        "message": "Missing required param: payment_method_data",
+                        "type": "invalid_request"
+                      }
+                    }
+                  }
                 }
               }
             }
