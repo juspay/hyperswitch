@@ -294,6 +294,18 @@ pub struct JuspayMetadata {
     pub card_sync_key_id: String,
 }
 
+
+/// `RapidconnectConfig.payment_channel` oneof. Only ecommerce is implemented in Prism (no MOTO).
+#[derive(Debug, Clone, serde::Serialize)]
+pub enum RapidconnectPaymentChannel {
+    /// Ecommerce channel: Merchant ID (MerchID), Datawire ID (DID) and merchant website (EcommURL)
+    Ecommerce {
+        merchant_id: Secret<String>,
+        datawire_id: Secret<String>,
+        merchant_website_url: String,
+    },
+}
+
 /// Connector-specific configuration enum for all supported connectors
 #[derive(Debug, Clone, serde::Serialize)]
 pub enum ConnectorSpecificConfig {
@@ -714,9 +726,7 @@ pub enum ConnectorSpecificConfig {
         group_id: Secret<String>,
         terminal_id: Secret<String>,
         tpp_id: Secret<String>,
-        merchant_id: Secret<String>,
-        datawire_id: Secret<String>,
-        merchant_website_url: String,
+        payment_channel: RapidconnectPaymentChannel,
         #[serde(skip_serializing_if = "Option::is_none")]
         customer_service_phone_number: Option<Secret<String>>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -2006,9 +2016,11 @@ impl
                         group_id: api_key.clone(),
                         terminal_id: key1.clone(),
                         tpp_id: api_secret.clone(),
-                        merchant_id: ecommerce.merchant_id.clone(),
-                        datawire_id: ecommerce.datawire_id.clone(),
-                        merchant_website_url,
+                        payment_channel: RapidconnectPaymentChannel::Ecommerce {
+                            merchant_id: ecommerce.merchant_id.clone(),
+                            datawire_id: ecommerce.datawire_id.clone(),
+                            merchant_website_url,
+                        },
                         customer_service_phone_number: rapidconnect_meta
                             .customer_service_phone_number,
                         merchant_category_code: rapidconnect_meta.merchant_category_code,

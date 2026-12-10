@@ -1215,6 +1215,11 @@ pub async fn construct_payment_router_data_for_capture<'a>(
         mandate_id: None,
         network_transaction_id: None,
         additional_payment_method_data: None,
+        network_transaction_link_id: None,
+        setup_future_usage: None,
+        customer_acceptance: None,
+        mit_category: None,
+        original_payment_off_session: None,
     };
 
     // TODO: evaluate the fields in router data, if they are required or not
@@ -1590,6 +1595,11 @@ pub async fn construct_router_data_for_cancel<'a>(
         mandate_id: None,
         network_transaction_id: None,
         additional_payment_method_data: None,
+        network_transaction_link_id: None,
+        setup_future_usage: None,
+        customer_acceptance: None,
+        mit_category: None,
+        original_payment_off_session: None,
     };
 
     // Construct RouterDataV2 for cancel operation
@@ -6390,6 +6400,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             mandate_id: payment_data.mandate_id.clone(),
             network_transaction_id: None,
             additional_payment_method_data: None,
+            network_transaction_link_id: None,
+            setup_future_usage: None,
+            customer_acceptance: None,
+            mit_category: None,
+            original_payment_off_session: None,
         })
     }
 }
@@ -6416,6 +6431,48 @@ fn get_additional_payment_method_data_from_attempt(
             })
             .ok()
         })
+}
+
+/// Stored-credential details of the original payment, repeated on its follow-ups (capture, void,
+/// reverse) by connectors such as Rapid Connect.
+#[cfg(feature = "v1")]
+struct OriginalPaymentDetails {
+    network_transaction_link_id: Option<String>,
+    setup_future_usage: Option<enums::FutureUsage>,
+    customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+    mit_category: Option<common_enums::MitCategory>,
+    original_payment_off_session: Option<bool>,
+}
+
+#[cfg(feature = "v1")]
+fn get_original_payment_details(
+    payment_intent: &storage::PaymentIntent,
+    payment_attempt: &storage::PaymentAttempt,
+) -> OriginalPaymentDetails {
+    // A value that cannot be parsed is dropped, so a follow-up never fails because of it.
+    let customer_acceptance = payment_attempt
+        .customer_acceptance
+        .clone()
+        .and_then(|customer_acceptance| {
+            customer_acceptance
+                .expose()
+                .parse_value::<common_types::payments::CustomerAcceptance>("CustomerAcceptance")
+                .inspect_err(|_| {
+                    router_env::logger::warn!(
+                        attempt_id = %payment_attempt.attempt_id,
+                        "Failed to parse customer acceptance of the payment attempt"
+                    );
+                })
+                .ok()
+        });
+
+    OriginalPaymentDetails {
+        network_transaction_link_id: payment_attempt.network_transaction_link_id.clone(),
+        setup_future_usage: payment_intent.setup_future_usage,
+        customer_acceptance,
+        mit_category: payment_intent.mit_category,
+        original_payment_off_session: payment_intent.off_session,
+    }
 }
 
 #[cfg(feature = "v1")]
@@ -6479,6 +6536,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
         let network_transaction_id = payment_data.payment_attempt.network_transaction_id.clone();
         let additional_payment_method_data =
             get_additional_payment_method_data_from_attempt(&payment_data.payment_attempt);
+        let OriginalPaymentDetails {
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            original_payment_off_session,
+        } = get_original_payment_details(
+            &payment_data.payment_intent,
+            &payment_data.payment_attempt,
+        );
         Ok(Self {
             feature_metadata: payment_data.capture_feature_metadata.clone(),
             payment_feature_metadata: payment_data
@@ -6520,6 +6587,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             mandate_id: payment_data.mandate_id.clone(),
             network_transaction_id,
             additional_payment_method_data,
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            original_payment_off_session,
         })
     }
 }
@@ -6589,6 +6661,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             mandate_id: payment_data.mandate_id.clone(),
             network_transaction_id: None,
             additional_payment_method_data: None,
+            network_transaction_link_id: None,
+            setup_future_usage: None,
+            customer_acceptance: None,
+            mit_category: None,
+            original_payment_off_session: None,
         })
     }
 }
@@ -6643,6 +6720,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
         let network_transaction_id = payment_data.payment_attempt.network_transaction_id.clone();
         let additional_payment_method_data =
             get_additional_payment_method_data_from_attempt(&payment_data.payment_attempt);
+        let OriginalPaymentDetails {
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            original_payment_off_session,
+        } = get_original_payment_details(
+            &payment_data.payment_intent,
+            &payment_data.payment_attempt,
+        );
         Ok(Self {
             amount: Some(amount.get_amount_as_i64()), // This should be removed once we start moving to connector module
             minor_amount: Some(amount),
@@ -6665,6 +6752,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             mandate_id: payment_data.mandate_id.clone(),
             network_transaction_id,
             additional_payment_method_data,
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            original_payment_off_session,
         })
     }
 }
@@ -6720,6 +6812,16 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelPo
         let network_transaction_id = payment_data.payment_attempt.network_transaction_id.clone();
         let additional_payment_method_data =
             get_additional_payment_method_data_from_attempt(&payment_data.payment_attempt);
+        let OriginalPaymentDetails {
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            original_payment_off_session,
+        } = get_original_payment_details(
+            &payment_data.payment_intent,
+            &payment_data.payment_attempt,
+        );
         Ok(Self {
             minor_amount: Some(amount),
             currency: Some(payment_data.currency),
@@ -6734,6 +6836,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelPo
             mandate_id: payment_data.mandate_id.clone(),
             network_transaction_id,
             additional_payment_method_data,
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            original_payment_off_session,
         })
     }
 }
