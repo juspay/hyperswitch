@@ -1716,12 +1716,12 @@ pub struct PaymentMethodResponse {
         min_length = 32,
         max_length = 64,
         example = "0a_cus_01926c58bc6e77c09e809964e72af8c8",
-        value_type = String
+        value_type = Option<String>
     )]
     pub customer_id: Option<id_type::GlobalCustomerId>,
 
     /// The type of payment method used for the payment.
-    #[schema(value_type = PaymentMethod, example = "card")]
+    #[schema(value_type = Option<PaymentMethod>, example = "card")]
     pub payment_method_type: Option<api_enums::PaymentMethod>,
 
     /// This is a sub-category of payment method.
@@ -1760,11 +1760,11 @@ pub struct PaymentMethodResponse {
 
     /// The network transaction ID provided by the card network during a Customer Initiated Transaction (CIT)
     /// when `setup_future_usage` is set to `off_session`.
-    #[schema(value_type = String)]
+    #[schema(value_type = Option<String>)]
     pub network_transaction_id: Option<hyperswitch_masking::Secret<String>>,
 
     /// The raw data associated with the payment method
-    #[schema(value_type = RawPaymentMethodData)]
+    #[schema(value_type = Option<RawPaymentMethodData>)]
     pub raw_payment_method_data: Option<RawPaymentMethodData>,
 
     /// Billing details of the payment method

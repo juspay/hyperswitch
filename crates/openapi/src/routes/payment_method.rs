@@ -272,15 +272,20 @@ pub async fn default_payment_method_set_api() {}
 /// Set the Payment Method as Default for the Customer.
 #[utoipa::path(
     post,
-    path = "/v1/{customer_id}/payment-methods/{payment_method_id}/default",
+    path = "/v1/customers/{customer_id}/payment-methods/{payment_method_id}/default",
     params (
         ("customer_id" = String,Path, description ="The unique identifier for the Customer"),
         ("payment_method_id" = String,Path, description = "The unique identifier for the Payment Method"),
+        (
+            "X-Profile-Id" = String, Header,
+            description = "Profile ID associated to the payment method",
+            example = "pro_abcdefghijklmnop"
+        ),
     ),
     responses(
         (status = 200, description = "Payment Method has been set as default", body =CustomerDefaultPaymentMethodResponse ),
-        (status = 400, description = "Payment Method has already been set as default for that customer"),
-        (status = 404, description = "Payment Method not found for the customer")
+        (status = 400, description = "Payment Method has already been set as default for that customer, or the payment method isn't active: \"The payment_method is not active\"."),
+        (status = 404, description = "Payment method does not exist in our records")
     ),
     tag = "Payment Methods",
     operation_id = "Set the Payment Method as Default",
@@ -417,7 +422,7 @@ pub async fn create_payment_method_api_v1() {}
     ),
     responses(
         (status = 200, description = "Payment Method Retrieved", body = PaymentMethodResponse),
-        (status = 404, description = "Payment Method Not Found"),
+        (status = 404, description = "Payment method does not exist in our records"),
     ),
     tag = "Payment Methods",
     operation_id = "Retrieve Payment Method",
@@ -439,7 +444,7 @@ pub async fn payment_method_retrieve_api() {}
       ),
     responses(
         (status = 200, description = "Payment Method Retrieved", body = PaymentMethodResponse),
-        (status = 404, description = "Payment Method Not Found"),
+        (status = 404, description = "Payment method does not exist in our records"),
     ),
     tag = "Payment Methods",
     operation_id = "Retrieve Payment Method",
@@ -518,8 +523,9 @@ pub async fn payment_method_update_api_v1() {}
         )
     ),
     responses(
-        (status = 200, description = "Payment Method Retrieved", body = PaymentMethodDeleteResponse),
-        (status = 404, description = "Payment Method Not Found"),
+        (status = 200, description = "Payment Method Deleted", body = PaymentMethodDeleteResponse),
+        (status = 400, description = "Payment method has already been redacted"),
+        (status = 404, description = "Payment method does not exist in our records"),
     ),
     tag = "Payment Methods",
     operation_id = "Delete Payment Method",
@@ -543,8 +549,9 @@ pub async fn payment_method_delete_api() {}
         )
     ),
     responses(
-        (status = 200, description = "Payment Method Retrieved", body = PaymentMethodDeleteResponse),
-        (status = 404, description = "Payment Method Not Found"),
+        (status = 200, description = "Payment Method Deleted", body = PaymentMethodDeleteResponse),
+        (status = 400, description = "Payment method has already been redacted"),
+        (status = 404, description = "Payment method does not exist in our records"),
     ),
     tag = "Payment Methods",
     operation_id = "Delete Payment Method",
@@ -629,6 +636,7 @@ pub async fn payment_method_get_token_details_api_v1() {}
     path = "/v2/customers/{id}/saved-payment-methods",
     params (
         ("id" = String, Path, description = "The unique identifier for the customer"),
+        ("include_new" = Option<bool>, Query, description = "Whether to also list payment methods with status `new`, such as one just saved with Payment Method - Create. Defaults to `false`, which lists only `active` payment methods."),
         (
             "X-Profile-Id" = String, Header,
             description = "Profile ID associated to the payment method",
@@ -654,6 +662,7 @@ pub async fn list_customer_payment_method_api() {}
     path = "/v1/customers/{id}/saved-payment-methods",
     params (
         ("id" = String, Path, description = "The unique identifier for the customer"),
+        ("include_new" = Option<bool>, Query, description = "Whether to also list payment methods with status `new`, such as one just saved with Payment Method - Create. Defaults to `false`, which lists only `active` payment methods."),
         (
             "X-Profile-Id" = String, Header,
             description = "Profile ID associated to the payment method",
@@ -690,7 +699,8 @@ pub async fn list_customer_payment_method_api_v1() {}
     content = PaymentMethodSessionRequest,
         examples  (( "Create a payment method session with customer_id" = (
         value =json!( {
-            "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz"
+            "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz",
+            "storage_type": "persistent"
         })
         )))
     ),
@@ -724,7 +734,8 @@ pub fn payment_method_session_create() {}
     content = PaymentMethodSessionRequest,
         examples  (( "Create a payment method session with customer_id" = (
         value =json!( {
-            "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz"
+            "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz",
+            "storage_type": "persistent"
         })
         )))
     ),

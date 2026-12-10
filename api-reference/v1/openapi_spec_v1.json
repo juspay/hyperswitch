@@ -2520,7 +2520,7 @@
           "Refunds"
         ],
         "summary": "Refunds - Create",
-        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded",
+        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns\na `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
         "operationId": "Create a Refund",
         "parameters": [
           {
@@ -2588,6 +2588,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Payment does not exist in our records"
           }
         },
         "security": [
@@ -2613,6 +2616,26 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "force_sync",
+            "in": "query",
+            "description": "Whether to fetch the latest refund status from the connector. Defaults to `false`.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "all_keys_required",
+            "in": "query",
+            "description": "Whether to return the connector's raw response in `raw_connector_response`.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
             }
           },
           {
@@ -2714,6 +2737,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Refund does not exist in our records."
           }
         },
         "security": [
@@ -8139,7 +8165,7 @@
             "description": "Missing mandatory fields or invalid request"
           },
           "404": {
-            "description": "Customer does not exist in the merchant's records"
+            "description": "Customer does not exist in our records"
           },
           "501": {
             "description": "External-vault proxy payout execution is not implemented yet"
@@ -8201,7 +8227,7 @@
           }
         ]
       },
-      "post": {
+      "put": {
         "tags": [
           "Payouts"
         ],
@@ -8244,7 +8270,7 @@
             "description": "Missing mandatory fields or invalid request"
           },
           "404": {
-            "description": "Payout does not exist in the merchant's records"
+            "description": "Payout does not exist in our records"
           },
           "422": {
             "description": "Request contains fields that cannot be updated"
@@ -8382,7 +8408,7 @@
             "description": "Missing mandatory fields or payout review flow is not enabled for this profile"
           },
           "404": {
-            "description": "Payout does not exist in the merchant's records"
+            "description": "Payout does not exist in our records"
           },
           "422": {
             "description": "Payout is not in requires_review status"
@@ -8429,7 +8455,7 @@
             "description": "Missing mandatory fields or payout review flow is not enabled for this profile"
           },
           "404": {
-            "description": "Payout does not exist in the merchant's records"
+            "description": "Payout does not exist in our records"
           },
           "422": {
             "description": "Payout is not in requires_review status"
@@ -8454,54 +8480,72 @@
             "name": "customer_id",
             "in": "query",
             "description": "The identifier for customer",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "nullable": true
             }
           },
           {
             "name": "starting_after",
             "in": "query",
             "description": "A cursor for use in pagination, fetch the next list after some object",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "nullable": true
             }
           },
           {
             "name": "ending_before",
             "in": "query",
             "description": "A cursor for use in pagination, fetch the previous list before some object",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "nullable": true
             }
           },
           {
             "name": "limit",
             "in": "query",
-            "description": "limit on the number of objects to return",
-            "required": true,
+            "description": "limit on the number of objects to return, from 1 to 100. Defaults to 10.",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
             }
           },
           {
             "name": "created",
             "in": "query",
             "description": "The time at which payout is created",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "nullable": true
             }
           },
           {
-            "name": "time_range",
+            "name": "start_time",
             "in": "query",
-            "description": "The time range for which objects are needed. TimeRange has two fields start_time and end_time from which objects can be filtered as per required scenarios (created_at, time less than, greater than etc).",
-            "required": true,
+            "description": "Return payouts created at or after this time, in ISO 8601 format.",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "description": "Return payouts created at or before this time, in ISO 8601 format. Used only with `start_time`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           }
         ],
@@ -8608,7 +8652,7 @@
             "description": "Missing mandatory fields or invalid request"
           },
           "404": {
-            "description": "Payout does not exist in the merchant's records"
+            "description": "Payout does not exist in our records"
           },
           "422": {
             "description": "Request contains fields that cannot be updated"
@@ -46800,16 +46844,15 @@
             "type": "string",
             "description": "The payment id against which refund is to be initiated",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
-            "maxLength": 30,
-            "minLength": 30
+            "maxLength": 64,
+            "minLength": 1
           },
           "refund_id": {
             "type": "string",
-            "description": "Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id.",
+            "description": "Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id. It can be up to 64 characters long.",
             "example": "ref_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
-            "maxLength": 30,
-            "minLength": 30
+            "maxLength": 64
           },
           "merchant_id": {
             "type": "string",
@@ -46821,14 +46864,14 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "Total amount for which the refund is to be initiated. Amount for the payment in lowest denomination of the currency. (i.e) in cents for USD denomination, in paisa for INR denomination etc., If not provided, this will default to the full payment amount",
+            "description": "Total amount for which the refund is to be initiated, in the lowest denomination of the currency (for example, cents for USD or paisa for INR). It must be greater than zero. If not provided, it defaults to the amount captured for the payment.",
             "example": 6540,
             "nullable": true,
-            "minimum": 100
+            "minimum": 1
           },
           "reason": {
             "type": "string",
-            "description": "Reason for the refund. Often useful for displaying to users and your customer support executive. In case the payment went through Stripe, this field needs to be passed with one of these enums: `duplicate`, `fraudulent`, or `requested_by_customer`",
+            "description": "Reason for the refund. Often useful for displaying to users and your customer support executive.",
             "example": "Customer returned the product",
             "nullable": true,
             "maxLength": 255
@@ -46839,7 +46882,7 @@
                 "$ref": "#/components/schemas/RefundType"
               }
             ],
-            "default": "Instant",
+            "default": "instant",
             "nullable": true
           },
           "metadata": {
@@ -46916,7 +46959,7 @@
             "format": "int64",
             "description": "The refund amount excluding any refunded surcharge, in the currency's lowest denomination.",
             "example": 6540,
-            "minimum": 100
+            "minimum": 1
           },
           "net_amount": {
             "type": "integer",

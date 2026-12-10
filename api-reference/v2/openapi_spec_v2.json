@@ -3515,7 +3515,7 @@
             }
           },
           "404": {
-            "description": "Payment Method Not Found"
+            "description": "Payment method does not exist in our records"
           }
         },
         "security": [
@@ -3554,7 +3554,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Method Retrieved",
+            "description": "Payment Method Deleted",
             "content": {
               "application/json": {
                 "schema": {
@@ -3563,8 +3563,11 @@
               }
             }
           },
+          "400": {
+            "description": "Payment method has already been redacted"
+          },
           "404": {
-            "description": "Payment Method Not Found"
+            "description": "Payment method does not exist in our records"
           }
         },
         "security": [
@@ -3613,7 +3616,7 @@
             }
           },
           "404": {
-            "description": "Payment Method Not Found"
+            "description": "Payment method does not exist in our records"
           }
         },
         "security": [
@@ -3652,7 +3655,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment Method Retrieved",
+            "description": "Payment Method Deleted",
             "content": {
               "application/json": {
                 "schema": {
@@ -3661,8 +3664,11 @@
               }
             }
           },
+          "400": {
+            "description": "Payment method has already been redacted"
+          },
           "404": {
-            "description": "Payment Method Not Found"
+            "description": "Payment method does not exist in our records"
           }
         },
         "security": [
@@ -3732,6 +3738,16 @@
             }
           },
           {
+            "name": "include_new",
+            "in": "query",
+            "description": "Whether to also list payment methods with status `new`, such as one just saved with Payment Method - Create. Defaults to `false`, which lists only `active` payment methods.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
             "name": "X-Profile-Id",
             "in": "header",
             "description": "Profile ID associated to the payment method",
@@ -3780,6 +3796,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "include_new",
+            "in": "query",
+            "description": "Whether to also list payment methods with status `new`, such as one just saved with Payment Method - Create. Defaults to `false`, which lists only `active` payment methods.",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
             }
           },
           {
@@ -3917,7 +3943,7 @@
         ]
       }
     },
-    "/v1/{customer_id}/payment-methods/{payment_method_id}/default": {
+    "/v1/customers/{customer_id}/payment-methods/{payment_method_id}/default": {
       "post": {
         "tags": [
           "Payment Methods"
@@ -3943,6 +3969,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Profile ID associated to the payment method",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pro_abcdefghijklmnop"
           }
         ],
         "responses": {
@@ -3957,10 +3993,10 @@
             }
           },
           "400": {
-            "description": "Payment Method has already been set as default for that customer"
+            "description": "Payment Method has already been set as default for that customer, or the payment method isn't active: \"The payment_method is not active\"."
           },
           "404": {
-            "description": "Payment Method not found for the customer"
+            "description": "Payment method does not exist in our records"
           }
         },
         "security": [
@@ -3999,7 +4035,8 @@
               "examples": {
                 "Create a payment method session with customer_id": {
                   "value": {
-                    "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz"
+                    "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz",
+                    "storage_type": "persistent"
                   }
                 }
               }
@@ -4058,7 +4095,8 @@
               "examples": {
                 "Create a payment method session with customer_id": {
                   "value": {
-                    "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz"
+                    "customer_id": "0a_cus_abcdefghijklmnopqrstuvwxyz",
+                    "storage_type": "persistent"
                   }
                 }
               }
@@ -26361,11 +26399,7 @@
         "required": [
           "id",
           "merchant_id",
-          "customer_id",
-          "payment_method_type",
-          "storage_type",
-          "network_transaction_id",
-          "raw_payment_method_data"
+          "storage_type"
         ],
         "properties": {
           "id": {
@@ -26388,11 +26422,17 @@
             "type": "string",
             "description": "The unique identifier of the customer.",
             "example": "0a_cus_01926c58bc6e77c09e809964e72af8c8",
+            "nullable": true,
             "maxLength": 64,
             "minLength": 32
           },
           "payment_method_type": {
-            "$ref": "#/components/schemas/PaymentMethod"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethod"
+              }
+            ],
+            "nullable": true
           },
           "payment_method_subtype": {
             "allOf": [
@@ -26459,10 +26499,16 @@
           },
           "network_transaction_id": {
             "type": "string",
-            "description": "The network transaction ID provided by the card network during a Customer Initiated Transaction (CIT)\nwhen `setup_future_usage` is set to `off_session`."
+            "description": "The network transaction ID provided by the card network during a Customer Initiated Transaction (CIT)\nwhen `setup_future_usage` is set to `off_session`.",
+            "nullable": true
           },
           "raw_payment_method_data": {
-            "$ref": "#/components/schemas/RawPaymentMethodData"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RawPaymentMethodData"
+              }
+            ],
+            "nullable": true
           },
           "billing": {
             "allOf": [
@@ -34897,7 +34943,7 @@
                 "$ref": "#/components/schemas/RefundType"
               }
             ],
-            "default": "Instant",
+            "default": "instant",
             "nullable": true
           },
           "metadata": {

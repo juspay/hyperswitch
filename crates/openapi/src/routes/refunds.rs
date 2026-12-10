@@ -1,6 +1,14 @@
 /// Refunds - Create
 ///
 /// Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded
+///
+/// The payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns
+/// a `400` error with code `IR_14`. Other errors include:
+///
+/// - `400` `IR_13`: "The refund amount exceeds the amount captured"
+/// - `400` `IR_12`: "Reached maximum refund attempts"
+/// - `400` `HE_01`: "Duplicate refund request. Refund already attempted with the refund ID"
+/// - `404` `HE_02`: "Payment does not exist in our records"
 #[utoipa::path(
     post,
     path = "/refunds",
@@ -38,7 +46,8 @@
     ),
     responses(
         (status = 200, description = "Refund created", body = RefundResponse),
-        (status = 400, description = "Missing Mandatory fields", body = GenericErrorResponseOpenApi)
+        (status = 400, description = "Missing Mandatory fields", body = GenericErrorResponseOpenApi),
+        (status = 404, description = "Payment does not exist in our records")
     ),
     params(
         (
@@ -64,6 +73,8 @@ pub async fn refunds_create() {}
     path = "/refunds/{refund_id}",
     params(
         ("refund_id" = String, Path, description = "The identifier for refund"),
+        ("force_sync" = Option<bool>, Query, description = "Whether to fetch the latest refund status from the connector. Defaults to `false`."),
+        ("all_keys_required" = Option<bool>, Query, description = "Whether to return the connector's raw response in `raw_connector_response`."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -129,7 +140,8 @@ pub async fn refunds_retrieve_with_body() {}
     ),
     responses(
         (status = 200, description = "Refund updated", body = RefundResponse),
-        (status = 400, description = "Missing Mandatory fields", body = GenericErrorResponseOpenApi)
+        (status = 400, description = "Missing Mandatory fields", body = GenericErrorResponseOpenApi),
+        (status = 404, description = "Refund does not exist in our records.")
     ),
     tag = "Refunds",
     operation_id = "Update a Refund",
