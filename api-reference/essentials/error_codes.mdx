@@ -227,7 +227,7 @@ This table provides a standardized mapping that translates granular payment erro
 
 | Standardised Code | Unified Code (Category) | Unified Message (Message) | User Guidance Message | Description |
 |-------------------|--------------|-----------------|----------------------|-------------|
-| **`payment_method_issue`** | **UE_1000** | **Issue with payment method details** | **Issue with Payment Method details** | **Issue with Payment Method details** |
+| `payment_method_issue` | UE_1000 | Issue with payment method details | Issue with Payment Method details | Issue with Payment Method details |
 | `invalid_card_number` | UE_1000 | Issue with payment method details | The card number doesn't look right. Please check it and try again | The card number is invalid |
 | `invalid_expiry_date` | UE_1000 | Issue with payment method details | The card's expiry date seems incorrect or has passed. Update it or use another card. | Expiry date is in the past or improperly formatted. |
 | `invalid_cvv` | UE_1000 | Issue with payment method details | The security code (CVV) is incorrect. Please re-enter it. | CVV is missing, malformed, or does not match issuer records |
@@ -244,7 +244,7 @@ This table provides a standardized mapping that translates granular payment erro
 | `authentication_failed` | UE_1000 | Issue with payment method details | We couldn't verify this payment with your bank. Try again or use a different payment method. | Authentication failed or was declined |
 | `payment_cancelled_by_user` | UE_1000 | Issue with payment method details | The payment was canceled. If this wasn't intended, please start a new payment. | Payment flow was canceled by user or system |
 | `transaction_not_permitted` | UE_1000 | Issue with payment method details | This payment method can't be used for this type of purchase. Try another payment method. | This type of purchase is not permitted or supported |
-| **`configuration_issue`** | **UE_2000** | **Issue with configuration** | **Something went wrong. Try another Payment Method** | **Issue with Configurations** |
+| `configuration_issue` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | Issue with Configurations |
 | `merchant_inactive` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | Merchant configuration inactive or invalid |
 | `cfg_pm_not_enabled_or_misconfigured` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | Payment method not enabled for this merchant |
 | `currency_or_corridor_not_enabled` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | Currency or corridor not enabled |
@@ -252,7 +252,7 @@ This table provides a standardized mapping that translates granular payment erro
 | `stored_credential_or_mit_not_enabled` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | Stored credential or MIT not enabled |
 | `three_ds_configuration_issue` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | 3DS not enabled or improperly integrated. |
 | `subscription_plan_inactive` | UE_2000 | Issue with configuration | Something went wrong. Try another Payment Method | Attempted charge on inactive or expired subscription |
-| **`downstream_technical_issue`** | **UE_3000** | **Technical Issue with PSP** | **Something went wrong. Try again or contact your bank** | **Downstream technical issue** |
+| `downstream_technical_issue` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | Downstream technical issue |
 | `issuer_unavailable` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | The card issuer's bank is temporarily unavailable |
 | `transaction_timed_out` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | Issuer timeout |
 | `do_not_honor` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | Do not honor |
@@ -262,7 +262,7 @@ This table provides a standardized mapping that translates granular payment erro
 | `psp_acquirer_error` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | Temporary acquirer internal error |
 | `three_ds_authentication_service_issue` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | 3DS Authentication Service Failure |
 | `authentication_required` | UE_3000 | Technical Issue with PSP | Something went wrong. Try again or contact your bank | Authentication is required |
-| **`integration_issue`** | **UE_4000** | **Issue with integration** | **Something went wrong. Try another payment method or contact your bank** | **Issue with Integration** |
+| `integration_issue` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | Issue with Integration |
 | `missing_or_invalid_param` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | Missing or invalid parameter |
 | `invalid_credentials` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | Invalid credentials |
 | `operation_not_allowed` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | Operation not allowed |
@@ -271,4 +271,4 @@ This table provides a standardized mapping that translates granular payment erro
 | `three_ds_data_or_protocol_invalid` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | 3DS payload invalid or inconsistent |
 | `rate_limit` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | API rate limit exceeded |
 | `integ_cryptographic_issue` | UE_4000 | Issue with integration | Something went wrong. Try another payment method or contact your bank | Token or cryptographic integration issue |
-| **`generic_unknown_error`** | **UE_9000** | **Something went wrong** | **Something went wrong** | **Something went wrong** |
+| `generic_unknown_error` | UE_9000 | Something went wrong | Something went wrong | Something went wrong |
