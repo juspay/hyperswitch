@@ -246,6 +246,12 @@ pub struct GlobalpayMetadata {
     account_name: Option<Secret<String>>,
 }
 
+/// Fiserv terminal, read from the merchant connector account metadata as the native connector does
+#[derive(Debug, serde::Deserialize)]
+pub struct FiservMetadata {
+    terminal_id: Option<Secret<String>>,
+}
+
 #[derive(Debug, serde::Deserialize)]
 pub struct RapydMetadata {
     country_of_incorporation: Option<common_enums::CountryAlpha2>,
@@ -1666,12 +1672,21 @@ impl
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::Fiserv {
-                    api_key: api_key.clone(),
-                    merchant_account: key1.clone(),
-                    api_secret: api_secret.clone(),
-                    terminal_id: None,
-                }),
+                } => {
+                    let fiserv_meta = metadata
+                        .map(|m| {
+                            serde_json::from_value::<FiservMetadata>(m.clone())
+                                .map_err(|_| err("Invalid Fiserv metadata format"))
+                        })
+                        .transpose()?;
+
+                    Ok(Self::Fiserv {
+                        api_key: api_key.clone(),
+                        merchant_account: key1.clone(),
+                        api_secret: api_secret.clone(),
+                        terminal_id: fiserv_meta.and_then(|m| m.terminal_id),
+                    })
+                }
                 _ => Err(err("Fiserv requires SignatureKey auth type")),
             },
             Connector::Fiservemea => match auth {
