@@ -11,11 +11,3 @@ pub enum AlertActionStatus {
     Inactive,
     Archived,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum AlertActionDataStatus {
-    Success,
-    Failed,
-}

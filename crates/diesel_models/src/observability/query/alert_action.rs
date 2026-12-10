@@ -1,3 +1,4 @@
+use common_enums::observability::alert_action::AlertActionStatus;
 use common_utils::errors::ReportSwitchExt;
 use diesel::{associations::HasTable, prelude::*};
 use error_stack::report;
@@ -48,6 +49,19 @@ impl AlertAction {
         if let Some(rule_id) = rule_id {
             query = query.filter(dsl::rule_id.eq(rule_id));
         }
+        conn.track_load::<<Self as HasTable>::Table, _, _>(DatabaseOperation::Filter, query)
+            .await
+            .map_err(|error| report!(error))
+            .switch()
+    }
+
+    pub async fn list_active_by_rule_id(
+        conn: &DatabaseConnectionWithContext<'_>,
+        rule_id: String,
+    ) -> StorageResult<Vec<Self>> {
+        let query = dsl::alert_action
+            .filter(dsl::rule_id.eq(rule_id))
+            .filter(dsl::status.eq(AlertActionStatus::Active));
         conn.track_load::<<Self as HasTable>::Table, _, _>(DatabaseOperation::Filter, query)
             .await
             .map_err(|error| report!(error))

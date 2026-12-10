@@ -16,6 +16,17 @@ pub enum NotifierError {
     ProviderUnavailable,
 }
 
+impl NotifierError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::InternalServerError => "internal_error",
+            Self::InvalidRequest => "invalid_request",
+            Self::UnknownDestination => "unknown_destination",
+            Self::ProviderUnavailable => "provider_unavailable",
+        }
+    }
+}
+
 pub type NotifierResult<T> = CustomResult<T, NotifierError>;
 pub type NotifierResponse<T> = NotifierResult<ApplicationResponse<T>>;
 

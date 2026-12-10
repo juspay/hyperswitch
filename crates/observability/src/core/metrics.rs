@@ -6,12 +6,16 @@ use router_env::logger;
 
 use crate::{
     db::{alert_occurrence::AlertOccurrenceInterface, alert_rules::AlertRulesInterface},
-    domain::metrics::{
-        implementations::{query::AlertQueryExt, rule_config::AlertRuleConfigExt},
-        Verdict,
+    domain::{
+        alert_action::apply_alert_actions_to_occurrence,
+        metrics::{
+            implementations::{query::AlertQueryExt, rule_config::AlertRuleConfigExt},
+            Verdict,
+        },
     },
     domain_models::{
-        alert_occurrence::AlertOccurrence, alert_rules::StoredAlertRule, behaviour::Conversion,
+        alert_label::AlertLabel, alert_occurrence::AlertOccurrence, alert_rules::StoredAlertRule,
+        behaviour::Conversion,
     },
     errors::metrics::{MetricsError, MetricsResponse},
     routes::AppState,
@@ -49,13 +53,34 @@ pub async fn run_due_alert_rules(state: AppState) -> MetricsResponse<()> {
             match verdict {
                 Ok(Verdict::Breach(breach)) => {
                     let occurrence = AlertOccurrence::from_breach(rule, &breach, now);
-                    let labels = occurrence.construct_labels(&breach.labels);
+                    let labels = occurrence.construct_labels_with_defaults(breach.labels);
                     let recorded = state
                         .store
-                        .insert_alert_occurrence_with_labels(occurrence.construct_new(), labels)
+                        .insert_alert_occurrence_with_labels(
+                            occurrence.construct_new(),
+                            labels.into_iter().map(AlertLabel::construct_new).collect(),
+                        )
                         .await;
-                    if let Err(failure) = recorded {
-                        logger::error!(tag = "metrics_occurrence_not_recorded", rule_id = %rule.id, ?failure);
+                    match recorded {
+                        Ok((occurrence, labels)) => {
+                            let occurrence = AlertOccurrence::convert_back(occurrence);
+                            let labels: Vec<AlertLabel> =
+                                labels.into_iter().map(AlertLabel::convert_back).collect();
+                            let actions_applied = apply_alert_actions_to_occurrence(
+                                &state,
+                                rule,
+                                &occurrence,
+                                labels,
+                                now,
+                            )
+                            .await;
+                            if let Err(failure) = actions_applied {
+                                logger::error!(tag = "alert_actions_not_applied", rule_id = %rule.id, occurrence_id = %occurrence.id, ?failure);
+                            }
+                        }
+                        Err(failure) => {
+                            logger::error!(tag = "metrics_occurrence_not_recorded", rule_id = %rule.id, ?failure);
+                        }
                     }
                 }
                 Ok(Verdict::NoData { labels }) => {

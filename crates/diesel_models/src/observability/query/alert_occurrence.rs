@@ -9,7 +9,10 @@ use crate::{
     errors::DatabaseError,
     observability::{
         alert_occurrence::{AlertOccurrence, AlertOccurrenceNew},
-        schema::alert_occurrence::{self, dsl},
+        schema::{
+            alert_label::dsl as label_dsl,
+            alert_occurrence::{self, dsl},
+        },
         CursorPage,
     },
     query::generics::{self, db_metrics::DatabaseOperation},
@@ -31,6 +34,33 @@ impl AlertOccurrence {
         id: String,
     ) -> StorageResult<Self> {
         generics::generic_find_by_id::<alert_occurrence::table, _, _>(conn, id).await
+    }
+
+    pub async fn find_latest_by_rule_id_and_label_values_excluding_id(
+        conn: &DatabaseConnectionWithContext<'_>,
+        rule_id: String,
+        excluded_id: String,
+        label_values: Vec<(String, String)>,
+    ) -> StorageResult<Option<Self>> {
+        let mut query = crate::list::into_boxed_list(dsl::alert_occurrence)
+            .filter(dsl::rule_id.eq(rule_id))
+            .filter(dsl::id.ne(excluded_id));
+        for (key, value) in label_values {
+            let occurrences_with_the_label_value = label_dsl::alert_label
+                .filter(label_dsl::key.eq(key))
+                .filter(label_dsl::value.eq(value))
+                .select(label_dsl::occurrence_id);
+            query = query.filter(dsl::id.eq_any(occurrences_with_the_label_value));
+        }
+        // The latest one is asked for, so the order is part of the result.
+        let query = query
+            .order((dsl::created_at.desc(), dsl::id.desc()))
+            .limit(1);
+        let occurrences = conn
+            .track_load::<alert_occurrence::table, _, _>(DatabaseOperation::Filter, query)
+            .await
+            .change_context(DatabaseError::Others)?;
+        Ok(occurrences.into_iter().next())
     }
 
     pub async fn list_page(

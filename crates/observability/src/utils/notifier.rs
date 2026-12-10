@@ -1,4 +1,5 @@
-use api_models::observability::notifier::{ChatPlacement, MessageId};
+use api_models::observability::notifier::{AlertSeverity, ChatPlacement, MessageId};
+use common_enums::observability::alert_rules::Severity;
 use error_stack::{report, ResultExt};
 use external_services::chat_service::{self, ChatClient, Placement};
 
@@ -52,6 +53,16 @@ impl ForeignFrom<ChatPlacement> for Placement {
             ChatPlacement::Replace { message_id } => {
                 Self::Replace(chat_service::MessageId::foreign_from(message_id))
             }
+        }
+    }
+}
+
+impl ForeignFrom<Severity> for AlertSeverity {
+    fn foreign_from(severity: Severity) -> Self {
+        match severity {
+            Severity::Sev1 => Self::Sev1,
+            Severity::Sev2 => Self::Sev2,
+            Severity::Sev3 => Self::Sev3,
         }
     }
 }

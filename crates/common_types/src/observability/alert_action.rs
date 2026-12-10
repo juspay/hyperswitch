@@ -1,7 +1,9 @@
-use common_enums::observability::alert_action::AlertActionDataStatus;
 use serde::{Deserialize, Serialize};
 
-use super::{alert_match_rule::MatchRule, notify::chat::ChatDestination};
+use super::{
+    alert_match_rule::MatchRule,
+    notify::chat::{ChatDestination, MessageId},
+};
 
 /// An alert action's configuration as stored, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,22 +116,43 @@ pub struct SilenceMetadata {
 
 /// What a grouping action recorded for one occurrence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct GroupingMetadata {
-    /// Earlier occurrence of the same group, if any.
-    pub previous_occurrence_id: Option<String>,
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum GroupingMetadata {
+    /// The occurrence's group was looked up.
+    Success {
+        /// Earlier occurrence of the same group, if any.
+        previous_occurrence_id: Option<String>,
+    },
+    /// The occurrence's group could not be looked up.
+    Failed {
+        /// Why the lookup failed.
+        error: String,
+    },
 }
 
 /// What a notification action recorded for one occurrence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct NotificationMetadata {
-    /// Whether the notification was sent.
-    pub status: AlertActionDataStatus,
-    /// Chat thread the occurrence belongs to.
-    pub thread_id: Option<String>,
-    /// Chat message posted for the occurrence.
-    pub message_id: Option<String>,
-    /// Why sending failed.
-    pub error: Option<String>,
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum NotificationMetadata {
+    /// The notification was sent.
+    Success {
+        /// Chat message posted for the occurrence.
+        message_id: Option<MessageId>,
+        /// First message of the chat thread the occurrence was posted in, when it was a reply.
+        thread_id: Option<MessageId>,
+    },
+    /// The notification could not be sent.
+    Failed {
+        /// Short code saying why sending failed.
+        error: String,
+        /// First message of the chat thread the occurrence would have been posted in.
+        thread_id: Option<MessageId>,
+    },
+    /// A silence held the notification back.
+    Silenced {
+        /// First message of the chat thread the occurrence would have been posted in.
+        thread_id: Option<MessageId>,
+    },
 }
 
 #[cfg(feature = "diesel")]

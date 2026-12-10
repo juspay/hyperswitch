@@ -7,7 +7,7 @@ use crate::{
         alert_label::{AlertLabel, AlertLabelNew},
         schema::alert_label::{self, dsl},
     },
-    query::generics::{self, db_metrics::DatabaseOperation},
+    query::generics::db_metrics::DatabaseOperation,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -15,9 +15,11 @@ impl AlertLabelNew {
     pub async fn batch_insert(
         labels: Vec<Self>,
         conn: &DatabaseConnectionWithContext<'_>,
-    ) -> StorageResult<()> {
-        generics::generic_insert::<_, _, AlertLabel>(conn, labels).await?;
-        Ok(())
+    ) -> StorageResult<Vec<AlertLabel>> {
+        let query = diesel::insert_into(dsl::alert_label).values(labels);
+        conn.track_get_results::<alert_label::table, _, _>(DatabaseOperation::Insert, query)
+            .await
+            .change_context(DatabaseError::Others)
     }
 }
 

@@ -1,4 +1,5 @@
 pub mod alert_action;
+pub mod alert_label;
 pub mod alert_occurrence;
 pub mod alert_rules;
 pub mod alerts_info;

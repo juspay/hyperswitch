@@ -19,6 +19,10 @@ pub trait AlertActionInterface {
         &self,
         rule_id: Option<String>,
     ) -> StorageResult<Vec<AlertAction>>;
+    async fn list_active_alert_actions_by_rule_id(
+        &self,
+        rule_id: String,
+    ) -> StorageResult<Vec<AlertAction>>;
     async fn update_alert_action_by_id(
         &self,
         id: String,
@@ -56,6 +60,14 @@ impl AlertActionInterface for Store {
     ) -> StorageResult<Vec<AlertAction>> {
         let conn = self.get_connection().await?;
         AlertAction::list_latest_versions(&conn, rule_id).await
+    }
+
+    async fn list_active_alert_actions_by_rule_id(
+        &self,
+        rule_id: String,
+    ) -> StorageResult<Vec<AlertAction>> {
+        let conn = self.get_connection().await?;
+        AlertAction::list_active_by_rule_id(&conn, rule_id).await
     }
 
     async fn update_alert_action_by_id(

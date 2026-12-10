@@ -1,4 +1,5 @@
 use api_models::observability::notifier::AlertNotification;
+use common_types::observability::notify::chat::ChatDestination;
 use external_services::chat_service::{
     ChatAttachment, ChatBlock, ChatClient, ChatContent, ChatError, ChatErrorReason, ChatTarget,
     ChatText,
@@ -8,13 +9,30 @@ use hyperswitch_masking::{PeekInterface, Secret};
 use super::{AlertNotifier, Notifier, Outcome, Refusal};
 use crate::{
     errors::notifier::{NotifierError, NotifierResult},
+    routes::AppState,
     settings::{ChatStyle, SeverityStyle},
-    utils::ForeignFrom,
+    utils::{
+        notifier::{chat_client_for, chat_provider},
+        ForeignFrom,
+    },
 };
 
 const PROVIDER_INTERNAL_ERROR: &str = "internal_error";
 const HEADING_SEPARATOR: &str = " · ";
 const SLACK_SECTION_MAX_CHARS: usize = 3000;
+
+impl<'a> AlertNotifier<'a, Box<dyn ChatClient>, ChatStyle> {
+    pub fn for_chat_destination(
+        state: &'a AppState,
+        destination: &ChatDestination,
+    ) -> NotifierResult<Self> {
+        let provider = chat_provider(state, destination)?;
+        Ok(Self {
+            client: chat_client_for(provider, state)?,
+            style: provider.style(),
+        })
+    }
+}
 
 impl Notifier for AlertNotifier<'_, Box<dyn ChatClient>, ChatStyle> {
     type Destination = ChatTarget;

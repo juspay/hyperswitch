@@ -7,21 +7,14 @@ use crate::{
     errors::notifier::NotifierResponse,
     routes::AppState,
     types::ApplicationResponse,
-    utils::{
-        notifier::{chat_client_for, chat_destination, chat_provider},
-        ForeignFrom,
-    },
+    utils::{notifier::chat_destination, ForeignFrom},
 };
 
 pub async fn notify(state: AppState, request: NotifyRequest) -> NotifierResponse<NotifyResponse> {
     let outcome = match request.destination {
         NotifyDestination::Chat { id, placement } => {
             let destination = chat_destination(&state, &id)?;
-            let provider = chat_provider(&state, destination)?;
-            let notifier = AlertNotifier {
-                client: chat_client_for(provider, &state)?,
-                style: provider.style(),
-            };
+            let notifier = AlertNotifier::for_chat_destination(&state, destination)?;
             let to = ChatTarget {
                 channel: destination.channel.clone(),
                 placement: Placement::foreign_from(placement),

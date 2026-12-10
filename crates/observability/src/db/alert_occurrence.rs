@@ -20,8 +20,14 @@ pub trait AlertOccurrenceInterface {
         &self,
         new: AlertOccurrenceNew,
         labels: Vec<AlertLabelNew>,
-    ) -> StorageResult<AlertOccurrence>;
+    ) -> StorageResult<(AlertOccurrence, Vec<AlertLabel>)>;
     async fn find_alert_occurrence_by_id(&self, id: String) -> StorageResult<AlertOccurrence>;
+    async fn find_latest_alert_occurrence_by_rule_id_and_label_values_excluding_id(
+        &self,
+        rule_id: String,
+        excluded_id: String,
+        label_values: Vec<(String, String)>,
+    ) -> StorageResult<Option<AlertOccurrence>>;
     async fn list_alert_occurrences(
         &self,
         rule_id: Option<String>,
@@ -39,17 +45,17 @@ impl AlertOccurrenceInterface for Store {
         &self,
         new: AlertOccurrenceNew,
         labels: Vec<AlertLabelNew>,
-    ) -> StorageResult<AlertOccurrence> {
+    ) -> StorageResult<(AlertOccurrence, Vec<AlertLabel>)> {
         let conn = self.get_connection().await?;
         conn.transaction_async(|conn| async move {
             let occurrence = new
                 .insert(conn)
                 .await
                 .map_err(|error| *error.current_context())?;
-            AlertLabelNew::batch_insert(labels, conn)
+            let labels = AlertLabelNew::batch_insert(labels, conn)
                 .await
                 .map_err(|error| *error.current_context())?;
-            Ok::<_, DatabaseError>(occurrence)
+            Ok::<_, DatabaseError>((occurrence, labels))
         })
         .await
         .change_context(DatabaseError::Others)
@@ -59,6 +65,22 @@ impl AlertOccurrenceInterface for Store {
     async fn find_alert_occurrence_by_id(&self, id: String) -> StorageResult<AlertOccurrence> {
         let conn = self.get_connection().await?;
         AlertOccurrence::find_by_id(&conn, id).await
+    }
+
+    async fn find_latest_alert_occurrence_by_rule_id_and_label_values_excluding_id(
+        &self,
+        rule_id: String,
+        excluded_id: String,
+        label_values: Vec<(String, String)>,
+    ) -> StorageResult<Option<AlertOccurrence>> {
+        let conn = self.get_connection().await?;
+        AlertOccurrence::find_latest_by_rule_id_and_label_values_excluding_id(
+            &conn,
+            rule_id,
+            excluded_id,
+            label_values,
+        )
+        .await
     }
 
     async fn list_alert_occurrences(

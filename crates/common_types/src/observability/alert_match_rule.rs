@@ -15,10 +15,10 @@ pub struct MatchRule {
 
 impl MatchRule {
     /// Returns whether the labels satisfy this rule.
-    pub fn matches(&self, labels: &BTreeMap<String, String>) -> bool {
+    pub fn matches(&self, labels: &BTreeMap<&str, &str>) -> bool {
         match self.op {
-            MatchOperator::Eq => labels.get(&self.key) == Some(&self.value),
-            MatchOperator::Ne => labels.get(&self.key) != Some(&self.value),
+            MatchOperator::Eq => labels.get(self.key.as_str()) == Some(&self.value.as_str()),
+            MatchOperator::Ne => labels.get(self.key.as_str()) != Some(&self.value.as_str()),
         }
     }
 }
