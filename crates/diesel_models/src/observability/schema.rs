@@ -20,6 +20,21 @@ diesel::table! {
 }
 
 diesel::table! {
+    alert_action_data (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        occurrence_id -> Varchar,
+        #[max_length = 64]
+        action_id -> Varchar,
+        action_version -> Int4,
+        metadata -> Jsonb,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     alert_blacklist (rule_id, merchant_id, profile_id) {
         rule_id -> Text,
         merchant_id -> Text,
@@ -434,6 +449,7 @@ diesel::joinable!(merchants_alert_external_xyne -> alerts_main_xyne (id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     alert_action,
+    alert_action_data,
     alert_blacklist,
     alert_blacklist_write_lock,
     alert_dictionary,
