@@ -311,6 +311,7 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Payhound => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Payhound::new())))
                 }
+                enums::Connector::Ipay => Ok(ConnectorEnum::Old(Box::new(connector::Ipay::new()))),
                 enums::Connector::Paydotcom => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Paydotcom::new())))
                 }

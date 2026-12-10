@@ -7058,6 +7058,7 @@ label="Client Secret"
 placeholder="Enter your Client Secret"
 required=true
 type="Text"
+[[santander.metadata.pix_automatico_push]]
 name="pix_key_type"
 label="Chave Key Type"
 placeholder="Enter your Chave/Pix Key Type"
@@ -9348,3 +9349,10 @@ label = "Telephone Order Datawire ID"
 placeholder = "Enter the Rapid Connect Datawire ID for Telephone Order payments"
 required = false
 type = "Text"
+
+[ipay]
+[[ipay.network_token]]
+  payment_method_type = "network_token"
+[ipay.connector_auth.BodyKey]
+api_key = "API Username"
+key1 = "API Password"
