@@ -1382,7 +1382,7 @@ where
     to_optional(generic_find_one_core::<T, _, _>(conn, predicate).await)
 }
 
-pub(crate) async fn generic_filter<T, P, O, R>(
+pub(super) async fn generic_filter<T, P, O, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
     limit: Option<i64>,

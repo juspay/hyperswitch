@@ -5,7 +5,7 @@ use crate::{
     errors::DatabaseError,
     observability::{
         alert_action::{AlertAction, AlertActionNew, AlertActionUpdateInternal},
-        schema::alert_action::{self, dsl},
+        schema::alert_action::dsl,
     },
     query::generics::{self, db_metrics::DatabaseOperation},
     DatabaseConnectionWithContext, StorageResult,
@@ -25,17 +25,18 @@ impl AlertAction {
         conn: &DatabaseConnectionWithContext<'_>,
         id: String,
     ) -> StorageResult<Self> {
-        generics::generic_filter::<<Self as HasTable>::Table, _, _, Self>(
-            conn,
-            dsl::alert_action_id.eq(id),
-            Some(1),
-            None,
-            Some(dsl::version.desc()),
-        )
-        .await?
-        .into_iter()
-        .nth(0)
-        .ok_or(report!(DatabaseError::NotFound))
+        let query = dsl::alert_action
+            .filter(dsl::alert_action_id.eq(id))
+            .order(dsl::version.desc())
+            .select(Self::as_select());
+        match conn
+            .track_first::<<Self as HasTable>::Table, _, Self>(DatabaseOperation::FindOne, query)
+            .await
+        {
+            Ok(action) => Ok(action),
+            Err(diesel::result::Error::NotFound) => Err(report!(DatabaseError::NotFound)),
+            Err(error) => Err(error).change_context(DatabaseError::Others),
+        }
     }
 
     pub async fn list_latest_versions(
@@ -51,7 +52,7 @@ impl AlertAction {
         if let Some(rule_id) = rule_id {
             query = query.filter(dsl::rule_id.eq(rule_id));
         }
-        conn.track_load::<alert_action::table, _, _>(DatabaseOperation::Filter, query)
+        conn.track_load::<<Self as HasTable>::Table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)
     }
@@ -61,6 +62,6 @@ impl AlertAction {
         id: String,
         update: AlertActionUpdateInternal,
     ) -> StorageResult<Self> {
-        generics::generic_update_by_id::<alert_action::table, _, _, _>(conn, id, update).await
+        generics::generic_update_by_id::<<Self as HasTable>::Table, _, _, _>(conn, id, update).await
     }
 }
