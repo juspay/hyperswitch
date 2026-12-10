@@ -31,6 +31,12 @@ pub trait AlertOccurrenceInterface {
         &self,
         occurrence_id: String,
     ) -> StorageResult<Vec<AlertLabel>>;
+    async fn find_previous_alert_occurrence_id_by_rule_id_labels(
+        &self,
+        rule_id: String,
+        occurrence_id: String,
+        labels: Vec<(String, String)>,
+    ) -> StorageResult<Option<String>>;
 }
 
 #[async_trait::async_trait]
@@ -76,5 +82,21 @@ impl AlertOccurrenceInterface for Store {
     ) -> StorageResult<Vec<AlertLabel>> {
         let conn = self.get_connection().await?;
         AlertLabel::list_by_occurrence_id(&conn, occurrence_id).await
+    }
+
+    async fn find_previous_alert_occurrence_id_by_rule_id_labels(
+        &self,
+        rule_id: String,
+        occurrence_id: String,
+        labels: Vec<(String, String)>,
+    ) -> StorageResult<Option<String>> {
+        let conn = self.get_connection().await?;
+        AlertLabel::find_optional_previous_occurrence_id_by_rule_id_labels(
+            &conn,
+            rule_id,
+            occurrence_id,
+            labels,
+        )
+        .await
     }
 }
