@@ -1,5 +1,8 @@
 use diesel_models::{
-    observability::alert_action::{AlertAction, AlertActionNew, AlertActionUpdate},
+    observability::{
+        alert_action::{AlertAction, AlertActionNew, AlertActionUpdate},
+        alert_action_data::{AlertActionData, AlertActionDataNew},
+    },
     StorageResult,
 };
 
@@ -21,6 +24,15 @@ pub trait AlertActionInterface {
         id: String,
         update: AlertActionUpdate,
     ) -> StorageResult<AlertAction>;
+    async fn insert_alert_action_data(
+        &self,
+        new: AlertActionDataNew,
+    ) -> StorageResult<AlertActionData>;
+    async fn find_alert_action_data_by_occurrence_id_action_id(
+        &self,
+        occurrence_id: String,
+        action_id: String,
+    ) -> StorageResult<Option<AlertActionData>>;
 }
 
 #[async_trait::async_trait]
@@ -53,5 +65,23 @@ impl AlertActionInterface for Store {
     ) -> StorageResult<AlertAction> {
         let conn = self.get_connection().await?;
         AlertAction::update_by_id(&conn, id, update.into()).await
+    }
+
+    async fn insert_alert_action_data(
+        &self,
+        new: AlertActionDataNew,
+    ) -> StorageResult<AlertActionData> {
+        let conn = self.get_connection().await?;
+        new.insert(&conn).await
+    }
+
+    async fn find_alert_action_data_by_occurrence_id_action_id(
+        &self,
+        occurrence_id: String,
+        action_id: String,
+    ) -> StorageResult<Option<AlertActionData>> {
+        let conn = self.get_connection().await?;
+        AlertActionData::find_optional_by_occurrence_id_action_id(&conn, occurrence_id, action_id)
+            .await
     }
 }

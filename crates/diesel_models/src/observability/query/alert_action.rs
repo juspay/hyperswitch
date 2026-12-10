@@ -1,8 +1,8 @@
+use common_utils::errors::ReportSwitchExt;
 use diesel::{associations::HasTable, prelude::*};
-use error_stack::{report, ResultExt};
+use error_stack::report;
 
 use crate::{
-    errors::DatabaseError,
     observability::{
         alert_action::{AlertAction, AlertActionNew, AlertActionUpdateInternal},
         schema::alert_action::dsl,
@@ -29,14 +29,10 @@ impl AlertAction {
             .filter(dsl::alert_action_id.eq(id))
             .order(dsl::version.desc())
             .select(Self::as_select());
-        match conn
-            .track_first::<<Self as HasTable>::Table, _, Self>(DatabaseOperation::FindOne, query)
+        conn.track_first::<<Self as HasTable>::Table, _, Self>(DatabaseOperation::FindOne, query)
             .await
-        {
-            Ok(action) => Ok(action),
-            Err(diesel::result::Error::NotFound) => Err(report!(DatabaseError::NotFound)),
-            Err(error) => Err(error).change_context(DatabaseError::Others),
-        }
+            .map_err(|error| report!(error))
+            .switch()
     }
 
     pub async fn list_latest_versions(
@@ -54,7 +50,8 @@ impl AlertAction {
         }
         conn.track_load::<<Self as HasTable>::Table, _, _>(DatabaseOperation::Filter, query)
             .await
-            .change_context(DatabaseError::Others)
+            .map_err(|error| report!(error))
+            .switch()
     }
 
     pub async fn update_by_id(

@@ -1,8 +1,10 @@
 use api_models::observability::alert_action as api;
 use common_enums::observability::alert_action::AlertActionStatus;
-use common_types::observability::alert_action::{AlertActionConfig, AlertActionConfiguration};
+use common_types::observability::alert_action::{
+    AlertActionConfig, AlertActionConfiguration, AlertActionMetadata,
+};
 use common_utils::{date_time, generate_time_ordered_id};
-use diesel_models::observability::alert_action as storage;
+use diesel_models::observability::{alert_action as storage, alert_action_data as data_storage};
 use time::PrimitiveDateTime;
 
 use super::behaviour::Conversion;
@@ -117,6 +119,54 @@ impl From<AlertAction> for api::AlertActionResponse {
             priority: action.priority,
             created_by: action.created_by,
             created_at: action.created_at,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AlertActionData {
+    pub occurrence_id: String,
+    pub action_id: String,
+    pub action_version: i32,
+    pub metadata: AlertActionMetadata,
+    pub created_at: PrimitiveDateTime,
+    pub last_modified_at: PrimitiveDateTime,
+}
+
+impl Conversion for AlertActionData {
+    type DstType = data_storage::AlertActionData;
+    type NewDstType = data_storage::AlertActionDataNew;
+
+    fn convert(self) -> Self::DstType {
+        data_storage::AlertActionData {
+            occurrence_id: self.occurrence_id,
+            action_id: self.action_id,
+            action_version: self.action_version,
+            metadata: self.metadata,
+            created_at: self.created_at,
+            last_modified_at: self.last_modified_at,
+        }
+    }
+
+    fn construct_new(self) -> Self::NewDstType {
+        data_storage::AlertActionDataNew {
+            occurrence_id: self.occurrence_id,
+            action_id: self.action_id,
+            action_version: self.action_version,
+            metadata: self.metadata,
+            created_at: self.created_at,
+            last_modified_at: self.last_modified_at,
+        }
+    }
+
+    fn convert_back(item: Self::DstType) -> Self {
+        Self {
+            occurrence_id: item.occurrence_id,
+            action_id: item.action_id,
+            action_version: item.action_version,
+            metadata: item.metadata,
+            created_at: item.created_at,
+            last_modified_at: item.last_modified_at,
         }
     }
 }
