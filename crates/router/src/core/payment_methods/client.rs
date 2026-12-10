@@ -307,6 +307,13 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
         let mut customer_payment_methods = Vec::with_capacity(items.len());
 
         for pm in items {
+            if pm
+                .payment_method_subtype
+                .is_some_and(|payment_method_type| !payment_method_type.is_customer_selectable())
+            {
+                continue;
+            }
+
             // Replicate `get_mca_status` from the legacy DB flow:
             //   - agnostic MIT: network_transaction_id is present and the feature is enabled
             //   - mandate match: at least one Active connector token belongs to an active MCA
