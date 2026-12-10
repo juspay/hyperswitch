@@ -34308,6 +34308,18 @@
                 "$ref": "#/components/schemas/VaultCardToken"
               }
             }
+          },
+          {
+            "type": "object",
+            "title": "VaultDataWallet",
+            "required": [
+              "vault_data_wallet"
+            ],
+            "properties": {
+              "vault_data_wallet": {
+                "$ref": "#/components/schemas/ProxyWalletData"
+              }
+            }
           }
         ]
       },
@@ -44799,6 +44811,29 @@
           "contract_default"
         ]
       },
+      "ProxyApplePayData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProxyWalletNetworkToken"
+          },
+          {
+            "type": "object",
+            "required": [
+              "payment_method",
+              "transaction_identifier"
+            ],
+            "properties": {
+              "payment_method": {
+                "$ref": "#/components/schemas/ApplepayPaymentMethod"
+              },
+              "transaction_identifier": {
+                "type": "string",
+                "description": "The unique identifier for the transaction"
+              }
+            }
+          }
+        ]
+      },
       "ProxyCardData": {
         "type": "object",
         "required": [
@@ -44880,6 +44915,101 @@
             "type": "string",
             "description": "The last four digit of the card number",
             "example": "4242"
+          }
+        }
+      },
+      "ProxyGooglePayData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProxyWalletNetworkToken"
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "description",
+              "info"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "The type of payment method, e.g. CARD"
+              },
+              "description": {
+                "type": "string",
+                "description": "User-facing description of the payment method, e.g. Visa 1111"
+              },
+              "info": {
+                "$ref": "#/components/schemas/GooglePayPaymentMethodInfo"
+              }
+            }
+          }
+        ]
+      },
+      "ProxyWalletData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "ProxyApplePayData",
+            "required": [
+              "apple_pay"
+            ],
+            "properties": {
+              "apple_pay": {
+                "$ref": "#/components/schemas/ProxyApplePayData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "ProxyGooglePayData",
+            "required": [
+              "google_pay"
+            ],
+            "properties": {
+              "google_pay": {
+                "$ref": "#/components/schemas/ProxyGooglePayData"
+              }
+            }
+          }
+        ],
+        "description": "Apple Pay / Google Pay held in an external vault, for external vault proxy payments. The DPAN,\nexpiry, cryptogram and ECI are vault tokens: the retrieval token (`payment_method_token`) in\nevery field for the Hyperswitch vault, or each field's own alias for a proxy vault such as VGS.\nThe vault fills the real values into the processor request; they never reach Hyperswitch."
+      },
+      "ProxyWalletNetworkToken": {
+        "type": "object",
+        "description": "A wallet's network token: the DPAN, expiry, cryptogram and ECI as vault tokens.",
+        "required": [
+          "application_primary_account_number",
+          "expiry_month",
+          "expiry_year",
+          "cryptogram"
+        ],
+        "properties": {
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "expiry_month": {
+            "type": "string",
+            "description": "Vault token for the network token's expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "expiry_year": {
+            "type": "string",
+            "description": "Vault token for the network token's expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci": {
+            "type": "string",
+            "description": "Vault token for the ECI. The Hyperswitch vault fills `null` when the wallet supplied none;\nomit it for a proxy vault that holds no ECI alias, and the processor request carries no ECI.",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
           }
         }
       },

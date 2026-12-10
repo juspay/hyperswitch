@@ -6040,6 +6040,48 @@ pub fn is_manual_retry_allowed(
         .map(|payment_status_check| payment_status_check && is_merchant_id_enabled_for_retries)
 }
 
+/// Masked wallet details recorded on a payment attempt, derived from the stored wallet metadata
+/// of a saved Apple Pay / Google Pay / Samsung Pay payment method.
+pub fn get_wallet_additional_payment_data(
+    wallet: api_models::payment_methods::PaymentMethodDataWalletInfo,
+    payment_method_type: Option<enums::PaymentMethodType>,
+) -> Option<api_models::payments::AdditionalPaymentData> {
+    match payment_method_type {
+        Some(enums::PaymentMethodType::ApplePay) => {
+            Some(api_models::payments::AdditionalPaymentData::Wallet {
+                apple_pay: Box::<api_models::payments::ApplepayPaymentMethod>::try_from(wallet)
+                    .inspect_err(|err| {
+                        logger::error!(
+                            "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod: {:?}",
+                            err
+                        )
+                    })
+                    .ok(),
+                google_pay: None,
+                samsung_pay: None,
+                paypal: None,
+            })
+        }
+        Some(enums::PaymentMethodType::GooglePay) => {
+            Some(api_models::payments::AdditionalPaymentData::Wallet {
+                apple_pay: None,
+                google_pay: Some(Box::new(wallet.into())),
+                samsung_pay: None,
+                paypal: None,
+            })
+        }
+        Some(enums::PaymentMethodType::SamsungPay) => {
+            Some(api_models::payments::AdditionalPaymentData::Wallet {
+                apple_pay: None,
+                google_pay: None,
+                samsung_pay: Some(Box::new(wallet.into())),
+                paypal: None,
+            })
+        }
+        _ => None,
+    }
+}
+
 #[instrument(skip_all)]
 pub async fn get_additional_payment_data(
     pm_data: &domain::PaymentMethodData,
@@ -9535,7 +9577,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {

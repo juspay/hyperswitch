@@ -105,7 +105,8 @@ impl ApiPaymentMethodDataMandateIds for api_models::payments::PaymentMethodData 
             | Self::MobilePayment(_)
             | Self::NetworkToken(_)
             | Self::ProxyCard(_)
-            | Self::VaultCardTokenData(_) => return None,
+            | Self::VaultCardTokenData(_)
+            | Self::ProxyWallet(_) => return None,
         };
 
         Some(mandates::MandateIds {
@@ -119,6 +120,7 @@ impl ApiPaymentMethodDataMandateIds for api_models::payments::PaymentMethodData 
 pub enum ExternalVaultPaymentMethodData {
     Card(Box<ExternalVaultCard>),
     VaultToken(VaultToken),
+    Wallet(Box<ExternalVaultWallet>),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -861,6 +863,21 @@ pub struct ExternalVaultCard {
 pub struct VaultToken {
     pub card_cvc: Secret<String>,
     pub card_holder_name: Option<Secret<String>>,
+}
+
+/// Apple Pay / Google Pay held in an external vault. The DPAN, cryptogram and ECI are vault tokens
+/// (the retrieval token for the Hyperswitch vault, a per-field alias for a proxy vault) that the
+/// vault fills into the processor request; the expiry is plaintext.
+#[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct ExternalVaultWallet {
+    pub wallet_type: common_types::payments::TokenSource,
+    pub application_primary_account_number: Secret<String>,
+    pub expiry_month: Secret<String>,
+    pub expiry_year: Secret<String>,
+    pub cryptogram: Secret<String>,
+    pub eci: Option<Secret<String>>,
+    pub card_network: Option<common_enums::CardNetwork>,
+    pub last4: Option<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize, Default)]
@@ -2537,11 +2554,12 @@ impl From<api_models::payments::PaymentMethodData> for PaymentMethodData {
             ) => Self::DecryptedWalletTokenDetailsForNetworkTransactionId(
                 (*decrypted_wallet_token_details).into(),
             ),
-            // ProxyCard / VaultCardTokenData are handled before reaching domain conversion
-            // (routed to external_vault_proxy_for_payments_core). These branches should not be
-            // reached in normal flow, but we handle them gracefully.
+            // ProxyCard / VaultCardTokenData / ProxyWallet are handled before reaching domain
+            // conversion (routed to external_vault_proxy_for_payments_core). These branches should
+            // not be reached in normal flow, but we handle them gracefully.
             api_models::payments::PaymentMethodData::ProxyCard(_)
-            | api_models::payments::PaymentMethodData::VaultCardTokenData(_) => {
+            | api_models::payments::PaymentMethodData::VaultCardTokenData(_)
+            | api_models::payments::PaymentMethodData::ProxyWallet(_) => {
                 // These variants are intercepted at the routing layer and should not reach here.
                 // Falling back to MandatePayment as a safe no-op sentinel value.
                 Self::MandatePayment

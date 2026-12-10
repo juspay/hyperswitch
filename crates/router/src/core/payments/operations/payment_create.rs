@@ -369,6 +369,9 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             payment_method_with_raw_data
                 .as_ref()
                 .and_then(|payment_method| payment_method.raw_payment_method_data.clone()),
+            super::payment_confirm_external_vault_proxy::get_proxy_wallet_additional_payment_data(
+                request,
+            ),
             customer_details.customer_id.as_ref(),
             dimensions,
         )
@@ -1257,6 +1260,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentCreateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        super::payment_confirm_external_vault_proxy::validate_proxy_wallet_request(request)?;
         helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {
@@ -1496,6 +1500,7 @@ impl PaymentCreate {
         customer_acceptance: &Option<common_payments_types::CustomerAcceptance>,
         payment_method_recurring_details: Option<domain::PaymentMethodData>,
         modular_raw_payment_method_data: Option<domain::PaymentMethodData>,
+        proxy_wallet_additional_payment_data: Option<api_models::payments::AdditionalPaymentData>,
         customer_id: Option<&common_utils::id_type::CustomerId>,
         dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
     ) -> RouterResult<(
@@ -1515,30 +1520,37 @@ impl PaymentCreate {
         let status = helpers::payment_attempt_status_fsm(payment_method_data, request.confirm);
         let (amount, currency) = (money.0, Some(money.1));
 
-        let mut additional_pm_data = request
-            .payment_method_data
-            .as_ref()
-            .and_then(|payment_method_data_request| {
-                payment_method_data_request.payment_method_data.clone()
-            })
-            .map(domain::PaymentMethodData::from)
-            .or(payment_method_recurring_details)
-            .or(modular_raw_payment_method_data)
-            .zip(Some(profile_id.clone())) // since data is consumed by async move, profile_id needs to be send separately
-            .async_map(|(payment_method_data, _)| async move {
-                helpers::get_additional_payment_data(
-                    &payment_method_data,
-                    &*state.store,
-                    state.superposition_service.as_ref(),
-                    &dimensions,
-                    customer_id,
-                    None,
-                )
+        // A vault wallet converts to the `MandatePayment` sentinel, which yields no masked data;
+        // its masked display details come from the request instead.
+        let mut additional_pm_data = match proxy_wallet_additional_payment_data {
+            Some(proxy_wallet_additional_payment_data) => {
+                Some(proxy_wallet_additional_payment_data)
+            }
+            None => request
+                .payment_method_data
+                .as_ref()
+                .and_then(|payment_method_data_request| {
+                    payment_method_data_request.payment_method_data.clone()
+                })
+                .map(domain::PaymentMethodData::from)
+                .or(payment_method_recurring_details)
+                .or(modular_raw_payment_method_data)
+                .zip(Some(profile_id.clone())) // since data is consumed by async move, profile_id needs to be send separately
+                .async_map(|(payment_method_data, _)| async move {
+                    helpers::get_additional_payment_data(
+                        &payment_method_data,
+                        &*state.store,
+                        state.superposition_service.as_ref(),
+                        &dimensions,
+                        customer_id,
+                        None,
+                    )
+                    .await
+                })
                 .await
-            })
-            .await
-            .transpose()?
-            .flatten();
+                .transpose()?
+                .flatten(),
+        };
 
         if additional_pm_data.is_none() {
             // If recurring payment is made using payment_method_id, then fetch payment_method_data from retrieved payment_method object
@@ -1563,42 +1575,9 @@ impl PaymentCreate {
                                 api::CardDetailFromLocker::from(card).into(),
                             )))
                         }
-                        PaymentMethodsData::WalletDetails(wallet) => match payment_method_type {
-                            Some(enums::PaymentMethodType::ApplePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: Box::<api_models::payments::ApplepayPaymentMethod>::try_from(
-                                        wallet,
-                                    )
-                                    .inspect_err(|err| {
-                                        logger::error!(
-                                            "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod: {:?}",
-                                            err
-                                        )
-                                    })
-                                    .ok(),
-                                    google_pay: None,
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::GooglePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: Some(Box::new(wallet.into())),
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::SamsungPay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: None,
-                                    samsung_pay: Some(Box::new(wallet.into())),
-                                    paypal: None,
-                                })
-                            }
-                            _ => None,
-                        },
+                        PaymentMethodsData::WalletDetails(wallet) => {
+                            helpers::get_wallet_additional_payment_data(wallet, payment_method_type)
+                        }
                         _ => None,
                     })
                     .or_else(|| match payment_method_type {
