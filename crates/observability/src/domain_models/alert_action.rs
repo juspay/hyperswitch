@@ -46,11 +46,14 @@ impl AlertAction {
     pub fn update_config(self, config: AlertActionConfig, updated_by: String) -> Self {
         Self {
             id: generate_time_ordered_id(ALERT_ACTION_ID_PREFIX),
+            alert_action_id: self.alert_action_id,
             version: self.version.saturating_add(1),
+            rule_id: self.rule_id,
             config,
+            status: self.status,
+            priority: self.priority,
             created_by: updated_by,
             created_at: date_time::now(),
-            ..self
         }
     }
 }
