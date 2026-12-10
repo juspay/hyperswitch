@@ -8,18 +8,17 @@ iconType: "solid"
 
 The Payouts API takes your API key in the `api-key` header. Send payout requests only from your server.
 
-```bash
-curl --request GET 'https://sandbox.hyperswitch.io/payouts/list' \
-  --header 'api-key: <your_api_key>'
+```http
+api-key: <your_api_key>
 ```
 
 <Warning>
 Never expose your API key in a website or mobile app.
 </Warning>
 
-## The Customers API Uses Different Headers
+## Before You Create a Payout
 
-A payout with payout method details, a `payout_token` or a payout link needs a customer, created with [Customers - Create](/v2/customers/customers--create-v1). The Customers API takes the key in the `Authorization` header instead, and also needs your profile ID:
+Every payout needs an existing customer. Create one with [Customers - Create](/v2/customers/customers--create-v1) and pass its ID in the payout request. Customers - Create uses different headers from the Payouts API:
 
 ```http
 Authorization: api-key=<your_api_key>

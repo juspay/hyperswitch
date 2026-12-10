@@ -14,10 +14,9 @@ Every request also needs the `X-Profile-Id` header, set to the ID of the profile
 
 Send your API key in the `Authorization` header as `api-key=<your_api_key>`:
 
-```bash
-curl --request GET 'https://sandbox.hyperswitch.io/v1/customers/list' \
-  --header 'Authorization: api-key=<your_api_key>' \
-  --header 'X-Profile-Id: <your_profile_id>'
+```http
+Authorization: api-key=<your_api_key>
+X-Profile-Id: <your_profile_id>
 ```
 
 Use this for the Customers, Payment Methods and Forward Proxy APIs, and to create and retrieve payment method sessions.
