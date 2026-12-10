@@ -145,6 +145,10 @@ impl TokenSet {
     /// Creates a set holding a single active token minted at `now` (no
     /// retiring token, no candidates). Private: public creation goes through
     /// [`rotate_token_set`].
+    // The transition methods are only reachable through the `async_ext`-gated
+    // orchestration functions (and the tests), so an `async_ext`-less build
+    // sees them as dead code.
+    #[allow(dead_code)]
     fn mint(token: ClosedLoopToken, now: PrimitiveDateTime) -> Self {
         Self {
             active: TokenRecord {
@@ -160,6 +164,7 @@ impl TokenSet {
     /// Adds a candidate token minted at `now`. The active and retiring tokens
     /// are untouched. Candidates beyond `max_candidate_tokens` are evicted
     /// oldest-first and stop verifying immediately.
+    #[allow(dead_code)]
     fn add_candidate(
         mut self,
         token: ClosedLoopToken,
@@ -186,6 +191,7 @@ impl TokenSet {
     /// With a `retiring_grace_period`, the demoted record is given an expiry
     /// of `now + grace` (an active record is always unbounded, so nothing is
     /// overwritten).
+    #[allow(dead_code)]
     fn promote_candidate(
         mut self,
         presented: &str,
@@ -208,6 +214,7 @@ impl TokenSet {
 
     /// Drops the retiring token, ending the grace period. The active token
     /// and the candidates are never touched. Idempotent.
+    #[allow(dead_code)]
     fn revoke_retiring(self) -> Self {
         Self {
             retiring: None,
