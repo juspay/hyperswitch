@@ -1,4 +1,4 @@
-use diesel::prelude::*;
+use diesel::{associations::HasTable, prelude::*};
 use error_stack::{report, ResultExt};
 
 use crate::{
@@ -21,23 +21,24 @@ impl AlertActionNew {
 }
 
 impl AlertAction {
-    pub async fn find_latest_by_id(
+    pub async fn find_latest_version_by_id(
         conn: &DatabaseConnectionWithContext<'_>,
         id: String,
     ) -> StorageResult<Self> {
-        let query = dsl::alert_action
-            .filter(dsl::alert_action_id.eq(id))
-            .order(dsl::version.desc())
-            .select(Self::as_select());
-        conn.track_first::<alert_action::table, _, _>(DatabaseOperation::FindOne, query)
-            .await
-            .map_err(|error| match error {
-                diesel::result::Error::NotFound => report!(DatabaseError::NotFound),
-                error => report!(error).change_context(DatabaseError::Others),
-            })
+        generics::generic_filter::<<Self as HasTable>::Table, _, _, Self>(
+            conn,
+            dsl::alert_action_id.eq(id),
+            Some(1),
+            None,
+            Some(dsl::version.desc()),
+        )
+        .await?
+        .into_iter()
+        .nth(0)
+        .ok_or(report!(DatabaseError::NotFound))
     }
 
-    pub async fn list_latest(
+    pub async fn list_latest_versions(
         conn: &DatabaseConnectionWithContext<'_>,
         rule_id: Option<String>,
     ) -> StorageResult<Vec<Self>> {

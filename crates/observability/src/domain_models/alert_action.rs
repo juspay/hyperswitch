@@ -1,5 +1,5 @@
-use common_enums::observability::alert_actions::AlertActionStatus;
-use common_types::observability::alert_actions::{AlertActionConfig, AlertActionConfiguration};
+use common_enums::observability::alert_action::AlertActionStatus;
+use common_types::observability::alert_action::{AlertActionConfig, AlertActionConfiguration};
 use diesel_models::observability::alert_action as storage;
 use time::PrimitiveDateTime;
 

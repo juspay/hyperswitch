@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-use super::{alert_match_rules::MatchRules, notify::chat::ChatDestination};
+use super::{alert_match_rule::MatchRule, notify::chat::ChatDestination};
 
 /// An alert action's configuration as stored, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "diesel", derive(diesel::AsExpression, diesel::FromSqlRow))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = diesel::sql_types::Jsonb))]
-#[serde(tag = "version", rename_all = "snake_case")]
+#[serde(tag = "alert_action_version", rename_all = "snake_case")]
 pub enum AlertActionConfiguration {
     /// The first shape.
     V1(AlertActionConfig),
@@ -14,7 +14,7 @@ pub enum AlertActionConfiguration {
 
 /// What an alert action does to the occurrences of its rule.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", content = "config", rename_all = "snake_case")]
+#[serde(tag = "alert_action_type", rename_all = "snake_case")]
 pub enum AlertActionConfig {
     /// Sends matching occurrences to a chat destination.
     Notification(NotificationConfig),
@@ -26,7 +26,7 @@ pub enum AlertActionConfig {
 
 /// Configuration of a notification action, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "version", rename_all = "snake_case")]
+#[serde(tag = "notification_config_version", rename_all = "snake_case")]
 pub enum NotificationConfig {
     /// The first shape.
     V1(NotificationConfigV1),
@@ -40,12 +40,12 @@ pub struct NotificationConfigV1 {
     pub destination: ChatDestination,
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
-    pub match_rules: Vec<MatchRules>,
+    pub match_rules: Vec<MatchRule>,
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "version", rename_all = "snake_case")]
+#[serde(tag = "silence_config_version", rename_all = "snake_case")]
 pub enum SilenceConfig {
     /// The first shape.
     V1(SilenceConfigV1),
@@ -56,7 +56,7 @@ pub enum SilenceConfig {
 #[serde(deny_unknown_fields)]
 pub struct SilenceConfigV1 {
     /// Labels an occurrence must match to be muted.
-    pub match_rules: Vec<MatchRules>,
+    pub match_rules: Vec<MatchRule>,
     /// Start of the window, inclusive.
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub starts_at: time::PrimitiveDateTime,
@@ -69,7 +69,7 @@ pub struct SilenceConfigV1 {
 
 /// Configuration of a grouping action, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "version", rename_all = "snake_case")]
+#[serde(tag = "grouping_config_version", rename_all = "snake_case")]
 pub enum GroupingConfig {
     /// The first shape.
     V1(GroupingConfigV1),
@@ -80,7 +80,7 @@ pub enum GroupingConfig {
 #[serde(deny_unknown_fields)]
 pub struct GroupingConfigV1 {
     /// Labels an occurrence must match to be grouped.
-    pub match_rules: Vec<MatchRules>,
+    pub match_rules: Vec<MatchRule>,
     /// Label keys whose values form the group.
     pub group_by: Vec<String>,
 }

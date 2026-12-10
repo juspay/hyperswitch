@@ -1,5 +1,5 @@
-use common_enums::observability::alert_actions::AlertActionStatus;
-use common_types::observability::alert_actions::AlertActionConfiguration;
+use common_enums::observability::alert_action::AlertActionStatus;
+use common_types::observability::alert_action::AlertActionConfiguration;
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
