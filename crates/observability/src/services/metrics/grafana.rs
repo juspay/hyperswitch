@@ -97,8 +97,7 @@ impl GrafanaClient {
         Ok((status, body))
     }
 
-    /// Grafana's own `GET /api/health`: `200` when its web server answers and it can reach its
-    /// database, `503` when it cannot. It needs no token, so it does not show whether ours works.
+    /// Needs no token, so it does not show whether ours works.
     pub async fn server_health(&self) -> MetricsResult<()> {
         let base_url = self
             .config
@@ -134,11 +133,9 @@ impl GrafanaClient {
         }
     }
 
-    /// Grafana's datasource test (`GET /api/datasources/uid/{uid}/health`, its "Save & test"
-    /// button): Grafana runs the datasource's own check. CloudWatch calls `ListMetrics` and
+    /// Grafana runs the datasource's own check: CloudWatch calls `ListMetrics` and
     /// `DescribeLogGroups` with the datasource's AWS credentials; Loki runs `vector(1)+vector(1)`.
-    /// It needs the same `datasources:query` permission as `/api/ds/query`, and answers `400` with
-    /// a reason when the datasource is unhealthy.
+    /// Needs the `datasources:query` permission.
     pub async fn test_datasource(&self, datasource_uid: &str) -> MetricsResult<()> {
         let base_url = self
             .config

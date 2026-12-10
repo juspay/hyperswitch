@@ -4,7 +4,9 @@ use actix_web::http::StatusCode;
 use api_models::observability::health_check::{GrafanaHealthResponse, HealthCheckResponse};
 use common_enums::observability::alert_rules::MetricSource;
 use error_stack::{report, ResultExt};
+use futures::future::join_all;
 use router_env::logger;
+use strum::IntoEnumIterator;
 
 use crate::{
     db::health_check::HealthCheckDbInterface,
@@ -14,12 +16,9 @@ use crate::{
     types::{ApplicationResponse, ObservabilityResponse},
 };
 
-/// Longest one check may take: a dependency that hangs is reported down instead of holding the
-/// response.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A dependency of this service. `check` has one arm for each, saying how it is checked.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, strum::EnumIter)]
 enum HealthComponent {
     Database,
     Grafana,
@@ -31,24 +30,32 @@ pub async fn health_check() -> ObservabilityResponse<()> {
     Ok(ApplicationResponse::TextPlain("OK".to_string()))
 }
 
-/// Runs every check at once, so one response names every dependency that is down.
 pub async fn deep_health_check(state: AppState) -> ObservabilityResponse<HealthCheckResponse> {
-    let (database, grafana, cloudwatch, loki) = futures::join!(
-        check(&state, HealthComponent::Database),
-        check(&state, HealthComponent::Grafana),
-        check(&state, HealthComponent::GrafanaCloudwatch),
-        check(&state, HealthComponent::GrafanaLoki),
-    );
-    let healthy = [database, grafana, cloudwatch, loki]
-        .into_iter()
-        .flatten()
+    let state = &state;
+    let results = join_all(
+        HealthComponent::iter()
+            .map(|component| async move { (component, check(state, component).await) }),
+    )
+    .await;
+    let healthy = results
+        .iter()
+        .filter_map(|(_, healthy)| *healthy)
         .all(|healthy| healthy);
+
+    let (mut database, mut server, mut cloudwatch, mut loki) = (false, None, None, None);
+    for (component, healthy) in results {
+        match component {
+            HealthComponent::Database => database = healthy.unwrap_or(false),
+            HealthComponent::Grafana => server = healthy,
+            HealthComponent::GrafanaCloudwatch => cloudwatch = healthy,
+            HealthComponent::GrafanaLoki => loki = healthy,
+        }
+    }
 
     Ok(ApplicationResponse::Json {
         data: HealthCheckResponse {
-            // Always configured, so always checked.
-            database: database.unwrap_or(false),
-            grafana: grafana.map(|server| GrafanaHealthResponse {
+            database,
+            grafana: server.map(|server| GrafanaHealthResponse {
                 server,
                 cloudwatch,
                 loki,
@@ -62,32 +69,27 @@ pub async fn deep_health_check(state: AppState) -> ObservabilityResponse<HealthC
     })
 }
 
-/// `None` when the dependency is not configured. The cause of a failure is logged, never
-/// returned: the route is unauthenticated, and causes can name AWS accounts, roles and hosts.
+/// The cause of a failure is logged, never returned: the route is unauthenticated, and causes can
+/// name AWS accounts, roles and hosts.
 async fn check(state: &AppState, component: HealthComponent) -> Option<bool> {
     if !is_configured(state, component) {
         return None;
     }
     let health_check = async {
         match component {
-            // `SELECT 1` on a connection from the pool.
             HealthComponent::Database => state
                 .store
                 .select_one()
                 .await
                 .change_context(HealthCheckError::DatabaseUnreachable),
-            // Grafana's `GET /api/health`: its web server answers and it can reach its database.
             HealthComponent::Grafana => MetricsSources::from_settings(state)
                 .grafana_server_health()
                 .await
                 .change_context(HealthCheckError::GrafanaUnhealthy),
-            // Grafana's datasource test: `ListMetrics` and `DescribeLogGroups` with the
-            // datasource's AWS credentials, in its default region.
             HealthComponent::GrafanaCloudwatch => MetricsSources::from_settings(state)
                 .test_datasource(MetricSource::GrafanaCloudwatch)
                 .await
                 .change_context(HealthCheckError::DatasourceUnhealthy),
-            // Grafana's datasource test: the query `vector(1)+vector(1)` on the Loki server.
             HealthComponent::GrafanaLoki => MetricsSources::from_settings(state)
                 .test_datasource(MetricSource::GrafanaLoki)
                 .await
