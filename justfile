@@ -236,6 +236,15 @@ run_migration operation=default_operation migration_dir=v1_migration_dir config_
 # Run database migrations for v1
 migrate operation=default_operation *args='': (run_migration operation v1_migration_dir v1_config_file_dir database_url args)
 
+# The observability plane's state lives in its own database with its own migration lineage.
+observability_db_name := env_var_or_default('OBSERVABILITY_DB_NAME', 'observability')
+observability_db_url := env_var_or_default('OBSERVABILITY_DATABASE_URL', 'postgresql://' + db_user + ':' + db_password + '@' + db_host + ':' + db_port / observability_db_name)
+observability_migration_dir := source_directory() / 'crates/observability/migrations'
+observability_config_file_dir := source_directory() / 'crates/observability/diesel.toml'
+
+# Run database migrations for the observability database
+migrate_observability operation=default_operation *args='': (run_migration operation observability_migration_dir observability_config_file_dir observability_db_url args)
+
 v2_config_file_dir := source_directory() / 'diesel_v2.toml'
 
 # Run database migrations for v2

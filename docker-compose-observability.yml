@@ -1,0 +1,70 @@
+# The observability plane with its own database:
+#
+#   docker compose -f docker-compose-observability.yml up --build
+#
+# The service listens on http://localhost:8085. `OBSERVABILITY_BUILD_PROFILE=release-fast` shortens
+# the image build.
+
+networks:
+  observability_net:
+
+volumes:
+  observability_pg_data:
+
+services:
+  observability-pg:
+    image: docker.io/postgres:latest
+    ports:
+      - "${OBSERVABILITY_PG_PORT:-5433}:5432"
+    networks:
+      - observability_net
+    volumes:
+      - observability_pg_data:/var/lib/postgresql
+    environment:
+      - POSTGRES_USER=db_user
+      - POSTGRES_PASSWORD=db_pass
+      - POSTGRES_DB=observability
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
+      interval: 5s
+      retries: 3
+      start_period: 5s
+      timeout: 5s
+
+  observability-migration-runner:
+    build:
+      context: .
+      dockerfile: docker/observability-migration-runner.Dockerfile
+    networks:
+      - observability_net
+    environment:
+      - DATABASE_URL=postgresql://db_user:db_pass@observability-pg:5432/observability
+    depends_on:
+      observability-pg:
+        condition: service_healthy
+
+  observability-server:
+    build:
+      context: .
+      dockerfile: docker/observability-plane.Dockerfile
+      args:
+        - CARGO_BUILD_PROFILE=${OBSERVABILITY_BUILD_PROFILE:-release}
+    ports:
+      - "${OBSERVABILITY_PORT:-8085}:8080"
+    networks:
+      - observability_net
+    volumes:
+      - ./config/observability.toml:/local/config/observability.toml:ro
+    environment:
+      - OBSERVABILITY__SERVER__HOST=0.0.0.0
+      - OBSERVABILITY__SERVER__PORT=8080
+      - OBSERVABILITY__DATABASE__HOST=observability-pg
+    depends_on:
+      observability-migration-runner:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:8080/health"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+      timeout: 5s
