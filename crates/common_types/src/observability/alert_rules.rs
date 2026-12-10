@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use common_enums::observability::alert_rules::{
-    CloudwatchStatistic, ComparisonOperator, MetricSource, Severity,
+    CloudwatchStatistic, ComparisonOperator, MetricSource, Severity, SimpleLabel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +39,26 @@ pub struct AlertRuleConfig {
     /// What the rule concludes when the judged period has no data.
     #[serde(default)]
     pub no_data_state: NoDataState,
+    /// Labels inferred for each occurrence. Left out when empty, so a rule without labels is
+    /// stored as it was before labels existed.
+    #[serde(default, skip_serializing_if = "OccurrenceLabels::is_empty")]
+    pub occurrence_labels: OccurrenceLabels,
+}
+
+/// Labels inferred for each occurrence of a rule.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OccurrenceLabels {
+    /// Labels inferred from the rule and its evaluation alone, each listed at most once.
+    #[serde(default)]
+    pub simple: Vec<SimpleLabel>,
+}
+
+impl OccurrenceLabels {
+    /// Returns whether the rule asks for no labels.
+    pub fn is_empty(&self) -> bool {
+        self.simple.is_empty()
+    }
 }
 
 /// What a rule concludes when the judged period has no data.
@@ -75,6 +95,14 @@ impl AlertQuery {
         match self {
             Self::GrafanaCloudwatch(_) => MetricSource::GrafanaCloudwatch,
             Self::GrafanaLoki(_) => MetricSource::GrafanaLoki,
+        }
+    }
+
+    /// Returns the region the query reads from.
+    pub fn region(&self) -> &str {
+        match self {
+            Self::GrafanaCloudwatch(query) => &query.region,
+            Self::GrafanaLoki(query) => &query.region,
         }
     }
 }

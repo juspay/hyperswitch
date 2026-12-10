@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use common_enums::observability::alert_rules::{ComparisonOperator, OccurrenceReason};
 use common_types::observability::alert_rules::AlertThresholds;
 use error_stack::report;
@@ -10,13 +8,13 @@ use crate::{
 };
 
 pub trait AlertThresholdsExt {
-    fn breach(&self, point: &MetricPoint, labels: &BTreeMap<String, String>) -> Option<Breach>;
+    fn breach(&self, point: &MetricPoint) -> Option<Breach>;
 
     fn validate(&self) -> AlertRulesResult<()>;
 }
 
 impl AlertThresholdsExt for AlertThresholds {
-    fn breach(&self, point: &MetricPoint, labels: &BTreeMap<String, String>) -> Option<Breach> {
+    fn breach(&self, point: &MetricPoint) -> Option<Breach> {
         self.severities
             .iter()
             .find(|(_, limit)| {
@@ -30,7 +28,6 @@ impl AlertThresholdsExt for AlertThresholds {
                 current: Some(point.value),
                 threshold: Some(limit.threshold),
                 description: limit.description.clone(),
-                labels: labels.clone(),
             })
     }
 

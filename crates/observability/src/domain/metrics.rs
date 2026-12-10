@@ -152,18 +152,16 @@ pub struct Breach {
     pub current: Option<f64>,
     pub threshold: Option<f64>,
     pub description: String,
-    pub labels: BTreeMap<String, String>,
 }
 
 impl Breach {
-    pub fn of_missing_data(severity: Severity, labels: BTreeMap<String, String>) -> Self {
+    pub fn of_missing_data(severity: Severity) -> Self {
         Self {
             severity,
             reason: OccurrenceReason::NoData,
             current: None,
             threshold: None,
             description: NO_DATA_DESCRIPTION.to_owned(),
-            labels,
         }
     }
 }

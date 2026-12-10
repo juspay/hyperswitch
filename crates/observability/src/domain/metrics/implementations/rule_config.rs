@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use common_types::observability::alert_rules::{AlertRuleConfig, NoDataState};
 use error_stack::report;
 
@@ -32,16 +34,14 @@ impl AlertRuleConfigExt for AlertRuleConfig {
                 };
                 let labels = reading.labels;
                 let verdict = match (reading.latest, &self.no_data_state) {
-                    (Some(point), _) => {
-                        self.thresholds.breach(&point, &labels).map(Verdict::Breach)
-                    }
+                    (Some(point), _) => self.thresholds.breach(&point).map(Verdict::Breach),
                     (None, NoDataState::NoData) => Some(Verdict::NoData { labels }),
                     (None, NoDataState::Alerting { severity }) => {
-                        Some(Verdict::Breach(Breach::of_missing_data(*severity, labels)))
+                        Some(Verdict::Breach(Breach::of_missing_data(*severity)))
                     }
                     (None, NoDataState::Ok) => None,
                     (None, NoDataState::KeepLast) => match reading.last_known {
-                        Some(point) => self.thresholds.breach(&point, &labels).map(Verdict::Breach),
+                        Some(point) => self.thresholds.breach(&point).map(Verdict::Breach),
                         None => Some(Verdict::NoData { labels }),
                     },
                 };
@@ -58,6 +58,18 @@ impl AlertRuleConfigExt for AlertRuleConfig {
             }));
         }
         self.query.validate()?;
-        self.thresholds.validate()
+        self.thresholds.validate()?;
+        let mut listed = HashSet::new();
+        let repeated = self
+            .occurrence_labels
+            .simple
+            .iter()
+            .find(|label| !listed.insert(**label));
+        match repeated {
+            Some(label) => Err(report!(AlertRulesError::DuplicateOccurrenceLabel {
+                label: *label
+            })),
+            None => Ok(()),
+        }
     }
 }
