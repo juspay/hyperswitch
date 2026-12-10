@@ -1,11 +1,32 @@
-use actix_web::HttpRequest;
-use common_utils::errors::CustomResult;
+use actix_web::{http::header::AUTHORIZATION, HttpRequest};
+use base64::Engine;
+use common_utils::{consts::BASE64_ENGINE_URL_SAFE_NO_PAD, errors::CustomResult};
 use error_stack::report;
 use hyperswitch_masking::PeekInterface;
 
 use crate::{errors::ObservabilityAppError, routes::AppState};
 
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
+
+#[derive(serde::Deserialize)]
+struct UserClaims {
+    user_id: String,
+}
+
+pub fn get_user_id_from_jwt(req: &HttpRequest) -> Option<String> {
+    let token = req
+        .headers()
+        .get(AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")?;
+    let claims = BASE64_ENGINE_URL_SAFE_NO_PAD
+        .decode(token.split('.').nth(1)?)
+        .ok()?;
+    serde_json::from_slice::<UserClaims>(&claims)
+        .ok()
+        .map(|claims| claims.user_id)
+}
 
 // Only used inside this crate, where the futures need not be `Send`.
 #[allow(async_fn_in_trait)]

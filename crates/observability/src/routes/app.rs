@@ -5,8 +5,8 @@ use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use router_env::logger;
 
 use super::{
-    alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, health, lifecycle_events,
-    metadata, metrics, notify, rule_toggles, thresholds,
+    alert_action, alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, health,
+    lifecycle_events, metadata, metrics, notify, rule_toggles, thresholds,
 };
 use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
 
@@ -69,6 +69,29 @@ impl Alerts {
                         web::resource("/{id}")
                             .route(web::get().to(alert_rules::get_alert_rule_by_id))
                             .route(web::put().to(alert_rules::update_alert_rule)),
+                    ),
+            )
+            .service(
+                web::scope("/actions")
+                    .service(
+                        web::resource("").route(web::post().to(alert_action::create_alert_action)),
+                    )
+                    .service(
+                        web::resource("/list")
+                            .route(web::get().to(alert_action::list_alert_actions)),
+                    )
+                    .service(
+                        web::resource("/{alert_action_id}")
+                            .route(web::get().to(alert_action::get_alert_action_by_id))
+                            .route(web::post().to(alert_action::update_alert_action)),
+                    )
+                    .service(
+                        web::resource("/{alert_action_id}/deactivate")
+                            .route(web::post().to(alert_action::deactivate_alert_action)),
+                    )
+                    .service(
+                        web::resource("/{alert_action_id}/priority")
+                            .route(web::post().to(alert_action::update_alert_action_priority)),
                     ),
             )
             .service(

@@ -1,6 +1,9 @@
 use diesel_models::{errors::DatabaseError, StorageResult};
 
-use super::{alert_occurrence::AlertOccurrenceError, alert_rules::AlertRulesError};
+use super::{
+    alert_action::AlertActionError, alert_occurrence::AlertOccurrenceError,
+    alert_rules::AlertRulesError,
+};
 
 pub trait StorageErrorExt<T, E> {
     #[track_caller]
@@ -50,6 +53,28 @@ impl<T> StorageErrorExt<T, AlertOccurrenceError> for StorageResult<T> {
         self.map_err(|error| match error.current_context() {
             DatabaseError::UniqueViolation => error.change_context(duplicate_response),
             _ => error.change_context(AlertOccurrenceError::InternalServerError),
+        })
+    }
+}
+
+impl<T> StorageErrorExt<T, AlertActionError> for StorageResult<T> {
+    fn to_not_found_response(
+        self,
+        not_found_response: AlertActionError,
+    ) -> error_stack::Result<T, AlertActionError> {
+        self.map_err(|error| match error.current_context() {
+            DatabaseError::NotFound => error.change_context(not_found_response),
+            _ => error.change_context(AlertActionError::InternalServerError),
+        })
+    }
+
+    fn to_duplicate_response(
+        self,
+        duplicate_response: AlertActionError,
+    ) -> error_stack::Result<T, AlertActionError> {
+        self.map_err(|error| match error.current_context() {
+            DatabaseError::UniqueViolation => error.change_context(duplicate_response),
+            _ => error.change_context(AlertActionError::InternalServerError),
         })
     }
 }

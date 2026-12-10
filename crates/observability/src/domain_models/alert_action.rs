@@ -1,3 +1,4 @@
+use api_models::observability::alert_action as api;
 use common_enums::observability::alert_action::AlertActionStatus;
 use common_types::observability::alert_action::{AlertActionConfig, AlertActionConfiguration};
 use diesel_models::observability::alert_action as storage;
@@ -62,6 +63,21 @@ impl Conversion for AlertAction {
             priority: item.priority,
             created_by: item.created_by,
             created_at: item.created_at,
+        }
+    }
+}
+
+impl From<AlertAction> for api::AlertActionResponse {
+    fn from(action: AlertAction) -> Self {
+        Self {
+            id: action.alert_action_id,
+            version: action.version,
+            rule_id: action.rule_id,
+            config: action.config,
+            status: action.status,
+            priority: action.priority,
+            created_by: action.created_by,
+            created_at: action.created_at,
         }
     }
 }

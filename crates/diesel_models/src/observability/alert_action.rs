@@ -43,11 +43,13 @@ pub struct AlertAction {
 #[diesel(table_name = alert_action)]
 pub struct AlertActionUpdateInternal {
     pub priority: Option<i32>,
+    pub status: Option<AlertActionStatus>,
 }
 
 #[derive(Clone, Debug)]
 pub enum AlertActionUpdate {
     PriorityUpdate { priority: i32 },
+    StatusUpdate { status: AlertActionStatus },
 }
 
 impl From<AlertActionUpdate> for AlertActionUpdateInternal {
@@ -55,6 +57,11 @@ impl From<AlertActionUpdate> for AlertActionUpdateInternal {
         match update {
             AlertActionUpdate::PriorityUpdate { priority } => Self {
                 priority: Some(priority),
+                status: None,
+            },
+            AlertActionUpdate::StatusUpdate { status } => Self {
+                priority: None,
+                status: Some(status),
             },
         }
     }
