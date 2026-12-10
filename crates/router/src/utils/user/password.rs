@@ -72,6 +72,22 @@ fn generate_password_hash_inner(password: Secret<String>) -> CustomResult<String
     Ok(password_hash.to_string())
 }
 
+// deja: a recording holds the password and its hash as stand-ins, and Argon2 cannot verify
+// one stand-in against another. Replay is given the answer the real values gave. A check the
+// recording has no answer for says the password is wrong.
+#[cfg_attr(
+    feature = "deja",
+    deja::instrument(
+        component = "router::user::password",
+        operation = "is_correct_password",
+        codec = deja::codec::ResultCodec::<bool, UserErrors>,
+        args = serde_json::json!({
+            "candidate": router_env::deja_stand_in::capture(candidate),
+            "password": router_env::deja_stand_in::capture(password),
+        }),
+        on_miss = Ok(false),
+    )
+)]
 pub fn is_correct_password(
     candidate: &Secret<String>,
     password: &Secret<String>,

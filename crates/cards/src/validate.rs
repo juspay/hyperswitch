@@ -231,6 +231,10 @@ impl FromStr for CardNumber {
         let card_number = card_number.split_whitespace().collect::<String>();
 
         let is_card_valid = sanitize_card_number(&card_number)?;
+        // deja: a recording holds a card number's stand-in, which fails the Luhn check on
+        // purpose. The real number passed it when the request was recorded.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        let is_card_valid = is_card_valid || router_env::deja_stand_in::is_replaying();
 
         if valid_test_cards.contains(&card_number.as_str()) || is_card_valid {
             Ok(Self(StrongSecret::new(card_number)))
@@ -260,6 +264,10 @@ impl FromStr for NetworkToken {
         let network_token = network_token.split_whitespace().collect::<String>();
 
         let is_network_token_valid = sanitize_card_number(&network_token)?;
+        // deja: as for a card number above.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        let is_network_token_valid =
+            is_network_token_valid || router_env::deja_stand_in::is_replaying();
 
         if valid_test_network_tokens.contains(&network_token.as_str()) || is_network_token_valid {
             Ok(Self(StrongSecret::new(network_token)))
