@@ -11,7 +11,7 @@ Hyperswitch supports multiple API key types, each designed for different authent
 | Key | Header | Why you need it |
 |-----|--------|-----------------|
 | API key | `api-key: <api-key>` | Authenticates requests from your server |
-| Publishable key and client secret | `api-key: <publishable-key>`, with `client_secret` in the request | Lets your client app act on one payment without exposing your API key |
+| Publishable key | `api-key: <publishable-key>` | Lets your client app act on one payment without exposing your API key. Send the payment's `client_secret` in the request too |
 | Admin API key | `Authorization: admin-api-key=<admin-key>` | Performs privileged setup and account management |
 
 Each endpoint's page shows the keys it accepts.
