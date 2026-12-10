@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::SecretBinaryData;
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "serialize"))]
 pub fn serialize<S: Serializer>(
     binds: &[Option<SecretBinaryData>],
     s: S,

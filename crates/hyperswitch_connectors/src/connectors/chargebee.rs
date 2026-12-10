@@ -118,6 +118,7 @@ impl api::revenue_recovery::RevenueRecoveryRecordBack for Chargebee {}
 #[cfg(all(feature = "v2", feature = "revenue_recovery"))]
 impl api::revenue_recovery::RevenueRecoveryDisputeRecordBack for Chargebee {}
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_chargebee_url"))]
 fn build_chargebee_url<Flow, Request, Response>(
     connector: &Chargebee,
     req: &RouterData<Flow, Request, Response>,
@@ -326,6 +327,7 @@ impl ConnectorCommon for Chargebee {
         connectors.chargebee.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Chargebee as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -761,6 +763,7 @@ impl webhooks::IncomingWebhook for Chargebee {
         let signature = base64_signature.as_bytes().to_owned();
         Ok(signature)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Chargebee as webhooks::IncomingWebhook>::verify_webhook_source"))]
     async fn verify_webhook_source(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

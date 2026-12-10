@@ -75,6 +75,7 @@ pub struct CustomerMetaData {
 
 impl TryFrom<&types::ConnectorCustomerRouterData> for GocardlessCustomerRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GocardlessCustomerRequest as TryFrom<&types::ConnectorCustomerRouterData>>::try_from", makes))]
     fn try_from(item: &types::ConnectorCustomerRouterData) -> Result<Self, Self::Error> {
         let email = item.request.get_email()?;
         let billing_details_name = item.get_billing_full_name()?.expose();
@@ -112,6 +113,7 @@ impl TryFrom<&types::ConnectorCustomerRouterData> for GocardlessCustomerRequest 
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_region"))]
 fn get_region(
     address_details: &AddressDetails,
 ) -> Result<Option<Secret<String>>, error_stack::Report<errors::ConnectorError>> {
@@ -147,6 +149,7 @@ impl<F>
     > for RouterData<F, ConnectorCustomerData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, ConnectorCustomerData, PaymentsResponseData> as TryFrom<ResponseRouterData<F, GocardlessCustomerResponse, ConnectorCustomerData, PaymentsResponseData, >, >>::try_from"))]
     fn try_from(
         item: ResponseRouterData<
             F,
@@ -224,6 +227,7 @@ pub enum AccountType {
 
 impl TryFrom<&types::TokenizationRouterData> for GocardlessBankAccountRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GocardlessBankAccountRequest as TryFrom<&types::TokenizationRouterData>>::try_from", makes))]
     fn try_from(item: &types::TokenizationRouterData) -> Result<Self, Self::Error> {
         let customer = item.get_connector_customer_id()?;
         let accounts = CustomerBankAccount::try_from(item)?;
@@ -603,6 +607,7 @@ impl TryFrom<&GocardlessRouterData<&types::PaymentsAuthorizeRouterData>>
     for GocardlessPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GocardlessPaymentsRequest as TryFrom<&GocardlessRouterData<&types::PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &GocardlessRouterData<&types::PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

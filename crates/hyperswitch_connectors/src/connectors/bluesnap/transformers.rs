@@ -259,6 +259,7 @@ impl TryFrom<&BluesnapRouterData<&types::PaymentsAuthorizeRouterData>>
 
 impl TryFrom<&BluesnapRouterData<&types::PaymentsAuthorizeRouterData>> for BluesnapPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BluesnapPaymentsRequest as TryFrom<&BluesnapRouterData<&types::PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &BluesnapRouterData<&types::PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -465,6 +466,7 @@ impl From<payment_method_data::ApplepayPaymentMethod> for ApplepayPaymentMethod 
 
 impl TryFrom<&types::PaymentsSessionRouterData> for BluesnapCreateWalletToken {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BluesnapCreateWalletToken as TryFrom<&types::PaymentsSessionRouterData>>::try_from"))]
     fn try_from(item: &types::PaymentsSessionRouterData) -> Result<Self, Self::Error> {
         let apple_pay_metadata = item.get_connector_meta()?.expose();
         let applepay_metadata = apple_pay_metadata
@@ -517,6 +519,7 @@ impl
     )> for types::PaymentsSessionRouterData
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<types::PaymentsSessionRouterData as ForeignTryFrom<(PaymentsSessionResponseRouterData<BluesnapWalletTokenResponse>, StringMajorUnit,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (item, apple_pay_amount): (
             PaymentsSessionResponseRouterData<BluesnapWalletTokenResponse>,
@@ -619,6 +622,7 @@ impl TryFrom<&BluesnapRouterData<&types::PaymentsCompleteAuthorizeRouterData>>
     for BluesnapCompletePaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BluesnapCompletePaymentsRequest as TryFrom<&BluesnapRouterData<&types::PaymentsCompleteAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &BluesnapRouterData<&types::PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

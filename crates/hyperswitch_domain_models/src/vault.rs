@@ -217,6 +217,7 @@ impl PaymentMethodVaultingData {
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentMethodVaultingData::get_payment_methods_data"))]
     pub fn get_payment_methods_data(&self) -> payment_method_data::PaymentMethodsData {
         match self {
             Self::Card(card) => payment_method_data::PaymentMethodsData::Card(

@@ -447,6 +447,7 @@ pub enum ConnectorAuthType {
 }
 
 impl ConnectorAuthType {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ConnectorAuthType::from_option_secret_value", makes))]
     pub fn from_option_secret_value(
         value: Option<common_utils::pii::SecretSerdeValue>,
     ) -> common_utils::errors::CustomResult<Self, common_utils::errors::ParsingError> {
@@ -457,6 +458,7 @@ impl ConnectorAuthType {
             ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ConnectorAuthType::from_secret_value", makes))]
     pub fn from_secret_value(
         value: common_utils::pii::SecretSerdeValue,
     ) -> common_utils::errors::CustomResult<Self, common_utils::errors::ParsingError> {
@@ -469,6 +471,7 @@ impl ConnectorAuthType {
 
     // show only first and last two digits of the key and mask others with *
     // mask the entire key if it's length is less than or equal to 4
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ConnectorAuthType::mask_key", makes))]
     fn mask_key(&self, key: String) -> Secret<String> {
         let key_len = key.len();
         let masked_key = if key_len <= 4 {
@@ -491,6 +494,7 @@ impl ConnectorAuthType {
     }
 
     // Mask the keys in the auth_type
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ConnectorAuthType::get_masked_keys"))]
     pub fn get_masked_keys(&self) -> Self {
         match self {
             Self::TemporaryAuth => Self::TemporaryAuth,
@@ -756,6 +760,7 @@ impl TryFrom<ApplePayPredecryptDataInternal> for common_payment_types::ApplePayP
 }
 
 impl From<GooglePayPredecryptDataInternal> for common_payment_types::GPayPredecryptData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<common_payment_types::GPayPredecryptData as From<GooglePayPredecryptDataInternal>>::from", makes))]
     fn from(data: GooglePayPredecryptDataInternal) -> Self {
         Self {
             auth_method: Some(data.payment_method_details.auth_method),
@@ -779,6 +784,7 @@ impl From<ApplePayCryptogramDataInternal> for common_payment_types::ApplePayCryp
 
 impl ApplePayPredecryptDataInternal {
     /// This logic being applied as apple pay provides application_expiration_date in the YYMMDD format
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptDataInternal::get_four_digit_expiry_year", makes))]
     fn get_four_digit_expiry_year(
         &self,
     ) -> Result<Secret<String>, common_utils::errors::ValidationError> {
@@ -792,6 +798,7 @@ impl ApplePayPredecryptDataInternal {
         )))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptDataInternal::get_expiry_month", makes))]
     fn get_expiry_month(&self) -> Result<Secret<String>, common_utils::errors::ValidationError> {
         Ok(Secret::new(
             self.application_expiration_date

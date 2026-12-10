@@ -775,6 +775,7 @@ impl
     )> for Cardholder
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Cardholder as TryFrom<(hyperswitch_domain_models::address::Address, Option<hyperswitch_domain_models::address::Address>,)>>::try_from"))]
     fn try_from(
         (billing_address, shipping_address): (
             hyperswitch_domain_models::address::Address,
@@ -887,6 +888,7 @@ pub struct PhoneNumber {
 
 impl TryFrom<hyperswitch_domain_models::address::PhoneDetails> for PhoneNumber {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PhoneNumber as TryFrom<hyperswitch_domain_models::address::PhoneDetails>>::try_from", makes))]
     fn try_from(
         value: hyperswitch_domain_models::address::PhoneDetails,
     ) -> Result<Self, Self::Error> {
@@ -1476,6 +1478,7 @@ pub fn get_list_of_accept_languages(accept_language: String) -> Vec<String> {
 }
 
 impl From<BrowserInformation> for Browser {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Browser as From<BrowserInformation>>::from", makes))]
     fn from(value: BrowserInformation) -> Self {
         Self {
             browser_accept_header: value.accept_header,

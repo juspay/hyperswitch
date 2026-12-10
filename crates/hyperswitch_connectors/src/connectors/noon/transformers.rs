@@ -164,6 +164,7 @@ fn get_value_as_string(value: &serde_json::Value) -> String {
 }
 
 impl NoonOrderNvp {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NoonOrderNvp::new", makes))]
     pub fn new(metadata: &serde_json::Value) -> Self {
         let metadata_as_string = metadata.to_string();
         let hash_map: std::collections::BTreeMap<String, serde_json::Value> =
@@ -304,6 +305,7 @@ pub struct NoonPaymentsRequest {
 
 impl TryFrom<&NoonRouterData<&PaymentsAuthorizeRouterData>> for NoonPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NoonPaymentsRequest as TryFrom<&NoonRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(data: &NoonRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
         let item = data.router_data;
         let amount = &data.amount;
@@ -764,6 +766,7 @@ pub struct NoonRevokeMandateRequest {
 
 impl TryFrom<&MandateRevokeRouterData> for NoonRevokeMandateRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NoonRevokeMandateRequest as TryFrom<&MandateRevokeRouterData>>::try_from", makes))]
     fn try_from(item: &MandateRevokeRouterData) -> Result<Self, Self::Error> {
         Ok(Self {
             api_operation: NoonApiOperations::CancelSubscription,

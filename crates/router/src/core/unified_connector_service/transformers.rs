@@ -85,6 +85,7 @@ const UPI_POLL_FREQUENCY: u16 = 60;
 const REDIRECT_COMPLETION_PAYMENT_METHOD_TOKEN_KEYS: [&str; 2] =
     ["payment_method_token", "payment_handle_token"];
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_redirect_completion_payment_method", makes))]
 fn build_redirect_completion_payment_method(
     connector_metadata: Option<&serde_json::Value>,
 ) -> Option<payments_grpc::PaymentMethod> {
@@ -690,6 +691,7 @@ fn to_grpc_customer_document_details<F, Req, Res>(
         .map(payments_grpc::CustomerDocumentDetails::foreign_from)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "format_date_of_birth"))]
 fn format_date_of_birth(
     dob: &Secret<time::Date>,
 ) -> error_stack::Result<Secret<String>, UnifiedConnectorServiceError> {
@@ -1082,6 +1084,7 @@ fn build_nuvei_session_token_feature_data(
 
 /// Nuvei 3DS: the connector state of the preceding UCS leg (Authenticate, else PreAuthenticate)
 /// is still on the router data response when Authorize continues in the same call.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_nuvei_previous_leg_feature_data", makes))]
 fn get_nuvei_previous_leg_feature_data(
     router_data: &RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData>,
 ) -> Result<Option<Secret<String>>, error_stack::Report<UnifiedConnectorServiceError>> {
@@ -1945,6 +1948,7 @@ impl transformers::ForeignTryFrom<&RouterData<PSync, PaymentsSyncData, PaymentsR
 impl ForeignFrom<&mandates::ConnectorMandateReferenceId>
     for payments_grpc::ConnectorMandateReferenceId
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments_grpc::ConnectorMandateReferenceId as ForeignFrom<&mandates::ConnectorMandateReferenceId>>::foreign_from"))]
     fn foreign_from(value: &mandates::ConnectorMandateReferenceId) -> Self {
         let (network_transaction_id, transaction_link_id) = value
             .get_additional_mandate_details()
@@ -1968,6 +1972,7 @@ impl ForeignFrom<&mandates::ConnectorMandateReferenceId>
 impl ForeignFrom<&RouterData<PSync, PaymentsSyncData, PaymentsResponseData>>
     for Option<payments_grpc::ConnectorMandateReferenceId>
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Option<payments_grpc::ConnectorMandateReferenceId> as ForeignFrom<&RouterData<PSync, PaymentsSyncData, PaymentsResponseData>>>::foreign_from"))]
     fn foreign_from(
         router_data: &RouterData<PSync, PaymentsSyncData, PaymentsResponseData>,
     ) -> Self {
@@ -4658,6 +4663,7 @@ impl
     )> for Result<(PaymentsResponseData, AttemptStatus), ErrorResponse>
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentMethodAuthenticationServicePreAuthenticateResponse, AttemptStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::PaymentMethodAuthenticationServicePreAuthenticateResponse,
@@ -4786,6 +4792,7 @@ impl
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentServiceAuthorizeResponse, AttemptStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::PaymentServiceAuthorizeResponse,
@@ -4976,6 +4983,7 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceCaptureResponse,
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentServiceCaptureResponse, AttemptStatus)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (payments_grpc::PaymentServiceCaptureResponse, AttemptStatus),
     ) -> Result<Self, Self::Error> {
@@ -5156,6 +5164,7 @@ impl
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentServiceSetupRecurringResponse, AttemptStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::PaymentServiceSetupRecurringResponse,
@@ -5286,6 +5295,7 @@ impl
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::RecurringPaymentServiceChargeResponse, AttemptStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::RecurringPaymentServiceChargeResponse,
@@ -6476,6 +6486,7 @@ impl transformers::ForeignTryFrom<router_request_types::CompleteAuthorizeRedirec
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments_grpc::RedirectionResponse as transformers::ForeignTryFrom<router_request_types::CompleteAuthorizeRedirectResponse>>::foreign_try_from"))]
     fn foreign_try_from(
         domain_redirect_response: router_request_types::CompleteAuthorizeRedirectResponse,
     ) -> Result<Self, Self::Error> {
@@ -7538,6 +7549,7 @@ impl
     )> for Result<(PaymentsResponseData, AttemptStatus), ErrorResponse>
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentMethodAuthenticationServicePostAuthenticateResponse, AttemptStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::PaymentMethodAuthenticationServicePostAuthenticateResponse,
@@ -8806,6 +8818,7 @@ impl
     )> for Result<(PaymentsResponseData, AttemptStatus), ErrorResponse>
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentMethodAuthenticationServiceAuthenticateResponse, AttemptStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::PaymentMethodAuthenticationServiceAuthenticateResponse,
@@ -9969,6 +9982,7 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceVoidResponse, At
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PaymentServiceVoidResponse, AttemptStatus)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (payments_grpc::PaymentServiceVoidResponse, AttemptStatus),
     ) -> Result<Self, Self::Error> {
@@ -11115,6 +11129,7 @@ impl
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<PayoutsResponseData, ErrorResponse> as transformers::ForeignTryFrom<(payments_grpc::PayoutMethodEligibilityResponse, common_enums::PayoutStatus,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (
             payments_grpc::PayoutMethodEligibilityResponse,
@@ -12642,6 +12657,7 @@ impl transformers::ForeignTryFrom<(&crate::types::SubmitEvidenceRouterData, Opti
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments_grpc::DisputeServiceSubmitEvidenceRequest as transformers::ForeignTryFrom<(&crate::types::SubmitEvidenceRouterData, Option<String>)>>::foreign_try_from", makes))]
     fn foreign_try_from(
         (router_data, connector_transaction_id): (
             &crate::types::SubmitEvidenceRouterData,

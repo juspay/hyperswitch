@@ -142,6 +142,7 @@ pub struct CybersourceZeroMandateRequest {
 
 impl TryFrom<&SetupMandateRouterData> for CybersourceZeroMandateRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CybersourceZeroMandateRequest as TryFrom<&SetupMandateRouterData>>::try_from", makes))]
     fn try_from(item: &SetupMandateRouterData) -> Result<Self, Self::Error> {
         let email = item.get_billing_email().or(item.request.get_email())?;
         let bill_to = build_bill_to(item.get_optional_billing(), email)?;
@@ -933,6 +934,7 @@ impl
     )> for ProcessingInformation
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ProcessingInformation as TryFrom<(&CybersourceRouterData<&PaymentsAuthorizeRouterData>, Option<PaymentSolution>, Option<String>,)>>::try_from", makes))]
     fn try_from(
         (item, solution, network): (
             &CybersourceRouterData<&PaymentsAuthorizeRouterData>,
@@ -1574,6 +1576,7 @@ impl
 //     })
 // }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "truncate_string", makes))]
 fn truncate_string(state: &Secret<String>, max_len: usize) -> Secret<String> {
     let exposed = state.clone().expose();
     let truncated = exposed.get(..max_len).unwrap_or(&exposed);
@@ -2112,6 +2115,7 @@ impl
     )> for CybersourcePaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CybersourcePaymentsRequest as TryFrom<(&CybersourceRouterData<&PaymentsAuthorizeRouterData>, Box<hyperswitch_domain_models::router_data::PazeDecryptedData>,)>>::try_from", makes))]
     fn try_from(
         (item, paze_data): (
             &CybersourceRouterData<&PaymentsAuthorizeRouterData>,
@@ -2383,6 +2387,7 @@ impl
     )> for CybersourcePaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CybersourcePaymentsRequest as TryFrom<(&CybersourceRouterData<&PaymentsAuthorizeRouterData>, GooglePayWalletData,)>>::try_from", makes))]
     fn try_from(
         (item, google_pay_data): (
             &CybersourceRouterData<&PaymentsAuthorizeRouterData>,
@@ -2560,6 +2565,7 @@ impl
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_samsung_pay_payment_information", makes))]
 fn get_samsung_pay_payment_information(
     samsung_pay_data: &SamsungPayWalletData,
 ) -> Result<PaymentInformation, error_stack::Report<errors::ConnectorError>> {
@@ -2586,6 +2592,7 @@ fn get_samsung_pay_payment_information(
     Ok(payment_information)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_samsung_pay_fluid_data_value", makes))]
 fn get_samsung_pay_fluid_data_value(
     samsung_pay_token_data: &hyperswitch_domain_models::payment_method_data::SamsungPayTokenData,
 ) -> Result<SamsungPayFluidDataValue, error_stack::Report<errors::ConnectorError>> {
@@ -2611,6 +2618,7 @@ fn get_samsung_pay_fluid_data_value(
 
 impl TryFrom<&CybersourceRouterData<&PaymentsAuthorizeRouterData>> for CybersourcePaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CybersourcePaymentsRequest as TryFrom<&CybersourceRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &CybersourceRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -2914,6 +2922,7 @@ pub struct CybersourcePayerAuthProcessingInformation {
 
 impl TryFrom<&GooglePayWalletData> for PaymentInformation {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentInformation as TryFrom<&GooglePayWalletData>>::try_from", makes))]
     fn try_from(gpay_data: &GooglePayWalletData) -> Result<Self, Self::Error> {
         match &gpay_data.tokenization_data {
             common_types::payments::GpayTokenizationData::Encrypted(_) => Ok(Self::GooglePayToken(
@@ -3844,6 +3853,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsAuthenticateRouterData>>
     for CybersourceAuthEnrollmentRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CybersourceAuthEnrollmentRequest as TryFrom<&CybersourceRouterData<&PaymentsAuthenticateRouterData>>>::try_from"))]
     fn try_from(
         item: &CybersourceRouterData<&PaymentsAuthenticateRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -5565,6 +5575,7 @@ pub struct AuthenticationErrorInformation {
     pub rmsg: String,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_error_response"))]
 pub fn get_error_response(
     error_data: &Option<CybersourceErrorInformation>,
     processor_information: &Option<ClientProcessorInformation>,
@@ -5698,6 +5709,7 @@ pub trait RemoveNewLine {
 }
 
 impl RemoveNewLine for Option<Secret<String>> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Option<Secret<String>> as RemoveNewLine>::remove_new_line", makes))]
     fn remove_new_line(&self) -> Self {
         self.clone().map(|masked_value| {
             let new_string = masked_value.expose().replace("\n", " ");

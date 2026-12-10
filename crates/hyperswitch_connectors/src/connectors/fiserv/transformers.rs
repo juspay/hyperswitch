@@ -343,6 +343,7 @@ pub struct ApplePayDecryptedData {
     pub header: ApplePayHeader,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "parse_googlepay_token_safely"))]
 pub fn parse_googlepay_token_safely(token_json_str: &str) -> FullyParsedGooglePayToken {
     let mut result = FullyParsedGooglePayToken::default();
 
@@ -378,6 +379,7 @@ pub fn parse_googlepay_token_safely(token_json_str: &str) -> FullyParsedGooglePa
 impl TryFrom<&FiservRouterData<&types::PaymentsAuthorizeRouterData>> for FiservPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FiservPaymentsRequest as TryFrom<&FiservRouterData<&types::PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &FiservRouterData<&types::PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -760,6 +762,7 @@ pub struct FiservCancelRequest {
 
 impl TryFrom<&types::PaymentsCancelRouterData> for FiservCancelRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FiservCancelRequest as TryFrom<&types::PaymentsCancelRouterData>>::try_from"))]
     fn try_from(item: &types::PaymentsCancelRouterData) -> Result<Self, Self::Error> {
         let auth: FiservAuthType = FiservAuthType::try_from(&item.connector_auth_type)?;
         let metadata = item.get_connector_meta()?.clone();
@@ -1135,6 +1138,7 @@ impl TryFrom<&Option<pii::SecretSerdeValue>> for FiservSessionObject {
 
 impl TryFrom<&FiservRouterData<&types::PaymentsCaptureRouterData>> for FiservCaptureRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FiservCaptureRequest as TryFrom<&FiservRouterData<&types::PaymentsCaptureRouterData>>>::try_from"))]
     fn try_from(
         item: &FiservRouterData<&types::PaymentsCaptureRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -1245,6 +1249,7 @@ pub struct FiservRefundRequest {
 
 impl<F> TryFrom<&FiservRouterData<&types::RefundsRouterData<F>>> for FiservRefundRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FiservRefundRequest as TryFrom<&FiservRouterData<&types::RefundsRouterData<F>>>>::try_from"))]
     fn try_from(
         item: &FiservRouterData<&types::RefundsRouterData<F>>,
     ) -> Result<Self, Self::Error> {

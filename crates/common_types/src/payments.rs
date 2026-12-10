@@ -758,6 +758,7 @@ impl GPayPredecryptData {
     }
 
     /// Get the four-digit expiration year from the Google Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GPayPredecryptData::get_four_digit_expiry_year", makes))]
     pub fn get_four_digit_expiry_year(&self) -> Result<Secret<String>, errors::ValidationError> {
         let mut year = self.card_exp_year.peek().clone();
 
@@ -776,6 +777,7 @@ impl GPayPredecryptData {
         Ok(Secret::new(year))
     }
     /// Get the 2-digit expiration year from the Google Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GPayPredecryptData::get_two_digit_expiry_year", makes))]
     pub fn get_two_digit_expiry_year(&self) -> Result<Secret<String>, errors::ValidationError> {
         let binding = self.card_exp_year.clone();
         let year = binding.peek();
@@ -788,6 +790,7 @@ impl GPayPredecryptData {
         ))
     }
     /// Get the expiry date in MMYY format from the Google Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GPayPredecryptData::get_expiry_date_as_mmyy", makes))]
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ValidationError> {
         let year = self.get_two_digit_expiry_year()?.expose();
         let month = self.get_expiry_month()?.clone().expose();
@@ -795,6 +798,7 @@ impl GPayPredecryptData {
     }
 
     /// Get the expiration month from the Google Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GPayPredecryptData::get_expiry_month"))]
     pub fn get_expiry_month(&self) -> Result<Secret<String>, errors::ValidationError> {
         let month_str = self.card_exp_month.peek();
         let month = month_str
@@ -929,6 +933,7 @@ impl ApplePayPaymentData {
 
 impl ApplePayPredecryptData {
     /// Get the four-digit expiration year from the Apple Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptData::get_two_digit_expiry_year", makes))]
     pub fn get_two_digit_expiry_year(&self) -> Result<Secret<String>, errors::ValidationError> {
         let binding = self.application_expiration_year.clone();
         let year = binding.peek();
@@ -942,6 +947,7 @@ impl ApplePayPredecryptData {
     }
 
     /// Get the four-digit expiration year from the Apple Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptData::get_four_digit_expiry_year", makes))]
     pub fn get_four_digit_expiry_year(&self) -> Secret<String> {
         let mut year = self.application_expiration_year.peek().clone();
         if year.len() == 2 {
@@ -951,6 +957,7 @@ impl ApplePayPredecryptData {
     }
 
     /// Get the expiration month from the Apple Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptData::get_expiry_month"))]
     pub fn get_expiry_month(&self) -> Result<Secret<String>, errors::ValidationError> {
         let month_str = self.application_expiration_month.peek();
         let month = month_str
@@ -970,6 +977,7 @@ impl ApplePayPredecryptData {
 
     /// Get the two-digit expiration month from the Apple Pay pre-decrypt data
     /// Returns the month with zero-padding if it's a single digit (e.g., "1" -> "01")
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptData::get_two_digit_expiry_month", makes))]
     pub fn get_two_digit_expiry_month(&self) -> Result<Secret<String>, errors::ValidationError> {
         let month_str = self.application_expiration_month.peek();
         let month = month_str
@@ -988,6 +996,7 @@ impl ApplePayPredecryptData {
     }
 
     /// Get the expiry date in MMYY format from the Apple Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptData::get_expiry_date_as_mmyy", makes))]
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ValidationError> {
         let year = self.get_two_digit_expiry_year()?.expose();
         let month = self.get_expiry_month()?.expose();
@@ -995,6 +1004,7 @@ impl ApplePayPredecryptData {
     }
 
     /// Get the expiry date in YYMM format from the Apple Pay pre-decrypt data
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayPredecryptData::get_expiry_date_as_yymm", makes))]
     pub fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ValidationError> {
         let year = self.get_two_digit_expiry_year()?.expose();
         let month = self.get_expiry_month()?.expose();

@@ -105,6 +105,7 @@ impl AddressConstructor for ShippingAddress {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_validated_address_details_generic"))]
 fn get_validated_address_details_generic<RouterContextDataAlias, AddressOutput>(
     data: &RouterContextDataAlias,
     address_kind: AddressKind,
@@ -696,6 +697,7 @@ pub struct RedirectPayload {
 
 impl TryFrom<&PaymentsPostAuthenticateRouterData> for NexixpayRedirectRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NexixpayRedirectRequest as TryFrom<&PaymentsPostAuthenticateRouterData>>::try_from"))]
     fn try_from(item: &PaymentsPostAuthenticateRouterData) -> Result<Self, Self::Error> {
         let redirect_response = item.request.redirect_response.clone().ok_or(
             errors::ConnectorError::MissingRequiredField {
@@ -722,6 +724,7 @@ impl TryFrom<&PaymentsPostAuthenticateRouterData> for NexixpayRedirectRequest {
 }
 
 // Common function to process the preprocessing response
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "process_nexixpay_preprocessing_response"))]
 fn process_nexixpay_preprocessing_response(
     response: NexixpayRedirectionResponse,
     redirect_response: Option<&CompleteAuthorizeRedirectResponse>,
@@ -862,6 +865,7 @@ impl TryFrom<&NexixpayRouterData<&PaymentsAuthorizeRouterData>> for NexixpayPaym
 
 impl TryFrom<&NexixpayRouterData<&PaymentsAuthorizeRouterData>> for NexixpayPaymentsRequestData {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NexixpayPaymentsRequestData as TryFrom<&NexixpayRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &NexixpayRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -1744,6 +1748,7 @@ impl TryFrom<&NexixpayRouterData<&PaymentsCompleteAuthorizeRouterData>>
     for NexixpayCompleteAuthorizeRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NexixpayCompleteAuthorizeRequest as TryFrom<&NexixpayRouterData<&PaymentsCompleteAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &NexixpayRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

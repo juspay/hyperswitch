@@ -1472,6 +1472,7 @@ fn get_webhook_object_from_body(
 }
 
 impl ConnectorRedirectResponse for Nuvei {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nuvei as ConnectorRedirectResponse>::get_flow_type"))]
     fn get_flow_type(
         &self,
         _query_params: &str,

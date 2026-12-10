@@ -62,6 +62,7 @@ pub struct AddressDetails {
 }
 
 impl AddressDetails {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "AddressDetails::get_optional_full_name"))]
     pub fn get_optional_full_name(&self) -> Option<Secret<String>> {
         match (self.first_name.as_ref(), self.last_name.as_ref()) {
             (Some(first_name), Some(last_name)) => Some(Secret::new(format!(

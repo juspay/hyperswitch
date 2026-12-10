@@ -61,6 +61,7 @@ use crate::{
 pub struct Worldline;
 
 impl Worldline {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Worldline::generate_authorization_token"))]
     pub fn generate_authorization_token(
         &self,
         auth: worldline::WorldlineAuthType,
@@ -97,6 +98,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Wo
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -211,6 +213,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Wo
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsCancelRouterData,
@@ -291,6 +294,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Wor
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsSyncRouterData,
@@ -368,6 +372,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RouterData<Capture, PaymentsCaptureData, PaymentsResponseData>,
@@ -469,6 +474,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -557,6 +563,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Worldli
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundsRouterData<Execute>,
@@ -643,6 +650,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Worldline
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldline as ConnectorIntegration<RSync, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundSyncRouterData,

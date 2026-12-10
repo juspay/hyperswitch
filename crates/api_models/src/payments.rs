@@ -3011,6 +3011,7 @@ impl From<Card> for ExtendedCardInfo {
 }
 
 impl GetAddressFromPaymentMethodData for Card {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as GetAddressFromPaymentMethodData>::get_billing_address", makes))]
     fn get_billing_address(&self) -> Option<Address> {
         // Create billing address if first_name is some or if it is not ""
         self.card_holder_name
@@ -3052,6 +3053,7 @@ impl GetAddressFromPaymentMethodData for Card {
 }
 
 impl GetAddressFromPaymentMethodData for CardWithNoCVC {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardWithNoCVC as GetAddressFromPaymentMethodData>::get_billing_address", makes))]
     fn get_billing_address(&self) -> Option<Address> {
         self.card_holder_name
             .as_ref()
@@ -6918,6 +6920,7 @@ impl AddressDetails {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "AddressDetails::get_optional_full_name"))]
     pub fn get_optional_full_name(&self) -> Option<Secret<String>> {
         match (self.first_name.as_ref(), self.last_name.as_ref()) {
             (Some(first_name), Some(last_name)) => Some(Secret::new(format!(

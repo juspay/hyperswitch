@@ -56,6 +56,7 @@ pub struct VgsInsertRequest {
 
 impl<F> TryFrom<&VaultRouterData<F>> for VgsInsertRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<VgsInsertRequest as TryFrom<&VaultRouterData<F>>>::try_from", makes))]
     fn try_from(item: &VaultRouterData<F>) -> Result<Self, Self::Error> {
         match item.request.payment_method_vaulting_data.clone() {
             Some(PaymentMethodCustomVaultingData::CardData(req_card)) => {
@@ -212,6 +213,7 @@ pub struct VgsRetrieveResponse {
     data: Vec<VgsTokenResponseItem>,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_token_from_response", makes))]
 fn get_token_from_response(
     response: &Vec<VgsTokenResponseItem>,
     value: &str,
@@ -240,6 +242,7 @@ impl
     > for RouterData<ExternalVaultInsertFlow, VaultRequestData, VaultResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<ExternalVaultInsertFlow, VaultRequestData, VaultResponseData> as TryFrom<ResponseRouterData<ExternalVaultInsertFlow, VgsInsertResponse, VaultRequestData, VaultResponseData, >, >>::try_from", makes))]
     fn try_from(
         item: ResponseRouterData<
             ExternalVaultInsertFlow,
@@ -385,6 +388,7 @@ impl
     > for RouterData<ExternalVaultRetrieveFlow, VaultRequestData, VaultResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<ExternalVaultRetrieveFlow, VaultRequestData, VaultResponseData> as TryFrom<ResponseRouterData<ExternalVaultRetrieveFlow, VgsRetrieveResponse, VaultRequestData, VaultResponseData, >, >>::try_from"))]
     fn try_from(
         item: ResponseRouterData<
             ExternalVaultRetrieveFlow,

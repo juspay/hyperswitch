@@ -95,6 +95,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Tr
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Truelayer as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -832,6 +833,7 @@ impl ConnectorIntegration<PoSync, PayoutsData, PayoutsResponseData> for Truelaye
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Truelayer as ConnectorIntegration<PoSync, PayoutsData, PayoutsResponseData>>::get_headers"))]
     fn get_headers(
         &self,
         req: &PayoutsRouterData<PoSync>,

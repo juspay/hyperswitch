@@ -81,6 +81,7 @@ pub struct RecipientCardData {
 }
 
 impl RecipientCardData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "RecipientCardData::get_expiry_year_4_digit", makes))]
     pub fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let year = self.card_exp_year.peek();
         let full_year = if year.len() == 2 {

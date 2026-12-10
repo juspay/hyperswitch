@@ -818,6 +818,7 @@ mod base64_serializer {
 /// If both values are objects, their key-value pairs are merged.
 /// If only one value exists, it is returned.
 /// If neither exists, None is returned.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "merge_json_values"))]
 pub fn merge_json_values(
     first: Option<pii::SecretSerdeValue>,
     second: Option<pii::SecretSerdeValue>,

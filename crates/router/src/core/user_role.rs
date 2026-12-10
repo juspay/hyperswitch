@@ -994,6 +994,7 @@ pub async fn list_users_in_lineage(
     ))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "list_invitations_for_user", makes))]
 pub async fn list_invitations_for_user(
     state: SessionState,
     user_from_token: auth::UserIdFromAuth,

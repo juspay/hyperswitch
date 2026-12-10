@@ -119,6 +119,7 @@ impl<'a> NetworkTokenizationBuilder<'a, PmFetched> {
 }
 
 impl<'a> NetworkTokenizationBuilder<'a, PmValidated> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NetworkTokenizationBuilder<'a, PmValidated>::set_card_details", makes))]
     pub fn set_card_details(
         self,
         card_from_locker: &'a api_models::payment_methods::Card,

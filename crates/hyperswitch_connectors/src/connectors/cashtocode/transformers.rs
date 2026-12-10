@@ -59,6 +59,7 @@ fn get_mid(
 
 impl TryFrom<(&PaymentsAuthorizeRouterData, FloatMajorUnit)> for CashtocodePaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CashtocodePaymentsRequest as TryFrom<(&PaymentsAuthorizeRouterData, FloatMajorUnit)>>::try_from", makes))]
     fn try_from(
         (item, amount): (&PaymentsAuthorizeRouterData, FloatMajorUnit),
     ) -> Result<Self, Self::Error> {

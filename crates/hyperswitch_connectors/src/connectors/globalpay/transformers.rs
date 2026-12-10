@@ -300,6 +300,7 @@ impl TryFrom<GlobalpayRefreshTokenResponse> for AccessToken {
 impl TryFrom<&RefreshTokenRouterData> for GlobalpayRefreshTokenRequest {
     type Error = Error;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GlobalpayRefreshTokenRequest as TryFrom<&RefreshTokenRouterData>>::try_from", makes))]
     fn try_from(item: &RefreshTokenRouterData) -> Result<Self, Self::Error> {
         let globalpay_auth = GlobalpayAuthType::try_from(&item.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)

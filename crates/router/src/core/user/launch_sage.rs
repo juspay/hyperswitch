@@ -26,6 +26,7 @@ const REQUEST_TIMEOUT_SECS: u64 = REQUEST_TIME_OUT_FOR_AI_SERVICE;
 const SAGE_SOURCE: &str = "hyperswitch-cc";
 
 #[instrument(skip_all, fields(user_id, merchant_id))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "launch_sage"))]
 pub async fn launch_sage(
     state: SessionState,
     user_from_token: auth::UserFromToken,

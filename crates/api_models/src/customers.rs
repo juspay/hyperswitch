@@ -518,6 +518,7 @@ impl CustomerDocumentDetails {
         self.encode_to_value().map(Secret::new)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CustomerDocumentDetails::validate"))]
     pub fn validate(&self) -> common_utils::errors::CustomResult<(), ValidationError> {
         self.document_type.validate(self.document_number.peek())
     }

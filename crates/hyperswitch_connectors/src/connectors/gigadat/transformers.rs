@@ -301,6 +301,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, GigadatPaymentResponse, T, PaymentsResp
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, GigadatPaymentResponse, T, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, GigadatPaymentResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -565,6 +566,7 @@ pub struct GigadatPayoutMeta {
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<PayoutsResponseRouterData<F, GigadatPayoutQuoteResponse>> for PayoutsRouterData<F> {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PayoutsRouterData<F> as TryFrom<PayoutsResponseRouterData<F, GigadatPayoutQuoteResponse>>>::try_from", makes))]
     fn try_from(
         item: PayoutsResponseRouterData<F, GigadatPayoutQuoteResponse>,
     ) -> Result<Self, Self::Error> {

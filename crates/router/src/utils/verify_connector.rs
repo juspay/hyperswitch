@@ -3,6 +3,7 @@ use error_stack::ResultExt;
 
 use crate::{core::errors, types::domain};
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_card_from_details", makes))]
 pub fn generate_card_from_details(
     card_number: String,
     card_exp_year: String,

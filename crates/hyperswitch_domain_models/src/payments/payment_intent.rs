@@ -2530,6 +2530,7 @@ impl behaviour::Conversion for PaymentIntent {
             settlement_conclusion_applied,
         })
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentIntent as behaviour::Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         storage_model: Self::DstType,
@@ -2934,6 +2935,7 @@ impl behaviour::Conversion for PaymentIntent {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentIntent as behaviour::Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         storage_model: Self::DstType,

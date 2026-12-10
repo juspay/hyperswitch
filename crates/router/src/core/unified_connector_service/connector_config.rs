@@ -254,6 +254,7 @@ pub struct RapydMetadata {
 impl TryFrom<&Option<common_utils::pii::SecretSerdeValue>> for RapydMetadata {
     type Error = error_stack::Report<errors::ConnectorError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RapydMetadata as TryFrom<&Option<common_utils::pii::SecretSerdeValue>>>::try_from"))]
     fn try_from(
         meta_data: &Option<common_utils::pii::SecretSerdeValue>,
     ) -> Result<Self, Self::Error> {

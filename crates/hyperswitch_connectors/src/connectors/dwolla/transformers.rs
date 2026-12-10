@@ -258,6 +258,7 @@ impl TryFrom<&types::TokenizationRouterData> for DwollaFundingSourceRequest {
 
 impl<'a> TryFrom<&DwollaRouterData<'a, &PaymentsAuthorizeRouterData>> for DwollaPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DwollaPaymentsRequest as TryFrom<&DwollaRouterData<'a, &PaymentsAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &DwollaRouterData<'a, &PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -376,6 +377,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, DwollaPSyncResponse, T, PaymentsRespons
 
 impl<'a, F> TryFrom<&DwollaRouterData<'a, &RefundsRouterData<F>>> for DwollaRefundsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DwollaRefundsRequest as TryFrom<&DwollaRouterData<'a, &RefundsRouterData<F>>>>::try_from"))]
     fn try_from(item: &DwollaRouterData<'a, &RefundsRouterData<F>>) -> Result<Self, Self::Error> {
         let destination_funding = item
             .router_data

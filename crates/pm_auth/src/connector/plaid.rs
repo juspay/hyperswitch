@@ -58,6 +58,7 @@ impl ConnectorCommon for Plaid {
         "https://sandbox.plaid.com"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Plaid as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &auth_types::ConnectorAuthType,

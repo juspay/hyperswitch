@@ -18,6 +18,7 @@ const IRRELEVANT_ATTEMPT_ID_IN_MANDATE_REVOKE_FLOW: &str =
 const IRRELEVANT_CONNECTOR_REQUEST_REFERENCE_ID_IN_MANDATE_REVOKE_FLOW: &str =
     "irrelevant_connector_request_reference_id_in_mandate_revoke_flow";
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_mandate_revoke_router_data", makes))]
 pub async fn construct_mandate_revoke_router_data(
     state: &SessionState,
     merchant_connector_account: helpers::MerchantConnectorAccountType,
@@ -105,6 +106,7 @@ pub async fn construct_mandate_revoke_router_data(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_pm_connector_mandate_revoke_router_data", makes))]
 pub async fn construct_pm_connector_mandate_revoke_router_data(
     state: &SessionState,
     merchant_connector_account: helpers::MerchantConnectorAccountType,

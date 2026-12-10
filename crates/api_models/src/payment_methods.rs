@@ -961,6 +961,7 @@ pub enum BankDebitDetail {
 }
 
 impl BankDebitDetail {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BankDebitDetail::get_masked_account_number"))]
     pub fn get_masked_account_number(&self) -> String {
         match self {
             Self::Ach { account_number, .. } => account_number
@@ -975,6 +976,7 @@ impl BankDebitDetail {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BankDebitDetail::get_masked_routing_number"))]
     pub fn get_masked_routing_number(&self) -> String {
         match self {
             Self::Ach { routing_number, .. } => routing_number
@@ -4947,6 +4949,7 @@ pub struct CardNetworkTokenizeResponse {
 impl common_utils::events::ApiEventMetric for CardNetworkTokenizeResponse {}
 
 impl From<&Card> for MigrateCardDetail {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MigrateCardDetail as From<&Card>>::from", makes))]
     fn from(card: &Card) -> Self {
         Self {
             card_number: hyperswitch_masking::Secret::new(card.card_number.get_card_no()),

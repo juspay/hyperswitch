@@ -170,6 +170,7 @@ impl super::behaviour::Conversion for Event {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Event as super::behaviour::Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         item: Self::DstType,

@@ -877,6 +877,7 @@ async fn update_payment_attempt_from_webhook_response(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "trigger_webhook_to_merchant", makes))]
 async fn trigger_webhook_to_merchant(
     state: SessionState,
     business_profile: domain::Profile,
@@ -1136,6 +1137,7 @@ pub(crate) fn get_outgoing_webhook_request(
     business_profile: &domain::Profile,
 ) -> CustomResult<OutgoingWebhookRequestContent, errors::WebhooksFlowError> {
     #[inline]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_outgoing_webhook_request::get_outgoing_webhook_request_inner", makes))]
     fn get_outgoing_webhook_request_inner<WebhookType: types::OutgoingWebhookType>(
         outgoing_webhook: api::OutgoingWebhook,
         business_profile: &domain::Profile,
@@ -1204,6 +1206,7 @@ fn get_outgoing_webhook_headers(
 /// Rebuilds a saved request's headers from the business profile's current settings, and
 /// encrypts the result for storing on the new delivery attempt. The saved body is sent
 /// unchanged, so its saved signature header is kept.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "refresh_outgoing_webhook_request", makes))]
 pub(crate) async fn refresh_outgoing_webhook_request(
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,
@@ -1246,6 +1249,7 @@ pub(crate) async fn refresh_outgoing_webhook_request(
     Ok((request_content, encrypted_request))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "encrypt_outgoing_webhook_request", makes))]
 async fn encrypt_outgoing_webhook_request(
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,
@@ -1275,6 +1279,7 @@ enum ScheduleWebhookRetry {
     NoSchedule,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_event_if_client_error"))]
 async fn update_event_if_client_error(
     state: SessionState,
     merchant_key_store: domain::MerchantKeyStore,
@@ -1369,6 +1374,7 @@ async fn api_client_error_handler(
     Ok((updated_event, Some(error)))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_webhook_response_in_storage"))]
 async fn update_webhook_response_in_storage<R: WebhookDeliveryResponse>(
     state: SessionState,
     merchant_key_store: domain::MerchantKeyStore,

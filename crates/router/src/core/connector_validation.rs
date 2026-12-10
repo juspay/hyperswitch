@@ -781,6 +781,7 @@ struct ConnectorAuthTypeValidation<'a> {
 }
 
 impl ConnectorAuthTypeValidation<'_> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ConnectorAuthTypeValidation<'_>::validate_connector_auth_type"))]
     fn validate_connector_auth_type(
         &self,
     ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {

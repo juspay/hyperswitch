@@ -254,6 +254,7 @@ impl behaviour::Conversion for Authentication {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Authentication as behaviour::Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         other: Self::DstType,

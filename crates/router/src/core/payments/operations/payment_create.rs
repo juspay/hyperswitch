@@ -1814,6 +1814,7 @@ impl PaymentCreate {
 
     #[instrument(skip_all)]
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentCreate::make_payment_intent"))]
     async fn make_payment_intent(
         state: &SessionState,
         payment_id: &common_utils::id_type::PaymentId,

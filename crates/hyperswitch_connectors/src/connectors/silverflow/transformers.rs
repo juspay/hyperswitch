@@ -657,6 +657,7 @@ pub struct SilverflowCardData {
 
 impl TryFrom<&PaymentsAuthorizeRouterData> for SilverflowTokenizationRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SilverflowTokenizationRequest as TryFrom<&PaymentsAuthorizeRouterData>>::try_from", makes))]
     fn try_from(item: &PaymentsAuthorizeRouterData) -> Result<Self, Self::Error> {
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(req_card) => {
@@ -695,6 +696,7 @@ impl
     > for SilverflowTokenizationRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SilverflowTokenizationRequest as TryFrom<&RouterData<hyperswitch_domain_models::router_flow_types::payments::PaymentMethodToken, hyperswitch_domain_models::router_request_types::PaymentMethodTokenizationData, PaymentsResponseData, >, >>::try_from", makes))]
     fn try_from(
         item: &RouterData<
             hyperswitch_domain_models::router_flow_types::payments::PaymentMethodToken,

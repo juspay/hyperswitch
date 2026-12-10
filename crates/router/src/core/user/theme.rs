@@ -89,6 +89,7 @@ pub async fn get_theme_using_theme_id(
 }
 
 // TODO: To be deprecated
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "upload_file_to_theme_storage"))]
 pub async fn upload_file_to_theme_storage(
     state: SessionState,
     theme_id: String,
@@ -440,6 +441,7 @@ pub async fn update_user_theme(
     }))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "upload_file_to_user_theme_storage"))]
 pub async fn upload_file_to_user_theme_storage(
     state: SessionState,
     theme_id: String,

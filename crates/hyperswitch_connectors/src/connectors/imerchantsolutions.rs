@@ -116,6 +116,7 @@ impl ConnectorCommon for Imerchantsolutions {
         connectors.imerchantsolutions.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Imerchantsolutions as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

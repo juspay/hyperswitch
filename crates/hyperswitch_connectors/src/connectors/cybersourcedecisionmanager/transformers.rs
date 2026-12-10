@@ -470,6 +470,7 @@ pub trait RemoveNewLine {
 }
 
 impl RemoveNewLine for Option<Secret<String>> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Option<Secret<String>> as RemoveNewLine>::remove_new_line", makes))]
     fn remove_new_line(&self) -> Self {
         self.clone().map(|masked_value| {
             let new_string = masked_value.expose().replace("\n", " ");
@@ -484,6 +485,7 @@ impl RemoveNewLine for Option<String> {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "truncate_string", makes))]
 fn truncate_string(state: &Secret<String>, max_len: usize) -> Secret<String> {
     let exposed = state.clone().expose();
     let truncated = exposed.get(..max_len).unwrap_or(&exposed);

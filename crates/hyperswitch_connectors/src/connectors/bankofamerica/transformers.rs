@@ -513,6 +513,7 @@ impl<F, T>
 //     })
 // }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_bill_to"))]
 fn build_bill_to(
     address_details: Option<&hyperswitch_domain_models::address::Address>,
     email: pii::Email,
@@ -1181,6 +1182,7 @@ impl TryFrom<&BankOfAmericaRouterData<&PaymentsAuthorizeRouterData>>
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_samsung_pay_fluid_data_value", makes))]
 fn get_samsung_pay_fluid_data_value(
     samsung_pay_token_data: &hyperswitch_domain_models::payment_method_data::SamsungPayTokenData,
 ) -> Result<SamsungPayFluidDataValue, error_stack::Report<errors::ConnectorError>> {
@@ -1214,6 +1216,7 @@ impl
     )> for BankOfAmericaPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BankOfAmericaPaymentsRequest as TryFrom<(&BankOfAmericaRouterData<&PaymentsAuthorizeRouterData>, Box<SamsungPayWalletData>,)>>::try_from", makes))]
     fn try_from(
         (item, samsung_pay_data): (
             &BankOfAmericaRouterData<&PaymentsAuthorizeRouterData>,
@@ -2329,6 +2332,7 @@ pub struct AuthenticationErrorInformation {
     pub rmsg: String,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_error_response"))]
 fn get_error_response(
     error_data: &Option<BankOfAmericaErrorInformation>,
     processor_information: &Option<ClientProcessorInformation>,
@@ -2621,6 +2625,7 @@ impl TryFrom<&Box<ApplePayPredecryptData>> for PaymentInformation {
 impl TryFrom<&ApplePayWalletData> for PaymentInformation {
     type Error = error_stack::Report<errors::ConnectorError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentInformation as TryFrom<&ApplePayWalletData>>::try_from", makes))]
     fn try_from(apple_pay_data: &ApplePayWalletData) -> Result<Self, Self::Error> {
         let apple_pay_encrypted_data = apple_pay_data
             .payment_data
@@ -2645,6 +2650,7 @@ impl TryFrom<&ApplePayWalletData> for PaymentInformation {
 
 impl TryFrom<&GooglePayWalletData> for PaymentInformation {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentInformation as TryFrom<&GooglePayWalletData>>::try_from", makes))]
     fn try_from(google_pay_data: &GooglePayWalletData) -> Result<Self, Self::Error> {
         Ok(Self::GooglePay(Box::new(GooglePayPaymentInformation {
             fluid_data: FluidData {

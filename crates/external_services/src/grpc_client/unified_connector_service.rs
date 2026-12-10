@@ -1904,6 +1904,7 @@ fn build_unified_connector_service_grpc_headers_for_connector_type(
     build_grpc_headers_internal(meta, grpc_headers, connector_header_key)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_grpc_headers_internal"))]
 fn build_grpc_headers_internal(
     meta: ConnectorAuthMetadata,
     grpc_headers: GrpcHeadersUcs,

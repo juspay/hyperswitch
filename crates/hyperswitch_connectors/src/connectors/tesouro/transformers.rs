@@ -385,6 +385,7 @@ pub enum TesouroPaymentMethodDetails {
 }
 
 impl TesouroPaymentMethodDetails {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "TesouroPaymentMethodDetails::get_recurring_acqquirer_token_details", makes))]
     fn get_recurring_acqquirer_token_details(
         connector_mandate_id: String,
         additional_payment_data: AdditionalPaymentData,
@@ -759,6 +760,7 @@ pub fn get_tesouro_setupmandate_request(
 
 impl TryFrom<&TesouroRouterData<&PaymentsAuthorizeRouterData>> for TesouroAuthorizeRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TesouroAuthorizeRequest as TryFrom<&TesouroRouterData<&PaymentsAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &TesouroRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

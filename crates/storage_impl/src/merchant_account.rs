@@ -1313,6 +1313,7 @@ impl Conversion for domain::MerchantAccount {
         Ok(diesel_models::MerchantAccount::from(setter))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::MerchantAccount as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         item: Self::DstType,
@@ -1501,6 +1502,7 @@ impl Conversion for domain::MerchantAccount {
         Ok(diesel_models::MerchantAccount::from(setter))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::MerchantAccount as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         item: Self::DstType,

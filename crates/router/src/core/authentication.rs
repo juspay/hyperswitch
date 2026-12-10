@@ -121,6 +121,7 @@ pub async fn perform_authentication(
     api::authentication::AuthenticationResponse::try_from(authentication)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "perform_post_authentication", makes))]
 pub async fn perform_post_authentication(
     state: &SessionState,
     processor: &domain::Processor,
@@ -838,6 +839,7 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
 /// for any 3DS-outcome failure, so the caller can persist it via a single `update_trackers` call.
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "call_ucs_post_authenticate_proxy", makes))]
 async fn call_ucs_post_authenticate_proxy<F: Clone>(
     state: &SessionState,
     processor: &domain::Processor,
@@ -1049,6 +1051,7 @@ async fn call_ucs_post_authenticate_proxy<F: Clone>(
 /// Proxy analogue of `perform_post_authentication`, driving the auth connector over UCS instead
 /// of directly. Mirrors its `!is_terminal_status() && is_pull_mechanism_enabled` gating shape.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "perform_post_authentication_proxy", makes))]
 pub async fn perform_post_authentication_proxy<F: Clone>(
     state: &SessionState,
     processor: &domain::Processor,
@@ -1214,6 +1217,7 @@ impl AcquirerMetadata {
 /// `parse_ucs_authenticate_response`'s job.
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "call_ucs_authenticate_proxy"))]
 async fn call_ucs_authenticate_proxy(
     state: &SessionState,
     platform: &domain::Platform,
@@ -1541,6 +1545,7 @@ struct AppChallengeAcsMetadata {
 /// error is the caller's responsibility to hard-fail on (mirroring `perform_authentication`'s
 /// `response.response.map_err(...)?`) before ever reaching this function.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "parse_ucs_authenticate_response"))]
 fn parse_ucs_authenticate_response(
     response: &core_types::PaymentsResponseData,
 ) -> CustomResult<ParsedAuthenticateResponse, ApiErrorResponse> {

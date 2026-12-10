@@ -212,6 +212,7 @@ impl StripeMandateType {
 
 impl TryFrom<&common_types::payments::CustomerAcceptance> for StripeMandateRequest {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripeMandateRequest as TryFrom<&common_types::payments::CustomerAcceptance>>::try_from", makes))]
     fn try_from(
         customer_acceptance: &common_types::payments::CustomerAcceptance,
     ) -> Result<Self, Self::Error> {
@@ -1700,6 +1701,7 @@ impl TryFrom<&payment_method_data::BankDebitData> for StripePaymentMethodType {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_bank_debit_data"))]
 fn get_bank_debit_data(
     bank_debit_data: &payment_method_data::BankDebitData,
 ) -> (Option<StripePaymentMethodType>, Option<BankDebitData>) {
@@ -2171,6 +2173,7 @@ impl
     )> for StripePaymentMethodData
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripePaymentMethodData as TryFrom<(&WalletData, Option<PaymentMethodToken>, enums::AuthenticationType,)>>::try_from", makes))]
     fn try_from(
         (wallet_data, payment_method_token, auth_type): (
             &WalletData,
@@ -2301,6 +2304,7 @@ impl
 
 impl TryFrom<&BankRedirectData> for StripePaymentMethodData {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripePaymentMethodData as TryFrom<&BankRedirectData>>::try_from", makes))]
     fn try_from(bank_redirect_data: &BankRedirectData) -> Result<Self, Self::Error> {
         let payment_method_data_type = StripePaymentMethodType::try_from(bank_redirect_data)?;
         match bank_redirect_data {
@@ -2386,6 +2390,7 @@ impl
     )> for StripePaymentMethodData
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripePaymentMethodData as TryFrom<(&GooglePayWalletData, Option<PaymentMethodToken>, enums::AuthenticationType,)>>::try_from", makes))]
     fn try_from(
         (gpay_data, payment_method_token, auth_type): (
             &GooglePayWalletData,
@@ -2659,6 +2664,7 @@ fn is_tokenized_ntid_flow(item: &PaymentsAuthorizeRouterData) -> bool {
 
 impl TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)> for PaymentIntentRequest {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentIntentRequest as TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)>>::try_from", makes))]
     fn try_from(data: (&PaymentsAuthorizeRouterData, MinorUnit)) -> Result<Self, Self::Error> {
         let item = data.0;
 
@@ -3187,6 +3193,7 @@ fn get_payment_method_type_for_saved_payment_method_payment(
 }
 
 impl From<BrowserInformation> for StripeBrowserInformation {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripeBrowserInformation as From<BrowserInformation>>::from", makes))]
     fn from(item: BrowserInformation) -> Self {
         Self {
             ip_address: item.ip_address.map(|ip| Secret::new(ip.to_string())),
@@ -3493,6 +3500,7 @@ pub struct StripeSplitPaymentRequest {
     pub on_behalf_of: Option<String>,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_stripe_compatible_connect_account_header"))]
 pub fn get_stripe_compatible_connect_account_header(
     request: &PaymentsAuthorizeRouterData,
 ) -> Result<Option<String>, error_stack::Report<ConnectorError>> {
@@ -4121,6 +4129,7 @@ where
     T: SplitPaymentData + GetRequestIncrementalAuthorization,
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, PaymentIntentResponse, T, PaymentsResponseData>>>::try_from", makes))]
     fn try_from(
         //
         item: ResponseRouterData<F, PaymentIntentResponse, T, PaymentsResponseData>,
@@ -4576,6 +4585,7 @@ where
     T: SplitPaymentData,
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, SetupIntentResponse, T, PaymentsResponseData>>>::try_from", makes))]
     fn try_from(
         item: ResponseRouterData<F, SetupIntentResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -5191,6 +5201,7 @@ impl TryFrom<&PaymentsUpdateMetadataRouterData> for UpdateMetadataRequest {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "format_metadata_for_request"))]
 fn format_metadata_for_request(merchant_metadata: Secret<Value>) -> HashMap<String, String> {
     let mut formatted_metadata = HashMap::new();
     if let Value::Object(metadata_map) = merchant_metadata.expose() {
@@ -5315,6 +5326,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, StripeSourceResponse, T, PaymentsRespon
 impl TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)> for ChargesRequest {
     type Error = error_stack::Report<ConnectorError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ChargesRequest as TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)>>::try_from", makes))]
     fn try_from(data: (&PaymentsAuthorizeRouterData, MinorUnit)) -> Result<Self, Self::Error> {
         {
             let value = data.0;
@@ -5505,6 +5517,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, StripeTokenResponse, T, PaymentsRespons
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, StripeTokenResponse, T, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, StripeTokenResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -6194,6 +6207,7 @@ fn get_stripe_payments_response_data(
     }))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "transform_headers_for_connect_platform", makes))]
 pub(super) fn transform_headers_for_connect_platform(
     charge_type: PaymentChargeType,
     transfer_account_id: String,

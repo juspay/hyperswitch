@@ -1068,6 +1068,7 @@ impl Conversion for Payouts {
         Ok(self.to_storage_model())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Payouts as Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         other: Self::DstType,

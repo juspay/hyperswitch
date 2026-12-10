@@ -65,6 +65,7 @@ impl Fiservemea {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Fiservemea::generate_authorization_signature"))]
     pub fn generate_authorization_signature(
         &self,
         auth: fiservemea::FiservemeaAuthType,
@@ -126,6 +127,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Fi
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Fiservemea as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,

@@ -90,6 +90,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Ia
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Iatapay as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -131,6 +132,7 @@ impl ConnectorCommon for Iatapay {
         connectors.iatapay.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Iatapay as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -208,6 +210,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         "application/x-www-form-urlencoded"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Iatapay as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefreshTokenRouterData,
@@ -426,6 +429,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Iat
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Iatapay as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsSyncRouterData,

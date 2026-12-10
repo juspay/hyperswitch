@@ -724,6 +724,7 @@ struct WorldpayxmlDate {
 }
 
 impl From<Secret<time::Date>> for BirthDate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BirthDate as From<Secret<time::Date>>>::from", makes))]
     fn from(date_of_birth: Secret<time::Date>) -> Self {
         let date = date_of_birth.expose();
         Self {
@@ -1244,6 +1245,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<bytes::Bytes>>
 
 impl TryFrom<PaymentsAuthorizeData> for PaymentDetails {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentDetails as TryFrom<PaymentsAuthorizeData>>::try_from", makes))]
     fn try_from(item: PaymentsAuthorizeData) -> Result<Self, Self::Error> {
         let stored_credentials = Some(StoredCredentials {
             usage: UsageType::Used,
@@ -1497,6 +1499,7 @@ impl
 // Mastercard requires the cardholder name to contain only English (ASCII)
 // characters and to match the name exactly as printed on the card. Accented
 // characters are transliterated to their closest ASCII equivalent.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "normalize_cardholder_name"))]
 fn normalize_cardholder_name(name: Secret<String>) -> Secret<String> {
     Secret::new(unidecode::unidecode(&name.expose()))
 }
@@ -1562,6 +1565,7 @@ fn get_aft_sender_email(
         .flatten()
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_shopper_details", makes))]
 fn get_shopper_details(
     item: &PaymentsAuthorizeRouterData,
     accept_header: Option<String>,
@@ -1614,6 +1618,7 @@ fn get_shopper_details(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_shopper_details_cauth", makes))]
 fn get_shopper_details_cauth(
     item: &PaymentsCompleteAuthorizeRouterData,
     accept_header: Option<String>,
@@ -1665,6 +1670,7 @@ fn get_shopper_details_cauth(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_worldpayxml_account_reference", makes))]
 fn get_worldpayxml_account_reference(
     account: &api_models::payments::RecipientAccount,
 ) -> Result<AccountReference, error_stack::Report<errors::ConnectorError>> {
@@ -1816,6 +1822,7 @@ fn build_worldpayxml_recipient_party(
 /// Worldpay has no company-name element, so a corporate sender's name is spread over the
 /// `fullName` parts: first word, middle words, last word. Worldpay requires both the first and
 /// the last name, so a company name of fewer than two words is rejected.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_worldpayxml_company_full_name", makes))]
 fn get_worldpayxml_company_full_name(
     company_name: &Secret<String>,
 ) -> Result<FullName, error_stack::Report<errors::ConnectorError>> {
@@ -1980,6 +1987,7 @@ fn get_worldpayxml_payment_purpose_code(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_worldpayxml_sender_account_number", makes))]
 fn get_worldpayxml_sender_account_number(
     payment_method_data: Option<&PaymentMethodData>,
     payment_method_token: Option<&PaymentMethodToken>,
@@ -2770,6 +2778,7 @@ where
     Ok(jwt_payload)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_jwt_for_ddc", makes))]
 fn generate_jwt_for_ddc(
     metadata_for_jwt: WorldpayxmlConnectorMetadataObject,
 ) -> Result<String, errors::ConnectorError> {
@@ -2818,6 +2827,7 @@ fn generate_jwt_for_ddc(
     Ok(jwt)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_challenge_jwt", makes))]
 fn generate_challenge_jwt(
     acs_url: String,
     payload: String,
@@ -3056,6 +3066,7 @@ impl<F>
 
 impl TryFrom<WorldpayxmlRouterData<&PaymentsCompleteAuthorizeRouterData>> for PaymentService {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentService as TryFrom<WorldpayxmlRouterData<&PaymentsCompleteAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: WorldpayxmlRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

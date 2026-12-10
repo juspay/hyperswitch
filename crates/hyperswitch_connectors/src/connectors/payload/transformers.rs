@@ -53,6 +53,7 @@ use crate::{
 
 type Error = error_stack::Report<errors::ConnectorError>;
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_processing_account_id_from_metadata", makes))]
 fn get_processing_account_id_from_metadata(
     metadata: Option<&serde_json::Value>,
 ) -> Option<Secret<String>> {
@@ -62,6 +63,7 @@ fn get_processing_account_id_from_metadata(
         .map(|s| Secret::new(s.to_string()))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_processing_method_id_from_metadata", makes))]
 fn get_processing_method_id_from_metadata(
     metadata: Option<&serde_json::Value>,
 ) -> Option<Secret<String>> {
@@ -406,6 +408,7 @@ impl TryFrom<&SetupMandateRouterData> for requests::PayloadPaymentRequestData {
 // ACH-specific transformer for SetupMandate using /payment_methods API
 impl TryFrom<&SetupMandateRouterData> for requests::PayloadPaymentMethodRequest {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<requests::PayloadPaymentMethodRequest as TryFrom<&SetupMandateRouterData>>::try_from", makes))]
     fn try_from(item: &SetupMandateRouterData) -> Result<Self, Self::Error> {
         if item.request.amount > 0 {
             return Err(errors::ConnectorError::FlowNotSupported {
@@ -460,6 +463,7 @@ impl TryFrom<&PayloadRouterData<&PaymentsAuthorizeRouterData>>
     for requests::PayloadPaymentsRequest
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<requests::PayloadPaymentsRequest as TryFrom<&PayloadRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &PayloadRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

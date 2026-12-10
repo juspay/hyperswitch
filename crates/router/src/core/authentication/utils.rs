@@ -56,6 +56,7 @@ pub fn get_connector_data_if_separate_authn_supported(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_trackers"))]
 pub async fn update_trackers<F: Clone, Req>(
     state: &SessionState,
     router_data: RouterData<F, Req, AuthenticationResponseData>,

@@ -373,6 +373,7 @@ pub fn construct_connector_webhook_registration_details(
 #[cfg(feature = "v1")]
 /// Encodes the generated webhook secret into `MerchantConnectorWebhookDetails`,
 /// preserving any existing `additional_secret` instead of overwriting it.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_connector_webhook_details_with_secret", makes))]
 fn build_connector_webhook_details_with_secret(
     merchant_connector_account: &domain::MerchantConnectorAccount,
     secret: Secret<String>,

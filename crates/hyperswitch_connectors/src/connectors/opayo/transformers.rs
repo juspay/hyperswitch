@@ -50,6 +50,7 @@ pub struct OpayoCard {
 
 impl TryFrom<&OpayoRouterData<&PaymentsAuthorizeRouterData>> for OpayoPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<OpayoPaymentsRequest as TryFrom<&OpayoRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item_data: &OpayoRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

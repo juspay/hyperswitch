@@ -111,6 +111,7 @@ where
 impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodData {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain_pm::PaymentMethodData as ForeignTryFrom<payments_grpc::PaymentMethod>>::foreign_try_from"))]
     fn foreign_try_from(payment_method: payments_grpc::PaymentMethod) -> Result<Self, Self::Error> {
         let payment_method = payment_method
             .payment_method
@@ -771,6 +772,7 @@ fn get_paze_wallet_data(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_access_token_from_ucs_response"))]
 pub async fn get_access_token_from_ucs_response(
     session_state: &SessionState,
     processor: &Processor,
@@ -1789,6 +1791,7 @@ fn build_rollout_keys_and_context_for_payouts(
 
 /// Extracts the gateway system from the payment intent's feature metadata
 /// Returns None if metadata is missing, corrupted, or doesn't contain gateway_system
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "extract_gateway_system_from_payment_intent"))]
 pub fn extract_gateway_system_from_payment_intent<F: Clone, D>(
     payment_data: &D,
 ) -> Option<GatewaySystem>
@@ -1824,6 +1827,7 @@ where
 
 /// Updates the payment intent's feature metadata to track the gateway system being used
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_gateway_system_in_feature_metadata", makes))]
 pub fn update_gateway_system_in_feature_metadata<F: Clone, D>(
     payment_data: &mut D,
     gateway_system: GatewaySystem,
@@ -2029,6 +2033,7 @@ pub fn reconstruct_payment_method_data_for_redirect_completion(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_unified_connector_service_payment_method"))]
 pub fn build_unified_connector_service_payment_method(
     payment_method_data: hyperswitch_domain_models::payment_method_data::PaymentMethodData,
     payment_method_type: Option<PaymentMethodType>,
@@ -3245,6 +3250,7 @@ pub fn build_unified_connector_service_auth_metadata_without_mca(
 // merged into the authentication-connector MCA's metadata JSON and passed through the generic
 // `connector_feature_data` string field instead.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_connector_feature_data_from_auth_mca"))]
 pub fn build_connector_feature_data_from_auth_mca(
     merchant_connector_account: &MerchantConnectorAccountType,
     force_3ds_challenge: Option<bool>,
@@ -3291,12 +3297,14 @@ pub fn build_connector_feature_data_from_auth_mca(
         .transpose()
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "as_header_value"))]
 fn as_header_value(value: &Secret<String>) -> Option<Secret<String>> {
     http::HeaderValue::from_str(value.peek())
         .is_ok()
         .then(|| value.clone())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_unified_connector_service_auth_metadata", makes))]
 pub fn build_unified_connector_service_auth_metadata(
     #[cfg(feature = "v1")] merchant_connector_account: MerchantConnectorAccountType,
     #[cfg(feature = "v2")] merchant_connector_account: MerchantConnectorAccountTypeDetails,
@@ -3344,6 +3352,7 @@ pub fn build_unified_connector_service_auth_metadata(
 }
 
 /// Maps a [`ConnectorAuthType`] onto the credential fields UCS expects.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_connector_auth_metadata", makes))]
 fn build_connector_auth_metadata(
     connector: Connector,
     auth_type: &ConnectorAuthType,
@@ -3487,6 +3496,7 @@ pub fn parse_merchant_payout_reference_id(id: &str) -> Option<id_type::PayoutRef
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_unified_connector_service_external_vault_proxy_metadata_v1", makes))]
 pub fn build_unified_connector_service_external_vault_proxy_metadata_v1(
     external_vault_merchant_connector_account: MerchantConnectorAccountType,
     connectors: &hyperswitch_domain_models::connector_endpoints::Connectors,
@@ -3606,6 +3616,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata_v1(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_unified_connector_service_external_vault_proxy_metadata"))]
 pub fn build_unified_connector_service_external_vault_proxy_metadata(
     external_vault_merchant_connector_account: MerchantConnectorAccountTypeDetails,
     connectors: &hyperswitch_domain_models::connector_endpoints::Connectors,
@@ -4051,6 +4062,7 @@ pub fn handle_unified_connector_service_response_for_refund_get(
     Ok((router_data_response, status_code))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "handle_unified_connector_service_response_for_refund_void_post_refund"))]
 pub fn handle_unified_connector_service_response_for_refund_void_post_refund(
     response: payments_grpc::RefundResponse,
 ) -> UnifiedConnectorServiceRefundVoidPostRefundResult {

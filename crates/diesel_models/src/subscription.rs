@@ -99,6 +99,7 @@ impl SubscriptionNew {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "SubscriptionNew::generate_and_set_client_secret", makes))]
     pub fn generate_and_set_client_secret(&mut self) -> Secret<String> {
         let client_secret =
             generate_id_with_default_len(&format!("{}_secret", self.id.get_string_repr()));

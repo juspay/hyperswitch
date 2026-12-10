@@ -857,6 +857,7 @@ fn get_bankredirect_details(
     Ok(bank_redirect_details)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_wallet_details", makes))]
 fn get_wallet_details(
     wallet_data: &WalletData,
     item: &AirwallexRouterData<&types::PaymentsAuthorizeRouterData>,
@@ -1013,6 +1014,7 @@ pub enum AirwallexThreeDsType {
 
 impl TryFrom<&types::PaymentsCompleteAuthorizeRouterData> for AirwallexCompleteRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AirwallexCompleteRequest as TryFrom<&types::PaymentsCompleteAuthorizeRouterData>>::try_from"))]
     fn try_from(item: &types::PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
         Ok(Self {
             request_id: common_utils::generate_uuid_v4().to_string(),
@@ -1219,6 +1221,7 @@ pub enum AirwallexAuthorizeResponse {
     AirwallexRedirectResponse(AirwallexRedirectResponse),
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_redirection_form", makes))]
 fn get_redirection_form(response_url_data: AirwallexPaymentsNextAction) -> Option<RedirectForm> {
     Some(RedirectForm::Form {
         endpoint: response_url_data.url.to_string().into(),

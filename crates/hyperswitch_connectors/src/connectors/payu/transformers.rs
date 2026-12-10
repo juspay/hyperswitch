@@ -96,6 +96,7 @@ pub enum PayuWalletCode {
 
 impl TryFrom<&PayuRouterData<&types::PaymentsAuthorizeRouterData>> for PayuPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PayuPaymentsRequest as TryFrom<&PayuRouterData<&types::PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &PayuRouterData<&types::PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

@@ -375,6 +375,7 @@ pub async fn fetch_payout_method_data(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "save_payout_data_to_locker", makes))]
 pub async fn save_payout_data_to_locker(
     state: &SessionState,
     payout_data: &mut PayoutData,
@@ -1606,6 +1607,7 @@ pub async fn get_additional_payout_data(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "resolve_billing_address_for_payout"))]
 pub async fn resolve_billing_address_for_payout(
     state: &SessionState,
     req_billing: Option<&api_models::payments::Address>,
@@ -1714,6 +1716,7 @@ pub fn should_continue_payout<F: Clone + 'static>(
     router_data.response.is_ok()
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "merge_connector_metadata", makes))]
 pub fn merge_connector_metadata(
     merchant_metadata: Option<pii::SecretSerdeValue>,
     connector_metadata: Option<pii::SecretSerdeValue>,

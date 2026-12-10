@@ -166,6 +166,7 @@ fn get_additional_payment_method_data_from_psync(
 /// 1. Payment was created with supported payment methods
 /// 2. Payment attempt's status was not a terminal failure
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_modular_pm_and_mandate_impl", makes))]
 async fn update_modular_pm_and_mandate_impl<F, T>(
     state: &SessionState,
     resp: &types::RouterData<F, T, types::PaymentsResponseData>,
@@ -5009,6 +5010,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRe
         Ok(payment_data)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentResponse as PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRequestData>>::save_pm_and_mandate", makes))]
     async fn save_pm_and_mandate<'b>(
         &self,
         state: &SessionState,
@@ -5360,6 +5362,7 @@ impl<F: Clone + Send + Sync>
 impl<F: Clone + Send + Sync>
     PostUpdateTracker<F, PaymentData<F>, types::PaymentsUpdatePostConfirmData> for PaymentResponse
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentResponse as PostUpdateTracker<F, PaymentData<F>, types::PaymentsUpdatePostConfirmData>>::update_tracker", makes))]
     async fn update_tracker<'b>(
         &'b self,
         db: &'b SessionState,

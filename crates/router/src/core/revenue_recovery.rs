@@ -393,6 +393,7 @@ pub async fn record_internal_attempt_and_execute_payment(
     Ok(())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "perform_execute_payment"))]
 pub async fn perform_execute_payment(
     state: &SessionState,
     execute_task_process: &storage::ProcessTracker,
@@ -1347,6 +1348,7 @@ async fn update_calculate_job_schedule_time(
 
 /// Insert Execute PCR Task to Process Tracker
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "insert_execute_pcr_task_to_pt", makes))]
 async fn insert_execute_pcr_task_to_pt(
     billing_mca_id: &id_type::MerchantConnectorAccountId,
     state: &SessionState,

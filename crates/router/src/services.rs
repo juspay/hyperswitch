@@ -54,6 +54,7 @@ pub type Store = KVRouterStore<StoreType>;
 ///
 /// Will panic if hex decode of master key fails
 #[allow(clippy::expect_used, clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_store"))]
 pub async fn get_store(
     config: &Settings,
     tenant: &dyn TenantConfig,

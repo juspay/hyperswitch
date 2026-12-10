@@ -88,6 +88,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Dw
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Dwolla as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -187,6 +188,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         Ok(format!("{}/token", self.base_url(connectors)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Dwolla as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefreshTokenRouterData,
@@ -447,6 +449,7 @@ impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, Pay
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Dwolla as ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>>::get_error_response", makes))]
     fn get_error_response(
         &self,
         res: Response,

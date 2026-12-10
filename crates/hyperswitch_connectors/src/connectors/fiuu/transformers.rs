@@ -252,6 +252,7 @@ pub enum FiuuRecordType {
 
 impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuMandateRequest {
     type Error = Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FiuuMandateRequest as TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(item: &FiuuRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
         let auth: FiuuAuthType = FiuuAuthType::try_from(&item.router_data.connector_auth_type)?;
         let record_type = FiuuRecordType::T;
@@ -299,6 +300,7 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuMandateReque
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "calculate_check_sum", makes))]
 pub fn calculate_check_sum(
     req: FiuuRecurringRequest,
 ) -> CustomResult<Secret<String>, errors::ConnectorError> {
@@ -442,6 +444,7 @@ pub struct FiuuGooglePayData {
     non_3ds: i32,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "calculate_signature", makes))]
 pub fn calculate_signature(
     signature_data: String,
 ) -> Result<Secret<String>, Report<errors::ConnectorError>> {
@@ -695,6 +698,7 @@ impl TryFrom<(&Card, &PaymentsAuthorizeRouterData)> for FiuuPaymentMethodData {
 
 impl TryFrom<(&CardDetailsForNetworkTransactionId, String)> for FiuuPaymentMethodData {
     type Error = Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FiuuPaymentMethodData as TryFrom<(&CardDetailsForNetworkTransactionId, String)>>::try_from", makes))]
     fn try_from(
         (raw_card_data, network_transaction_id): (&CardDetailsForNetworkTransactionId, String),
     ) -> Result<Self, Self::Error> {
@@ -1406,6 +1410,7 @@ impl TryFrom<ErrorInputs> for ErrorDetails {
 
 impl TryFrom<PaymentsSyncResponseRouterData<FiuuPaymentResponse>> for PaymentsSyncRouterData {
     type Error = Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsSyncRouterData as TryFrom<PaymentsSyncResponseRouterData<FiuuPaymentResponse>>>::try_from"))]
     fn try_from(
         item: PaymentsSyncResponseRouterData<FiuuPaymentResponse>,
     ) -> Result<Self, Self::Error> {

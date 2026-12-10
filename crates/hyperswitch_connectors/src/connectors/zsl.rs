@@ -407,6 +407,7 @@ impl IncomingWebhook for Zsl {
         Ok(Box::new(response))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Zsl as IncomingWebhook>::verify_webhook_source", makes))]
     async fn verify_webhook_source(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,

@@ -87,6 +87,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Jp
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Jpmorgan as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -202,6 +203,7 @@ impl ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData> fo
 }
 
 impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> for Jpmorgan {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Jpmorgan as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefreshTokenRouterData,

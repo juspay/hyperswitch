@@ -35,6 +35,7 @@ use crate::{
 
 pub const MAX_SAVED_VIEWS: usize = 5;
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "insert_merchant_scoped_metadata_to_db", makes))]
 pub async fn insert_merchant_scoped_metadata_to_db(
     state: &SessionState,
     user_id: String,
@@ -69,6 +70,7 @@ pub async fn insert_merchant_scoped_metadata_to_db(
             e.change_context(UserErrors::InternalServerError)
         })
 }
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "insert_user_scoped_metadata_to_db", makes))]
 pub async fn insert_user_scoped_metadata_to_db(
     state: &SessionState,
     user_id: String,
@@ -170,6 +172,7 @@ pub async fn get_profile_user_scoped_metadata_from_db(
     Ok(results)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_merchant_scoped_metadata", makes))]
 pub async fn update_merchant_scoped_metadata(
     state: &SessionState,
     user_id: String,
@@ -199,6 +202,7 @@ pub async fn update_merchant_scoped_metadata(
         .await
         .change_context(UserErrors::InternalServerError)
 }
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_user_scoped_metadata", makes))]
 pub async fn update_user_scoped_metadata(
     state: &SessionState,
     user_id: String,
@@ -229,6 +233,7 @@ pub async fn update_user_scoped_metadata(
         .change_context(UserErrors::InternalServerError)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "deserialize_to_response"))]
 pub fn deserialize_to_response<T>(data: Option<&DashboardMetadata>) -> UserResult<Option<T>>
 where
     T: serde::de::DeserializeOwned,
@@ -386,6 +391,7 @@ pub async fn get_profile_id_from_role(
 
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "modify_dashboard_metadata", makes))]
 pub async fn modify_dashboard_metadata<T, F>(
     state: &SessionState,
     user: UserFromToken,

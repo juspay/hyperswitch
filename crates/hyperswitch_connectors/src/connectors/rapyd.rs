@@ -73,6 +73,7 @@ impl Rapyd {
     }
 }
 impl Rapyd {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Rapyd::generate_signature"))]
     pub fn generate_signature(
         &self,
         auth: &rapyd::RapydAuthType,
@@ -219,6 +220,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::build_request", makes))]
     fn build_request(
         &self,
         req: &RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData>,
@@ -333,6 +335,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Ra
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData>>::build_request", makes))]
     fn build_request(
         &self,
         req: &PaymentsCancelRouterData,
@@ -425,6 +428,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Rap
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::build_request", makes))]
     fn build_request(
         &self,
         req: &PaymentsSyncRouterData,
@@ -523,6 +527,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData>>::build_request", makes))]
     fn build_request(
         &self,
         req: &PaymentsCaptureRouterData,
@@ -657,6 +662,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Rapyd {
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::build_request", makes))]
     fn build_request(
         &self,
         req: &RefundsRouterData<Execute>,
@@ -761,6 +767,7 @@ impl IncomingWebhook for Rapyd {
         Ok(signature)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as IncomingWebhook>::get_webhook_source_verification_message"))]
     fn get_webhook_source_verification_message(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
@@ -795,6 +802,7 @@ impl IncomingWebhook for Rapyd {
         Ok(to_sign.into_bytes())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Rapyd as IncomingWebhook>::verify_webhook_source"))]
     async fn verify_webhook_source(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,

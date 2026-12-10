@@ -252,6 +252,7 @@ pub struct DirectIncomingWebhookGateway;
 
 #[async_trait]
 impl IncomingWebhookGateway for DirectIncomingWebhookGateway {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DirectIncomingWebhookGateway as IncomingWebhookGateway>::execute", makes))]
     async fn execute(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
@@ -432,6 +433,7 @@ pub struct UcsIncomingWebhookGateway;
 
 #[async_trait]
 impl IncomingWebhookGateway for UcsIncomingWebhookGateway {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<UcsIncomingWebhookGateway as IncomingWebhookGateway>::execute", makes))]
     async fn execute(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
@@ -880,6 +882,7 @@ pub(super) async fn verify_webhook_source_via_connector(
 }
 
 /// `mca = None` → routing-only metadata for `ParseEvent` (pre-credential).
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_ucs_auth_metadata", makes))]
 fn build_ucs_auth_metadata(
     ctx: &WebhookGatewayContext,
     mca: Option<&domain::MerchantConnectorAccount>,

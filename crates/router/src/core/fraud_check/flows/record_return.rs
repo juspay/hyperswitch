@@ -45,6 +45,7 @@ impl ConstructFlowSpecificData<RecordReturn, FraudCheckRecordReturnData, FraudCh
     }
 
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FrmData as ConstructFlowSpecificData<RecordReturn, FraudCheckRecordReturnData, FraudCheckResponseData>>::construct_router_data", makes))]
     async fn construct_router_data<'a>(
         &self,
         state: &SessionState,

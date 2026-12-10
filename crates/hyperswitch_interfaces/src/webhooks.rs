@@ -217,6 +217,7 @@ pub trait IncomingWebhook: ConnectorCommon + Sync {
 
     /// Get the merchant's configured webhook verification secrets.
     /// Returns an error when webhook details are not configured or the secret is blank.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "IncomingWebhook::get_webhook_source_verification_merchant_secret"))]
     async fn get_webhook_source_verification_merchant_secret(
         &self,
         merchant_id: &common_utils::id_type::MerchantId,

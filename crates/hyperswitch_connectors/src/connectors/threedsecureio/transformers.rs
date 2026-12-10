@@ -253,6 +253,7 @@ impl TryFrom<&ThreedsecureioRouterData<&ConnectorAuthenticationRouterData>>
     for ThreedsecureioAuthenticationRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ThreedsecureioAuthenticationRequest as TryFrom<&ThreedsecureioRouterData<&ConnectorAuthenticationRouterData>>>::try_from", makes))]
     fn try_from(
         item: &ThreedsecureioRouterData<&ConnectorAuthenticationRouterData>,
     ) -> Result<Self, Self::Error> {

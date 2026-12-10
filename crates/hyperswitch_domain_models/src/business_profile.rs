@@ -991,6 +991,7 @@ impl From<ProfileDbBuilder> for Profile {
 }
 
 impl Profile {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Profile::get_outgoing_webhook_headers"))]
     pub fn get_outgoing_webhook_headers(
         &self,
     ) -> CustomResult<Option<HashMap<String, Secret<String>>>, ParsingError> {

@@ -1411,6 +1411,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<hyperswitch_domain_models::payment_methods::PaymentMethod as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         item: Self::DstType,
@@ -1639,6 +1640,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<hyperswitch_domain_models::payment_methods::PaymentMethod as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         storage_model: Self::DstType,
@@ -1861,6 +1863,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethodSes
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<hyperswitch_domain_models::payment_methods::PaymentMethodSession as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         storage_model: Self::DstType,

@@ -634,6 +634,7 @@ pub struct MollieCardTokenRequest {
 
 impl TryFrom<&types::TokenizationRouterData> for MollieCardTokenRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MollieCardTokenRequest as TryFrom<&types::TokenizationRouterData>>::try_from", makes))]
     fn try_from(item: &types::TokenizationRouterData) -> Result<Self, Self::Error> {
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(ccard) => {
@@ -671,6 +672,7 @@ impl TryFrom<&types::TokenizationRouterData> for MollieCardTokenRequest {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_payment_method_for_wallet", makes))]
 fn get_payment_method_for_wallet(
     item: &types::PaymentsAuthorizeRouterData,
     wallet_data: &WalletData,

@@ -99,6 +99,7 @@ impl UserFromToken {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_jwt_auth_token_with_attributes", makes))]
 pub async fn generate_jwt_auth_token_with_attributes(
     state: &SessionState,
     user_id: String,
@@ -234,6 +235,7 @@ where
         .attach_printable(format!("Unable to parse {type_name}"))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_oidc_private_config"))]
 pub async fn decrypt_oidc_private_config(
     state: &SessionState,
     encrypted_config: Option<Encryption>,
@@ -273,6 +275,7 @@ pub async fn decrypt_oidc_private_config(
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "set_sso_id_in_redis"))]
 pub async fn set_sso_id_in_redis(
     state: &SessionState,
     oidc_state: Secret<String>,
@@ -287,6 +290,7 @@ pub async fn set_sso_id_in_redis(
         .attach_printable("Failed to set sso id in redis")
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_sso_id_from_redis"))]
 pub async fn get_sso_id_from_redis(
     state: &SessionState,
     oidc_state: Secret<String>,
@@ -318,6 +322,7 @@ pub fn is_sso_auth_type(auth_type: UserAuthType) -> bool {
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_merchant_account_request_for_org", makes))]
 pub fn create_merchant_account_request_for_org(
     req: user_api::UserOrgMerchantCreateRequest,
     org: organization::Organization,

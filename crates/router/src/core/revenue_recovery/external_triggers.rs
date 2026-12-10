@@ -148,6 +148,7 @@ impl NextRetryDecision {
 /// and what the request after it needs, with the A/B arm the decision assigned. The request
 /// markers are left for the caller.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decide_recovery_request_retry"))]
 async fn decide_recovery_request_retry(
     state: &SessionState,
     platform: &Platform,
@@ -229,6 +230,7 @@ async fn decide_recovery_request_retry(
 
 /// A charged card is healthy again, so its retry history starts over, as it does for the retries
 /// Hyperswitch makes.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "reset_card_history_after_a_charge"))]
 async fn reset_card_history_after_a_charge(state: &SessionState, request: &RecoveryPaymentsCreate) {
     match (
         request.payment_method_data.as_ref(),
@@ -927,6 +929,7 @@ fn get_recovery_request_id(
 }
 
 /// The request body encrypted with the merchant's key and base64 encoded.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "encrypt_recovery_request"))]
 async fn encrypt_recovery_request(
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,
@@ -947,6 +950,7 @@ async fn encrypt_recovery_request(
 }
 
 /// The stored request decrypted, as JSON.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_recovery_request", makes))]
 async fn decrypt_recovery_request(
     state: &SessionState,
     key_store: &domain::MerchantKeyStore,

@@ -88,6 +88,7 @@ const OPTIONAL_CLIENT_ID: &str = "{{optional_client_id}}";
 /// client ID preserves the shared-host setup; a malformed client ID fails rather than using the wrong host.
 /// Placeholder-free URLs use the same resolution flow without an early return. Trim the trailing
 /// `/` from the resolved host; request builders add path separators when appending their paths.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_checkout_payments_payouts_base_url"))]
 fn get_checkout_payments_payouts_base_url(
     base_url: &str,
     connector_metadata: &Option<common_utils::pii::SecretSerdeValue>,
@@ -170,6 +171,7 @@ impl ConnectorCommon for Checkout {
         "application/json"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Checkout as ConnectorCommon>::get_auth_header"))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -350,6 +352,7 @@ impl ConnectorIntegration<PoSync, PayoutsData, PayoutsResponseData> for Checkout
 impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>
     for Checkout
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Checkout as ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>>::get_headers"))]
     fn get_headers(
         &self,
         req: &TokenizationRouterData,

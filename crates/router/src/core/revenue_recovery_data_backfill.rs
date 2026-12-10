@@ -154,6 +154,7 @@ pub async fn get_redis_data(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "redis_update_additional_details_for_revenue_recovery"))]
 pub async fn redis_update_additional_details_for_revenue_recovery(
     state: SessionState,
     request: UpdateTokenStatusRequest,

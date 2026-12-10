@@ -8,6 +8,7 @@ use crate::{
 };
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "populate_browser_info", makes))]
 pub fn populate_browser_info(
     req: &actix_web::HttpRequest,
     payload: &mut api::PaymentsRequest,

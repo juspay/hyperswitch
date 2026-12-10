@@ -1543,6 +1543,7 @@ impl BillingConnectorPaymentsSyncResponseData {
 }
 
 impl BillingConnectorPaymentsSyncFlowRouterData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BillingConnectorPaymentsSyncFlowRouterData::construct_router_data_for_billing_connector_payment_sync_call", makes))]
     async fn construct_router_data_for_billing_connector_payment_sync_call(
         state: &SessionState,
         connector_name: &str,
@@ -1709,6 +1710,7 @@ impl BillingConnectorInvoiceSyncResponseData {
 }
 
 impl BillingConnectorInvoiceSyncFlowRouterData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BillingConnectorInvoiceSyncFlowRouterData::construct_router_data_for_billing_connector_invoice_sync_call", makes))]
     async fn construct_router_data_for_billing_connector_invoice_sync_call(
         state: &SessionState,
         connector_name: &str,

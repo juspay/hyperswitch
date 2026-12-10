@@ -429,6 +429,7 @@ impl PaymentIntent {
     }
 
     /// Decrypt and parse the recipient details
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentIntent::get_recipient_details"))]
     pub fn get_recipient_details(
         &self,
     ) -> CustomResult<
@@ -518,6 +519,7 @@ impl PaymentIntent {
 
     /// Read the payer snapshot stored on this intent without looking up a customer record.
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentIntent::get_customer_details"))]
     pub fn get_customer_details(
         &self,
     ) -> Result<Option<CustomerData>, common_utils::errors::ParsingError> {
@@ -533,6 +535,7 @@ impl PaymentIntent {
             .map_err(|report| (*report.current_context()).clone())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentIntent::get_customer_document_details"))]
     pub fn get_customer_document_details(
         &self,
     ) -> Result<Option<CustomerDocumentDetails>, common_utils::errors::ParsingError> {
@@ -563,6 +566,7 @@ impl PaymentIntent {
             .transpose()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentIntent::get_intent_customer_details"))]
     pub fn get_intent_customer_details(
         &self,
     ) -> CustomResult<Option<CustomerData>, common_utils::errors::ParsingError> {
@@ -1173,6 +1177,7 @@ impl PaymentIntent {
             .unwrap_or(Ok(common_enums::RequestIncrementalAuthorization::default()))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentIntent::create_domain_model_from_request", makes))]
     pub async fn create_domain_model_from_request(
         payment_id: &id_type::GlobalPaymentId,
         platform: &platform::Platform,

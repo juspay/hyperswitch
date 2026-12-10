@@ -176,6 +176,7 @@ impl TryFrom<PaymentsResponseRouterData<ProphetpayTokenResponse>>
     for types::PaymentsAuthorizeRouterData
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<types::PaymentsAuthorizeRouterData as TryFrom<PaymentsResponseRouterData<ProphetpayTokenResponse>>>::try_from"))]
     fn try_from(
         item: PaymentsResponseRouterData<ProphetpayTokenResponse>,
     ) -> Result<Self, Self::Error> {
@@ -252,6 +253,7 @@ impl TryFrom<&ProphetpayRouterData<&types::PaymentsCompleteAuthorizeRouterData>>
     for ProphetpayCompleteRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ProphetpayCompleteRequest as TryFrom<&ProphetpayRouterData<&types::PaymentsCompleteAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &ProphetpayRouterData<&types::PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -270,6 +272,7 @@ impl TryFrom<&ProphetpayRouterData<&types::PaymentsCompleteAuthorizeRouterData>>
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_card_token"))]
 fn get_card_token(
     response: Option<CompleteAuthorizeRedirectResponse>,
 ) -> CustomResult<String, errors::ConnectorError> {
@@ -381,6 +384,7 @@ impl<F>
     > for RouterData<F, CompleteAuthorizeData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, CompleteAuthorizeData, PaymentsResponseData> as TryFrom<ResponseRouterData<F, ProphetpayCompleteAuthResponse, CompleteAuthorizeData, PaymentsResponseData, >, >>::try_from", makes))]
     fn try_from(
         item: ResponseRouterData<
             F,

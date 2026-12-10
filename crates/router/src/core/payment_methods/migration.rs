@@ -42,6 +42,7 @@ pub async fn update_payment_methods(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_payment_method_record"))]
 pub async fn update_payment_method_record(
     state: &SessionState,
     req: pm_api::UpdatePaymentMethodRecord,

@@ -1635,6 +1635,7 @@ pub struct InputClientTokenData {
 
 impl TryFrom<&types::TokenizationRouterData> for BraintreeTokenRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BraintreeTokenRequest as TryFrom<&types::TokenizationRouterData>>::try_from", makes))]
     fn try_from(item: &types::TokenizationRouterData) -> Result<Self, Self::Error> {
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(card_data) => Ok(Self {
@@ -1819,6 +1820,7 @@ impl
     )> for types::PaymentsSessionRouterData
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<types::PaymentsSessionRouterData as ForeignTryFrom<(PaymentsSessionResponseRouterData<BraintreeSessionResponse>, Self,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (item, data): (
             PaymentsSessionResponseRouterData<BraintreeSessionResponse>,
@@ -2174,6 +2176,7 @@ pub struct BraintreeRevokeMandateRequest {
 
 impl TryFrom<&types::MandateRevokeRouterData> for BraintreeRevokeMandateRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BraintreeRevokeMandateRequest as TryFrom<&types::MandateRevokeRouterData>>::try_from", makes))]
     fn try_from(item: &types::MandateRevokeRouterData) -> Result<Self, Self::Error> {
         let query = DELETE_PAYMENT_METHOD_FROM_VAULT_MUTATION.to_string();
         let variables = VariableDeletePaymentMethodFromVaultInput {
@@ -2620,6 +2623,7 @@ impl TryFrom<&BraintreeRouterData<&types::PaymentsCompleteAuthorizeRouterData>>
     for CardPaymentRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardPaymentRequest as TryFrom<&BraintreeRouterData<&types::PaymentsCompleteAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &BraintreeRouterData<&types::PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

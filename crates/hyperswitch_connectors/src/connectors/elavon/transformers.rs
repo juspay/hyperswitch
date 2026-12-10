@@ -91,6 +91,7 @@ pub struct MandatePaymentRequest {
 
 impl TryFrom<&ElavonRouterData<&PaymentsAuthorizeRouterData>> for ElavonPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ElavonPaymentsRequest as TryFrom<&ElavonRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &ElavonRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

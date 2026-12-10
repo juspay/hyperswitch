@@ -120,6 +120,7 @@ impl ConnectorCommon for Forte {
         connectors.forte.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -211,6 +212,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -307,6 +309,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for For
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsSyncRouterData,
@@ -382,6 +385,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsCaptureRouterData,
@@ -468,6 +472,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Fo
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsCancelRouterData,
@@ -553,6 +558,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Forte {
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundsRouterData<Execute>,
@@ -646,6 +652,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Forte {
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Forte as ConnectorIntegration<RSync, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundSyncRouterData,

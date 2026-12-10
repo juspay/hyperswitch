@@ -42,6 +42,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
     for PaymentRecurrence
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentRecurrence as GetTracker<F, PaymentData<F>, api::PaymentsRequest>>::get_trackers"))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,

@@ -25,6 +25,7 @@ struct HmacSha256 {
 
 impl HmacSha256 {
     /// The key must not be empty.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "HmacSha256::new"))]
     fn new(key: &Secret<String>) -> Result<Self, TransformError> {
         when(key.peek().is_empty(), || Err(TransformError::InvalidKey))?;
         Ok(Self {
@@ -34,6 +35,7 @@ impl HmacSha256 {
 }
 
 impl Signing for HmacSha256 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<HmacSha256 as Signing>::sign"))]
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, TransformError> {
         crypto::HmacSha256
             .sign_message(self.key.peek(), message)
@@ -83,6 +85,7 @@ pub struct SignStep {
 impl SignStep {
     /// The message must not be empty, every header in it except Content-Length must be in the
     /// request and sent as it is, and the key must be valid for the scheme.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "SignStep::new", makes))]
     pub fn new(
         message: &[ProxyMessagePart],
         scheme: ProxySignScheme,
@@ -124,6 +127,7 @@ impl SignStep {
 }
 
 impl Step for SignStep {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SignStep as Step>::execute", makes))]
     fn execute(&self, payload: Payload) -> Result<Payload, TransformError> {
         let bytes = match &payload.body {
             Body::Bytes(bytes) => Ok(bytes),

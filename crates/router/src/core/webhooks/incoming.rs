@@ -120,6 +120,7 @@ pub async fn incoming_webhooks_wrapper(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "network_token_incoming_webhooks_wrapper", makes))]
 pub async fn network_token_incoming_webhooks_wrapper(
     state: SessionState,
     req: &actix_web::HttpRequest,
@@ -175,6 +176,7 @@ fn confirm_path_for_flow(
 
 #[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "incoming_webhooks_core", makes))]
 async fn incoming_webhooks_core(
     state: SessionState,
     req_state: ReqState,
@@ -812,6 +814,7 @@ async fn process_webhook_business_logic(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "handle_incoming_webhook_error", makes))]
 fn handle_incoming_webhook_error(
     error: error_stack::Report<errors::ApiErrorResponse>,
     connector: &ConnectorEnum,
@@ -1899,6 +1902,7 @@ pub async fn get_payment_attempt_from_object_reference_id(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_or_update_dispute_object", makes))]
 pub async fn get_or_update_dispute_object(
     state: SessionState,
     option_dispute: Option<diesel_models::dispute::Dispute>,
@@ -2173,6 +2177,7 @@ async fn external_authentication_incoming_webhook_flow(
 /// Applies an external authentication result and resumes its payment; runs under the payment lock.
 #[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_authentication_and_resume_payment"))]
 async fn update_authentication_and_resume_payment(
     state: SessionState,
     req_state: ReqState,
@@ -2620,6 +2625,7 @@ async fn update_existing_mandate(
 }
 
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_payment_method_mandate_status", makes))]
 async fn update_payment_method_mandate_status(
     state: &SessionState,
     platform: &domain::Platform,
@@ -4067,6 +4073,7 @@ fn insert_mandate_details(
 /// so `incoming_webhooks_core` handles all paths through one
 /// `Skipped`/`Processed` call site.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "process_uas_incoming_webhook", makes))]
 pub async fn process_uas_incoming_webhook<'a>(
     state: &'a SessionState,
     platform: &'a domain::Platform,

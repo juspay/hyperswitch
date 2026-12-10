@@ -121,6 +121,7 @@ impl ConnectorCommon for Billwerk {
         connectors.billwerk.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Billwerk as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

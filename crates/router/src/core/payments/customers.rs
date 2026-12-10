@@ -88,6 +88,7 @@ pub enum ConnectorCustomerAction<'a> {
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "should_call_connector_create_customer"))]
 pub fn should_call_connector_create_customer<'a>(
     connector: &api::ConnectorData,
     connector_customer_map: Option<&'a common_utils::pii::SecretSerdeValue>,

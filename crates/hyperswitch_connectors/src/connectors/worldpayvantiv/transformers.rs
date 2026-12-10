@@ -1246,6 +1246,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_processing_info"))]
 fn get_processing_info(
     request: &PaymentsAuthorizeData,
 ) -> Result<VantivMandateDetail, error_stack::Report<errors::ConnectorError>> {

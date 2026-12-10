@@ -537,6 +537,7 @@ pub struct GetnetCaptureRequest {
 }
 impl TryFrom<&GetnetRouterData<&PaymentsCaptureRouterData>> for GetnetCaptureRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GetnetCaptureRequest as TryFrom<&GetnetRouterData<&PaymentsCaptureRouterData>>>::try_from", makes))]
     fn try_from(item: &GetnetRouterData<&PaymentsCaptureRouterData>) -> Result<Self, Self::Error> {
         let request = &item.router_data.request;
         let auth_type = GetnetAuthType::try_from(&item.router_data.connector_auth_type)
@@ -684,6 +685,7 @@ pub struct GetnetRefundRequest {
 
 impl<F> TryFrom<&GetnetRouterData<&RefundsRouterData<F>>> for GetnetRefundRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GetnetRefundRequest as TryFrom<&GetnetRouterData<&RefundsRouterData<F>>>>::try_from", makes))]
     fn try_from(item: &GetnetRouterData<&RefundsRouterData<F>>) -> Result<Self, Self::Error> {
         let request = &item.router_data.request;
         let auth_type = GetnetAuthType::try_from(&item.router_data.connector_auth_type)
@@ -851,6 +853,7 @@ pub struct GetnetCancelRequest {
 
 impl TryFrom<&PaymentsCancelRouterData> for GetnetCancelRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GetnetCancelRequest as TryFrom<&PaymentsCancelRouterData>>::try_from", makes))]
     fn try_from(item: &PaymentsCancelRouterData) -> Result<Self, Self::Error> {
         let request = &item.request;
         let auth_type = GetnetAuthType::try_from(&item.connector_auth_type)
@@ -1069,6 +1072,7 @@ pub fn is_refund_event(transaction_type: &GetnetTransactionType) -> bool {
     )
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_webhook_object_from_body"))]
 pub fn get_webhook_object_from_body(
     body: &[u8],
 ) -> CustomResult<GetnetWebhookNotificationResponseBody, errors::ConnectorError> {

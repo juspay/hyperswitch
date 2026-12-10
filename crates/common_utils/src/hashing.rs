@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize, Serializer};
 pub struct HashedString<T: Strategy<String>>(Secret<String, T>);
 
 impl<T: Strategy<String>> Serialize for HashedString<T> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<HashedString<T> as Serialize>::serialize"))]
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,

@@ -134,6 +134,7 @@ impl
         api::RequiredFieldsOverrideRequest,
     )> for Vec<api::PayoutEnabledPaymentMethodsInfo>
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Vec<api::PayoutEnabledPaymentMethodsInfo> as ForeignFrom<(&PayoutRequiredFields, Vec<EnabledPaymentMethod>, HashMap<(api_enums::PaymentMethod, api_enums::PaymentMethodType), Vec<String>>, api::RequiredFieldsOverrideRequest,)>>::foreign_from", makes))]
     fn foreign_from(
         (payout_required_fields, enabled_payout_methods, connector_per_pmt, value_overrides): (
             &PayoutRequiredFields,

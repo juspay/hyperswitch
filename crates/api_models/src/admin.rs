@@ -145,6 +145,7 @@ pub struct MerchantAccountCreate {
 
 #[cfg(feature = "v1")]
 impl MerchantAccountCreate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantAccountCreate::validate"))]
     pub fn validate(&self) -> Result<(), String> {
         if let Some(ref merchant_name) = self.merchant_name {
             if common_utils::validation::contains_potential_xss_or_sqli(merchant_name.peek()) {
@@ -160,6 +161,7 @@ impl MerchantAccountCreate {
         self.merchant_id.clone()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantAccountCreate::get_payment_response_hash_key", makes))]
     pub fn get_payment_response_hash_key(&self) -> Option<Secret<String>> {
         self.payment_response_hash_key.clone().or(Some(Secret::new(
             common_utils::crypto::generate_cryptographically_secure_random_string(64),
@@ -276,6 +278,7 @@ impl MerchantAccountCreate {
         Ok(())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantAccountCreate::get_merchant_reference_id"))]
     pub fn get_merchant_reference_id(&self) -> id_type::MerchantId {
         id_type::MerchantId::from_merchant_name(self.merchant_name.clone().expose())
     }
@@ -1007,6 +1010,7 @@ pub struct WebhookDetailsResponse {
 }
 
 impl From<WebhookDetailsRequest> for WebhookDetailsResponse {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WebhookDetailsResponse as From<WebhookDetailsRequest>>::from"))]
     fn from(item: WebhookDetailsRequest) -> Self {
         Self {
             webhook_version: item.webhook_version,
@@ -3738,6 +3742,7 @@ impl MaskedHeaders {
         masked_value
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MaskedHeaders::from_headers"))]
     pub fn from_headers(headers: HashMap<String, Secret<String>>) -> Self {
         let masked_headers = headers
             .into_iter()

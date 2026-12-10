@@ -83,6 +83,7 @@ impl Payone {
             amount_converter: &MinorUnitForConnector,
         }
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Payone::generate_signature"))]
     pub fn generate_signature(
         &self,
         auth: payone::PayoneAuthType,
@@ -285,6 +286,7 @@ impl PayoutFulfill for Payone {}
 
 #[cfg(feature = "payouts")]
 impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Payone {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Payone as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PayoutsRouterData<PoFulfill>,

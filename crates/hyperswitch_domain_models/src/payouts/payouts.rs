@@ -188,6 +188,7 @@ pub struct PayoutsNew {
 
 impl Payouts {
     /// Access the decrypted sender identity carried in this domain value.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Payouts::get_optional_sender_details"))]
     pub fn get_optional_sender_details(&self) -> Option<&api_models::sender::SenderDetails> {
         self.sender_details
             .as_ref()

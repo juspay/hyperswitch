@@ -142,6 +142,7 @@ impl
     )> for BokuPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BokuPaymentsRequest as TryFrom<(&BokuRouterData<&types::PaymentsAuthorizeRouterData>, &WalletData,)>>::try_from", makes))]
     fn try_from(
         value: (
             &BokuRouterData<&types::PaymentsAuthorizeRouterData>,
@@ -246,6 +247,7 @@ pub struct BokuPsyncRequest {
 
 impl TryFrom<&types::PaymentsSyncRouterData> for BokuPsyncRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BokuPsyncRequest as TryFrom<&types::PaymentsSyncRouterData>>::try_from", makes))]
     fn try_from(item: &types::PaymentsSyncRouterData) -> Result<Self, Self::Error> {
         let address = item.get_billing_address()?;
         let country = address.get_country()?.to_string();
@@ -397,6 +399,7 @@ impl fmt::Display for BokuRefundReasonCode {
 
 impl<F> TryFrom<&BokuRouterData<&RefundsRouterData<F>>> for BokuRefundRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BokuRefundRequest as TryFrom<&BokuRouterData<&RefundsRouterData<F>>>>::try_from", makes))]
     fn try_from(item: &BokuRouterData<&RefundsRouterData<F>>) -> Result<Self, Self::Error> {
         let auth_type = BokuAuthType::try_from(&item.router_data.connector_auth_type)?;
         let payment_data = Self {
@@ -457,6 +460,7 @@ pub struct BokuRsyncRequest {
 
 impl TryFrom<&types::RefundSyncRouterData> for BokuRsyncRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BokuRsyncRequest as TryFrom<&types::RefundSyncRouterData>>::try_from", makes))]
     fn try_from(item: &types::RefundSyncRouterData) -> Result<Self, Self::Error> {
         let address = item.get_billing_address()?;
         let country = address.get_country()?.to_string();

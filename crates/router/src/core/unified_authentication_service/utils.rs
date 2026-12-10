@@ -73,6 +73,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_uas_router_data", makes))]
 pub fn construct_uas_router_data<F: Clone, Req, Res>(
     state: &SessionState,
     authentication_connector_name: String,
@@ -159,6 +160,7 @@ pub fn construct_uas_router_data<F: Clone, Req, Res>(
 
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "external_authentication_update_trackers"))]
 pub async fn external_authentication_update_trackers<F: Clone, Req>(
     state: &SessionState,
     router_data: RouterData<F, Req, UasAuthenticationResponseData>,

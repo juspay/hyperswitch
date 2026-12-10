@@ -1805,6 +1805,7 @@ pub async fn save_network_token_in_locker(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "handle_tokenization_response"))]
 pub fn handle_tokenization_response<F, Req>(
     resp: &mut types::RouterData<F, Req, types::PaymentsResponseData>,
 ) {
@@ -1824,6 +1825,7 @@ pub fn handle_tokenization_response<F, Req>(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_payment_method_metadata"))]
 pub fn create_payment_method_metadata(
     metadata: Option<&pii::SecretSerdeValue>,
     connector_token: Option<(String, String)>,
@@ -1934,6 +1936,7 @@ pub async fn add_payment_method_token<F: Clone, T: types::Tokenizable + Clone>(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_router_data_with_payment_method_token_result", makes))]
 pub fn update_router_data_with_payment_method_token_result<F: Clone, T>(
     payment_method_token_result: types::PaymentMethodTokenResult,
     router_data: &mut types::RouterData<F, T, types::PaymentsResponseData>,
@@ -2505,6 +2508,7 @@ impl From<NetworkTokenizationCardData<'_>> for domain::Card {
     /// Builds the card used for network token generation from the card fetched out of the
     /// locker, falling back to the process tracker tracking data for details the locker does
     /// not return.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::Card as From<NetworkTokenizationCardData<'_>>>::from", makes))]
     fn from(card_data: NetworkTokenizationCardData<'_>) -> Self {
         let NetworkTokenizationCardData {
             locker_card,

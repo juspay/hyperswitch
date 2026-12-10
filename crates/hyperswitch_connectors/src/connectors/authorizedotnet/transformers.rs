@@ -508,6 +508,7 @@ impl TryFrom<&ConnectorCustomerRouterData> for CustomerRequest {
 
 impl TryFrom<&SetupMandateRouterData> for CreateCustomerPaymentProfileRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CreateCustomerPaymentProfileRequest as TryFrom<&SetupMandateRouterData>>::try_from", makes))]
     fn try_from(item: &SetupMandateRouterData) -> Result<Self, Self::Error> {
         let merchant_authentication = AuthorizedotnetAuthType::try_from(&item.connector_auth_type)?;
         let validation_mode = match item.test_mode {
@@ -958,6 +959,7 @@ impl
     )> for TransactionRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TransactionRequest as TryFrom<(&AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>, String,)>>::try_from", makes))]
     fn try_from(
         (item, network_trans_id): (
             &AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>,
@@ -1072,6 +1074,7 @@ impl
         })
     }
 }
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_address_line", makes))]
 fn get_address_line(
     address_line1: &Option<Secret<String>>,
     address_line2: &Option<Secret<String>>,
@@ -1102,6 +1105,7 @@ impl
     )> for TransactionRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TransactionRequest as TryFrom<(&AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>, mandates::ConnectorMandateReferenceId,)>>::try_from", makes))]
     fn try_from(
         (item, connector_mandate_id): (
             &AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>,
@@ -1174,6 +1178,7 @@ impl
     )> for TransactionRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TransactionRequest as TryFrom<(&AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>, &Card,)>>::try_from", makes))]
     fn try_from(
         (item, ccard): (
             &AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>,
@@ -1290,6 +1295,7 @@ impl
     )> for TransactionRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TransactionRequest as TryFrom<(&AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>, &WalletData,)>>::try_from", makes))]
     fn try_from(
         (item, wallet_data): (
             &AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>,
@@ -2512,6 +2518,7 @@ impl TryFrom<AuthorizedotnetWebhookObjectId> for AuthorizedotnetSyncResponse {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_wallet_data", makes))]
 fn get_wallet_data(
     wallet_data: &WalletData,
     return_url: &Option<Secret<String>>,
@@ -2624,6 +2631,7 @@ impl TryFrom<&AuthorizedotnetRouterData<&PaymentsCompleteAuthorizeRouterData>>
     for PaypalConfirmRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaypalConfirmRequest as TryFrom<&AuthorizedotnetRouterData<&PaymentsCompleteAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &AuthorizedotnetRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

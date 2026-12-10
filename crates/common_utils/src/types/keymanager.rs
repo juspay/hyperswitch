@@ -177,6 +177,7 @@ impl<S> From<(Secret<String, S>, Identifier)> for EncryptDataRequest
 where
     S: Strategy<String>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<EncryptDataRequest as From<(Secret<String, S>, Identifier)>>::from"))]
     fn from((secret, identifier): (Secret<String, S>, Identifier)) -> Self {
         Self {
             data: DecryptedData(StrongSecret::new(secret.expose().as_bytes().to_vec())),
@@ -229,6 +230,7 @@ impl<S> From<(FxHashMap<String, Secret<String, S>>, Identifier)> for BatchEncryp
 where
     S: Strategy<String>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BatchEncryptDataRequest as From<(FxHashMap<String, Secret<String, S>>, Identifier)>>::from"))]
     fn from((map, identifier): (FxHashMap<String, Secret<String, S>>, Identifier)) -> Self {
         let group = map
             .into_iter()
@@ -345,6 +347,7 @@ pub trait DecryptedDataConversion<T: Clone, S: Strategy<T> + Send>: Sized {
 impl<S: Strategy<String> + Send> DecryptedDataConversion<String, S>
     for Encryptable<Secret<String, S>>
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Encryptable<Secret<String, S>> as DecryptedDataConversion<String, S>>::convert", makes))]
     fn convert(
         value: &DecryptedData,
         encryption: Encryption,
@@ -361,6 +364,7 @@ impl<S: Strategy<String> + Send> DecryptedDataConversion<String, S>
 impl<S: Strategy<serde_json::Value> + Send> DecryptedDataConversion<serde_json::Value, S>
     for Encryptable<Secret<serde_json::Value, S>>
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Encryptable<Secret<serde_json::Value, S>> as DecryptedDataConversion<serde_json::Value, S>>::convert", makes))]
     fn convert(
         value: &DecryptedData,
         encryption: Encryption,
@@ -458,6 +462,7 @@ pub struct DecryptDataResponse {
 pub struct DecryptedData(StrongSecret<Vec<u8>>);
 
 impl Serialize for DecryptedData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DecryptedData as Serialize>::serialize"))]
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -468,6 +473,7 @@ impl Serialize for DecryptedData {
 }
 
 impl<'de> Deserialize<'de> for DecryptedData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DecryptedData as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
@@ -514,6 +520,7 @@ pub struct EncryptedData {
 }
 
 impl Serialize for EncryptedData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<EncryptedData as Serialize>::serialize", makes))]
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -525,6 +532,7 @@ impl Serialize for EncryptedData {
 }
 
 impl<'de> Deserialize<'de> for EncryptedData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<EncryptedData as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
@@ -538,6 +546,7 @@ impl<'de> Deserialize<'de> for EncryptedData {
                 formatter.write_str("string of the format {version}:{base64_encoded_data}'")
             }
 
+            #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<EncryptedDataVisitor as Visitor<'_>>::visit_str", makes))]
             fn visit_str<E>(self, value: &str) -> Result<EncryptedData, E>
             where
                 E: de::Error,

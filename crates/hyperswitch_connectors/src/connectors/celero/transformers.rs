@@ -172,6 +172,7 @@ pub struct CeleroCard {
 
 impl TryFrom<&PaymentMethodData> for CeleroPaymentMethod {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CeleroPaymentMethod as TryFrom<&PaymentMethodData>>::try_from"))]
     fn try_from(item: &PaymentMethodData) -> Result<Self, Self::Error> {
         match item {
             PaymentMethodData::Card(req_card) => {

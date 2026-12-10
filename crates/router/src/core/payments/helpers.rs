@@ -210,6 +210,7 @@ pub(super) fn validate_payment_profile(
 
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_or_update_address_for_payment_by_request", makes))]
 pub async fn create_or_update_address_for_payment_by_request(
     session_state: &SessionState,
     req_address: Option<&api::Address>,
@@ -375,6 +376,7 @@ pub async fn create_or_update_address_for_payment_by_request(
 
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_or_find_address_for_payment_by_request"))]
 pub async fn create_or_find_address_for_payment_by_request(
     state: &SessionState,
     req_address: Option<&api::Address>,
@@ -433,6 +435,7 @@ pub async fn create_or_find_address_for_payment_by_request(
     })
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_domain_address", makes))]
 pub async fn get_domain_address(
     session_state: &SessionState,
     address: &api_models::payments::Address,
@@ -1751,6 +1754,7 @@ pub fn validate_customer_information(
     Ok(())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_card_ip_blocking_for_business_profile"))]
 pub async fn validate_card_ip_blocking_for_business_profile(
     state: &SessionState,
     ip: IpAddr,
@@ -1769,6 +1773,7 @@ pub async fn validate_card_ip_blocking_for_business_profile(
     validate_blocking_threshold(state, unsuccessful_payment_threshold, cache_key).await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_guest_user_card_blocking_for_business_profile"))]
 pub async fn validate_guest_user_card_blocking_for_business_profile(
     state: &SessionState,
     fingerprnt: hyperswitch_masking::Secret<String>,
@@ -1983,6 +1988,7 @@ pub async fn get_connector_data_from_request(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "populate_raw_customer_details"))]
 pub async fn populate_raw_customer_details<F: Clone>(
     state: &SessionState,
     payment_data: &mut PaymentData<F>,
@@ -2078,6 +2084,7 @@ pub async fn populate_raw_customer_details<F: Clone>(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "merge_request_and_intent_customer_data"))]
 pub async fn merge_request_and_intent_customer_data(
     state: &SessionState,
     payment_intent_customer_details: Option<Encryptable<pii::SecretSerdeValue>>,
@@ -2216,6 +2223,7 @@ pub async fn resolve_request_customer_id(
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::type_complexity)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_customer_if_not_exist", makes))]
 pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
     state: &SessionState,
     operation: BoxedOperation<'a, F, R, D>,
@@ -4836,6 +4844,7 @@ pub async fn make_client_secret(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_client_secret", makes))]
 pub async fn create_client_secret(
     state: &SessionState,
     merchant_id: &id_type::MerchantId,
@@ -4917,6 +4926,7 @@ pub fn make_pg_redirect_response_for_authentication(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "make_url_with_signature"))]
 pub fn make_url_with_signature(
     redirect_url: &str,
     business_profile: &domain::Profile,
@@ -5285,6 +5295,7 @@ mod tests;
 
 // This function will be removed after moving this functionality to server_wrap and using cache instead of config
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "insert_merchant_connector_creds_to_config"))]
 pub async fn insert_merchant_connector_creds_to_config(
     db: &dyn StorageInterface,
     processor: &domain::Processor,
@@ -5323,6 +5334,7 @@ pub async fn insert_merchant_connector_creds_to_config(
 /// Query for merchant connector account either by business label or profile id
 /// If profile_id is passed use it, or use connector_label to query merchant connector account
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_merchant_connector_account"))]
 pub async fn get_merchant_connector_account(
     state: &SessionState,
     processor: &domain::Processor,
@@ -7067,6 +7079,7 @@ async fn get_apple_pay_metadata_if_needed(
     get_and_merge_apple_pay_metadata(connector_metadata.clone(), None).await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_and_merge_apple_pay_metadata", makes))]
 async fn get_and_merge_apple_pay_metadata(
     connector_metadata: Option<hyperswitch_masking::Secret<tera::Value>>,
     connector_wallets_details_optional: Option<api_models::admin::ConnectorWalletDetails>,
@@ -7395,6 +7408,7 @@ impl ApplePayData {
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayData::from_encoded_token"))]
     pub(crate) fn from_encoded_token(
         payment_data: &hyperswitch_masking::Secret<String>,
     ) -> CustomResult<Self, errors::ConnectorError> {
@@ -7410,6 +7424,7 @@ impl ApplePayData {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayData::decrypt", makes))]
     pub async fn decrypt(
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
@@ -7425,6 +7440,7 @@ impl ApplePayData {
         Ok(hyperswitch_masking::Secret::new(parsed_decrypted))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayData::merchant_id"))]
     pub fn merchant_id(
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
@@ -7464,6 +7480,7 @@ impl ApplePayData {
         Ok(apple_pay_m_id)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayData::shared_secret"))]
     pub fn shared_secret(
         &self,
         payment_processing_certificate_key: &hyperswitch_masking::Secret<String>,
@@ -7521,6 +7538,7 @@ impl ApplePayData {
         Ok(symmetric_key.to_vec())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayData::decrypt_ciphertext", makes))]
     pub fn decrypt_ciphertext(
         &self,
         symmetric_key: &[u8],
@@ -7662,6 +7680,7 @@ fn filter_root_signing_keys(
 }
 
 impl GooglePayTokenDecryptor {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GooglePayTokenDecryptor::new"))]
     pub fn new(
         root_keys: hyperswitch_masking::Secret<String>,
         recipient_id: hyperswitch_masking::Secret<String>,
@@ -7700,6 +7719,7 @@ impl GooglePayTokenDecryptor {
     }
 
     // Decrypt the Google pay token
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GooglePayTokenDecryptor::decrypt_token"))]
     pub fn decrypt_token(
         &self,
         data: String,
@@ -7826,6 +7846,7 @@ impl GooglePayTokenDecryptor {
     }
 
     // Verify the intermediate signing key
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GooglePayTokenDecryptor::verify_intermediate_signing_key"))]
     fn verify_intermediate_signing_key(
         &self,
         encrypted_data: &EncryptedData,
@@ -7908,6 +7929,7 @@ impl GooglePayTokenDecryptor {
     }
 
     // Validate and parse signed key
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GooglePayTokenDecryptor::validate_signed_key"))]
     fn validate_signed_key(
         &self,
         intermediate_signing_key: &IntermediateSigningKey,
@@ -7928,6 +7950,7 @@ impl GooglePayTokenDecryptor {
     }
 
     // Verify the signed message
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GooglePayTokenDecryptor::verify_message_signature"))]
     fn verify_message_signature(
         &self,
         encrypted_data: &EncryptedData,
@@ -7997,6 +8020,7 @@ impl GooglePayTokenDecryptor {
     }
 
     // Construct signed data for signature verification
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "GooglePayTokenDecryptor::construct_signed_data_for_signature_verification"))]
     fn construct_signed_data_for_signature_verification(
         &self,
         sender_id: &str,
@@ -8140,6 +8164,7 @@ impl GooglePayTokenDecryptor {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_paze_token"))]
 pub fn decrypt_paze_token(
     paze_wallet_data: PazeWalletData,
     paze_private_key: hyperswitch_masking::Secret<String>,
@@ -9352,6 +9377,7 @@ pub enum PaymentExternalAuthenticationFlow {
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_payment_external_authentication_flow_during_confirm"))]
 pub async fn get_payment_external_authentication_flow_during_confirm<F: Clone>(
     state: &SessionState,
     processor: &domain::Processor,

@@ -69,6 +69,7 @@ impl TryFrom<Option<&pii::SecretSerdeValue>> for WorldpayConnectorMetadataObject
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "fetch_payment_instrument", makes))]
 fn fetch_payment_instrument(
     payment_method: PaymentMethodData,
     billing_address: Option<&address::Address>,
@@ -354,6 +355,7 @@ impl WorldpayPaymentsRequestData
         self.get_optional_shipping()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<SetupMandate, SetupMandateRequestData, PaymentsResponseData> as WorldpayPaymentsRequestData>::get_optional_ip_address", makes))]
     fn get_optional_ip_address(&self) -> Option<Secret<String, pii::IpAddress>> {
         self.request
             .browser_info
@@ -440,6 +442,7 @@ impl WorldpayPaymentsRequestData
         self.get_optional_shipping()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData> as WorldpayPaymentsRequestData>::get_optional_ip_address", makes))]
     fn get_optional_ip_address(&self) -> Option<Secret<String, pii::IpAddress>> {
         self.request
             .browser_info
@@ -464,6 +467,7 @@ impl WorldpayPaymentsRequestData
 // Mastercard requires the cardholder name to contain only English (ASCII)
 // characters and to match the name exactly as printed on the card. Accented
 // characters are transliterated to their closest ASCII equivalent.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "normalize_cardholder_name"))]
 fn normalize_cardholder_name(name: Secret<String>) -> Secret<String> {
     Secret::new(unidecode::unidecode(&name.expose()))
 }
@@ -471,6 +475,7 @@ fn normalize_cardholder_name(name: Secret<String>) -> Secret<String> {
 // Worldpay's `instruction.customer.phone` must contain digits only, so any
 // formatting characters (e.g. a leading `+` carried over from the country code)
 // are stripped. Returns `None` if nothing numeric remains.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "normalize_phone_number", makes))]
 fn normalize_phone_number(phone: Secret<String>) -> Option<Secret<String>> {
     let digits: String = phone
         .expose()
@@ -726,6 +731,7 @@ pub struct WorldpayAuthType {
 
 impl TryFrom<&ConnectorAuthType> for WorldpayAuthType {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WorldpayAuthType as TryFrom<&ConnectorAuthType>>::try_from", makes))]
     fn try_from(auth_type: &ConnectorAuthType) -> Result<Self, Self::Error> {
         match auth_type {
             // TODO: Remove this later, kept purely for backwards compatibility
@@ -1044,6 +1050,7 @@ impl ForeignTryFrom<(WorldpayPaymentsResponse, Option<String>)> for ResponseId {
 
 impl TryFrom<&types::PaymentsCompleteAuthorizeRouterData> for WorldpayCompleteAuthorizationRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WorldpayCompleteAuthorizationRequest as TryFrom<&types::PaymentsCompleteAuthorizeRouterData>>::try_from"))]
     fn try_from(item: &types::PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
         let params = item
             .request

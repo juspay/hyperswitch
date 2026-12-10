@@ -44,6 +44,7 @@ pub trait GetComparisonServiceConfig {
 /// so error cases are still visible as a diff. No-op when the comparison service is not
 /// configured. Errors from the comparison service itself are logged and swallowed so they
 /// cannot affect the caller.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "serialize_comparison_results_and_send", makes))]
 pub async fn serialize_comparison_results_and_send<S, F, RouterDReq, RouterDResp>(
     state: &S,
     connector_name: String,
@@ -107,6 +108,7 @@ pub async fn serialize_comparison_results_and_send<S, F, RouterDReq, RouterDResp
 
 /// Webhook-flow analogue of `serialize_router_data_and_send_to_comparison_service`.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "serialize_webhook_outcome_and_send_to_comparison_service", makes))]
 pub async fn serialize_webhook_outcome_and_send_to_comparison_service<P, S>(
     state: &dyn api_client::ApiClientWrapper,
     primary: &P,

@@ -232,6 +232,7 @@ pub async fn retrieve_payment_method_core(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "initiate_pm_collect_link"))]
 pub async fn initiate_pm_collect_link(
     state: SessionState,
     platform: domain::Platform,
@@ -321,6 +322,7 @@ pub async fn render_pm_collect_link(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "render_pm_collect_link", makes))]
 pub async fn render_pm_collect_link(
     state: SessionState,
     provider: domain::Provider,
@@ -982,6 +984,7 @@ pub async fn retrieve_payment_method_with_token(
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "retrieve_payment_method_with_token"))]
 pub async fn retrieve_payment_method_with_token(
     state: &SessionState,
     platform: &domain::Platform,
@@ -1377,6 +1380,7 @@ impl WalletResourceScope for domain::MerchantAccount {
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_google_pay_for_vault", makes))]
 fn decrypt_google_pay_for_vault(
     state: &SessionState,
     platform: &domain::Platform,
@@ -1527,6 +1531,7 @@ async fn decrypt_apple_pay_for_vault(
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_payment_method_retrieval_token", makes))]
 async fn create_payment_method_retrieval_token(
     state: &SessionState,
     platform: &domain::Platform,
@@ -2826,6 +2831,7 @@ impl LockerOperations for GenericLocker {
         Ok(stored_pm_resp)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GenericLocker as LockerOperations>::resolve_payment_method", makes))]
     async fn resolve_payment_method(
         &self,
         state: &SessionState,
@@ -8004,6 +8010,7 @@ trait EncryptableData {
 impl EncryptableData for payment_methods::PaymentMethodSessionRequest {
     type Output = hyperswitch_domain_models::payment_methods::DecryptedPaymentMethodSession;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_methods::PaymentMethodSessionRequest as EncryptableData>::encrypt_data"))]
     async fn encrypt_data(
         &self,
         key_manager_state: &common_utils::types::keymanager::KeyManagerState,
@@ -8054,6 +8061,7 @@ impl EncryptableData for payment_methods::PaymentMethodSessionRequest {
 impl EncryptableData for payment_methods::PaymentMethodsSessionUpdateRequest {
     type Output = hyperswitch_domain_models::payment_methods::DecryptedPaymentMethodSession;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_methods::PaymentMethodsSessionUpdateRequest as EncryptableData>::encrypt_data"))]
     async fn encrypt_data(
         &self,
         key_manager_state: &common_utils::types::keymanager::KeyManagerState,
@@ -8264,6 +8272,7 @@ pub async fn payment_methods_session_create(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payment_methods_session_update", makes))]
 pub async fn payment_methods_session_update(
     state: SessionState,
     provider: domain::Provider,
@@ -8336,6 +8345,7 @@ pub async fn payment_methods_session_update(
     Ok(services::ApplicationResponse::Json(response))
 }
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payment_methods_session_retrieve", makes))]
 pub async fn payment_methods_session_retrieve(
     state: SessionState,
     provider: domain::Provider,
@@ -8485,6 +8495,7 @@ fn reorder_token_to_front(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payment_methods_session_update_payment_method", makes))]
 pub async fn payment_methods_session_update_payment_method(
     state: SessionState,
     platform: domain::Platform,
@@ -8750,6 +8761,7 @@ async fn create_zero_auth_payment(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payment_methods_session_confirm", makes))]
 pub async fn payment_methods_session_confirm(
     state: SessionState,
     req_state: routes::app::ReqState,

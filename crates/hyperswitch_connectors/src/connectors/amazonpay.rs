@@ -167,6 +167,7 @@ impl Amazonpay {
             .map_err(|e| format!("Failed to create signature: {e}"))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Amazonpay::sign"))]
     fn sign(
         private_key_pem_str: &Secret<String>,
         string_to_sign: &String,
@@ -206,6 +207,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Am
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Amazonpay as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,

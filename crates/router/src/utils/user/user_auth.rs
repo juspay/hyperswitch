@@ -21,6 +21,7 @@ use crate::{
     },
 };
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_encryption_key"))]
 pub fn get_encryption_key(state: &SessionState) -> UserResult<Secret<Vec<u8>>> {
     hex::decode(
         state
@@ -50,6 +51,7 @@ pub async fn decrypt_user_authentication_method(
         .attach_printable("Failed to decrypt user authentication method")
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "encrypt_auth_config", makes))]
 pub async fn encrypt_auth_config(
     state: &SessionState,
     auth_config: AuthConfig,
@@ -76,6 +78,7 @@ pub trait UserAuthenticationMethodExt {
 }
 
 impl UserAuthenticationMethodExt for UserAuthenticationMethod {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<UserAuthenticationMethod as UserAuthenticationMethodExt>::configured_auth_types"))]
     fn configured_auth_types(&self) -> Vec<AuthType> {
         self.config
             .as_ref()

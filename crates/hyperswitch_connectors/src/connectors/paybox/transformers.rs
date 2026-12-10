@@ -376,6 +376,7 @@ pub struct PayboxRefundRequest {
 
 impl TryFrom<&PayboxRouterData<&types::PaymentsAuthorizeRouterData>> for PayboxPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PayboxPaymentsRequest as TryFrom<&PayboxRouterData<&types::PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &PayboxRouterData<&types::PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -1063,6 +1064,7 @@ pub struct RedirectionAuthResponse {
 
 impl TryFrom<&PayboxRouterData<&types::PaymentsCompleteAuthorizeRouterData>> for PaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsRequest as TryFrom<&PayboxRouterData<&types::PaymentsCompleteAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &PayboxRouterData<&types::PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -1189,6 +1191,7 @@ impl
     )> for MandatePaymentRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MandatePaymentRequest as TryFrom<(&PayboxRouterData<&types::PaymentsAuthorizeRouterData>, CardMandateInfo,)>>::try_from", makes))]
     fn try_from(
         (item, card_mandate_info): (
             &PayboxRouterData<&types::PaymentsAuthorizeRouterData>,
@@ -1239,6 +1242,7 @@ impl
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_card_expiry_month_year_2_digit"))]
 fn get_card_expiry_month_year_2_digit(
     card_exp_month: Secret<String>,
     card_exp_year: Secret<String>,

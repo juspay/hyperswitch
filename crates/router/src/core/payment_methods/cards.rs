@@ -630,6 +630,7 @@ impl PaymentMethodsController for PmCards<'_> {
     }
 
     #[cfg(all(feature = "payouts", feature = "v1"))]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PmCards<'_> as PaymentMethodsController>::add_bank_to_locker", makes))]
     async fn add_bank_to_locker(
         &self,
         req: api::PaymentMethodCreate,
@@ -699,6 +700,7 @@ impl PaymentMethodsController for PmCards<'_> {
     }
 
     #[cfg(all(feature = "payouts", feature = "v1"))]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PmCards<'_> as PaymentMethodsController>::add_bank_transfer_to_locker", makes))]
     async fn add_bank_transfer_to_locker(
         &self,
         req: api::PaymentMethodCreate,
@@ -3143,6 +3145,7 @@ pub async fn update_customer_payment_method(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "deserialize_saved_payment_method_data"))]
 fn deserialize_saved_payment_method_data(
     pm: &domain::PaymentMethod,
 ) -> errors::RouterResult<Option<PaymentMethodsData>> {
@@ -3374,6 +3377,7 @@ pub async fn get_vault_fingerprint(
 /// Prepares a payment method update with bank redirect details after vaulting the
 /// bank redirect data in the locker.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "prepare_bank_redirect_payment_method_update", makes))]
 pub async fn prepare_bank_redirect_payment_method_update(
     state: &routes::SessionState,
     platform: &domain::Platform,
@@ -3678,6 +3682,7 @@ pub async fn delete_card_by_locker_id(
 }
 
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decode_and_decrypt_locker_data", makes))]
 pub async fn decode_and_decrypt_locker_data(
     state: &routes::SessionState,
     key_store: &domain::MerchantKeyStore,
@@ -4666,6 +4671,7 @@ impl MerchantEnabledPmsContext {
 /// returned `MerchantEnabledPmsContext`.
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_merchant_enabled_pms_context"))]
 pub async fn build_merchant_enabled_pms_context(
     state: &routes::SessionState,
     platform: &domain::Platform,
@@ -6999,6 +7005,7 @@ pub async fn get_mca_status(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "is_eligible_for_saved_flow"))]
 pub fn is_eligible_for_saved_flow(
     pm: &domain::PaymentMethod,
     profile_id: Option<&id_type::ProfileId>,
@@ -7096,6 +7103,7 @@ pub async fn get_mca_status(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_generic_data"))]
 pub async fn decrypt_generic_data<T>(
     state: &routes::SessionState,
     data: Option<Encryption>,
@@ -7682,6 +7690,7 @@ pub struct TempLockerCardSupport;
 #[cfg(feature = "v1")]
 impl TempLockerCardSupport {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "TempLockerCardSupport::create_payment_method_data_in_temp_locker"))]
     async fn create_payment_method_data_in_temp_locker(
         state: &routes::SessionState,
         payment_token: &str,
@@ -7765,6 +7774,7 @@ impl TempLockerCardSupport {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_encrypted_data", makes))]
 pub async fn create_encrypted_data<T>(
     key_manager_state: &KeyManagerState,
     key_store: &domain::MerchantKeyStore,

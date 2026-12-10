@@ -354,6 +354,7 @@ impl<F, T>
     > for types::PaymentAuthRouterData<F, T, types::BankAccountCredentialsResponse>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<types::PaymentAuthRouterData<F, T, types::BankAccountCredentialsResponse> as TryFrom<types::ResponseRouterData<F, PlaidBankAccountCredentialsResponse, T, types::BankAccountCredentialsResponse, >, >>::try_from", makes))]
     fn try_from(
         item: types::ResponseRouterData<
             F,

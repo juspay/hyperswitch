@@ -122,6 +122,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_auth_header"))]
 fn get_auth_header(
     auth_type: &ConnectorAuthType,
 ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError> {

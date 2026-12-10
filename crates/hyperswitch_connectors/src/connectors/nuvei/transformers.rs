@@ -273,6 +273,7 @@ where
 {
     type Error = error_stack::Report<errors::ConnectorError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NuveiPaymentBaseRequest as TryFrom<(&RouterData<F, Req, PaymentsResponseData>, String)>>::try_from", makes))]
     fn try_from(
         value: (&RouterData<F, Req, PaymentsResponseData>, String),
     ) -> Result<Self, Self::Error> {
@@ -726,6 +727,7 @@ struct ApplePayPaymentMethodCamelCase {
     pm_type: Secret<String>,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_google_pay_decrypt_data", makes))]
 fn get_google_pay_decrypt_data(
     predecrypt_data: &GPayPredecryptData,
     brand: Option<String>,
@@ -757,6 +759,7 @@ fn get_google_pay_decrypt_data(
     })
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_googlepay_info", makes))]
 fn get_googlepay_info<F, Req>(
     item: &RouterData<F, Req, PaymentsResponseData>,
     gpay_data: &GooglePayWalletData,
@@ -825,6 +828,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_apple_pay_decrypt_data", makes))]
 fn get_apple_pay_decrypt_data(
     apple_pay_predecrypt_data: &ApplePayPredecryptData,
     network: String,
@@ -871,6 +875,7 @@ fn get_apple_pay_decrypt_data(
         ..Default::default()
     })
 }
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_applepay_info", makes))]
 fn get_applepay_info<F, Req>(
     item: &RouterData<F, Req, PaymentsResponseData>,
     apple_pay_data: &ApplePayWalletData,
@@ -1832,6 +1837,7 @@ impl
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<&types::PayoutsRouterData<F>> for NuveiPayoutRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NuveiPayoutRequest as TryFrom<&types::PayoutsRouterData<F>>>::try_from", makes))]
     fn try_from(item: &types::PayoutsRouterData<F>) -> Result<Self, Self::Error> {
         let connector_auth: NuveiAuthType = NuveiAuthType::try_from(&item.connector_auth_type)?;
 
@@ -2999,6 +3005,7 @@ where
     Req: NuveiAuthorizePreprocessingCommon,
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NuveiPaymentsRequest as TryFrom<&RouterData<F, Req, PaymentsResponseData>>>::try_from", makes))]
     fn try_from(item: &RouterData<F, Req, PaymentsResponseData>) -> Result<Self, Self::Error> {
         {
             Ok(Self {

@@ -106,6 +106,7 @@ pub enum StorePaymentMethod {
 
 impl TryFrom<&MonerisRouterData<&PaymentsAuthorizeRouterData>> for MonerisPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MonerisPaymentsRequest as TryFrom<&MonerisRouterData<&PaymentsAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &MonerisRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

@@ -138,6 +138,7 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
     for PaymentUpdateIntent
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentUpdateIntent as GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpdateIntentRequest>>::get_trackers", makes))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,

@@ -11,6 +11,7 @@ use crate::hashicorp_vault::core::{HashiCorpVault, Kv2};
 
 #[async_trait::async_trait]
 impl SecretManagementInterface for HashiCorpVault {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<HashiCorpVault as SecretManagementInterface>::get_secret"))]
     async fn get_secret(
         &self,
         input: Secret<String>,

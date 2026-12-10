@@ -148,6 +148,7 @@ impl InternalMerchantIdProfileIdAuthSettings {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "InternalMerchantIdProfileIdAuthSettings::accepts_api_key"))]
     pub fn accepts_api_key(&self, candidate: &str) -> bool {
         let primary_key = &self.primary_internal_api_key;
         if primary_key.is_default_or_empty() {

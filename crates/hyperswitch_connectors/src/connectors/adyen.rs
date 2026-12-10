@@ -139,6 +139,7 @@ impl ConnectorCommon for Adyen {
     fn get_currency_unit(&self) -> api::CurrencyUnit {
         api::CurrencyUnit::Minor
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -1237,6 +1238,7 @@ impl ConnectorIntegration<PoCancel, PayoutsData, PayoutsResponseData> for Adyen 
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as ConnectorIntegration<PoCancel, PayoutsData, PayoutsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PayoutsRouterData<PoCancel>,
@@ -1656,6 +1658,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Adyen
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PayoutsRouterData<PoFulfill>,
@@ -1899,6 +1902,7 @@ impl IncomingWebhook for Adyen {
         Ok(Box::new(common_utils::crypto::HmacSha256))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as IncomingWebhook>::get_webhook_source_verification_signature"))]
     fn get_webhook_source_verification_signature(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
@@ -2131,6 +2135,7 @@ impl IncomingWebhook for Adyen {
     }
 
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as IncomingWebhook>::get_additional_payment_method_data"))]
     fn get_additional_payment_method_data(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,
@@ -2486,6 +2491,7 @@ impl
         Ok(header)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as ConnectorIntegration<ConnectorWebhookRegister, ConnectorWebhookRegisterRequest, ConnectorWebhookRegisterResponse, >>::get_url"))]
     fn get_url(
         &self,
         req: &ConnectorWebhookRegisterRouterData,
@@ -2588,6 +2594,7 @@ impl
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyen as ConnectorIntegration<ConnectorWebhookGenerateSecret, ConnectorWebhookGenerateSecretRequest, ConnectorWebhookGenerateSecretResponse, >>::get_url"))]
     fn get_url(
         &self,
         req: &ConnectorWebhookGenerateSecretRouterData,

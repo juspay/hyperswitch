@@ -66,6 +66,7 @@ pub struct AffirmRedirectResponse {
 
 impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for AffirmCompleteAuthorizeRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AffirmCompleteAuthorizeRequest as TryFrom<&PaymentsCompleteAuthorizeRouterData>>::try_from"))]
     fn try_from(item: &PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
         let payload_data = item.request.get_redirect_response_payload()?.expose();
         let redirection_response: AffirmRedirectResponse = serde_json::from_value(payload_data)

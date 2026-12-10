@@ -440,6 +440,7 @@ fn serialize_data(value: &serde_json::Value) -> String {
 }
 
 #[cfg(feature = "payouts")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_customer_details"))]
 fn get_customer_details(
     customer_details: Option<&hyperswitch_domain_models::router_request_types::CustomerDetails>,
     billing_details: Option<&hyperswitch_domain_models::address::Address>,
@@ -483,6 +484,7 @@ fn get_customer_details(
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for RegisterAccountRequest {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RegisterAccountRequest as TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>>>::try_from", makes))]
     fn try_from(item: &TrustlyRouterData<&PayoutsRouterData<F>>) -> Result<Self, Self::Error> {
         let payout_method_data = item.router_data.get_payout_method_data()?;
         match payout_method_data {
@@ -615,6 +617,7 @@ pub struct RegisterAccountResponseResultData {
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<PayoutsResponseRouterData<F, RegisterAccountResponse>> for PayoutsRouterData<F> {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PayoutsRouterData<F> as TryFrom<PayoutsResponseRouterData<F, RegisterAccountResponse>>>::try_from", makes))]
     fn try_from(
         item: PayoutsResponseRouterData<F, RegisterAccountResponse>,
     ) -> Result<Self, Self::Error> {
@@ -693,6 +696,7 @@ pub struct TrustlyAccountId {
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for AccountPayoutRequest {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AccountPayoutRequest as TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>>>::try_from", makes))]
     fn try_from(item: &TrustlyRouterData<&PayoutsRouterData<F>>) -> Result<Self, Self::Error> {
         let payout_method_data = item.router_data.get_payout_method_data()?;
         match payout_method_data {
@@ -875,6 +879,7 @@ pub struct PayoutSyncRequestData {
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<&PayoutsRouterData<F>> for TrustlyPayoutSyncRequest {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TrustlyPayoutSyncRequest as TryFrom<&PayoutsRouterData<F>>>::try_from", makes))]
     fn try_from(item: &PayoutsRouterData<F>) -> Result<Self, Self::Error> {
         let auth_details = TrustlyAuthType::try_from(&item.connector_auth_type)?;
         let data = PayoutSyncRequestData {

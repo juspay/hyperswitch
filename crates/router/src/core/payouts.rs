@@ -2837,6 +2837,7 @@ pub async fn complete_create_recipient_disburse_account(
     Ok(())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_recipient_disburse_account", makes))]
 pub async fn create_recipient_disburse_account(
     state: &SessionState,
     platform: &domain::Platform,
@@ -3437,6 +3438,7 @@ pub async fn trigger_webhook_and_handle_response(
     Ok(services::ApplicationResponse::Json(response))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "response_handler"))]
 pub async fn response_handler(
     state: &SessionState,
     platform: &domain::Platform,
@@ -4368,6 +4370,7 @@ async fn validate_and_get_business_profile(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_payout_link", makes))]
 pub async fn create_payout_link(
     state: &SessionState,
     business_profile: &domain::Profile,
@@ -4851,6 +4854,7 @@ async fn decide_normal_payout_gateway<F: Clone>(
 
 /// Extracts the gateway system from the payout's metadata.
 /// Returns None if metadata is missing, corrupted, or doesn't contain gateway_system.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "extract_gateway_system_from_payouts"))]
 pub fn extract_gateway_system_from_payouts(
     payout_data: &PayoutData,
 ) -> Option<common_enums::GatewaySystem> {
@@ -4893,6 +4897,7 @@ pub async fn decide_unified_connector_service_payout<F: Clone>(
 /// Updates the payout intent's metadata to track the gateway system being used.
 /// Merges gateway_system into the existing metadata map so merchant-provided fields are preserved.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_gateway_system_in_payout_metadata", makes))]
 pub fn update_gateway_system_in_payout_metadata(
     payout_data: &mut PayoutData,
     gateway_system: common_enums::GatewaySystem,

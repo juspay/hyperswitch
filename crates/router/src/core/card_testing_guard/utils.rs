@@ -176,6 +176,7 @@ fn extract_ip_from_browser_info(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_fingerprint"))]
 pub async fn generate_fingerprint(
     card_number: cards::CardNumber,
     business_profile: &domain::Profile,

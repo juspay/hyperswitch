@@ -37,6 +37,7 @@ pub async fn initiate_payout_link(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "initiate_payout_link", makes))]
 pub async fn initiate_payout_link(
     state: SessionState,
     platform: domain::Platform,
@@ -329,6 +330,7 @@ pub async fn initiate_payout_link(
 }
 
 #[cfg(all(feature = "payouts", feature = "v1"))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "filter_payout_methods"))]
 pub async fn filter_payout_methods(
     state: &SessionState,
     platform: &domain::Platform,

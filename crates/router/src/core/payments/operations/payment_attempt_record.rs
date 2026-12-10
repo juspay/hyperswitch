@@ -115,6 +115,7 @@ impl<F: Send + Clone + Sync>
     for PaymentAttemptRecord
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentAttemptRecord as GetTracker<F, PaymentAttemptRecordData<F>, PaymentsAttemptRecordRequest>>::get_trackers"))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,

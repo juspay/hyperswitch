@@ -102,6 +102,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Fa
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Facilitapay as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -809,6 +810,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Facilitap
 
 #[async_trait::async_trait]
 impl webhooks::IncomingWebhook for Facilitapay {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Facilitapay as webhooks::IncomingWebhook>::verify_webhook_source"))]
     async fn verify_webhook_source(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

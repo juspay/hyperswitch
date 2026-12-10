@@ -138,6 +138,7 @@ impl ConnectorCommon for Worldpayvantiv {
         connectors.worldpayvantiv.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldpayvantiv as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

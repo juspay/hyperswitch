@@ -85,6 +85,7 @@ impl ConnectorCommon for Aci {
         connectors.aci.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Aci as ConnectorCommon>::get_auth_header"))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -396,6 +397,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Aci
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Aci as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsSyncRouterData,

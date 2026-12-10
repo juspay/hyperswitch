@@ -275,6 +275,7 @@ fn into_response(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "insert_metadata"))]
 async fn insert_metadata(
     state: &SessionState,
     user: UserFromToken,

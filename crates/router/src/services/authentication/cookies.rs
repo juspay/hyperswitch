@@ -20,6 +20,7 @@ use crate::{
 };
 
 #[cfg(feature = "olap")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "set_cookie_response", makes))]
 pub fn set_cookie_response<R>(response: R, token: Secret<String>) -> UserResponse<R> {
     let jwt_expiry_in_seconds = JWT_TOKEN_TIME_IN_SECS
         .try_into()
@@ -36,6 +37,7 @@ pub fn set_cookie_response<R>(response: R, token: Secret<String>) -> UserRespons
 }
 
 #[cfg(feature = "olap")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "remove_cookie_response", makes))]
 pub fn remove_cookie_response() -> UserResponse<()> {
     let (expiry, max_age) = get_expiry_and_max_age_from_seconds(0);
 

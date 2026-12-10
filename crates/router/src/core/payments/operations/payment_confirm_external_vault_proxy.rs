@@ -176,6 +176,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
     for PaymentExternalVaultProxyConfirm
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentExternalVaultProxyConfirm as GetTracker<F, PaymentData<F>, PaymentsRequest>>::get_trackers"))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,
@@ -933,6 +934,7 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
 
     #[cfg(feature = "v1")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentExternalVaultProxyConfirm as Domain<F, PaymentsRequest, PaymentData<F>>>::create_payment_method", makes))]
     async fn create_payment_method(
         &self,
         state: &SessionState,

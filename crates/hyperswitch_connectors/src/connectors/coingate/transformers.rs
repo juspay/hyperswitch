@@ -218,6 +218,7 @@ pub struct CoingateRefundRequest {
 
 impl<F> TryFrom<&CoingateRouterData<&RefundsRouterData<F>>> for CoingateRefundRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CoingateRefundRequest as TryFrom<&CoingateRouterData<&RefundsRouterData<F>>>>::try_from", makes))]
     fn try_from(item: &CoingateRouterData<&RefundsRouterData<F>>) -> Result<Self, Self::Error> {
         let metadata: CoingateConnectorMetadataObject =
             utils::to_connector_meta_from_secret(item.router_data.connector_meta_data.clone())

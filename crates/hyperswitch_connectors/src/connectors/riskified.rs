@@ -96,6 +96,7 @@ impl Riskified {
     }
 
     #[cfg(feature = "frm")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Riskified::generate_authorization_signature"))]
     pub fn generate_authorization_signature(
         &self,
         auth: &riskified::RiskifiedAuthType,
@@ -119,6 +120,7 @@ where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
     #[cfg(feature = "frm")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Riskified as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,

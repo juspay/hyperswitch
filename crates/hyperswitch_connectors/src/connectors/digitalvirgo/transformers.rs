@@ -251,6 +251,7 @@ pub struct DigitalvirgoRedirectResponseData {
 
 impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for DigitalvirgoConfirmRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DigitalvirgoConfirmRequest as TryFrom<&PaymentsCompleteAuthorizeRouterData>>::try_from"))]
     fn try_from(item: &PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
         let payload_data = item.request.get_redirect_response_payload()?.expose();
 

@@ -1896,6 +1896,7 @@ impl Conversion for domain::MerchantConnectorAccount {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::MerchantConnectorAccount as Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         other: Self::DstType,
@@ -2035,6 +2036,7 @@ impl Conversion for domain::MerchantConnectorAccount {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::MerchantConnectorAccount as Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         other: Self::DstType,
@@ -2128,6 +2130,7 @@ impl Conversion for domain::MerchantConnectorAccount {
 impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
     for storage::MerchantConnectorAccountUpdateInternal
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<storage::MerchantConnectorAccountUpdateInternal as ForeignFrom<domain::MerchantConnectorAccountUpdate>>::foreign_from", makes))]
     fn foreign_from(
         merchant_connector_account_update: domain::MerchantConnectorAccountUpdate,
     ) -> Self {
@@ -2258,6 +2261,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
 impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
     for storage::MerchantConnectorAccountUpdateInternal
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<storage::MerchantConnectorAccountUpdateInternal as ForeignFrom<domain::MerchantConnectorAccountUpdate>>::foreign_from", makes))]
     fn foreign_from(
         merchant_connector_account_update: domain::MerchantConnectorAccountUpdate,
     ) -> Self {

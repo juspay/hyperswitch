@@ -29,6 +29,7 @@ pub struct OfferEngineClient {
 }
 
 impl OfferEngineClient {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "OfferEngineClient::new", makes))]
     pub fn new(config: ResolvedOfferEngineConfig, trace_header_name: &str) -> Self {
         let auth_value = format!(
             "Basic {}",

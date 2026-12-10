@@ -2247,6 +2247,7 @@ async fn create_tokenize(
 }
 
 #[instrument(skip(state))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_tokenized_data", makes))]
 pub async fn get_tokenized_data(
     state: &routes::SessionState,
     lookup_key: &str,
@@ -2357,6 +2358,7 @@ pub async fn delete_tokenized_data(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_vault_request"))]
 async fn create_vault_request<R: pm_types::VaultingInterface>(
     jwekey: &settings::Jwekey,
     locker: &settings::Locker,
@@ -2550,6 +2552,7 @@ pub type FingerprintTask = tokio::task::JoinHandle<RouterResult<Option<String>>>
 
 /// Auxiliary and merchant fingerprints use the same data, scoped by a different key.
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "spawn_fingerprint_task"))]
 pub fn spawn_fingerprint_task(
     state: &routes::SessionState,
     payment_method_data: &domain::PaymentMethodVaultingData,
@@ -2600,6 +2603,7 @@ pub struct PaymentMethodFingerprints {
 /// vault's fingerprint API when `use_batched_fingerprint` is set, and in one call each otherwise.
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_fingerprints_for_payment_method", makes))]
 pub async fn get_fingerprints_for_payment_method(
     state: &routes::SessionState,
     payment_method_data: &domain::PaymentMethodVaultingData,
@@ -2675,6 +2679,7 @@ pub async fn get_fingerprints_for_payment_method(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "batch_fingerprint_entry", makes))]
 fn batch_fingerprint_entry<D: serde::Serialize>(
     label: &str,
     data: &D,
@@ -3129,6 +3134,7 @@ impl WalletCryptogram for common_types::payments::ApplePayCryptogramData {
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "store_wallet_cryptogram"))]
 pub async fn store_wallet_cryptogram<T>(
     state: &routes::SessionState,
     payment_reference: hyperswitch_masking::Secret<&str>,

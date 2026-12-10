@@ -369,6 +369,7 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, StripeConnectReversalResponse>>
 // Recipient creation request transform
 impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientCreateRequest {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripeConnectRecipientCreateRequest as TryFrom<&PayoutsRouterData<F>>>::try_from", makes))]
     fn try_from(item: &PayoutsRouterData<F>) -> Result<Self, Self::Error> {
         let request = item.request.to_owned();
         let customer_details = request.get_customer_details()?;

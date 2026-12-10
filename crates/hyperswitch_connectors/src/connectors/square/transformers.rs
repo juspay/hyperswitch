@@ -42,6 +42,7 @@ impl TryFrom<(&types::TokenizationRouterData, BankDebitData)> for SquareTokenReq
 
 impl TryFrom<(&types::TokenizationRouterData, Card)> for SquareTokenRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SquareTokenRequest as TryFrom<(&types::TokenizationRouterData, Card)>>::try_from", makes))]
     fn try_from(value: (&types::TokenizationRouterData, Card)) -> Result<Self, Self::Error> {
         let (item, card_data) = value;
         let auth = SquareAuthType::try_from(&item.connector_auth_type)
@@ -278,6 +279,7 @@ pub struct SquarePaymentsRequest {
 
 impl TryFrom<&types::PaymentsAuthorizeRouterData> for SquarePaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SquarePaymentsRequest as TryFrom<&types::PaymentsAuthorizeRouterData>>::try_from", makes))]
     fn try_from(item: &types::PaymentsAuthorizeRouterData) -> Result<Self, Self::Error> {
         let autocomplete = item.request.is_auto_capture()?;
         match item.request.payment_method_data.clone() {
@@ -445,6 +447,7 @@ pub struct SquareRefundRequest {
 
 impl<F> TryFrom<&types::RefundsRouterData<F>> for SquareRefundRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SquareRefundRequest as TryFrom<&types::RefundsRouterData<F>>>::try_from", makes))]
     fn try_from(item: &types::RefundsRouterData<F>) -> Result<Self, Self::Error> {
         Ok(Self {
             amount_money: SquarePaymentsAmountData {

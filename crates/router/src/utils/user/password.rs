@@ -72,6 +72,7 @@ fn generate_password_hash_inner(password: Secret<String>) -> CustomResult<String
     Ok(password_hash.to_string())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "is_correct_password"))]
 pub fn is_correct_password(
     candidate: &Secret<String>,
     password: &Secret<String>,
@@ -101,6 +102,7 @@ pub fn get_index_for_correct_recovery_code(
     Ok(None)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_temp_password", makes))]
 pub fn get_temp_password() -> Secret<String> {
     Secret::new(get_temp_password_inner())
 }
@@ -141,6 +143,7 @@ fn get_temp_password_inner() -> String {
     )
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_email_key"))]
 fn get_email_key(prefix: &str, email: &domain::UserEmail) -> UserResult<RedisKey> {
     let email_hash = crypto::Sha256
         .generate_digest(email.clone().get_secret().expose().as_bytes())

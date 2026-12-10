@@ -440,6 +440,7 @@ pub(crate) fn get_outgoing_webhook_request(
     business_profile: &domain::Profile,
 ) -> CustomResult<webhook_events::OutgoingWebhookRequestContent, errors::WebhooksFlowError> {
     #[inline]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_outgoing_webhook_request::get_outgoing_webhook_request_inner", makes))]
     fn get_outgoing_webhook_request_inner<WebhookType: types::OutgoingWebhookType>(
         outgoing_webhook: api::OutgoingWebhook,
         business_profile: &domain::Profile,

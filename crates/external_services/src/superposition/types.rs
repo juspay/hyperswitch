@@ -88,6 +88,7 @@ pub struct SuperpositionClientConfig {
 }
 
 impl Default for SuperpositionClientConfig {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SuperpositionClientConfig as Default>::default", makes))]
     fn default() -> Self {
         Self {
             endpoint: String::new(),

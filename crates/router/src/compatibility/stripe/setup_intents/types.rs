@@ -92,6 +92,7 @@ pub enum StripePaymentMethodDetails {
 }
 
 impl From<StripeCard> for payments::Card {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments::Card as From<StripeCard>>::from", makes))]
     fn from(card: StripeCard) -> Self {
         Self {
             card_number: card.number,
@@ -182,6 +183,7 @@ pub struct StripeSetupIntentRequest {
 
 impl TryFrom<StripeSetupIntentRequest> for payments::PaymentsRequest {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments::PaymentsRequest as TryFrom<StripeSetupIntentRequest>>::try_from", makes))]
     fn try_from(item: StripeSetupIntentRequest) -> errors::RouterResult<Self> {
         let routable_connector: Option<api_enums::RoutableConnectors> =
             item.connector.and_then(|v| v.into_iter().next());

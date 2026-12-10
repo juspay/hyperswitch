@@ -709,6 +709,7 @@ pub async fn create_new_authentication(
 
 // Modular authentication
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authentication_create_core"))]
 pub async fn authentication_create_core(
     state: SessionState,
     platform: domain::Platform,
@@ -1029,6 +1030,7 @@ impl
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authentication_eligibility_core"))]
 pub async fn authentication_eligibility_core(
     state: SessionState,
     platform: domain::Platform,
@@ -1351,6 +1353,7 @@ pub async fn authentication_eligibility_core(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authentication_authenticate_core", makes))]
 pub async fn authentication_authenticate_core(
     state: SessionState,
     platform: domain::Platform,
@@ -1682,6 +1685,7 @@ impl EligibilityHandler {
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authentication_eligibility_check_core"))]
 pub async fn authentication_eligibility_check_core(
     state: SessionState,
     platform: domain::Platform,
@@ -2067,6 +2071,7 @@ async fn use_stored_authentication_value(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authentication_sync_core"))]
 pub async fn authentication_sync_core(
     state: SessionState,
     platform: domain::Platform,
@@ -2513,6 +2518,7 @@ fn ensure_not_terminal_status(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authentication_session_core"))]
 pub async fn authentication_session_core(
     state: SessionState,
     platform: domain::Platform,
@@ -2583,6 +2589,7 @@ pub async fn authentication_session_core(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_session_token_for_click_to_pay"))]
 pub async fn get_session_token_for_click_to_pay(
     state: &SessionState,
     processor: &domain::Processor,

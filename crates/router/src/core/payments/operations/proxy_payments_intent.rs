@@ -146,6 +146,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ProxyPaymentsR
     for PaymentProxyIntent
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentProxyIntent as GetTracker<F, PaymentConfirmData<F>, ProxyPaymentsRequest>>::get_trackers"))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,

@@ -37,6 +37,7 @@ pub struct BillingHandler {
 
 #[allow(clippy::todo)]
 impl BillingHandler {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BillingHandler::create", makes))]
     pub async fn create(
         state: &SessionState,
         merchant_account: &hyperswitch_domain_models::merchant_account::MerchantAccount,

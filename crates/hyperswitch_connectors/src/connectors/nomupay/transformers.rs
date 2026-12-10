@@ -343,6 +343,7 @@ impl From<NomupayPaymentStatus> for PayoutStatus {
 }
 
 #[cfg(feature = "payouts")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_profile", makes))]
 fn get_profile<F>(
     item: &PayoutsRouterData<F>,
     entity_type: PayoutEntityType,
@@ -374,6 +375,7 @@ fn get_profile<F>(
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<&PayoutsRouterData<F>> for OnboardSubAccountRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<OnboardSubAccountRequest as TryFrom<&PayoutsRouterData<F>>>::try_from", makes))]
     fn try_from(item: &PayoutsRouterData<F>) -> Result<Self, Self::Error> {
         let request = item.request.to_owned();
         let payout_type = request.payout_type;
@@ -493,6 +495,7 @@ impl<F> TryFrom<PayoutsResponseRouterData<F, OnboardTransferMethodResponse>>
 #[cfg(feature = "payouts")]
 impl<F> TryFrom<(&PayoutsRouterData<F>, FloatMajorUnit)> for NomupayPaymentRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NomupayPaymentRequest as TryFrom<(&PayoutsRouterData<F>, FloatMajorUnit)>>::try_from", makes))]
     fn try_from(
         (item, amount): (&PayoutsRouterData<F>, FloatMajorUnit),
     ) -> Result<Self, Self::Error> {

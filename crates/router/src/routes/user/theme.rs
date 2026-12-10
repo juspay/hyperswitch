@@ -51,6 +51,7 @@ pub async fn get_theme_using_theme_id(
     .await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "upload_file_to_theme_storage", makes))]
 pub async fn upload_file_to_theme_storage(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -243,6 +244,7 @@ pub async fn delete_user_theme(
     .await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "upload_file_to_user_theme_storage", makes))]
 pub async fn upload_file_to_user_theme_storage(
     state: web::Data<AppState>,
     req: HttpRequest,

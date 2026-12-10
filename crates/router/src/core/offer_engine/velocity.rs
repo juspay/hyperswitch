@@ -15,6 +15,7 @@ use crate::{
 /// PAN-free per-merchant card fingerprint sent to Offer Engine as `card_alias`,
 /// the once-per-card velocity key. Errors when the key can't be generated, so
 /// callers can fail closed rather than let a card bypass velocity.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_card_alias", makes))]
 pub async fn generate_card_alias(
     state: &SessionState,
     merchant_account: &domain::MerchantAccount,

@@ -350,6 +350,7 @@ pub trait PaymentMethodsController {
     ) -> errors::VaultResult<String>;
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_encrypted_data", makes))]
 pub async fn create_encrypted_data<T>(
     key_manager_state: &keymanager::KeyManagerState,
     key_store: &merchant_key_store::MerchantKeyStore,

@@ -644,6 +644,7 @@ pub struct GenericLinkEnvUiConfig {
 
 #[allow(clippy::panic)]
 impl Default for GenericLinkEnvUiConfig {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GenericLinkEnvUiConfig as Default>::default", makes))]
     fn default() -> Self {
         Self {
             #[allow(clippy::expect_used)]

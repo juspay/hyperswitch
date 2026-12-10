@@ -221,6 +221,7 @@ impl TryFrom<&api_enums::PaymentMethodType> for NovalNetPaymentTypes {
 
 impl TryFrom<&NovalnetRouterData<&PaymentsAuthorizeRouterData>> for NovalnetPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NovalnetPaymentsRequest as TryFrom<&NovalnetRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &NovalnetRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -1724,6 +1725,7 @@ pub fn option_to_result<T>(opt: Option<T>) -> Result<T, errors::ConnectorError> 
 
 impl TryFrom<&SetupMandateRouterData> for NovalnetPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NovalnetPaymentsRequest as TryFrom<&SetupMandateRouterData>>::try_from", makes))]
     fn try_from(item: &SetupMandateRouterData) -> Result<Self, Self::Error> {
         let auth = NovalnetAuthType::try_from(&item.connector_auth_type)?;
 

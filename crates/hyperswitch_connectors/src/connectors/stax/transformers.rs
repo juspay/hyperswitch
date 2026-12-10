@@ -200,6 +200,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, StaxCustomerResponse, T, PaymentsRespon
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, StaxCustomerResponse, T, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, StaxCustomerResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -242,6 +243,7 @@ pub enum StaxTokenRequest {
 
 impl TryFrom<&types::TokenizationRouterData> for StaxTokenRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StaxTokenRequest as TryFrom<&types::TokenizationRouterData>>::try_from", makes))]
     fn try_from(item: &types::TokenizationRouterData) -> Result<Self, Self::Error> {
         let customer_id = item.get_connector_customer_id()?;
         match item.request.payment_method_data.clone() {

@@ -187,6 +187,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<String, S>> as TypeEncryption<String, V, S>>::encrypt"))]
         async fn encrypt(
             masked_data: Secret<String, S>,
             key: &[u8],
@@ -199,6 +200,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<String, S>> as TypeEncryption<String, V, S>>::decrypt"))]
         async fn decrypt(
             encrypted_data: Encryption,
             key: &[u8],
@@ -295,6 +297,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<String, S>> as TypeEncryption<String, V, S>>::batch_encrypt"))]
         async fn batch_encrypt(
             masked_data: FxHashMap<String, Secret<String, S>>,
             key: &[u8],
@@ -317,6 +320,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<String, S>> as TypeEncryption<String, V, S>>::batch_decrypt"))]
         async fn batch_decrypt(
             encrypted_data: FxHashMap<String, Encryption>,
             key: &[u8],
@@ -425,6 +429,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<serde_json::Value, S>> as TypeEncryption<serde_json::Value, V, S>>::encrypt"))]
         async fn encrypt(
             masked_data: Secret<serde_json::Value, S>,
             key: &[u8],
@@ -439,6 +444,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<serde_json::Value, S>> as TypeEncryption<serde_json::Value, V, S>>::decrypt"))]
         async fn decrypt(
             encrypted_data: Encryption,
             key: &[u8],
@@ -533,6 +539,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<serde_json::Value, S>> as TypeEncryption<serde_json::Value, V, S>>::batch_encrypt"))]
         async fn batch_encrypt(
             masked_data: FxHashMap<String, Secret<serde_json::Value, S>>,
             key: &[u8],
@@ -554,6 +561,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<serde_json::Value, S>> as TypeEncryption<serde_json::Value, V, S>>::batch_decrypt"))]
         async fn batch_decrypt(
             encrypted_data: FxHashMap<String, Encryption>,
             key: &[u8],
@@ -586,6 +594,7 @@ mod encrypt {
                 .map(Secret::new)
         }
 
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "EncryptedJsonType<T>::deserialize_json_bytes", makes))]
         fn deserialize_json_bytes<S>(
             bytes: Secret<Vec<u8>>,
         ) -> CustomResult<Secret<Self, S>, errors::ParsingError>
@@ -611,6 +620,7 @@ mod encrypt {
     {
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<EncryptedJsonType<T>, S>> as TypeEncryption<EncryptedJsonType<T>, V, S>>::encrypt_via_api"))]
         async fn encrypt_via_api(
             state: &KeyManagerState,
             masked_data: Secret<EncryptedJsonType<T>, S>,
@@ -644,6 +654,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<EncryptedJsonType<T>, S>> as TypeEncryption<EncryptedJsonType<T>, V, S>>::encrypt"))]
         async fn encrypt(
             masked_data: Secret<EncryptedJsonType<T>, S>,
             key: &[u8],
@@ -671,6 +682,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<EncryptedJsonType<T>, S>> as TypeEncryption<EncryptedJsonType<T>, V, S>>::batch_encrypt_via_api"))]
         async fn batch_encrypt_via_api(
             state: &KeyManagerState,
             masked_data: FxHashMap<String, Secret<EncryptedJsonType<T>, S>>,
@@ -749,6 +761,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<EncryptedJsonType<T>, S>> as TypeEncryption<EncryptedJsonType<T>, V, S>>::batch_encrypt"))]
         async fn batch_encrypt(
             masked_data: FxHashMap<String, Secret<EncryptedJsonType<T>, S>>,
             key: &[u8],
@@ -898,6 +911,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<Vec<u8>, S>> as TypeEncryption<Vec<u8>, V, S>>::encrypt"))]
         async fn encrypt(
             masked_data: Secret<Vec<u8>, S>,
             key: &[u8],
@@ -1001,6 +1015,7 @@ mod encrypt {
 
         // Do not remove the `skip_all` as the key would be logged otherwise
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<crypto::Encryptable<Secret<Vec<u8>, S>> as TypeEncryption<Vec<u8>, V, S>>::batch_encrypt"))]
         async fn batch_encrypt(
             masked_data: FxHashMap<String, Secret<Vec<u8>, S>>,
             key: &[u8],
@@ -1356,6 +1371,7 @@ where
 }
 
 #[inline]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "obtain_data_to_decrypt_locally"))]
 fn obtain_data_to_decrypt_locally<S>(
     encrypted_data: Secret<Vec<u8>, S>,
 ) -> CustomResult<Secret<Vec<u8>, S>, CryptoError>
@@ -1385,6 +1401,7 @@ where
 /// Tries the remote-tagged format first, then retries as bare local ciphertext — local
 /// ciphertext occasionally collides with the version-prefix pattern by chance.
 #[inline]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_resolving_format_ambiguity", makes))]
 fn decrypt_resolving_format_ambiguity<V: crypto::DecodeMessage>(
     original: Secret<Vec<u8>, EncryptionStrategy>,
     key: &[u8],

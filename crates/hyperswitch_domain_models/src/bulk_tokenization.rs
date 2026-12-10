@@ -209,6 +209,7 @@ impl ForeignTryFrom<CardNetworkTokenizeRecord> for payment_methods_api::CardNetw
 }
 
 impl ForeignFrom<&TokenizeCardRequest> for payment_methods_api::MigrateCardDetail {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_methods_api::MigrateCardDetail as ForeignFrom<&TokenizeCardRequest>>::foreign_from", makes))]
     fn foreign_from(card: &TokenizeCardRequest) -> Self {
         Self {
             card_number: hyperswitch_masking::Secret::new(card.raw_card_number.get_card_no()),

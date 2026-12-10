@@ -93,6 +93,7 @@ impl ForeignFrom<diesel_models::organization::Organization> for OrganizationResp
 #[cfg(feature = "v1")]
 impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
     type Error = error_stack::Report<errors::ParsingError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MerchantAccountResponse as ForeignTryFrom<domain::MerchantAccount>>::foreign_try_from"))]
     fn foreign_try_from(item: domain::MerchantAccount) -> Result<Self, Self::Error> {
         let merchant_id = item.get_id().to_owned();
         let primary_business_details: Vec<api_models::admin::PrimaryBusinessDetails> = item
@@ -181,6 +182,7 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
 impl ForeignTryFrom<domain::Profile> for ProfileResponse {
     type Error = error_stack::Report<errors::ParsingError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ProfileResponse as ForeignTryFrom<domain::Profile>>::foreign_try_from"))]
     fn foreign_try_from(item: domain::Profile) -> Result<Self, Self::Error> {
         let profile_id = item.get_id().to_owned();
         let outgoing_webhook_custom_http_headers = item
@@ -317,6 +319,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
 impl ForeignTryFrom<domain::Profile> for ProfileResponse {
     type Error = error_stack::Report<errors::ParsingError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ProfileResponse as ForeignTryFrom<domain::Profile>>::foreign_try_from"))]
     fn foreign_try_from(item: domain::Profile) -> Result<Self, Self::Error> {
         let id = item.get_id().to_owned();
 
@@ -416,6 +419,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_profile_from_merchant_account", makes))]
 pub async fn create_profile_from_merchant_account(
     state: &SessionState,
     merchant_account: domain::MerchantAccount,

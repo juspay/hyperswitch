@@ -390,6 +390,7 @@ fn get_card_request_data(
     )))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_full_name"))]
 fn get_full_name(
     billing_first_name: Secret<String>,
     billing_last_name: Option<Secret<String>>,

@@ -27,6 +27,7 @@ pub async fn validate_request_and_initiate_payment_method_collect_link(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_request_and_initiate_payment_method_collect_link", makes))]
 pub async fn validate_request_and_initiate_payment_method_collect_link(
     state: &SessionState,
     platform: &domain::Platform,

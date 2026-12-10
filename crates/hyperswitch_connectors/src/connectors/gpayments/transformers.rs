@@ -166,6 +166,7 @@ impl TryFrom<&GpaymentsRouterData<&ConnectorAuthenticationRouterData>>
 {
     type Error = error_stack::Report<ConnectorError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<gpayments_types::GpaymentsAuthenticationRequest as TryFrom<&GpaymentsRouterData<&ConnectorAuthenticationRouterData>>>::try_from", makes))]
     fn try_from(
         item: &GpaymentsRouterData<&ConnectorAuthenticationRouterData>,
     ) -> Result<Self, Self::Error> {

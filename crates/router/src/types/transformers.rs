@@ -1178,6 +1178,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
     for api_models::admin::MerchantConnectorResponse
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::admin::MerchantConnectorResponse as ForeignTryFrom<domain::MerchantConnectorAccount>>::foreign_try_from", makes))]
     fn foreign_try_from(item: domain::MerchantConnectorAccount) -> Result<Self, Self::Error> {
         let payment_methods_enabled = match item.payment_methods_enabled.clone() {
             Some(secret_val) => {
@@ -1377,6 +1378,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
     for api_models::admin::MerchantConnectorResponse
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::admin::MerchantConnectorResponse as ForeignTryFrom<domain::MerchantConnectorAccount>>::foreign_try_from", makes))]
     fn foreign_try_from(item: domain::MerchantConnectorAccount) -> Result<Self, Self::Error> {
         let frm_configs = match item.frm_configs {
             Some(ref frm_value) => {
@@ -2330,6 +2332,7 @@ impl
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::webhook_events::EventRetrieveResponse as ForeignTryFrom<(domain::EventWithDeliverySuccessSource, Option<&std::collections::HashSet<String>>,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (value, sensitive_header_names): (
             domain::EventWithDeliverySuccessSource,

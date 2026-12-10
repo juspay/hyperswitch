@@ -62,6 +62,7 @@ impl Fiserv {
             amount_converter: &FloatMajorUnitForConnector,
         }
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Fiserv::generate_authorization_signature"))]
     pub fn generate_authorization_signature(
         &self,
         auth: fiserv::FiservAuthType,
@@ -87,6 +88,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Fi
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Fiserv as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -142,6 +144,7 @@ impl ConnectorCommon for Fiserv {
     fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
         connectors.fiserv.base_url.as_ref()
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Fiserv as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

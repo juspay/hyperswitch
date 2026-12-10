@@ -90,6 +90,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Pa
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Payjustnowinstore as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -586,6 +587,7 @@ impl webhooks::IncomingWebhook for Payjustnowinstore {
             .collect::<Vec<u8>>())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Payjustnowinstore as webhooks::IncomingWebhook>::verify_webhook_source", makes))]
     async fn verify_webhook_source(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

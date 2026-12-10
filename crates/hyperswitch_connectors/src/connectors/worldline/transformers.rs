@@ -332,6 +332,7 @@ impl TryFrom<&BankNames> for WorldlineBic {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "make_card_request", makes))]
 fn make_card_request(
     req: &PaymentsAuthorizeData,
     ccard: &hyperswitch_domain_models::payment_method_data::Card,
@@ -434,6 +435,7 @@ fn get_address(
     Some((billing, address))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_customer_info"))]
 fn build_customer_info(
     billing_address: &hyperswitch_domain_models::address::Address,
     email: &Option<Email>,

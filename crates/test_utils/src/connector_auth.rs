@@ -219,6 +219,7 @@ impl ConnectorAuthenticationMap {
     ///
     /// Will panic if `CONNECTOR_AUTH_FILE_PATH` env  is not set
     #[allow(clippy::expect_used)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ConnectorAuthenticationMap::new", makes))]
     pub fn new() -> Self {
         // Do `export CONNECTOR_AUTH_FILE_PATH="/hyperswitch/crates/router/tests/connectors/sample_auth.toml"`
         // before running tests in shell
@@ -413,6 +414,7 @@ pub struct CurrencyAuthKey {
 }
 
 impl From<CurrencyAuthKey> for ConnectorAuthType {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ConnectorAuthType as From<CurrencyAuthKey>>::from", makes))]
     fn from(key: CurrencyAuthKey) -> Self {
         let mut auth_map = HashMap::new();
         for (currency, auth_data) in key.auth_key_map {

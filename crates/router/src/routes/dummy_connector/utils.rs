@@ -265,6 +265,7 @@ impl ProcessPaymentAttempt for types::DummyConnectorUpiCollect {
 }
 
 impl types::DummyConnectorUpiCollect {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "types::DummyConnectorUpiCollect::get_flow_from_upi_collect"))]
     pub fn get_flow_from_upi_collect(
         self,
     ) -> types::DummyConnectorResult<types::DummyConnectorUpiFlow> {
@@ -292,6 +293,7 @@ impl types::DummyConnectorUpiCollect {
 }
 
 impl types::DummyConnectorCard {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "types::DummyConnectorCard::get_flow_from_card_number"))]
     pub fn get_flow_from_card_number(
         self,
         connector: DummyConnectors,

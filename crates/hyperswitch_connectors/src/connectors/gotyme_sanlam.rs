@@ -572,6 +572,7 @@ impl ConnectorSpecifications for GotymeSanlam {
     }
 
     #[cfg(feature = "frm")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GotymeSanlam as ConnectorSpecifications>::get_payout_frm_metadata", makes))]
     fn get_payout_frm_metadata(
         &self,
         payout_attempt: &hyperswitch_domain_models::payouts::payout_attempt::PayoutAttempt,

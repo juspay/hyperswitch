@@ -464,6 +464,7 @@ where
     None
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "extract_card_info_from_saved_card", makes))]
 fn extract_card_info_from_saved_card(
     card: &hyperswitch_domain_models::payment_method_data::CardDetailsPaymentMethod,
 ) -> ExtractedCardInfo {
@@ -480,6 +481,7 @@ fn extract_card_info_from_saved_card(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "extract_from_payment_method_data", makes))]
 fn extract_from_payment_method_data<F, D>(payment_data: &D) -> ExtractedCardInfo
 where
     D: OperationSessionGetters<F>,
@@ -517,6 +519,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "extract_apple_pay_isin"))]
 fn extract_apple_pay_isin<F, D>(payment_data: &D) -> Option<Secret<String>>
 where
     D: OperationSessionGetters<F>,

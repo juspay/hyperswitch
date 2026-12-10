@@ -60,6 +60,7 @@ impl Tokenio {
             amount_converter: &StringMajorUnitForConnector,
         }
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Tokenio::create_jwt_token"))]
     fn create_jwt_token(
         &self,
         auth: &tokenio::TokenioAuthType,
@@ -369,6 +370,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Tokenio as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::build_request", makes))]
     fn build_request(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -435,6 +437,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
 }
 
 impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Tokenio {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Tokenio as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PaymentsSyncRouterData,

@@ -142,6 +142,7 @@ impl ConnectorCommon for Gigadat {
         connectors.gigadat.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Gigadat as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -238,6 +239,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Gigadat as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -492,6 +494,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
 impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Gigadat {}
 
 impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Gigadat {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Gigadat as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefundsRouterData<Execute>,
@@ -656,6 +659,7 @@ impl ConnectorIntegration<PoQuote, PayoutsData, PayoutsResponseData> for Gigadat
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Gigadat as ConnectorIntegration<PoQuote, PayoutsData, PayoutsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PayoutsRouterData<PoQuote>,
@@ -745,6 +749,7 @@ impl ConnectorIntegration<PoCreate, PayoutsData, PayoutsResponseData> for Gigada
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Gigadat as ConnectorIntegration<PoCreate, PayoutsData, PayoutsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PayoutsRouterData<PoCreate>,
@@ -821,6 +826,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Gigad
         self.build_headers(req, connectors)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Gigadat as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PayoutsRouterData<PoFulfill>,

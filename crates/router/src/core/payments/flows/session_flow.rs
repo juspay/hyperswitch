@@ -270,6 +270,7 @@ fn build_apple_pay_session_request(
     Ok(session_request)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_applepay_session_token"))]
 async fn create_applepay_session_token(
     state: &routes::SessionState,
     router_data: &types::PaymentsSessionRouterData,
@@ -1473,6 +1474,7 @@ fn resolve_google_pay_merchant_id(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_stripe_publishable_key", makes))]
 fn construct_stripe_publishable_key(
     gpay_token_specific_parameters: &payment_types::GpayTokenParameters,
     router_data: &types::PaymentsSessionRouterData,
@@ -1585,6 +1587,7 @@ fn create_paypal_sdk_session_token(
     })
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_amazon_pay_session_token"))]
 async fn create_amazon_pay_session_token(
     router_data: &types::PaymentsSessionRouterData,
     state: &routes::SessionState,

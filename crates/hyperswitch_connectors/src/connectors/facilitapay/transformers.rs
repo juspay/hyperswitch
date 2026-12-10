@@ -380,6 +380,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, FacilitapayCustomerResponse, T, Payment
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, FacilitapayCustomerResponse, T, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, FacilitapayCustomerResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {

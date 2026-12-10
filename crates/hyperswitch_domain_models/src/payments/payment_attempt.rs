@@ -1762,6 +1762,7 @@ impl PaymentAttempt {
     }
 
     /// Get the additional payment method data from the payment attempt
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentAttempt::get_payment_method_data"))]
     pub fn get_payment_method_data(
         &self,
     ) -> CustomResult<Option<AdditionalPaymentData>, errors::api_error_response::ApiErrorResponse>

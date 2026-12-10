@@ -201,6 +201,7 @@ pub mod models {
         /// Rejects a body the Hyperswitch vault proxy would reject, before the network call:
         /// it must be JSON (also when no Content-Type is declared) or XML, per the same
         /// [`ConnectorContentType::kind`] rule. GET and DELETE send no body.
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "HyperswitchVaultProxyRequest::try_from_injector_request"))]
         pub fn try_from_injector_request(
             processed_payload: &str,
             connection_config: &ConnectionConfig,

@@ -35,6 +35,7 @@ use crate::{
 };
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payments_check_gift_card_balance_core"))]
 pub async fn payments_check_gift_card_balance_core(
     state: &SessionState,
     platform: &domain::Platform,

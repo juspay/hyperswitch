@@ -162,6 +162,7 @@ pub trait BytesExt {
 }
 
 impl BytesExt for bytes::Bytes {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<bytes::Bytes as BytesExt>::parse_struct", makes))]
     fn parse_struct<'de, T>(
         &'de self,
         type_name: &'static str,
@@ -199,6 +200,7 @@ pub trait ByteSliceExt {
 
 impl ByteSliceExt for [u8] {
     #[track_caller]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<[u8] as ByteSliceExt>::parse_struct", makes))]
     fn parse_struct<'de, T>(
         &'de self,
         type_name: &'static str,
@@ -233,6 +235,7 @@ pub trait ValueExt {
 }
 
 impl ValueExt for serde_json::Value {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<serde_json::Value as ValueExt>::parse_value", makes))]
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
         T: serde::de::DeserializeOwned,
@@ -268,6 +271,7 @@ impl<MaskingStrategy> ValueExt for Secret<serde_json::Value, MaskingStrategy>
 where
     MaskingStrategy: Strategy<serde_json::Value>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Secret<serde_json::Value, MaskingStrategy> as ValueExt>::parse_value"))]
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
         T: serde::de::DeserializeOwned,
@@ -275,6 +279,7 @@ where
         self.expose().parse_value(type_name)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Secret<serde_json::Value, MaskingStrategy> as ValueExt>::to_type_schema"))]
     fn to_type_schema(&self) -> serde_json::Value {
         self.peek().to_type_schema()
     }
@@ -322,6 +327,7 @@ impl<T> StringExt<T> for String {
             .attach_printable_lazy(|| format!("Invalid enum variant {self:?} for enum {enum_name}"))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<String as StringExt<T>>::parse_struct", makes))]
     fn parse_struct<'de>(
         &'de self,
         type_name: &'static str,
@@ -522,6 +528,7 @@ where
     T: ConfigExt + Default + PartialEq<T>,
     U: Strategy<T>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Secret<T, U> as ConfigExt>::is_default"))]
     fn is_default(&self) -> bool
     where
         T: Default + PartialEq<T>,
@@ -533,6 +540,7 @@ where
         self.peek().is_empty_after_trim()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Secret<T, U> as ConfigExt>::is_default_or_empty"))]
     fn is_default_or_empty(&self) -> bool
     where
         T: Default + PartialEq<T>,

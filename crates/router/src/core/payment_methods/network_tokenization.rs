@@ -119,6 +119,7 @@ async fn call_network_token_service(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "mk_tokenization_req", makes))]
 pub async fn mk_tokenization_req(
     state: &routes::SessionState,
     payload_bytes: &[u8],
@@ -291,6 +292,7 @@ pub async fn make_nt_eligibility_call(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_network_token", makes))]
 pub async fn generate_network_token(
     state: &routes::SessionState,
     payload_bytes: &[u8],
@@ -446,6 +448,7 @@ pub async fn make_card_network_tokenization_request(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "make_card_network_tokenization_request", makes))]
 pub async fn make_card_network_tokenization_request(
     state: &routes::SessionState,
     card: &api_payment_methods::CardDetail,
@@ -1164,6 +1167,7 @@ pub async fn delete_network_token_from_locker_and_token_service(
 
 /// Fetch Alt-ID and cryptogram for guest checkout transactions
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "fetch_altid_and_cryptogram", makes))]
 pub async fn fetch_altid_and_cryptogram(
     state: &routes::SessionState,
     payload_bytes: &[u8],

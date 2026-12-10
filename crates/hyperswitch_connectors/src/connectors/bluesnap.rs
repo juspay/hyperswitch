@@ -127,6 +127,7 @@ impl ConnectorCommon for Bluesnap {
         connectors.bluesnap.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Bluesnap as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

@@ -248,6 +248,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Pa
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Paypal as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -302,6 +303,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_auth_assertion_header"))]
 fn construct_auth_assertion_header(
     payer_id: &Secret<String>,
     client_id: &Secret<String>,
@@ -337,6 +339,7 @@ impl ConnectorCommon for Paypal {
         connectors.paypal.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Paypal as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -471,6 +474,7 @@ impl ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData> fo
         "application/x-www-form-urlencoded"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Paypal as ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PaymentsSessionRouterData,
@@ -616,6 +620,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
     fn get_content_type(&self) -> &'static str {
         "application/x-www-form-urlencoded"
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Paypal as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefreshTokenRouterData,
@@ -2284,6 +2289,7 @@ impl
         VerifyWebhookSourceResponseData,
     > for Paypal
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Paypal as ConnectorIntegration<VerifyWebhookSource, VerifyWebhookSourceRequestData, VerifyWebhookSourceResponseData, >>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RouterData<

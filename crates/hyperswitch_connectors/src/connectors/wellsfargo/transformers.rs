@@ -73,6 +73,7 @@ pub struct WellsfargoZeroMandateRequest {
 
 impl TryFrom<&SetupMandateRouterData> for WellsfargoZeroMandateRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WellsfargoZeroMandateRequest as TryFrom<&SetupMandateRouterData>>::try_from", makes))]
     fn try_from(item: &SetupMandateRouterData) -> Result<Self, Self::Error> {
         let email = item.request.get_email()?;
         let bill_to = build_bill_to(item.get_optional_billing(), email)?;
@@ -591,6 +592,7 @@ impl
     )> for ProcessingInformation
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ProcessingInformation as TryFrom<(&WellsfargoRouterData<&PaymentsAuthorizeRouterData>, Option<PaymentSolution>, Option<String>,)>>::try_from", makes))]
     fn try_from(
         (item, solution, network): (
             &WellsfargoRouterData<&PaymentsAuthorizeRouterData>,
@@ -856,6 +858,7 @@ impl
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_phone_number"))]
 fn get_phone_number(
     item: Option<&hyperswitch_domain_models::address::Address>,
 ) -> Option<Secret<String>> {
@@ -1085,6 +1088,7 @@ impl
     )> for WellsfargoPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WellsfargoPaymentsRequest as TryFrom<(&WellsfargoRouterData<&PaymentsAuthorizeRouterData>, GooglePayWalletData,)>>::try_from", makes))]
     fn try_from(
         (item, google_pay_data): (
             &WellsfargoRouterData<&PaymentsAuthorizeRouterData>,
@@ -1218,6 +1222,7 @@ impl
 
 impl TryFrom<&WellsfargoRouterData<&PaymentsAuthorizeRouterData>> for WellsfargoPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WellsfargoPaymentsRequest as TryFrom<&WellsfargoRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &WellsfargoRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -2407,6 +2412,7 @@ pub struct AuthenticationErrorInformation {
     pub rmsg: String,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_error_response"))]
 pub fn get_error_response(
     error_data: &Option<WellsfargoErrorInformation>,
     risk_information: &Option<ClientRiskInformation>,

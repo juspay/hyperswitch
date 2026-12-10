@@ -179,6 +179,7 @@ pub async fn get_organization(
 }
 
 #[cfg(all(feature = "olap", feature = "v1"))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_platform_merchant_account_request", makes))]
 fn create_platform_merchant_account_request(
     merchant_id: id_type::MerchantId,
     merchant_name: String,
@@ -313,6 +314,7 @@ pub async fn convert_organization_to_platform_organization(
 }
 
 #[cfg(feature = "olap")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_merchant_account", makes))]
 pub async fn create_merchant_account(
     state: SessionState,
     req: api::MerchantAccountCreate,
@@ -431,6 +433,7 @@ trait MerchantAccountCreateBridge {
 #[cfg(all(feature = "v1", feature = "olap"))]
 #[async_trait::async_trait]
 impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::MerchantAccountCreate as MerchantAccountCreateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -889,6 +892,7 @@ impl CreateProfile {
 #[cfg(all(feature = "v2", feature = "olap"))]
 #[async_trait::async_trait]
 impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::MerchantAccountCreate as MerchantAccountCreateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -1145,6 +1149,7 @@ trait MerchantAccountUpdateBridge {
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::MerchantAccountUpdate as MerchantAccountUpdateBridge>::get_update_merchant_object"))]
     async fn get_update_merchant_object(
         self,
         state: &SessionState,
@@ -1335,6 +1340,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
 #[cfg(feature = "v2")]
 #[async_trait::async_trait]
 impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::MerchantAccountUpdate as MerchantAccountUpdateBridge>::get_update_merchant_object"))]
     async fn get_update_merchant_object(
         self,
         state: &SessionState,
@@ -1632,6 +1638,7 @@ struct PMAuthConfigValidation<'a> {
 }
 
 impl PMAuthConfigValidation<'_> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PMAuthConfigValidation<'_>::validate_pm_auth"))]
     async fn validate_pm_auth(&self, val: &pii::SecretSerdeValue) -> RouterResponse<()> {
         let config = serde_json::from_value::<api_models::pm_auth::PaymentMethodAuthConfig>(
             val.clone().expose(),
@@ -1766,6 +1773,7 @@ struct MerchantDefaultConfigUpdate<'a> {
 }
 #[cfg(feature = "v1")]
 impl MerchantDefaultConfigUpdate<'_> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantDefaultConfigUpdate<'_>::retrieve_and_update_default_fallback_routing_algorithm_if_routable_connector_exists", makes))]
     async fn retrieve_and_update_default_fallback_routing_algorithm_if_routable_connector_exists(
         &self,
     ) -> RouterResult<()> {
@@ -1852,6 +1860,7 @@ impl MerchantDefaultConfigUpdate<'_> {
         Ok(())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantDefaultConfigUpdate<'_>::retrieve_and_delete_from_default_fallback_routing_algorithm_if_routable_connector_exists", makes))]
     async fn retrieve_and_delete_from_default_fallback_routing_algorithm_if_routable_connector_exists(
         &self,
     ) -> RouterResult<()> {
@@ -2048,6 +2057,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::admin::MerchantConnectorUpdate as MerchantConnectorAccountUpdateBridge>::create_domain_model_from_request"))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -2212,6 +2222,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
         )
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::admin::MerchantConnectorUpdate as MerchantConnectorAccountUpdateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -2385,6 +2396,7 @@ trait MerchantConnectorAccountCreateBridge {
 #[cfg(all(feature = "v2", feature = "olap"))]
 #[async_trait::async_trait]
 impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::MerchantConnectorCreate as MerchantConnectorAccountCreateBridge>::create_domain_model_from_request"))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -2547,6 +2559,7 @@ struct PaymentMethodsEnabled<'a> {
 
 #[cfg(feature = "v1")]
 impl PaymentMethodsEnabled<'_> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentMethodsEnabled<'_>::get_payment_methods_enabled", makes))]
     fn get_payment_methods_enabled(&self) -> RouterResult<Option<Vec<pii::SecretSerdeValue>>> {
         let mut vec = Vec::new();
         let payment_methods_enabled = match self.payment_methods_enabled.clone() {
@@ -2571,6 +2584,7 @@ impl PaymentMethodsEnabled<'_> {
 #[cfg(all(feature = "v1", feature = "olap"))]
 #[async_trait::async_trait]
 impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::MerchantConnectorCreate as MerchantConnectorAccountCreateBridge>::create_domain_model_from_request"))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -2951,6 +2965,7 @@ pub async fn create_connector(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_pm_auth"))]
 async fn validate_pm_auth(
     val: pii::SecretSerdeValue,
     state: &SessionState,
@@ -3581,6 +3596,7 @@ trait ProfileCreateBridge {
 #[async_trait::async_trait]
 impl ProfileCreateBridge for api::ProfileCreate {
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::ProfileCreate as ProfileCreateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -3837,6 +3853,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::ProfileCreate as ProfileCreateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request(
         self,
         state: &SessionState,
@@ -4219,6 +4236,7 @@ trait ProfileUpdateBridge {
 #[cfg(all(feature = "olap", feature = "v1"))]
 #[async_trait::async_trait]
 impl ProfileUpdateBridge for api::ProfileUpdate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::ProfileUpdate as ProfileUpdateBridge>::get_update_profile_object", makes))]
     async fn get_update_profile_object(
         self,
         state: &SessionState,
@@ -4501,6 +4519,7 @@ fn validate_retry_config_of_trigger_model(
 #[cfg(all(feature = "olap", feature = "v2"))]
 #[async_trait::async_trait]
 impl ProfileUpdateBridge for api::ProfileUpdate {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::ProfileUpdate as ProfileUpdateBridge>::get_update_profile_object", makes))]
     async fn get_update_profile_object(
         self,
         state: &SessionState,
@@ -4829,6 +4848,7 @@ impl ProfileWrapper {
             routing::TransactionData::Payout(_) => self.profile.payout_routing_algorithm_id.clone(),
         }
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ProfileWrapper::get_default_fallback_list_of_connector_under_profile"))]
     pub fn get_default_fallback_list_of_connector_under_profile(
         &self,
     ) -> RouterResult<Vec<routing_types::RoutableConnectorChoice>> {
@@ -4858,6 +4878,7 @@ impl ProfileWrapper {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ProfileWrapper::update_default_fallback_routing_of_connectors_under_profile", makes))]
     pub async fn update_default_fallback_routing_of_connectors_under_profile(
         self,
         db: &dyn AccountsStorageInterface,
@@ -5015,6 +5036,7 @@ pub async fn transfer_key_store_to_key_manager(
     ))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "process_open_banking_connectors", makes))]
 async fn process_open_banking_connectors(
     state: &SessionState,
     merchant_id: &id_type::MerchantId,
@@ -5210,6 +5232,7 @@ async fn connector_recipient_create_call(
 
     Ok(recipient_id)
 }
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "locker_recipient_create_call", makes))]
 async fn locker_recipient_create_call(
     state: &SessionState,
     merchant_id: &id_type::MerchantId,

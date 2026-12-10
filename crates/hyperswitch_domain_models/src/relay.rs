@@ -383,6 +383,7 @@ pub enum RelayData {
 }
 
 impl RelayData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "RelayData::parse_relay_data"))]
     pub fn parse_relay_data(
         value: Option<pii::SecretSerdeValue>,
         relay_type: enums::RelayType,

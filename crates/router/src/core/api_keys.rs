@@ -27,6 +27,7 @@ static HASH_KEY: once_cell::sync::OnceCell<StrongSecret<[u8; PlaintextApiKey::HA
     once_cell::sync::OnceCell::new();
 
 impl settings::ApiKeys {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "settings::ApiKeys::get_hash_key"))]
     pub fn get_hash_key(
         &self,
     ) -> errors::RouterResult<&'static StrongSecret<[u8; PlaintextApiKey::HASH_KEY_LEN]>> {
@@ -56,6 +57,7 @@ impl PlaintextApiKey {
 
     const PREFIX_LEN: usize = 12;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PlaintextApiKey::new", makes))]
     pub fn new(length: usize) -> Self {
         let env = router_env::env::prefix_for_env();
         let key = common_utils::crypto::generate_cryptographically_secure_random_string(length);
@@ -67,6 +69,7 @@ impl PlaintextApiKey {
         common_utils::id_type::ApiKeyId::generate_key_id(env)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PlaintextApiKey::prefix"))]
     pub fn prefix(&self) -> String {
         self.0.peek().chars().take(Self::PREFIX_LEN).collect()
     }
@@ -75,6 +78,7 @@ impl PlaintextApiKey {
         self.0.peek()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PlaintextApiKey::keyed_hash"))]
     pub fn keyed_hash(&self, key: &[u8; Self::HASH_KEY_LEN]) -> HashedApiKey {
         /*
         Decisions regarding API key hashing algorithm chosen:
@@ -109,6 +113,7 @@ impl PlaintextApiKey {
 }
 
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_api_key"))]
 pub async fn create_api_key(
     state: SessionState,
     api_key: api::CreateApiKeyRequest,
@@ -551,6 +556,7 @@ fn generate_task_id_for_api_key_expiry_workflow(
 }
 
 impl From<&str> for PlaintextApiKey {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PlaintextApiKey as From<&str>>::from", makes))]
     fn from(s: &str) -> Self {
         Self(s.to_owned().into())
     }

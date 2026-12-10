@@ -669,6 +669,7 @@ where
 
 /// Run a dispute through the selected gateway. The shadow path returns the direct result
 /// and compares only outcomes, keeping dispute evidence out of the comparison payload.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "execute_dispute_gateway", makes))]
 pub async fn execute_dispute_gateway<State, ConnectorData, F, Req, Resp, Context>(
     state: &State,
     ucs_state: &State,

@@ -916,6 +916,7 @@ pub enum ZslSignatureType {
     },
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "calculate_signature", makes))]
 pub fn calculate_signature(
     enctype: EncodingType,
     signature_data: ZslSignatureType,

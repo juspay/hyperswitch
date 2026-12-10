@@ -91,6 +91,7 @@ impl<'de> Deserialize<'de> for CardBin {
 }
 
 impl CardNumber {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardNumber::get_bin_prefix"))]
     fn get_bin_prefix(&self, len: usize) -> String {
         self.0.peek().chars().take(len).collect::<String>()
     }
@@ -114,9 +115,11 @@ impl CardNumber {
             .map(|len| self.get_bin_prefix(len))
             .collect()
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardNumber::get_card_no"))]
     pub fn get_card_no(&self) -> String {
         self.0.peek().chars().collect::<String>()
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardNumber::get_last4"))]
     pub fn get_last4(&self) -> String {
         self.0
             .peek()
@@ -188,16 +191,20 @@ impl CardNumber {
 }
 
 impl NetworkToken {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NetworkToken::get_card_isin"))]
     pub fn get_card_isin(&self) -> String {
         self.0.peek().chars().take(6).collect::<String>()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NetworkToken::get_extended_card_bin"))]
     pub fn get_extended_card_bin(&self) -> String {
         self.0.peek().chars().take(8).collect::<String>()
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NetworkToken::get_card_no"))]
     pub fn get_card_no(&self) -> String {
         self.0.peek().chars().collect::<String>()
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NetworkToken::get_last4"))]
     pub fn get_last4(&self) -> String {
         self.0
             .peek()
@@ -384,6 +391,7 @@ impl From<CardNumber> for NetworkToken {
 }
 
 impl<'de> Deserialize<'de> for CardNumber {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardNumber as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
         Self::from_str(&s).map_err(serde::de::Error::custom)
@@ -391,6 +399,7 @@ impl<'de> Deserialize<'de> for CardNumber {
 }
 
 impl<'de> Deserialize<'de> for NetworkToken {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NetworkToken as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
         Self::from_str(&s).map_err(serde::de::Error::custom)

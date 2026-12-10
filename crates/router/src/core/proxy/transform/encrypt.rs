@@ -74,6 +74,7 @@ pub struct EncryptStep {
 impl EncryptStep {
     /// The field must be a string in the body template, and the key is base64-encoded and valid
     /// for the scheme.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "EncryptStep::new"))]
     pub fn new(
         field: &str,
         scheme: ProxyEncryptScheme,

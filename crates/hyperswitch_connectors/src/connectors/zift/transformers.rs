@@ -270,6 +270,7 @@ pub enum TransactionCategoryCode {
 
 impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ZiftPaymentsRequest as TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(item: &ZiftRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
         let auth = ZiftAuthType::try_from(&item.router_data.connector_auth_type)?;
         let request_type = if item.router_data.request.is_auto_capture()? {

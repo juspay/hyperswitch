@@ -754,6 +754,7 @@ impl webhooks::IncomingWebhook for UnifiedAuthenticationService {
         Ok(Box::new(webhook_body_value))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<UnifiedAuthenticationService as webhooks::IncomingWebhook>::get_external_authentication_details"))]
     fn get_external_authentication_details(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

@@ -192,6 +192,7 @@ impl TryFrom<&PaymentsAuthorizeRouterData> for ExtendedData {
 
 impl TryFrom<&BrowserInformation> for BrowserInfo {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BrowserInfo as TryFrom<&BrowserInformation>>::try_from", makes))]
     fn try_from(item: &BrowserInformation) -> Result<Self, Self::Error> {
         Ok(Self {
             java_enabled: item.java_enabled,
@@ -244,6 +245,7 @@ impl TryFrom<&BrowserInformation> for BrowserInfo {
 
 impl TryFrom<(&Card, Option<Secret<String>>)> for Source {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Source as TryFrom<(&Card, Option<Secret<String>>)>>::try_from", makes))]
     fn try_from(
         (card, card_holder_name): (&Card, Option<Secret<String>>),
     ) -> Result<Self, Self::Error> {

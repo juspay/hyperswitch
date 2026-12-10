@@ -57,6 +57,7 @@ pub async fn get_action_url(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "sync_onboarding_status", makes))]
 pub async fn sync_onboarding_status(
     state: SessionState,
     user_from_token: auth::UserFromToken,

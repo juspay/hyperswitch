@@ -67,6 +67,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Vg
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Vgs as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -274,6 +275,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
 }
 
 impl ConnectorIntegration<ExternalVaultInsertFlow, VaultRequestData, VaultResponseData> for Vgs {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Vgs as ConnectorIntegration<ExternalVaultInsertFlow, VaultRequestData, VaultResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &VaultRouterData<ExternalVaultInsertFlow>,
@@ -356,6 +358,7 @@ impl ConnectorIntegration<ExternalVaultInsertFlow, VaultRequestData, VaultRespon
 }
 
 impl ConnectorIntegration<ExternalVaultRetrieveFlow, VaultRequestData, VaultResponseData> for Vgs {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Vgs as ConnectorIntegration<ExternalVaultRetrieveFlow, VaultRequestData, VaultResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &VaultRouterData<ExternalVaultRetrieveFlow>,

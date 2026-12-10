@@ -58,6 +58,7 @@ where
 
 impl FromStr for PhoneNumber {
     type Err = error_stack::Report<ValidationError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PhoneNumber as FromStr>::from_str", makes))]
     fn from_str(phone_number: &str) -> Result<Self, Self::Err> {
         validate_phone_number(phone_number)?;
         let secret = Secret::<String, PhoneNumberStrategy>::new(phone_number.to_string());
@@ -317,6 +318,7 @@ where
 
 impl FromStr for Email {
     type Err = error_stack::Report<ValidationError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Email as FromStr>::from_str", makes))]
     fn from_str(email: &str) -> Result<Self, Self::Err> {
         if email.eq(REDACTED) {
             return Ok(Self(Secret::new(email.to_string())));

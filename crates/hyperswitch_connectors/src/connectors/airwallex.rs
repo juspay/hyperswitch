@@ -87,6 +87,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Ai
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Airwallex as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -312,6 +313,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Airwallex as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefreshTokenRouterData,

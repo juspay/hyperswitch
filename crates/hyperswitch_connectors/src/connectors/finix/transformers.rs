@@ -127,6 +127,7 @@ impl TryFrom<&FinixRouterData<'_, Authorize, PaymentsAuthorizeData, PaymentsResp
     for FinixPaymentsRequest
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<FinixPaymentsRequest as TryFrom<&FinixRouterData<'_, Authorize, PaymentsAuthorizeData, PaymentsResponseData>>>::try_from", makes))]
     fn try_from(
         item: &FinixRouterData<'_, Authorize, PaymentsAuthorizeData, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -258,6 +259,7 @@ fn get_billing_address_as_finix_address<Flow, Req, Res>(
     })
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_token_request", makes))]
 fn get_token_request<Flow, Req, Res>(
     payment_method_data: PaymentMethodData,
     merchant_identity_id: Secret<String>,

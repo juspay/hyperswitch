@@ -126,6 +126,7 @@ impl ConnectorCommon for Getnet {
         connectors.getnet.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Getnet as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -314,6 +315,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Get
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Getnet as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsSyncRouterData,
@@ -646,6 +648,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Getnet {
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Getnet as ConnectorIntegration<RSync, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundSyncRouterData,

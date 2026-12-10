@@ -110,6 +110,7 @@ impl ConnectorCommon for Square {
         connectors.square.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Square as ConnectorCommon>::get_auth_header"))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -304,6 +305,7 @@ impl ConnectorIntegration<AuthorizeSessionToken, AuthorizeSessionTokenData, Paym
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Square as ConnectorIntegration<AuthorizeSessionToken, AuthorizeSessionTokenData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsAuthorizeSessionTokenRouterData,

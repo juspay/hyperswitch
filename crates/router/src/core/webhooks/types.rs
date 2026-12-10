@@ -42,6 +42,7 @@ pub trait OutgoingWebhookType:
 }
 
 impl OutgoingWebhookType for webhooks::OutgoingWebhook {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<webhooks::OutgoingWebhook as OutgoingWebhookType>::get_outgoing_webhooks_signature"))]
     fn get_outgoing_webhooks_signature(
         &self,
         payment_response_hash_key: Option<Secret<String>>,
@@ -106,6 +107,7 @@ pub struct WebhookResponse {
 }
 
 impl WebhookResponse {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "WebhookResponse::get_outgoing_webhook_response_content", makes))]
     pub async fn get_outgoing_webhook_response_content(
         self,
     ) -> webhook_events::OutgoingWebhookResponseContent {
@@ -171,6 +173,7 @@ impl WebhookDeliveryResponse for reqwest::Response {
         self.status().is_success()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<reqwest::Response as WebhookDeliveryResponse>::get_response_headers", makes))]
     fn get_response_headers(&self) -> Vec<(String, Secret<String>)> {
         self.headers()
             .iter()
@@ -192,6 +195,7 @@ impl WebhookDeliveryResponse for reqwest::Response {
             .collect::<Vec<_>>()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<reqwest::Response as WebhookDeliveryResponse>::get_response_body", makes))]
     async fn get_response_body(self) -> Secret<String> {
         self.text().await.map(Secret::from).unwrap_or_else(|error| {
             logger::warn!("Response contains non-UTF-8 characters: {error:?}");
@@ -222,6 +226,7 @@ impl WebhookDeliveryResponse for NotifyConnectorResponseData {
         self.error_message.clone()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NotifyConnectorResponseData as WebhookDeliveryResponse>::get_response_body", makes))]
     async fn get_response_body(self) -> Secret<String> {
         Secret::from(serde_json::to_string(&self).unwrap_or_else(|error| {
             logger::warn!("Failed to serialize response: {error:?}");

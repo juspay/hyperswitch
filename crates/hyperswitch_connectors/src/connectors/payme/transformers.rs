@@ -676,6 +676,7 @@ impl<F>
 
 impl TryFrom<&PaymeRouterData<&PaymentsAuthorizeRouterData>> for MandateRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MandateRequest as TryFrom<&PaymeRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(item: &PaymeRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
         let seller_payme_id =
             PaymeAuthType::try_from(&item.router_data.connector_auth_type)?.seller_payme_id;
@@ -762,6 +763,7 @@ pub struct PaymeRedirectResponseData {
 
 impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for Pay3dsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Pay3dsRequest as TryFrom<&PaymentsCompleteAuthorizeRouterData>>::try_from", makes))]
     fn try_from(item: &PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
         match item.request.payment_method_data.clone() {
             Some(PaymentMethodData::Card(_)) => {

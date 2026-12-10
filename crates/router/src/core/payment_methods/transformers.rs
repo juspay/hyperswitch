@@ -272,6 +272,7 @@ pub fn get_dotted_jws(jws: encryption::JwsBody) -> String {
     format!("{header}.{payload}.{signature}")
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_decrypted_response_payload"))]
 pub async fn get_decrypted_response_payload(
     jwekey: &settings::Jwekey,
     jwe_body: encryption::JweBody,
@@ -307,6 +308,7 @@ pub async fn get_decrypted_response_payload(
         .attach_printable("Jws Decryption failed for JwsBody for vault")
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_decrypted_vault_response_payload"))]
 pub async fn get_decrypted_vault_response_payload(
     jwekey: &settings::Jwekey,
     jwe_body: encryption::JweBody,
@@ -337,6 +339,7 @@ pub async fn get_decrypted_vault_response_payload(
 }
 
 /// Verify the vault signature before exposing either encrypted or signed-only response data.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_verified_vault_response_payload"))]
 pub fn get_verified_vault_response_payload(
     jwekey: &settings::Jwekey,
     jws_body: encryption::JwsBody,
@@ -349,6 +352,7 @@ pub fn get_verified_vault_response_payload(
     .attach_printable("JWS signature verification failed for vault response")
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_jwe_body_for_vault"))]
 pub async fn create_jwe_body_for_vault(
     jwekey: &settings::Jwekey,
     jws: &str,
@@ -395,6 +399,7 @@ pub async fn create_jwe_body_for_vault(
     Ok(jwe_body)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "mk_vault_req"))]
 pub async fn mk_vault_req(
     jwekey: &settings::Jwekey,
     jws: &str,
@@ -439,6 +444,7 @@ pub async fn mk_vault_req(
     Ok(jwe_body)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "call_vault_api"))]
 pub async fn call_vault_api<'a, Req, Res>(
     state: &routes::SessionState,
     jwekey: &settings::Jwekey,
@@ -1340,6 +1346,7 @@ impl
         mandates::ConnectorTokenReferenceRecord,
     )> for api_models::payment_methods::ConnectorTokenDetails
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payment_methods::ConnectorTokenDetails as transformers::ForeignFrom<(id_type::MerchantConnectorAccountId, mandates::ConnectorTokenReferenceRecord,)>>::foreign_from", makes))]
     fn foreign_from(
         (connector_id, mandate_reference_record): (
             id_type::MerchantConnectorAccountId,
@@ -1736,6 +1743,7 @@ impl
 
     /// `stored_wallet_info` is the wallet display metadata kept with the payment method; it
     /// completes the wallet payload rebuilt from the vaulted decrypted token.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DomainPaymentMethodDataWrapper as TryFrom<(payment_methods::types::RawPaymentMethodData, Option<domain::CardToken>, Option<api_models::payment_methods::PaymentMethodDataWalletInfo>,)>>::try_from", makes))]
     fn try_from(
         (raw_data, card_token, stored_wallet_info): (
             payment_methods::types::RawPaymentMethodData,
@@ -2162,6 +2170,7 @@ pub async fn fetch_payment_method_from_modular_service(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "retrieve_pm_modular_service_call", makes))]
 pub async fn retrieve_pm_modular_service_call(
     state: &routes::SessionState,
     processor_merchant_id: &id_type::MerchantId,
@@ -2355,6 +2364,7 @@ struct VaultTokenDetailsResponse {
 /// Traffic to the vault is routed through the router-wide `[proxy]` config (e.g. a Squid
 /// egress proxy required by self-hosted / non-PCI deployments), if configured.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_permanent_pm_id_from_temporary_token"))]
 pub async fn get_permanent_pm_id_from_temporary_token(
     state: &routes::SessionState,
     api_key: Secret<String>,
@@ -2431,6 +2441,7 @@ pub async fn get_permanent_pm_id_from_temporary_token(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "list_customer_payment_methods_from_modular_service", makes))]
 pub async fn list_customer_payment_methods_from_modular_service(
     state: &routes::SessionState,
     merchant_id: &id_type::MerchantId,
@@ -2493,6 +2504,7 @@ pub async fn list_customer_payment_methods_from_modular_service(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_pm_modular_service_call", makes))]
 pub async fn create_pm_modular_service_call(
     state: &routes::SessionState,
     merchant_id: &id_type::MerchantId,

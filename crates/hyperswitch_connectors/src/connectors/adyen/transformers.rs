@@ -2156,6 +2156,7 @@ fn get_line_items(item: &AdyenRouterData<&PaymentsAuthorizeRouterData>) -> Vec<L
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_telephone_number"))]
 fn get_telephone_number(item: &PaymentsAuthorizeRouterData) -> Option<Secret<String>> {
     let phone = item
         .get_optional_billing()
@@ -2430,6 +2431,7 @@ impl TryFrom<&utils::CardIssuer> for CardBrand {
 
 impl TryFrom<(&WalletData, &PaymentsAuthorizeRouterData)> for AdyenPaymentMethod<'_> {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdyenPaymentMethod<'_> as TryFrom<(&WalletData, &PaymentsAuthorizeRouterData)>>::try_from", makes))]
     fn try_from(value: (&WalletData, &PaymentsAuthorizeRouterData)) -> Result<Self, Self::Error> {
         let (wallet_data, item) = value;
         match wallet_data {
@@ -2716,6 +2718,7 @@ impl
 
 impl TryFrom<(&BankRedirectData, &PaymentsAuthorizeRouterData)> for AdyenPaymentMethod<'_> {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdyenPaymentMethod<'_> as TryFrom<(&BankRedirectData, &PaymentsAuthorizeRouterData)>>::try_from", makes))]
     fn try_from(
         (bank_redirect_data, item): (&BankRedirectData, &PaymentsAuthorizeRouterData),
     ) -> Result<Self, Self::Error> {
@@ -3018,6 +3021,7 @@ impl
     )> for AdyenPaymentRequest<'_>
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdyenPaymentRequest<'_> as TryFrom<(&AdyenRouterData<&PaymentsAuthorizeRouterData>, mandates::MandateReferenceId,)>>::try_from", makes))]
     fn try_from(
         value: (
             &AdyenRouterData<&PaymentsAuthorizeRouterData>,
@@ -5067,6 +5071,7 @@ pub fn get_wait_screen_metadata(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_present_to_shopper_metadata", makes))]
 pub fn get_present_to_shopper_metadata(
     response: &PresentToShopperResponse,
 ) -> CustomResult<Option<serde_json::Value>, errors::ConnectorError> {
@@ -5419,6 +5424,7 @@ fn construct_charge_response(
 // Refund Request Transform
 impl<F> TryFrom<&AdyenRouterData<&RefundsRouterData<F>>> for AdyenRefundRequest {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdyenRefundRequest as TryFrom<&AdyenRouterData<&RefundsRouterData<F>>>>::try_from"))]
     fn try_from(item: &AdyenRouterData<&RefundsRouterData<F>>) -> Result<Self, Self::Error> {
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_auth_type)?;
         let (store, splits) = match item
@@ -6652,6 +6658,7 @@ pub struct AdyenTestingData {
 
 impl TryFrom<common_utils::pii::SecretSerdeValue> for AdyenTestingData {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdyenTestingData as TryFrom<common_utils::pii::SecretSerdeValue>>::try_from"))]
     fn try_from(testing_data: common_utils::pii::SecretSerdeValue) -> Result<Self, Self::Error> {
         let testing_data = testing_data
             .expose()
@@ -7168,10 +7175,12 @@ impl CardExpiry {
         Self::new(month, year)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardExpiry::month", makes))]
     pub fn month(&self) -> Secret<String> {
         Secret::new(format!("{:02}", self.month))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardExpiry::year", makes))]
     pub fn year(&self) -> Secret<String> {
         Secret::new(format!("{:02}", self.year % 100))
     }

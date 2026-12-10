@@ -136,6 +136,7 @@ pub trait ApiClientWrapper: Send + Sync {
 /// `connector_request` is applicable only in case if the `CallConnectorAction` is `Trigger`
 /// In other cases, It will be created if required, even if it is not passed
 #[instrument(skip_all, fields(connector_name, payment_method))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "execute_connector_processing_step", makes))]
 pub async fn execute_connector_processing_step<
     T,
     ResourceCommonData: Clone + RouterDataConversion<T, Req, Resp> + 'static,
@@ -640,6 +641,7 @@ pub async fn handle_response(
 }
 
 /// Store the raw connector response in the router data if required
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "store_raw_connector_response_if_required", makes))]
 pub fn store_raw_connector_response_if_required<T, Req, Resp>(
     return_raw_connector_response: Option<bool>,
     router_data: &mut RouterData<T, Req, Resp>,

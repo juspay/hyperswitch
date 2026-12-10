@@ -136,6 +136,7 @@ async fn get_payment_context(
     })
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_profile_superposition_sdk_config"))]
 pub async fn get_profile_superposition_sdk_config(
     state: SessionState,
     platform: domain::Platform,

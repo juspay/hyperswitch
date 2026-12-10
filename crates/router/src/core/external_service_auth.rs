@@ -48,6 +48,7 @@ pub async fn generate_external_token(
     ))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "signout_external_token"))]
 pub async fn signout_external_token(
     state: SessionState,
     json_payload: external_service_auth_api::ExternalSignoutTokenRequest,
@@ -63,6 +64,7 @@ pub async fn signout_external_token(
     Ok(service_api::ApplicationResponse::StatusOk)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "verify_external_token"))]
 pub async fn verify_external_token(
     state: SessionState,
     json_payload: external_service_auth_api::ExternalVerifyTokenRequest,
@@ -104,6 +106,7 @@ pub async fn verify_external_token(
 
 /// Validates a dashboard token for an external service and returns the identity and
 /// permissions behind it.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_token"))]
 pub async fn validate_token(
     state: SessionState,
     req: external_service_auth_api::ValidateTokenRequest,

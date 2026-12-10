@@ -126,6 +126,7 @@ impl<const T: u8> ConnectorCommon for DummyConnector<T> {
         connectors.dummyconnector.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DummyConnector<T> as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

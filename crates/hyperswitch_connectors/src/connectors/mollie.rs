@@ -105,6 +105,7 @@ impl ConnectorCommon for Mollie {
         connectors.mollie.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Mollie as ConnectorCommon>::get_auth_header"))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

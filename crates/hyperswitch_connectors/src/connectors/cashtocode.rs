@@ -77,6 +77,7 @@ fn get_b64_auth_cashtocode(
     payment_method_type: Option<enums::PaymentMethodType>,
     auth_type: &transformers::CashtocodeAuth,
 ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_b64_auth_cashtocode::construct_basic_auth"))]
     fn construct_basic_auth(
         username: Option<Secret<String>>,
         password: Option<Secret<String>>,

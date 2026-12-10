@@ -1571,6 +1571,7 @@ impl Conversion for domain::Profile {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::Profile as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         item: Self::DstType,
@@ -2766,6 +2767,7 @@ impl Conversion for domain::Profile {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::Profile as Conversion>::convert_back"))]
     async fn convert_back(
         state: &keymanager::KeyManagerState,
         item: Self::DstType,

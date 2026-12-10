@@ -920,6 +920,7 @@ impl Authenticate for api_models::payments::PaymentsRejectRequest {}
 // #[cfg(feature = "v2")]
 // impl Authenticate for api_models::payments::PaymentsIntentResponse {}
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_redirection_form"))]
 pub fn build_redirection_form(
     form: &RedirectForm,
     callback_url: Option<&hyperswitch_masking::Secret<String>>,
@@ -1917,6 +1918,7 @@ pub fn build_redirection_form(
 
 /// Only nonced scripts and the scripts they load may run; `https:` is a fallback for browsers
 /// without `'strict-dynamic'`.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_payment_link_csp"))]
 fn get_payment_link_csp(csp_nonce: &CspNonce) -> String {
     let csp_nonce = csp_nonce.peek();
     format!(

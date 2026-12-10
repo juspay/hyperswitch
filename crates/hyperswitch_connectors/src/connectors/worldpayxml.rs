@@ -141,6 +141,7 @@ impl ConnectorCommon for Worldpayxml {
         connectors.worldpayxml.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldpayxml as ConnectorCommon>::get_auth_header"))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -955,6 +956,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Worldpayx
 impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResponseData>
     for Worldpayxml
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldpayxml as ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResponseData>>::get_headers"))]
     fn get_headers(
         &self,
         req: &PaymentsCompleteAuthorizeRouterData,

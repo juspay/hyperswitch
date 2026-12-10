@@ -88,6 +88,7 @@ impl Barclaycard {
         consts::BASE64_ENGINE.encode(payload_digest)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Barclaycard::generate_signature"))]
     pub fn generate_signature(
         &self,
         auth: barclaycard::BarclaycardAuthType,
@@ -158,6 +159,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Ba
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Barclaycard as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,

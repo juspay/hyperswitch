@@ -226,6 +226,7 @@ fn cache_ttl_seconds(expires_at: Option<time::PrimitiveDateTime>) -> Option<i64>
 /// Call the internal payment-methods service to create a PM session and extract both
 /// `internal_vault` (sdk_authorization) and `external_vault_details` from the response.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "call_internal_pm_session_create_for_vault", makes))]
 async fn call_internal_pm_session_create_for_vault(
     state: &SessionState,
     profile: &domain::Profile,
@@ -579,6 +580,7 @@ pub async fn generate_vault_session_details(
 
 #[cfg(feature = "v2")]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_hyperswitch_vault_session_details"))]
 async fn generate_hyperswitch_vault_session_details(
     state: &SessionState,
     platform: &domain::Platform,

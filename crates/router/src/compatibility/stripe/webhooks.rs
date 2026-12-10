@@ -39,6 +39,7 @@ pub struct StripeOutgoingWebhook {
 }
 
 impl OutgoingWebhookType for StripeOutgoingWebhook {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripeOutgoingWebhook as OutgoingWebhookType>::get_outgoing_webhooks_signature"))]
     fn get_outgoing_webhooks_signature(
         &self,
         payment_response_hash_key: Option<hyperswitch_masking::Secret<String>>,

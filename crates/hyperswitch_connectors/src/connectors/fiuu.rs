@@ -93,6 +93,7 @@ fn get_plain_text_response(data: &[u8]) -> Option<String> {
         .then(|| response_str.to_string())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "parse_response", makes))]
 fn parse_response<T>(data: &[u8]) -> Result<T, errors::ConnectorError>
 where
     T: for<'de> Deserialize<'de>,
@@ -845,6 +846,7 @@ impl webhooks::IncomingWebhook for Fiuu {
         Ok(Box::new(crypto::Md5))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Fiuu as webhooks::IncomingWebhook>::get_webhook_source_verification_signature"))]
     fn get_webhook_source_verification_signature(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
@@ -874,6 +876,7 @@ impl webhooks::IncomingWebhook for Fiuu {
             .change_context(errors::ConnectorError::WebhookVerificationSecretInvalid)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Fiuu as webhooks::IncomingWebhook>::get_webhook_source_verification_message"))]
     fn get_webhook_source_verification_message(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
@@ -1031,6 +1034,7 @@ impl webhooks::IncomingWebhook for Fiuu {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Fiuu as webhooks::IncomingWebhook>::get_mandate_details"))]
     fn get_mandate_details(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

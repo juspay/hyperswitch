@@ -233,6 +233,7 @@ impl EmvThreedsData {
         self
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "EmvThreedsData::get_state_code", makes))]
     fn get_state_code(state: Secret<String>) -> Result<Secret<String>, Error> {
         let state = connector_utils::normalize_string(state.expose())
             .change_context(errors::ConnectorError::RequestEncodingFailed)?;
@@ -395,6 +396,7 @@ pub struct RedsysCardData {
 
 impl TryFrom<&Option<PaymentMethodData>> for RedsysCardData {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RedsysCardData as TryFrom<&Option<PaymentMethodData>>>::try_from", makes))]
     fn try_from(payment_method_data: &Option<PaymentMethodData>) -> Result<Self, Self::Error> {
         match payment_method_data {
             Some(PaymentMethodData::Card(card)) => {
@@ -726,6 +728,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<RedsysResponse>>
 }
 
 // Common response handler - returns status and response
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "handle_redsys_response"))]
 fn handle_redsys_response(
     response: &RedsysResponse,
     http_code: u16,
@@ -1047,6 +1050,7 @@ where
     T: SignatureCalculationData,
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RedsysTransaction as TryFrom<(&T, &RedsysAuthType)>>::try_from", makes))]
     fn try_from(data: (&T, &RedsysAuthType)) -> Result<Self, Self::Error> {
         let (request_data, auth) = data;
         let merchant_parameters = request_data.get_merchant_parameters()?;
@@ -1277,6 +1281,7 @@ impl<F> TryFrom<ResponseRouterData<F, RedsysResponse, PaymentsAuthorizeData, Pay
     for RouterData<F, PaymentsAuthorizeData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, PaymentsAuthorizeData, PaymentsResponseData> as TryFrom<ResponseRouterData<F, RedsysResponse, PaymentsAuthorizeData, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, RedsysResponse, PaymentsAuthorizeData, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -1333,6 +1338,7 @@ impl<F>
     for RouterData<F, PaymentsAuthenticateData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, PaymentsAuthenticateData, PaymentsResponseData> as TryFrom<ResponseRouterData<F, RedsysResponse, PaymentsAuthenticateData, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, RedsysResponse, PaymentsAuthenticateData, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -1543,6 +1549,7 @@ impl<F> TryFrom<ResponseRouterData<F, RedsysResponse, CompleteAuthorizeData, Pay
     for RouterData<F, CompleteAuthorizeData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, CompleteAuthorizeData, PaymentsResponseData> as TryFrom<ResponseRouterData<F, RedsysResponse, CompleteAuthorizeData, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, RedsysResponse, CompleteAuthorizeData, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
@@ -1642,6 +1649,7 @@ impl TryFrom<&RedsysRouterData<&PaymentsCaptureRouterData>> for RedsysTransactio
 
 impl TryFrom<PaymentsCaptureResponseRouterData<RedsysResponse>> for PaymentsCaptureRouterData {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsCaptureRouterData as TryFrom<PaymentsCaptureResponseRouterData<RedsysResponse>>>::try_from"))]
     fn try_from(
         item: PaymentsCaptureResponseRouterData<RedsysResponse>,
     ) -> Result<Self, Self::Error> {
@@ -1755,6 +1763,7 @@ impl<F> TryFrom<&RedsysRouterData<&RefundsRouterData<F>>> for RedsysTransaction 
 
 impl TryFrom<PaymentsCancelResponseRouterData<RedsysResponse>> for PaymentsCancelRouterData {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsCancelRouterData as TryFrom<PaymentsCancelResponseRouterData<RedsysResponse>>>::try_from"))]
     fn try_from(
         item: PaymentsCancelResponseRouterData<RedsysResponse>,
     ) -> Result<Self, Self::Error> {
@@ -1855,6 +1864,7 @@ fn get_redsys_refund_status(
 
 impl TryFrom<RefundsResponseRouterData<Execute, RedsysResponse>> for RefundsRouterData<Execute> {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RefundsRouterData<Execute> as TryFrom<RefundsResponseRouterData<Execute, RedsysResponse>>>::try_from"))]
     fn try_from(
         item: RefundsResponseRouterData<Execute, RedsysResponse>,
     ) -> Result<Self, Self::Error> {
@@ -2072,6 +2082,7 @@ fn get_transaction_type(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_sync_request"))]
 fn construct_sync_request(
     order_id: String,
     transaction_type: String,

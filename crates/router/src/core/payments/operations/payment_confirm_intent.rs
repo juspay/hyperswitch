@@ -155,6 +155,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, PaymentsConfir
     for PaymentIntentConfirm
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentIntentConfirm as GetTracker<F, PaymentConfirmData<F>, PaymentsConfirmIntentRequest>>::get_trackers"))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,
@@ -291,6 +292,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, PaymentsConfir
     }
 
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentIntentConfirm as GetTracker<F, PaymentConfirmData<F>, PaymentsConfirmIntentRequest>>::get_trackers_for_split_payments"))]
     async fn get_trackers_for_split_payments<'a>(
         &'a self,
         state: &'a SessionState,

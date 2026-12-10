@@ -2089,6 +2089,7 @@ impl PaypalConnectorCredentials {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaypalConnectorCredentials::generate_authorization_value"))]
     pub fn generate_authorization_value(&self) -> String {
         let auth_id = format!(
             "{}:{}",
@@ -2550,6 +2551,7 @@ pub fn is_stc_enabled(connector_meta_data: &Option<common_utils::pii::SecretSerd
 }
 
 impl PaypalSetTransactionContextRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaypalSetTransactionContextRequest::build", makes))]
     pub fn build(
         router_data: &PaymentsPreAuthenticateRouterData,
     ) -> Result<Self, error_stack::Report<errors::ConnectorError>> {
@@ -4473,6 +4475,7 @@ impl TryFrom<PaypalWebhookEventType> for PaypalOrderStatus {
 
 impl TryFrom<&VerifyWebhookSourceRequestData> for PaypalSourceVerificationRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaypalSourceVerificationRequest as TryFrom<&VerifyWebhookSourceRequestData>>::try_from", makes))]
     fn try_from(req: &VerifyWebhookSourceRequestData) -> Result<Self, Self::Error> {
         let req_body = serde_json::from_slice(&req.webhook_body)
             .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;

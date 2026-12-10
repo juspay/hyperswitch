@@ -127,6 +127,7 @@ where
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_router_data_to_update_calculated_tax", makes))]
 pub async fn construct_router_data_to_update_calculated_tax<'a, F, T>(
     state: &'a SessionState,
     payment_data: PaymentData<F>,
@@ -861,6 +862,7 @@ pub async fn construct_external_vault_proxy_payment_router_data<'a>(
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_external_vault_proxy_payment_router_data_v1", makes))]
 pub async fn construct_external_vault_proxy_payment_router_data_v1(
     state: &SessionState,
     payment_data: PaymentData<api::ExternalVaultProxy>,
@@ -2082,6 +2084,7 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_payment_router_data", makes))]
 pub async fn construct_payment_router_data<'a, F, T>(
     state: &'a SessionState,
     payment_data: PaymentData<F>,
@@ -2443,6 +2446,7 @@ where
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_payment_router_data_for_update_metadata", makes))]
 pub async fn construct_payment_router_data_for_update_metadata(
     state: &SessionState,
     payment_data: PaymentData<api::UpdateMetadata>,
@@ -2781,6 +2785,7 @@ where
 }
 
 #[cfg(all(feature = "v2", feature = "olap"))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_revenue_recovery_get_intent_response"))]
 pub fn generate_revenue_recovery_get_intent_response<F, D>(
     payment_data: D,
     recovery_status: common_enums::RecoveryStatus,
@@ -3176,6 +3181,7 @@ where
     D: OperationSessionGetters<F>,
 {
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::PaymentsIntentResponse as ToResponse<F, D, Op>>::generate_response"))]
     fn generate_response(
         payment_data: D,
         _customer: Option<domain::Customer>,
@@ -3974,6 +3980,7 @@ where
 
     #[cfg(feature = "v1")]
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::VerifyResponse as ToResponse<F, D, Op>>::generate_response"))]
     fn generate_response(
         payment_data: D,
         _auth_flow: services::AuthFlow,
@@ -4079,6 +4086,7 @@ where
 // try to use router data here so that already validated things , we don't want to repeat the validations.
 // Add internal value not found and external value not found so that we can give 500 / Internal server error for internal value not found
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payments_to_payments_response", makes))]
 pub fn payments_to_payments_response<Op, F: Clone, D>(
     payment_data: D,
     captures: Option<Vec<storage::Capture>>,
@@ -4992,6 +5000,7 @@ pub fn next_action_invoke_hidden_frame(
     Ok(three_ds_invoke_data)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "next_action_invoke_ddc_iframe"))]
 pub fn next_action_invoke_ddc_iframe(
     connector_metadata: Option<&serde_json::Value>,
     base_url: &str,
@@ -5138,6 +5147,7 @@ fn applied_offer_response(
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::PaymentsResponse {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api::PaymentsResponse as ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)>>::foreign_from"))]
     fn foreign_from((pi, pa): (storage::PaymentIntent, storage::PaymentAttempt)) -> Self {
         let setup_future_usage = pa.get_setup_future_usage_with_fallback(&pi);
         let connector_transaction_id = pa.get_connector_payment_id().map(ToString::to_string);
@@ -8883,6 +8893,7 @@ impl ForeignFrom<common_types::three_ds_decision_rule_engine::ThreeDSDecision>
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_payment_router_data_for_update_post_confirm", makes))]
 pub async fn construct_payment_router_data_for_update_post_confirm(
     state: &SessionState,
     payment_data: PaymentData<api::UpdatePostConfirm>,

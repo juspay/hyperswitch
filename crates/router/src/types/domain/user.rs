@@ -57,6 +57,7 @@ use super::{types as domain_types, UserKeyStore};
 pub struct UserName(Secret<String>);
 
 impl UserName {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserName::new", makes))]
     pub fn new(name: Secret<String>) -> UserResult<Self> {
         let name = name.expose();
         let is_empty_or_whitespace = name.trim().is_empty();
@@ -80,6 +81,7 @@ impl UserName {
 impl TryFrom<pii::Email> for UserName {
     type Error = error_stack::Report<UserErrors>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<UserName as TryFrom<pii::Email>>::try_from", makes))]
     fn try_from(value: pii::Email) -> UserResult<Self> {
         Self::new(Secret::new(
             value
@@ -105,6 +107,7 @@ static BLOCKED_EMAIL: LazyLock<HashSet<String>> = LazyLock::new(|| {
 });
 
 impl UserEmail {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserEmail::new", makes))]
     pub fn new(email: Secret<String, pii::EmailStrategy>) -> UserResult<Self> {
         use validator::ValidateEmail;
 
@@ -144,6 +147,7 @@ impl UserEmail {
         (*self.0).clone()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserEmail::extract_domain"))]
     pub fn extract_domain(&self) -> UserResult<&str> {
         let (_username, domain) = self
             .peek()
@@ -174,6 +178,7 @@ impl Deref for UserEmail {
 pub struct UserPassword(Secret<String>);
 
 impl UserPassword {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserPassword::new", makes))]
     pub fn new(password: Secret<String>) -> UserResult<Self> {
         let password = password.expose();
 
@@ -206,6 +211,7 @@ impl UserPassword {
         Ok(Self(password.into()))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserPassword::new_password_without_validation", makes))]
     pub fn new_password_without_validation(password: Secret<String>) -> UserResult<Self> {
         let password = password.expose();
         if password.is_empty() {
@@ -779,6 +785,7 @@ impl TryFrom<UserMerchantCreateRequestWithToken> for NewUserMerchant {
 impl TryFrom<user_api::PlatformAccountCreateRequest> for NewUserMerchant {
     type Error = error_stack::Report<UserErrors>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NewUserMerchant as TryFrom<user_api::PlatformAccountCreateRequest>>::try_from"))]
     fn try_from(value: user_api::PlatformAccountCreateRequest) -> UserResult<Self> {
         let merchant_id = utils::user::generate_env_specific_merchant_id(
             value.organization_name.clone().expose(),
@@ -1263,6 +1270,7 @@ impl UserFromStorage {
         Ok(days_left_for_password_rotate.whole_days() < 0)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserFromStorage::get_or_create_key_store", makes))]
     pub async fn get_or_create_key_store(&self, state: &SessionState) -> UserResult<UserKeyStore> {
         let master_key = state.store.get_master_key();
         let key_manager_state = &state.into();
@@ -1333,6 +1341,7 @@ impl UserFromStorage {
         self.0.is_active.unwrap_or(true)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "UserFromStorage::decrypt_and_get_totp_secret"))]
     pub async fn decrypt_and_get_totp_secret(
         &self,
         state: &SessionState,

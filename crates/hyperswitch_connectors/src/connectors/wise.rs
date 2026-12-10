@@ -79,6 +79,7 @@ where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
     #[cfg(feature = "payouts")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Wise as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -104,6 +105,7 @@ impl ConnectorCommon for Wise {
         "wise"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Wise as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -339,6 +341,7 @@ impl ConnectorIntegration<PoCancel, PayoutsData, PayoutsResponseData> for Wise {
 
 #[cfg(feature = "payouts")]
 impl ConnectorIntegration<PoQuote, PayoutsData, PayoutsResponseData> for Wise {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Wise as ConnectorIntegration<PoQuote, PayoutsData, PayoutsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PayoutsRouterData<PoQuote>,
@@ -666,6 +669,7 @@ impl ConnectorIntegration<PoEligibility, PayoutsData, PayoutsResponseData> for W
 
 #[cfg(feature = "payouts")]
 impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Wise {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Wise as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PayoutsRouterData<PoFulfill>,

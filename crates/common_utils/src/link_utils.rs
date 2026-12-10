@@ -269,6 +269,7 @@ pub struct CspNonce(Secret<String>);
 
 impl CspNonce {
     /// Generate a new nonce from a cryptographically secure source
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CspNonce::generate", makes))]
     pub fn generate() -> Self {
         Self(Secret::new(
             crypto::generate_cryptographically_secure_random_string(32),
@@ -281,6 +282,7 @@ impl CspNonce {
     }
 
     /// Get the `nonce` attribute to place on the page's script and preload tags
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CspNonce::get_html_attribute"))]
     pub fn get_html_attribute(&self) -> String {
         format!(r#"nonce="{}""#, self.peek())
     }

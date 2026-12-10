@@ -63,6 +63,7 @@ pub async fn insert_totp_in_redis(state: &SessionState, user_id: &str) -> UserRe
         .change_context(UserErrors::InternalServerError)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "insert_totp_secret_in_redis"))]
 pub async fn insert_totp_secret_in_redis(
     state: &SessionState,
     user_id: &str,

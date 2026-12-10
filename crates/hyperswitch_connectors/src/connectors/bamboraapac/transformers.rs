@@ -70,6 +70,7 @@ pub fn get_payment_body(
     Ok(body.as_bytes().to_vec())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_transaction_body"))]
 fn get_transaction_body(
     req: &BamboraapacRouterData<&types::PaymentsAuthorizeRouterData>,
 ) -> Result<String, Error> {
@@ -102,6 +103,7 @@ fn get_transaction_body(
     Ok(transaction_data)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_card_data"))]
 fn get_card_data(req: &types::PaymentsAuthorizeRouterData) -> Result<String, Error> {
     let card_data = match &req.request.payment_method_data {
         PaymentMethodData::Card(card) => {
@@ -354,6 +356,7 @@ impl TryFrom<PaymentsResponseRouterData<BamboraapacPaymentsResponse>>
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_setup_mandate_body"))]
 pub fn get_setup_mandate_body(req: &types::SetupMandateRouterData) -> Result<Vec<u8>, Error> {
     let card_holder_name = req.get_billing_full_name()?;
     let auth_details = BamboraapacAuthType::try_from(&req.connector_auth_type)?;
@@ -518,6 +521,7 @@ impl<F>
 }
 
 // capture body in soap format
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_capture_body"))]
 pub fn get_capture_body(
     req: &BamboraapacRouterData<&types::PaymentsCaptureRouterData>,
 ) -> Result<Vec<u8>, Error> {
@@ -676,6 +680,7 @@ impl TryFrom<PaymentsCaptureResponseRouterData<BamboraapacCaptureResponse>>
 }
 
 // refund body in soap format
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_refund_body"))]
 pub fn get_refund_body(
     req: &BamboraapacRouterData<&types::RefundExecuteRouterData>,
 ) -> Result<Vec<u8>, Error> {
@@ -789,6 +794,7 @@ impl<F> TryFrom<ResponseRouterData<F, BamboraapacRefundsResponse, RefundsData, R
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_payment_sync_body"))]
 pub fn get_payment_sync_body(req: &types::PaymentsSyncRouterData) -> Result<Vec<u8>, Error> {
     let auth_details = BamboraapacAuthType::try_from(&req.connector_auth_type)?;
     let connector_transaction_id = req
@@ -958,6 +964,7 @@ impl TryFrom<PaymentsSyncResponseRouterData<BamboraapacSyncResponse>>
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_refund_sync_body"))]
 pub fn get_refund_sync_body(req: &types::RefundSyncRouterData) -> Result<Vec<u8>, Error> {
     let auth_details = BamboraapacAuthType::try_from(&req.connector_auth_type)?;
 

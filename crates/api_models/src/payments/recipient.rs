@@ -251,6 +251,7 @@ impl From<RecipientBankAccount> for MaskedRecipientBankAccount {
 }
 
 impl From<RecipientAccount> for MaskedRecipientAccount {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedRecipientAccount as From<RecipientAccount>>::from", makes))]
     fn from(account: RecipientAccount) -> Self {
         match account {
             RecipientAccount::BankAccount(bank_account) => {

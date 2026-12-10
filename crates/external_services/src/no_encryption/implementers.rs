@@ -23,6 +23,7 @@ impl EncryptionManagementInterface for NoEncryption {
 
 #[async_trait::async_trait]
 impl SecretManagementInterface for NoEncryption {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NoEncryption as SecretManagementInterface>::get_secret"))]
     async fn get_secret(
         &self,
         input: Secret<String>,

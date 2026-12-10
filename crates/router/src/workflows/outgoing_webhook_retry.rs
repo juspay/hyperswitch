@@ -319,6 +319,7 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
     }
     #[cfg(feature = "v2")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<OutgoingWebhookRetryWorkflow as ProcessTrackerWorkflow<SessionState>>::execute_workflow"))]
     async fn execute_workflow<'a>(
         &'a self,
         state: &'a SessionState,

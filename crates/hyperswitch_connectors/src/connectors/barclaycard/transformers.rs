@@ -274,6 +274,7 @@ pub struct BillTo {
     email: pii::Email,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "truncate_string", makes))]
 fn truncate_string(state: &Secret<String>, max_len: usize) -> Secret<String> {
     let exposed = state.clone().expose();
     let truncated = exposed.get(..max_len).unwrap_or(&exposed);
@@ -812,6 +813,7 @@ impl TryFrom<&BarclaycardRouterData<&PaymentsAuthenticateRouterData>>
     for BarclaycardAuthEnrollmentRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BarclaycardAuthEnrollmentRequest as TryFrom<&BarclaycardRouterData<&PaymentsAuthenticateRouterData>>>::try_from"))]
     fn try_from(
         item: &BarclaycardRouterData<&PaymentsAuthenticateRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -1585,6 +1587,7 @@ impl
     )> for BarclaycardPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BarclaycardPaymentsRequest as TryFrom<(&BarclaycardRouterData<&PaymentsAuthorizeRouterData>, hyperswitch_domain_models::payment_method_data::Card,)>>::try_from"))]
     fn try_from(
         (item, ccard): (
             &BarclaycardRouterData<&PaymentsAuthorizeRouterData>,
@@ -1889,6 +1892,7 @@ impl
 
 impl TryFrom<&BarclaycardRouterData<&PaymentsAuthorizeRouterData>> for BarclaycardPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BarclaycardPaymentsRequest as TryFrom<&BarclaycardRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &BarclaycardRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -3330,6 +3334,7 @@ pub struct AuthenticationErrorInformation {
     pub rmsg: String,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_error_response"))]
 fn get_error_response(
     error_data: &Option<BarclaycardErrorInformation>,
     processor_information: &Option<ClientProcessorInformation>,
@@ -3432,6 +3437,7 @@ impl TryFrom<&hyperswitch_domain_models::payment_method_data::Card> for PaymentI
 
 impl TryFrom<&GooglePayWalletData> for PaymentInformation {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentInformation as TryFrom<&GooglePayWalletData>>::try_from", makes))]
     fn try_from(google_pay_data: &GooglePayWalletData) -> Result<Self, Self::Error> {
         Ok(Self::GooglePay(Box::new(GooglePayPaymentInformation {
             fluid_data: FluidData {

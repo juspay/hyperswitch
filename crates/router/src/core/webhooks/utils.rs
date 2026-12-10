@@ -67,6 +67,7 @@ pub async fn is_webhook_event_disabled(
         .await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_webhook_router_data", makes))]
 pub async fn construct_webhook_router_data(
     state: &SessionState,
     connector_name: &str,
@@ -572,6 +573,7 @@ where
 /// `None` means the sensitive header names could not be determined, in which case every value is
 /// redacted rather than risking exposure.
 #[cfg(feature = "olap")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "redact_header_values", makes))]
 pub fn redact_header_values(
     headers: &mut [(String, Secret<String>)],
     sensitive_header_names: Option<&HashSet<String>>,

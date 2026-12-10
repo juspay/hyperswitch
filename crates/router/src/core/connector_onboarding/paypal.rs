@@ -22,6 +22,7 @@ fn build_referral_url(state: SessionState) -> String {
     )
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_referral_request"))]
 async fn build_referral_request(
     state: SessionState,
     tracking_id: String,
@@ -62,6 +63,7 @@ pub async fn get_action_url_from_paypal(
     parsed_response.extract_action_url()
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "merchant_onboarding_status_url"))]
 fn merchant_onboarding_status_url(state: SessionState, tracking_id: String) -> String {
     let partner_id = state
         .conf
@@ -78,6 +80,7 @@ fn merchant_onboarding_status_url(state: SessionState, tracking_id: String) -> S
     )
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "sync_merchant_onboarding_status"))]
 pub async fn sync_merchant_onboarding_status(
     state: SessionState,
     tracking_id: String,
@@ -141,6 +144,7 @@ async fn find_paypal_merchant_by_tracking_id(
     Ok(None)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_mca", makes))]
 pub async fn update_mca(
     state: &SessionState,
     merchant_id: common_utils::id_type::MerchantId,

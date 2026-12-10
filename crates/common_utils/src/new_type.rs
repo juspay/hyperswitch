@@ -99,6 +99,7 @@ pub fn mask_sensitive_field(secret_value: &str, visible_chars: usize) -> String 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedSortCode(Secret<String>);
 impl From<String> for MaskedSortCode {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedSortCode as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 2, 2);
         Self(Secret::from(masked_value))
@@ -114,6 +115,7 @@ impl From<Secret<String>> for MaskedSortCode {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedBranchCode(Secret<String>);
 impl From<String> for MaskedBranchCode {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedBranchCode as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 2, 2);
         Self(Secret::from(masked_value))
@@ -129,6 +131,7 @@ impl From<Secret<String>> for MaskedBranchCode {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedRoutingNumber(Secret<String>);
 impl From<String> for MaskedRoutingNumber {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedRoutingNumber as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 3, 3);
         Self(Secret::from(masked_value))
@@ -144,6 +147,7 @@ impl From<Secret<String>> for MaskedRoutingNumber {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedBankAccount(Secret<String>);
 impl From<String> for MaskedBankAccount {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedBankAccount as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 4, 4);
         Self(Secret::from(masked_value))
@@ -171,6 +175,7 @@ pub struct MaskedValue<const UNMASKED_CHAR_COUNT: usize = 4, const MIN_MASKED_CH
 impl<const UNMASKED_CHAR_COUNT: usize, const MIN_MASKED_CHAR_COUNT: usize> From<String>
     for MaskedValue<UNMASKED_CHAR_COUNT, MIN_MASKED_CHAR_COUNT>
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedValue<UNMASKED_CHAR_COUNT, MIN_MASKED_CHAR_COUNT> as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), UNMASKED_CHAR_COUNT, MIN_MASKED_CHAR_COUNT);
         Self(Secret::from(masked_value))
@@ -189,6 +194,7 @@ impl<const UNMASKED_CHAR_COUNT: usize, const MIN_MASKED_CHAR_COUNT: usize> From<
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedCardNumber(hyperswitch_masking::StrongSecret<String>);
 impl From<String> for MaskedCardNumber {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedCardNumber as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         const UNMASKED_PREFIX_LEN: usize = 6;
         const UNMASKED_SUFFIX_LEN: usize = 4;
@@ -224,6 +230,7 @@ impl From<Secret<String>> for MaskedCardNumber {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedIban(Secret<String>);
 impl From<String> for MaskedIban {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedIban as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 5, 5);
         Self(Secret::from(masked_value))
@@ -239,6 +246,7 @@ impl From<Secret<String>> for MaskedIban {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedBic(Secret<String>);
 impl From<String> for MaskedBic {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedBic as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 3, 2);
         Self(Secret::from(masked_value))
@@ -254,6 +262,7 @@ impl From<Secret<String>> for MaskedBic {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedUpiVpaId(Secret<String>);
 impl From<String> for MaskedUpiVpaId {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedUpiVpaId as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let unmasked_char_count = 2;
         let masked_value = if let Some((user_identifier, bank_or_psp)) = src.split_once('@') {
@@ -286,6 +295,7 @@ impl From<Secret<String, UpiVpaMaskingStrategy>> for MaskedUpiVpaId {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedEmail(Secret<String>);
 impl From<String> for MaskedEmail {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedEmail as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let unmasked_char_count = 2;
         let masked_value = if let Some((user_identifier, domain)) = src.split_once('@') {
@@ -325,6 +335,7 @@ impl ForeignFrom<Email> for MaskedEmail {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedPhoneNumber(Secret<String>);
 impl From<String> for MaskedPhoneNumber {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedPhoneNumber as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let unmasked_char_count = 2;
         let masked_value = if unmasked_char_count <= src.len() {
@@ -350,6 +361,7 @@ impl From<Secret<String>> for MaskedPhoneNumber {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaskedPspToken(Secret<String>);
 impl From<String> for MaskedPspToken {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<MaskedPspToken as From<String>>::from", makes))]
     fn from(src: String) -> Self {
         let masked_value = apply_mask(src.as_ref(), 3, 3);
         Self(Secret::from(masked_value))

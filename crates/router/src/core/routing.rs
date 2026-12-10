@@ -2451,6 +2451,7 @@ pub async fn retrieve_default_routing_config_for_profiles(
     Ok(service_api::ApplicationResponse::Json(default_configs))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_default_routing_config_for_profile", makes))]
 pub async fn update_default_routing_config_for_profile(
     state: SessionState,
     processor: domain::Processor,

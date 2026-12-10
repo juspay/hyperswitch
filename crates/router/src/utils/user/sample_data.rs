@@ -25,6 +25,7 @@ use crate::{
 
 #[cfg(feature = "v1")]
 #[allow(clippy::type_complexity)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_sample_data", makes))]
 pub async fn generate_sample_data(
     state: &SessionState,
     req: SampleDataRequest,

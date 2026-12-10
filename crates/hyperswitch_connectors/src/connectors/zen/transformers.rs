@@ -460,6 +460,7 @@ impl
     )> for ZenPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ZenPaymentsRequest as TryFrom<(&ZenRouterData<&types::PaymentsAuthorizeRouterData>, &WalletData,)>>::try_from", makes))]
     fn try_from(
         (item, wallet_data): (
             &ZenRouterData<&types::PaymentsAuthorizeRouterData>,
@@ -547,6 +548,7 @@ impl
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_checkout_signature", makes))]
 fn get_checkout_signature(
     checkout_request: &CheckoutRequest,
     session: &WalletSessionData,
@@ -564,6 +566,7 @@ fn get_checkout_signature(
 }
 
 /// Fields should be in alphabetical order
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_signature_data"))]
 fn get_signature_data(
     checkout_request: &CheckoutRequest,
 ) -> Result<String, errors::ConnectorError> {

@@ -146,6 +146,7 @@ impl ConnectorCommon for Worldpay {
         connectors.worldpay.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldpay as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -1160,6 +1161,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for World
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Worldpay as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PayoutsRouterData<PoFulfill>,

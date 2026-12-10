@@ -152,6 +152,7 @@ trait CustomerCreateBridge {
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl CustomerCreateBridge for customers::CustomerRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<customers::CustomerRequest as CustomerCreateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request<'a>(
         &'a self,
         connector_customer_details: &'a Option<
@@ -293,6 +294,7 @@ impl CustomerCreateBridge for customers::CustomerRequest {
 #[cfg(feature = "v2")]
 #[async_trait::async_trait]
 impl CustomerCreateBridge for customers::CustomerRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<customers::CustomerRequest as CustomerCreateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request<'a>(
         &'a self,
         connector_customer_details: &'a Option<
@@ -433,6 +435,7 @@ struct AddressStructForDbEntry<'a> {
 
 #[cfg(feature = "v1")]
 impl AddressStructForDbEntry<'_> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "AddressStructForDbEntry<'_>::encrypt_customer_address_and_set_to_db"))]
     async fn encrypt_customer_address_and_set_to_db(
         &self,
         db: &dyn StorageInterface,
@@ -810,6 +813,7 @@ pub async fn delete_customer(
 #[cfg(feature = "v2")]
 #[async_trait::async_trait]
 impl CustomerDeleteBridge for id_type::GlobalCustomerId {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<id_type::GlobalCustomerId as CustomerDeleteBridge>::redact_customer_details_and_generate_response", makes))]
     async fn redact_customer_details_and_generate_response<'a>(
         &'a self,
         db: &'a dyn StorageInterface,
@@ -978,6 +982,7 @@ pub async fn delete_customer(
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl CustomerDeleteBridge for id_type::CustomerId {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<id_type::CustomerId as CustomerDeleteBridge>::redact_customer_details_and_generate_response", makes))]
     async fn redact_customer_details_and_generate_response<'a>(
         &'a self,
         db: &'a dyn StorageInterface,
@@ -1295,6 +1300,7 @@ struct AddressStructForDbUpdate<'a> {
 
 #[cfg(feature = "v1")]
 impl AddressStructForDbUpdate<'_> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "AddressStructForDbUpdate<'_>::update_address_if_sent"))]
     async fn update_address_if_sent(
         &self,
         db: &dyn StorageInterface,
@@ -1426,6 +1432,7 @@ impl VerifyIdForUpdateCustomer<'_> {
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<customers::CustomerUpdateRequest as CustomerUpdateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request<'a>(
         &'a self,
         _connector_customer_details: &'a Option<
@@ -1561,6 +1568,7 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
 #[cfg(feature = "v2")]
 #[async_trait::async_trait]
 impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<customers::CustomerUpdateRequest as CustomerUpdateBridge>::create_domain_model_from_request", makes))]
     async fn create_domain_model_from_request<'a>(
         &'a self,
         connector_customer_details: &'a Option<
@@ -1739,6 +1747,7 @@ pub async fn migrate_customers(
 /// the CSV. If the CSV row had no connector customer id (or nothing to attach it to), we do
 /// nothing.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "sync_connector_customer_for_migrated_customer"))]
 async fn sync_connector_customer_for_migrated_customer(
     state: &SessionState,
     platform: &domain::Platform,

@@ -30,6 +30,7 @@ pub async fn construct_fulfillment_router_data<'a>(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_fulfillment_router_data", makes))]
 pub async fn construct_fulfillment_router_data<'a>(
     state: &'a SessionState,
     payment_intent: &'a storage::PaymentIntent,

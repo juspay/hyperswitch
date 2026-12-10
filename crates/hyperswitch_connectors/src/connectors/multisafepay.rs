@@ -92,6 +92,7 @@ impl ConnectorCommon for Multisafepay {
         connectors.multisafepay.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Multisafepay as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -182,6 +183,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Mul
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Multisafepay as ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsSyncRouterData,
@@ -267,6 +269,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Multisafepay as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -367,6 +370,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Multisa
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Multisafepay as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundsRouterData<Execute>,
@@ -462,6 +466,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Multisafe
         self.common_get_content_type()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Multisafepay as ConnectorIntegration<RSync, RefundsData, RefundsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &RefundSyncRouterData,

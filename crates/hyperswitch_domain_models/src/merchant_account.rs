@@ -279,6 +279,7 @@ impl MerchantAccount {
     }
 
     /// Extract merchant_tax_registration_id from merchant_details
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantAccount::get_merchant_tax_registration_id", makes))]
     pub fn get_merchant_tax_registration_id(&self) -> Option<Secret<String>> {
         self.merchant_details.as_ref().and_then(|details| {
             details
@@ -290,6 +291,7 @@ impl MerchantAccount {
     }
 
     /// Extract merchant_vat_registration_id from merchant_details
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "MerchantAccount::get_merchant_vat_registration_id", makes))]
     pub fn get_merchant_vat_registration_id(&self) -> Option<Secret<String>> {
         self.merchant_details.as_ref().and_then(|details| {
             details

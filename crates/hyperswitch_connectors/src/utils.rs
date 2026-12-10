@@ -269,6 +269,7 @@ pub struct CardMandateInfo {
 }
 
 impl CardMandateInfo {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardMandateInfo::get_expiry_date_as_mmyy", makes))]
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.card_exp_year.peek();
         let year_2_digit = if year.len() == 4 {
@@ -343,6 +344,7 @@ pub(crate) fn to_currency_base_unit_asf64(
         .change_context(errors::ConnectorError::ParsingFailed)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "to_connector_meta_from_secret"))]
 pub(crate) fn to_connector_meta_from_secret<T>(
     connector_meta: Option<Secret<Value>>,
 ) -> Result<T, Error>
@@ -943,6 +945,7 @@ impl<Flow, Request, Response> RouterData
             .ok_or_else(missing_field_err("payment_method_data.billing.phone"))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<hyperswitch_domain_models::router_data::RouterData<Flow, Request, Response> as RouterData>::get_billing_phone_number_without_plus"))]
     fn get_billing_phone_number_without_plus(&self) -> Result<Secret<String>, Error> {
         self.get_billing_phone_number()
             .map(|phone| Secret::new(phone.peek().trim_start_matches('+').to_string()))
@@ -1294,6 +1297,7 @@ pub trait CardData {
 }
 
 impl CardData for Card {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.card_exp_year.clone();
         let year = binding.peek();
@@ -1303,6 +1307,7 @@ impl CardData for Card {
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_card_expiry_month_2_digit", makes))]
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .card_exp_month
@@ -1319,9 +1324,11 @@ impl CardData for Card {
         })?;
         Ok(Secret::new(month.two_digits()))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.card_number.peek())
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_card_expiry_month_year_2_digit_with_delimiter"))]
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -1334,6 +1341,7 @@ impl CardData for Card {
             year.peek()
         )))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_expiry_date_as_yyyymm"))]
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1343,6 +1351,7 @@ impl CardData for Card {
             self.card_exp_month.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_expiry_date_as_mmyyyy"))]
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1352,6 +1361,7 @@ impl CardData for Card {
             year.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.card_exp_year.peek().clone();
         if year.len() == 2 {
@@ -1359,11 +1369,13 @@ impl CardData for Card {
         }
         Secret::new(year)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_expiry_date_as_yymm", makes))]
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Card as CardData>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.card_exp_month.clone().expose();
@@ -1401,6 +1413,7 @@ impl CardData for Card {
 }
 
 impl CardData for CardDetailsForNetworkTransactionId {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.card_exp_year.clone();
         let year = binding.peek();
@@ -1410,6 +1423,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_card_expiry_month_2_digit", makes))]
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .card_exp_month
@@ -1426,9 +1440,11 @@ impl CardData for CardDetailsForNetworkTransactionId {
         })?;
         Ok(Secret::new(month.two_digits()))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.card_number.peek())
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_card_expiry_month_year_2_digit_with_delimiter"))]
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -1441,6 +1457,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
             year.peek()
         )))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_yyyymm"))]
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1450,6 +1467,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
             self.card_exp_month.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_mmyyyy"))]
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1459,6 +1477,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
             year.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.card_exp_year.peek().clone();
         if year.len() == 2 {
@@ -1466,11 +1485,13 @@ impl CardData for CardDetailsForNetworkTransactionId {
         }
         Secret::new(year)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_yymm", makes))]
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.card_exp_month.clone().expose();
@@ -1508,6 +1529,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
 }
 
 impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.token_exp_year.clone();
         let year = binding.peek();
@@ -1517,6 +1539,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_card_expiry_month_2_digit", makes))]
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .token_exp_month
@@ -1533,9 +1556,11 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
         })?;
         Ok(Secret::new(month.two_digits()))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.decrypted_token.peek())
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_card_expiry_month_year_2_digit_with_delimiter"))]
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -1548,6 +1573,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
             year.peek()
         )))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_yyyymm"))]
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1557,6 +1583,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
             self.token_exp_month.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_mmyyyy"))]
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1566,6 +1593,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
             year.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.token_exp_year.peek().clone();
         if year.len() == 2 {
@@ -1573,11 +1601,13 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
         }
         Secret::new(year)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_yymm", makes))]
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.token_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId as CardData>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.token_exp_month.clone().expose();
@@ -1616,6 +1646,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
 
 #[cfg(feature = "payouts")]
 impl CardData for api_models::payouts::ApplePayDecrypt {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
         let year = binding.peek();
@@ -1625,6 +1656,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_card_expiry_month_2_digit", makes))]
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .expiry_month
@@ -1645,6 +1677,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
         Err(errors::ConnectorError::ParsingFailed)
             .attach_printable("get_card_issuer is not supported for Applepay Decrypted Payout")
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_card_expiry_month_year_2_digit_with_delimiter"))]
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -1657,6 +1690,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
             year.peek()
         )))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_expiry_date_as_yyyymm"))]
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1666,6 +1700,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
             self.expiry_month.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_expiry_date_as_mmyyyy"))]
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1675,6 +1710,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
             year.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.expiry_year.peek().clone();
         if year.len() == 2 {
@@ -1682,11 +1718,13 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
         }
         Secret::new(year)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_expiry_date_as_yymm", makes))]
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::ApplePayDecrypt as CardData>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.expiry_month.clone().expose();
@@ -1725,6 +1763,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
 
 #[cfg(feature = "payouts")]
 impl CardData for api_models::payouts::GooglePayDecrypt {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
         let year = binding.peek();
@@ -1734,6 +1773,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_card_expiry_month_2_digit", makes))]
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .expiry_month
@@ -1754,6 +1794,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
         Err(errors::ConnectorError::ParsingFailed)
             .attach_printable("get_card_issuer is not supported for Google Pay Decrypted Payout")
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_card_expiry_month_year_2_digit_with_delimiter"))]
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -1766,6 +1807,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
             year.peek()
         )))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_expiry_date_as_yyyymm"))]
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1775,6 +1817,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
             self.expiry_month.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_expiry_date_as_mmyyyy"))]
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -1784,6 +1827,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
             year.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.expiry_year.peek().clone();
         if year.len() == 2 {
@@ -1791,11 +1835,13 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
         }
         Secret::new(year)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_expiry_date_as_yymm", makes))]
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::GooglePayDecrypt as CardData>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.expiry_month.clone().expose();
@@ -1889,6 +1935,7 @@ pub trait CardWithLimitedData {
 }
 
 impl CardWithLimitedData for CardWithLimitedDetails {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardWithLimitedDetails as CardWithLimitedData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(
         &self,
     ) -> Result<Option<Secret<String>>, errors::ConnectorError> {
@@ -1944,6 +1991,7 @@ impl AddressDetailsData for AddressDetails {
             .ok_or_else(missing_field_err("address.last_name"))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AddressDetails as AddressDetailsData>::get_full_name", makes))]
     fn get_full_name(&self) -> Result<Secret<String>, Error> {
         let first_name = self.get_first_name()?.peek().to_owned();
         let last_name = self
@@ -1992,6 +2040,7 @@ impl AddressDetailsData for AddressDetails {
             .ok_or_else(missing_field_err("address.country"))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AddressDetails as AddressDetailsData>::get_combined_address_line"))]
     fn get_combined_address_line(&self) -> Result<Secret<String>, Error> {
         Ok(Secret::new(format!(
             "{},{}",
@@ -2219,6 +2268,7 @@ pub trait AdditionalCardInfo {
 }
 
 impl AdditionalCardInfo for payments::AdditionalCardInfo {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments::AdditionalCardInfo as AdditionalCardInfo>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding =
             self.card_exp_year
@@ -2233,6 +2283,7 @@ impl AdditionalCardInfo for payments::AdditionalCardInfo {
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments::AdditionalCardInfo as AdditionalCardInfo>::get_card_expiry_year_4_digit", makes))]
     fn get_card_expiry_year_4_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding =
             self.card_exp_year
@@ -2250,6 +2301,7 @@ impl AdditionalCardInfo for payments::AdditionalCardInfo {
             Err(errors::ConnectorError::RequestEncodingFailed)
         }
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payments::AdditionalCardInfo as AdditionalCardInfo>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month_binding =
@@ -2273,6 +2325,7 @@ impl AdditionalCardInfo for payments::AdditionalCardInfo {
 }
 
 impl AdditionalCardInfo for WalletAdditionalDataForCard {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WalletAdditionalDataForCard as AdditionalCardInfo>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding =
             self.card_exp_year
@@ -2288,6 +2341,7 @@ impl AdditionalCardInfo for WalletAdditionalDataForCard {
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WalletAdditionalDataForCard as AdditionalCardInfo>::get_card_expiry_year_4_digit", makes))]
     fn get_card_expiry_year_4_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding =
             self.card_exp_year
@@ -2306,6 +2360,7 @@ impl AdditionalCardInfo for WalletAdditionalDataForCard {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WalletAdditionalDataForCard as AdditionalCardInfo>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month_binding =
@@ -2326,6 +2381,7 @@ impl AdditionalCardInfo for WalletAdditionalDataForCard {
     }
 }
 impl AdditionalCardInfo for ApplepayPaymentMethod {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplepayPaymentMethod as AdditionalCardInfo>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding =
             self.card_exp_year
@@ -2341,6 +2397,7 @@ impl AdditionalCardInfo for ApplepayPaymentMethod {
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplepayPaymentMethod as AdditionalCardInfo>::get_card_expiry_year_4_digit", makes))]
     fn get_card_expiry_year_4_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding =
             self.card_exp_year
@@ -2359,6 +2416,7 @@ impl AdditionalCardInfo for ApplepayPaymentMethod {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplepayPaymentMethod as AdditionalCardInfo>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month_binding =
@@ -2401,11 +2459,13 @@ impl PhoneDetailsData for PhoneDetails {
             .clone()
             .ok_or_else(missing_field_err("billing.phone.number"))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PhoneDetails as PhoneDetailsData>::get_number_with_country_code"))]
     fn get_number_with_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
         let country_code = self.get_country_code()?;
         Ok(Secret::new(format!("{}{}", country_code, number.peek())))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PhoneDetails as PhoneDetailsData>::get_number_with_hash_country_code"))]
     fn get_number_with_hash_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
         let country_code = self.get_country_code()?;
@@ -2648,6 +2708,7 @@ impl PaymentsAuthorizeRequestData for PaymentsAuthorizeData {
             })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsAuthorizeData as PaymentsAuthorizeRequestData>::get_ip_address_as_optional", makes))]
     fn get_ip_address_as_optional(&self) -> Option<Secret<String, IpAddress>> {
         self.browser_info.clone().and_then(|browser_info| {
             browser_info
@@ -2655,6 +2716,7 @@ impl PaymentsAuthorizeRequestData for PaymentsAuthorizeData {
                 .map(|ip| Secret::new(ip.to_string()))
         })
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsAuthorizeData as PaymentsAuthorizeRequestData>::get_ip_address", makes))]
     fn get_ip_address(&self) -> Result<Secret<String, IpAddress>, Error> {
         let ip_address = self
             .browser_info
@@ -3140,6 +3202,7 @@ impl PaymentMethodTokenizationRequestData for PaymentMethodTokenizationData {
             .ok_or_else(missing_field_err("browser_info"))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentMethodTokenizationData as PaymentMethodTokenizationRequestData>::get_optional_ip_address", makes))]
     fn get_optional_ip_address(&self) -> Option<Secret<String, IpAddress>> {
         self.browser_info.clone().and_then(|browser_info| {
             browser_info
@@ -3484,6 +3547,7 @@ pub trait BrowserInformationData {
 }
 
 impl BrowserInformationData for BrowserInformation {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<BrowserInformation as BrowserInformationData>::get_ip_address", makes))]
     fn get_ip_address(&self) -> Result<Secret<String, IpAddress>, Error> {
         let ip_address = self
             .ip_address
@@ -7260,6 +7324,7 @@ pub trait GooglePay {
 }
 
 impl GooglePay for payment_method_data::GooglePayWalletData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::GooglePayWalletData as GooglePay>::get_googlepay_encrypted_payment_data", makes))]
     fn get_googlepay_encrypted_payment_data(&self) -> Result<Secret<String>, Error> {
         let encrypted_data = self
             .tokenization_data
@@ -7276,6 +7341,7 @@ pub trait ApplePay {
 }
 
 impl ApplePay for payment_method_data::ApplePayWalletData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::ApplePayWalletData as ApplePay>::get_applepay_decoded_payment_data", makes))]
     fn get_applepay_decoded_payment_data(&self) -> Result<Secret<String>, Error> {
         let apple_pay_encrypted_data = self
             .payment_data
@@ -7308,6 +7374,7 @@ pub trait WalletData {
 }
 
 impl WalletData for payment_method_data::WalletData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::WalletData as WalletData>::get_wallet_token", makes))]
     fn get_wallet_token(&self) -> Result<Secret<String>, Error> {
         match self {
             Self::GooglePay(data) => Ok(data.get_googlepay_encrypted_payment_data()?),
@@ -7316,6 +7383,7 @@ impl WalletData for payment_method_data::WalletData {
             _ => Err(errors::ConnectorError::InvalidWallet.into()),
         }
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::WalletData as WalletData>::get_wallet_token_as_json"))]
     fn get_wallet_token_as_json<T>(&self, wallet_name: String) -> Result<T, Error>
     where
         T: serde::de::DeserializeOwned,
@@ -7474,6 +7542,7 @@ impl RecurringMandateData for RecurringMandatePaymentData {
 
 #[cfg(feature = "payouts")]
 impl CardData for api_models::payouts::CardPayout {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_card_expiry_year_2_digit", makes))]
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
         let year = binding.peek();
@@ -7483,6 +7552,7 @@ impl CardData for api_models::payouts::CardPayout {
                 .to_string(),
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_card_expiry_month_2_digit", makes))]
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .expiry_month
@@ -7499,9 +7569,11 @@ impl CardData for api_models::payouts::CardPayout {
         })?;
         Ok(Secret::new(month.two_digits()))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.card_number.peek())
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_card_expiry_month_year_2_digit_with_delimiter"))]
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -7514,6 +7586,7 @@ impl CardData for api_models::payouts::CardPayout {
             year.peek()
         )))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_expiry_date_as_yyyymm"))]
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -7523,6 +7596,7 @@ impl CardData for api_models::payouts::CardPayout {
             self.expiry_month.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_expiry_date_as_mmyyyy"))]
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
@@ -7532,6 +7606,7 @@ impl CardData for api_models::payouts::CardPayout {
             year.peek()
         ))
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.expiry_year.peek().clone();
         if year.len() == 2 {
@@ -7539,6 +7614,7 @@ impl CardData for api_models::payouts::CardPayout {
         }
         Secret::new(year)
     }
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_expiry_date_as_yymm", makes))]
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.expiry_month.clone().expose();
@@ -7561,6 +7637,7 @@ impl CardData for api_models::payouts::CardPayout {
             .map(Secret::new)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::payouts::CardPayout as CardData>::get_expiry_date_as_mmyy", makes))]
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose();
         let month = self.expiry_month.clone().expose();
@@ -7598,16 +7675,19 @@ pub trait NetworkTokenData {
 
 impl NetworkTokenData for payment_method_data::NetworkTokenData {
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.token_number.peek())
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.network_token.peek())
     }
 
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.token_exp_year.peek().clone();
         if year.len() == 2 {
@@ -7617,6 +7697,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.network_token_exp_year.peek().clone();
         if year.len() == 2 {
@@ -7666,6 +7747,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     }
 
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_token_expiry_year_2_digit", makes))]
     fn get_token_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.token_exp_year.clone();
         let year = binding.peek();
@@ -7677,6 +7759,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_token_expiry_year_2_digit", makes))]
     fn get_token_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.network_token_exp_year.clone();
         let year = binding.peek();
@@ -7688,6 +7771,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     }
 
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_token_expiry_month_year_2_digit_with_delimiter"))]
     fn get_token_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -7702,6 +7786,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_method_data::NetworkTokenData as NetworkTokenData>::get_token_expiry_month_year_2_digit_with_delimiter"))]
     fn get_token_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -7717,10 +7802,12 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
 }
 
 impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NetworkTokenDetailsForNetworkTransactionId as NetworkTokenData>::get_card_issuer"))]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
         get_card_issuer(self.network_token.peek())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NetworkTokenDetailsForNetworkTransactionId as NetworkTokenData>::get_expiry_year_4_digit", makes))]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         let mut year = self.token_exp_year.peek().clone();
         if year.len() == 2 {
@@ -7746,6 +7833,7 @@ impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
         None
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NetworkTokenDetailsForNetworkTransactionId as NetworkTokenData>::get_token_expiry_year_2_digit", makes))]
     fn get_token_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.token_exp_year.clone();
         let year = binding.peek();
@@ -7756,6 +7844,7 @@ impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NetworkTokenDetailsForNetworkTransactionId as NetworkTokenData>::get_token_expiry_month_year_2_digit_with_delimiter"))]
     fn get_token_expiry_month_year_2_digit_with_delimiter(
         &self,
         delimiter: String,
@@ -8519,6 +8608,7 @@ impl ExtendedAuthorizationData for PaymentsCancelData {
 }
 
 /// Append a connector query parameter without replacing callback credentials.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "append_url_query_param", makes))]
 pub fn append_url_query_param(
     value: &Secret<String>,
     key: &str,

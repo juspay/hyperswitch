@@ -581,6 +581,7 @@ where
     Req: Shift4AuthorizePreprocessingCommon,
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Shift4PaymentMethod as TryFrom<(&RouterData<T, Req, PaymentsResponseData>, &CardData)>>::try_from", makes))]
     fn try_from(
         (item, card): (&RouterData<T, Req, PaymentsResponseData>, &CardData),
     ) -> Result<Self, Self::Error> {

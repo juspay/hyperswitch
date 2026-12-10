@@ -2136,6 +2136,7 @@ impl Conversion for PaymentAttempt {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentAttempt as Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         storage_model: Self::DstType,
@@ -2582,6 +2583,7 @@ impl Conversion for PaymentAttempt {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentAttempt as Conversion>::convert_back"))]
     async fn convert_back(
         state: &KeyManagerState,
         storage_model: Self::DstType,

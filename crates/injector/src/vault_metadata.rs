@@ -79,6 +79,7 @@ pub struct VgsMetadata {
 }
 
 impl VaultMetadataProcessor for VgsMetadata {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<VgsMetadata as VaultMetadataProcessor>::process_metadata", makes))]
     fn process_metadata(
         &self,
         connection_config: &mut ConnectionConfig,
@@ -201,6 +202,7 @@ pub trait VaultMetadataExtractor {
 }
 
 impl VaultMetadataExtractor for ConnectionConfig {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ConnectionConfig as VaultMetadataExtractor>::extract_and_apply_vault_metadata"))]
     fn extract_and_apply_vault_metadata(
         &mut self,
         headers: &HashMap<String, Secret<String>>,
@@ -279,6 +281,7 @@ impl VaultMetadataExtractorExt for ConnectionConfig {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ConnectionConfig as VaultMetadataExtractorExt>::extract_and_apply_vault_metadata_with_fallback_from_header", makes))]
     fn extract_and_apply_vault_metadata_with_fallback_from_header(
         &mut self,
         header_value: &str,

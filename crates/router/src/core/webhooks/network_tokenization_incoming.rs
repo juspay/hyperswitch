@@ -209,6 +209,7 @@ impl Authorization {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Authorization::verify_webhook_source"))]
     pub async fn verify_webhook_source(
         self,
         nt_service: &settings::NetworkTokenizationService,

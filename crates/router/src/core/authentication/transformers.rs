@@ -142,6 +142,7 @@ pub fn construct_pre_authentication_router_data<F: Clone>(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_router_data", makes))]
 pub fn construct_router_data<F: Clone, Req, Res>(
     state: &SessionState,
     authentication_connector_name: String,

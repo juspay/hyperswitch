@@ -63,6 +63,7 @@ pub fn get_payment_method_batch_records(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "retrieve_payment_method_data"))]
 pub async fn retrieve_payment_method_data(
     state: &routes::SessionState,
     merchant_id: &id_type::MerchantId,

@@ -131,6 +131,7 @@ struct ApplePayCertificateResource;
 
 #[async_trait]
 impl HierarchicalResourceHandler for ApplePayCertificateResource {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplePayCertificateResource as HierarchicalResourceHandler>::generate", makes))]
     async fn generate(
         state: &SessionState,
         processor: &domain::Processor,
@@ -215,6 +216,7 @@ impl HierarchicalResourceHandler for ApplePayCertificateResource {
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplePayCertificateResource as HierarchicalResourceHandler>::display_schema", makes))]
     fn display_schema() -> Secret<serde_json::Value> {
         Secret::new(
             serde_json::to_value(ApplePayCertificateDisplaySchema::default())
@@ -239,6 +241,7 @@ impl HierarchicalResourceHandler for ApplePayCertificateResource {
         Ok(data.status == ApplePayCertificateStatus::Active)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplePayCertificateResource as HierarchicalResourceHandler>::on_link", makes))]
     async fn on_link(
         state: &SessionState,
         key_manager_state: &KeyManagerState,
@@ -373,6 +376,7 @@ fn parse_google_pay_resource_data(
 }
 
 /// Google expects a base64 uncompressed P-256 public point and a PKCS#8 DER private key.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_google_pay_direct_keypair", makes))]
 fn generate_google_pay_direct_keypair(
 ) -> Result<(Secret<String>, String), openssl::error::ErrorStack> {
     let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
@@ -392,6 +396,7 @@ struct GooglePayResource;
 
 #[async_trait]
 impl HierarchicalResourceHandler for GooglePayResource {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GooglePayResource as HierarchicalResourceHandler>::generate", makes))]
     async fn generate(
         state: &SessionState,
         processor: &domain::Processor,
@@ -493,6 +498,7 @@ impl HierarchicalResourceHandler for GooglePayResource {
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GooglePayResource as HierarchicalResourceHandler>::display_schema", makes))]
     fn display_schema() -> Secret<serde_json::Value> {
         Secret::new(serde_json::json!({
             "google_merchant_id": "Google Merchant ID",
@@ -517,6 +523,7 @@ impl HierarchicalResourceHandler for GooglePayResource {
         Ok(data.is_linkable(resource))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GooglePayResource as HierarchicalResourceHandler>::on_link", makes))]
     async fn on_link(
         state: &SessionState,
         key_manager_state: &KeyManagerState,
@@ -591,6 +598,7 @@ impl HierarchicalResourceHandler for GooglePayResource {
 }
 
 impl ApplePayCertificateResource {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ApplePayCertificateResource::upload", makes))]
     async fn upload(
         state: &SessionState,
         resource: domain::HierarchicalResource,
@@ -963,6 +971,7 @@ pub async fn generate_hierarchical_resource(
     Ok(ApplicationResponse::Json(response))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_ec_keypair_and_csr", makes))]
 fn generate_ec_keypair_and_csr(
 ) -> error_stack::Result<(Secret<String>, String), openssl::error::ErrorStack> {
     let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
@@ -1326,6 +1335,7 @@ pub(crate) async fn ensure_organization_key_store(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_organization_key_store", makes))]
 async fn create_organization_key_store(
     db: &dyn AccountsStorageInterface,
     key_manager_state: &KeyManagerState,

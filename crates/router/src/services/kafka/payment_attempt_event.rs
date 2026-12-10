@@ -231,6 +231,7 @@ pub struct KafkaPaymentAttemptEvent<'a> {
 
 #[cfg(feature = "v2")]
 impl<'a> KafkaPaymentAttemptEvent<'a> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "KafkaPaymentAttemptEvent<'a>::from_storage", makes))]
     pub fn from_storage(attempt: &'a PaymentAttempt) -> Self {
         use hyperswitch_masking::PeekInterface;
         let PaymentAttempt {

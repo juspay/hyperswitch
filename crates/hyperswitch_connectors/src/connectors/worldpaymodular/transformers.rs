@@ -223,6 +223,7 @@ pub struct WorldpaymodularAuthType {
 
 impl TryFrom<&ConnectorAuthType> for WorldpaymodularAuthType {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<WorldpaymodularAuthType as TryFrom<&ConnectorAuthType>>::try_from", makes))]
     fn try_from(auth_type: &ConnectorAuthType) -> Result<Self, Self::Error> {
         match auth_type {
             ConnectorAuthType::SignatureKey {

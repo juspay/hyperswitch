@@ -1823,6 +1823,7 @@ async fn persist_billing_connector_transaction_id(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_invoice_record_back_router_data", makes))]
 pub fn construct_invoice_record_back_router_data(
     state: &SessionState,
     billing_mca: &merchant_connector_account::MerchantConnectorAccount,

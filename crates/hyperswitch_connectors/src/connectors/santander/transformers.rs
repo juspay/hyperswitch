@@ -592,6 +592,7 @@ impl TryFrom<&SantanderRouterData<&PaymentsAuthorizeRouterData>> for SantanderPa
 
 impl TryFrom<&SantanderRouterData<&PaymentsSyncRouterData>> for SantanderPSyncBoletoRequest {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SantanderPSyncBoletoRequest as TryFrom<&SantanderRouterData<&PaymentsSyncRouterData>>>::try_from", makes))]
     fn try_from(value: &SantanderRouterData<&PaymentsSyncRouterData>) -> Result<Self, Self::Error> {
         let payer_document_number: i64 = value
             .router_data
@@ -612,6 +613,7 @@ impl
     )> for SantanderPaymentRequest
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SantanderPaymentRequest as TryFrom<(&SantanderRouterData<&PaymentsAuthorizeRouterData>, &BoletoVoucherData,)>>::try_from", makes))]
     fn try_from(
         value: (
             &SantanderRouterData<&PaymentsAuthorizeRouterData>,
@@ -810,6 +812,7 @@ impl
     )> for SantanderPaymentRequest
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SantanderPaymentRequest as TryFrom<(&SantanderRouterData<&PaymentsAuthorizeRouterData>, &BankTransferData,)>>::try_from"))]
     fn try_from(
         value: (
             &SantanderRouterData<&PaymentsAuthorizeRouterData>,
@@ -2254,6 +2257,7 @@ impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderPaymentRequest {
 impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderBoletoPaymentRequest {
     type Error = Error;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SantanderBoletoPaymentRequest as TryFrom<&PaymentsUpdatePostConfirmRouterData>>::try_from", makes))]
     fn try_from(value: &PaymentsUpdatePostConfirmRouterData) -> Result<Self, Self::Error> {
         let feature_metadata = value.request.feature_metadata.clone();
 
@@ -2406,6 +2410,7 @@ impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderBoletoPaymentReq
 impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderPixQRPaymentRequest {
     type Error = Error;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SantanderPixQRPaymentRequest as TryFrom<&PaymentsUpdatePostConfirmRouterData>>::try_from"))]
     fn try_from(value: &PaymentsUpdatePostConfirmRouterData) -> Result<Self, Self::Error> {
         match value.payment_method_type {
             Some(common_enums::PaymentMethodType::PixQr) => {
@@ -3513,6 +3518,7 @@ impl
     > for ConnectorWebhookRegisterRouterData
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ConnectorWebhookRegisterRouterData as TryFrom<ResponseRouterData<ConnectorWebhookRegister, SantanderBoletoWebhookRegisterResponse, ConnectorWebhookRegisterRequest, ConnectorWebhookRegisterResponse, >, >>::try_from", makes))]
     fn try_from(
         item: ResponseRouterData<
             ConnectorWebhookRegister,

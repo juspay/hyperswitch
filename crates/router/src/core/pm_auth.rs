@@ -312,6 +312,7 @@ pub async fn exchange_token_core(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "store_bank_details_in_payment_methods"))]
 async fn store_bank_details_in_payment_methods(
     payload: api_models::pm_auth::ExchangeTokenCreateRequest,
     platform: domain::Platform,
@@ -671,6 +672,7 @@ pub async fn get_bank_account_creds(
     Ok(bank_account_details_resp)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_access_token_from_exchange_api", makes))]
 async fn get_access_token_from_exchange_api(
     connector: &PaymentAuthConnectorData,
     connector_name: &str,

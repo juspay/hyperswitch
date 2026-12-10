@@ -389,6 +389,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, VoltPaymentsResponse, T, PaymentsRespon
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<F, T, PaymentsResponseData> as TryFrom<ResponseRouterData<F, VoltPaymentsResponse, T, PaymentsResponseData>>>::try_from"))]
     fn try_from(
         item: ResponseRouterData<F, VoltPaymentsResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {

@@ -731,6 +731,7 @@ pub struct SuperpositionClient {
 
 impl SuperpositionClient {
     /// Create a new Superposition client.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "SuperpositionClient::new"))]
     pub async fn new(
         config: SuperpositionClientConfig,
         service_name: &'static str,

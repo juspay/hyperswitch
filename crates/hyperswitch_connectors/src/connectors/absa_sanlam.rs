@@ -433,6 +433,7 @@ impl ConnectorSpecifications for AbsaSanlam {
     }
 
     #[cfg(feature = "frm")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AbsaSanlam as ConnectorSpecifications>::get_payment_frm_metadata", makes))]
     fn get_payment_frm_metadata(
         &self,
         payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,

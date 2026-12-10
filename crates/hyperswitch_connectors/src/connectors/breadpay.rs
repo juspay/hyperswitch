@@ -131,6 +131,7 @@ impl ConnectorCommon for Breadpay {
         connectors.breadpay.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Breadpay as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -306,6 +307,7 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Breadpay as ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResponseData>>::get_url"))]
     fn get_url(
         &self,
         req: &PaymentsCompleteAuthorizeRouterData,

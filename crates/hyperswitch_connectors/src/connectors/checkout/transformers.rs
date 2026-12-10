@@ -478,6 +478,7 @@ pub struct CheckoutRecipient {
     pub address: CheckoutAddress,
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_checkout_recipient_account_number", makes))]
 fn get_checkout_recipient_account_number(
     account: &api_models::payments::RecipientAccount,
 ) -> Result<Secret<String>, error_stack::Report<errors::ConnectorError>> {
@@ -742,6 +743,7 @@ impl TryFrom<&ConnectorAuthType> for CheckoutAuthType {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "split_account_holder_name", makes))]
 fn split_account_holder_name(
     card_holder_name: Option<Secret<String>>,
 ) -> (Option<Secret<String>>, Option<Secret<String>>) {
@@ -760,6 +762,7 @@ fn split_account_holder_name(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_metadata", makes))]
 fn build_metadata(
     item: &CheckoutRouterData<&PaymentsAuthorizeRouterData>,
 ) -> Option<Secret<serde_json::Value>> {
@@ -800,6 +803,7 @@ fn build_metadata(
 /// `NetworkTokenDetailsForNetworkTransactionId`. The PaymentSource::NetworkToken
 /// paths below need the same YY → YYYY coercion, since Checkout's API expects
 /// a 4-digit `expiry_year`.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "pad_expiry_year_to_4_digit", makes))]
 fn pad_expiry_year_to_4_digit(year: Secret<String>) -> Secret<String> {
     let raw = year.expose();
     if raw.len() == 2 {
@@ -809,6 +813,7 @@ fn pad_expiry_year_to_4_digit(year: Secret<String>) -> Secret<String> {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "is_metadata_empty"))]
 fn is_metadata_empty(val: &Option<Secret<serde_json::Value>>) -> bool {
     match val {
         None => true,

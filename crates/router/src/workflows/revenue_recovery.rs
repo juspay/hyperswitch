@@ -1450,6 +1450,7 @@ async fn get_payment_processor_token_by_calling_decider(
 }
 
 #[cfg(feature = "v2")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "calculate_smart_retry_time", makes))]
 pub async fn calculate_smart_retry_time(
     state: &SessionState,
     payment_intent: &PaymentIntent,

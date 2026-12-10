@@ -49,6 +49,7 @@ use crate::{
 };
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "incoming_webhooks_wrapper", makes))]
 pub async fn incoming_webhooks_wrapper(
     state: SessionState,
     req_state: ReqState,

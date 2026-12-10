@@ -254,6 +254,7 @@ impl
     )> for PaymentDetails
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentDetails as TryFrom<(&AciRouterData<&PaymentsAuthorizeRouterData>, &ApplePayWalletData, Option<&PaymentMethodToken>,)>>::try_from", makes))]
     fn try_from(
         value: (
             &AciRouterData<&PaymentsAuthorizeRouterData>,
@@ -326,6 +327,7 @@ impl
     )> for PaymentDetails
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentDetails as TryFrom<(&AciRouterData<&PaymentsAuthorizeRouterData>, &GooglePayWalletData, Option<&PaymentMethodToken>,)>>::try_from", makes))]
     fn try_from(
         value: (
             &AciRouterData<&PaymentsAuthorizeRouterData>,
@@ -406,6 +408,7 @@ impl
     )> for PaymentDetails
 {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentDetails as TryFrom<(&AciRouterData<&PaymentsAuthorizeRouterData>, &BankRedirectData,)>>::try_from", makes))]
     fn try_from(
         value: (
             &AciRouterData<&PaymentsAuthorizeRouterData>,

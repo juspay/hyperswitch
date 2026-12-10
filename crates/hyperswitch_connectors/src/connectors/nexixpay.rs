@@ -143,6 +143,7 @@ impl ConnectorCommon for Nexixpay {
         connectors.nexixpay.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nexixpay as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -815,6 +816,7 @@ fn get_payment_id(
 }
 
 impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> for Nexixpay {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nexixpay as ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PaymentsCaptureRouterData,
@@ -915,6 +917,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
 }
 
 impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Nexixpay {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nexixpay as ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PaymentsCancelRouterData,
@@ -1022,6 +1025,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Ne
 }
 
 impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Nexixpay {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nexixpay as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefundsRouterData<Execute>,

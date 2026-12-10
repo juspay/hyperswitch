@@ -810,6 +810,7 @@ impl<F>
 
 impl TryFrom<PaymentsResponseRouterData<PaysafePaymentsResponse>> for PaymentsAuthorizeRouterData {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentsAuthorizeRouterData as TryFrom<PaymentsResponseRouterData<PaysafePaymentsResponse>>>::try_from", makes))]
     fn try_from(
         item: PaymentsResponseRouterData<PaysafePaymentsResponse>,
     ) -> Result<Self, Self::Error> {
@@ -1013,6 +1014,7 @@ impl
     )> for PaysafeApplepayPayment
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaysafeApplepayPayment as TryFrom<(&ApplePayWalletData, &PaysafeRouterData<&TokenizationRouterData>,)>>::try_from", makes))]
     fn try_from(
         (wallet_data, item): (
             &ApplePayWalletData,

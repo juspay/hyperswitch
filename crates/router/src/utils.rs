@@ -715,6 +715,7 @@ pub fn get_http_status_code_type(
 }
 
 // Trims whitespace from a Secret string and returns None if empty
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "trim_secret_string", makes))]
 pub fn trim_secret_string(
     secret: hyperswitch_masking::Secret<String>,
 ) -> Option<hyperswitch_masking::Secret<String>> {
@@ -770,6 +771,7 @@ pub trait CustomerAddress {
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl CustomerAddress for api_models::customers::CustomerRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::customers::CustomerRequest as CustomerAddress>::get_address_update", makes))]
     async fn get_address_update(
         &self,
         state: &SessionState,
@@ -834,6 +836,7 @@ impl CustomerAddress for api_models::customers::CustomerRequest {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::customers::CustomerRequest as CustomerAddress>::get_domain_address", makes))]
     async fn get_domain_address(
         &self,
         state: &SessionState,
@@ -912,6 +915,7 @@ impl CustomerAddress for api_models::customers::CustomerRequest {
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl CustomerAddress for api_models::customers::CustomerUpdateRequest {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::customers::CustomerUpdateRequest as CustomerAddress>::get_address_update", makes))]
     async fn get_address_update(
         &self,
         state: &SessionState,
@@ -975,6 +979,7 @@ impl CustomerAddress for api_models::customers::CustomerUpdateRequest {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<api_models::customers::CustomerUpdateRequest as CustomerAddress>::get_domain_address", makes))]
     async fn get_domain_address(
         &self,
         state: &SessionState,

@@ -248,6 +248,7 @@ pub async fn construct_payout_router_data<F>(
 
 /// Execution-specific checks run before this shared request builder.
 #[cfg(all(feature = "payouts", feature = "v1"))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_payout_router_data_common", makes))]
 pub(super) async fn construct_payout_router_data_common<F>(
     state: &SessionState,
     connector_data: &api::ConnectorData,
@@ -683,6 +684,7 @@ pub async fn get_accept_payment_amount_mismatch(
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_refund_router_data", makes))]
 pub async fn construct_refund_router_data<'a, F>(
     state: &'a SessionState,
     connector_id: &str,
@@ -1220,6 +1222,7 @@ pub fn validate_dispute_stage_and_dispute_status(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_accept_dispute_router_data", makes))]
 pub async fn construct_accept_dispute_router_data<'a>(
     state: &'a SessionState,
     payment_intent: &'a storage::PaymentIntent,
@@ -1340,6 +1343,7 @@ pub async fn construct_accept_dispute_router_data<'a>(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_submit_evidence_router_data", makes))]
 pub async fn construct_submit_evidence_router_data<'a>(
     state: &'a SessionState,
     payment_intent: &'a storage::PaymentIntent,
@@ -1459,6 +1463,7 @@ pub async fn construct_submit_evidence_router_data<'a>(
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_upload_file_router_data", makes))]
 pub async fn construct_upload_file_router_data<'a>(
     state: &'a SessionState,
     payment_intent: &'a storage::PaymentIntent,
@@ -1660,6 +1665,7 @@ pub async fn construct_dispute_list_router_data(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_dispute_sync_router_data", makes))]
 pub async fn construct_dispute_sync_router_data<'a>(
     state: &'a SessionState,
     payment_intent: &'a storage::PaymentIntent,
@@ -1787,6 +1793,7 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_payments_dynamic_tax_calculation_router_data", makes))]
 pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
     state: &SessionState,
     processor: &domain::Processor,
@@ -1918,6 +1925,7 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
 
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_defend_dispute_router_data", makes))]
 pub async fn construct_defend_dispute_router_data<'a>(
     state: &'a SessionState,
     payment_intent: &'a storage::PaymentIntent,
@@ -2035,6 +2043,7 @@ pub async fn construct_defend_dispute_router_data<'a>(
 }
 
 #[instrument(skip_all)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "construct_retrieve_file_router_data", makes))]
 pub async fn construct_retrieve_file_router_data(
     state: &SessionState,
     processor: &domain::Processor,
@@ -2469,6 +2478,7 @@ pub fn get_modular_authentication_request_poll_id(
     authentication_id.get_external_authentication_request_poll_id()
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_html_redirect_response_after_ddc"))]
 pub fn get_html_redirect_response_after_ddc(
     return_url_with_query_params: Secret<String>,
     redirect_mode: &str, // "required" or "if_required"
@@ -2516,6 +2526,7 @@ pub fn get_html_redirect_response_after_ddc(
     .into())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_html_redirect_response_popup"))]
 pub fn get_html_redirect_response_popup(
     return_url_with_query_params: Secret<String>,
 ) -> RouterResult<Secret<String>> {
@@ -2551,6 +2562,7 @@ pub fn get_html_redirect_response_popup(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_html_redirect_response_for_external_authentication"))]
 pub fn get_html_redirect_response_for_external_authentication(
     return_url_with_query_params: Secret<String>,
     payment_response: &api_models::payments::PaymentsResponse,
@@ -2635,6 +2647,7 @@ pub fn get_html_redirect_response_for_external_authentication(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_html_redirect_response_for_external_modular_authentication"))]
 pub fn get_html_redirect_response_for_external_modular_authentication(
     return_url_with_query_params: Secret<String>,
     authentication_response: &api_models::authentication::AuthenticationResponse,
@@ -2979,6 +2992,7 @@ pub fn validate_bank_account_data(data: &types::MerchantAccountData) -> RouterRe
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_iban"))]
 fn validate_iban(iban: &Secret<String>) -> RouterResult<()> {
     let iban_str = iban.peek();
 
@@ -3068,6 +3082,7 @@ fn validate_uk_account(
     Ok(())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_elixir_account"))]
 fn validate_elixir_account(iban: &Secret<String>) -> RouterResult<()> {
     let iban_str = iban.peek();
 
@@ -3093,6 +3108,7 @@ fn validate_elixir_account(iban: &Secret<String>) -> RouterResult<()> {
     Ok(())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_bankgiro_number"))]
 fn validate_bankgiro_number(number: &Secret<String>) -> RouterResult<()> {
     let num_str = number.peek();
     let clean_number = num_str.replace("-", "").replace(" ", "");
@@ -3121,6 +3137,7 @@ fn validate_bankgiro_number(number: &Secret<String>) -> RouterResult<()> {
     Ok(())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "validate_plusgiro_number"))]
 fn validate_plusgiro_number(number: &Secret<String>) -> RouterResult<()> {
     let num_str = number.peek();
     let clean_number = num_str.replace("-", "").replace(" ", "");
@@ -3244,6 +3261,7 @@ pub(crate) async fn update_intent_customer_documents(
     Ok(encrypted_customer_details)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_encrypted_data", makes))]
 pub async fn create_encrypted_data<T>(
     key_manager_state: &KeyManagerState,
     key_store: &domain::MerchantKeyStore,

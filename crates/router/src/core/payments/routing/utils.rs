@@ -178,6 +178,7 @@ impl DecisionEngineEndpoint {
 
 const DECISION_ENGINE_ADMIN_SECRET_HEADER: &str = "x-admin-secret";
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "build_and_send_decision_engine_http_request", makes))]
 pub async fn build_and_send_decision_engine_http_request<Req, Res, ErrRes>(
     state: &SessionState,
     http_method: services::Method,

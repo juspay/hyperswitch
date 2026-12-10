@@ -75,6 +75,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
     for PaymentConfirm
 {
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentConfirm as GetTracker<F, PaymentData<F>, api::PaymentsRequest>>::get_trackers"))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,
@@ -2035,6 +2036,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentConfirm as Domain<F, api::PaymentsRequest, PaymentData<F>>>::call_unified_authentication_service_if_eligible"))]
     async fn call_unified_authentication_service_if_eligible<'a>(
         &'a self,
         state: &SessionState,
@@ -2576,6 +2578,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
     }
 
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PaymentConfirm as Domain<F, api::PaymentsRequest, PaymentData<F>>>::store_extended_card_info_temporarily"))]
     async fn store_extended_card_info_temporarily<'a>(
         &'a self,
         state: &SessionState,
@@ -2679,6 +2682,7 @@ impl PaymentConfirm {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentConfirm::fetch_payment_method_from_modular_service"))]
     async fn fetch_payment_method_from_modular_service(
         &self,
         state: &SessionState,
@@ -3462,6 +3466,7 @@ async fn apply_offer_engine_offer<F: Clone + Send + Sync>(
 /// Call Offer Engine `/apply` for the selected quote and persist the applied
 /// offer on the attempt before the PSP call.
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "apply_selected_offer", makes))]
 async fn apply_selected_offer<F: Clone + Send + Sync>(
     state: &SessionState,
     platform: &domain::Platform,

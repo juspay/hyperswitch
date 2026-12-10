@@ -369,6 +369,7 @@ pub struct NmiRedirectResponseData {
 
 impl TryFrom<&NmiRouterData<&PaymentsCompleteAuthorizeRouterData>> for NmiCompleteRequest {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NmiCompleteRequest as TryFrom<&NmiRouterData<&PaymentsCompleteAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &NmiRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -621,6 +622,7 @@ pub struct NmiMerchantDefinedField {
 }
 
 impl NmiMerchantDefinedField {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "NmiMerchantDefinedField::new", makes))]
     pub fn new(metadata: &serde_json::Value) -> Self {
         let metadata_as_string = metadata.to_string();
         let hash_map: std::collections::BTreeMap<String, serde_json::Value> =
@@ -730,6 +732,7 @@ pub enum GooglePayPaymentData {
 
 impl TryFrom<&NmiRouterData<&PaymentsAuthorizeRouterData>> for NmiPaymentsRequest {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<NmiPaymentsRequest as TryFrom<&NmiRouterData<&PaymentsAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(item: &NmiRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
         let transaction_type = match item.router_data.request.is_auto_capture()? {
             true => TransactionType::Sale,
@@ -958,6 +961,7 @@ impl TryFrom<&Card> for PaymentMethod {
 
 impl TryFrom<(&GooglePayWalletData, Option<PaymentMethodToken>)> for GooglePayPaymentData {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GooglePayPaymentData as TryFrom<(&GooglePayWalletData, Option<PaymentMethodToken>)>>::try_from", makes))]
     fn try_from(
         (google_pay_wallet_data, payment_method_token): (
             &GooglePayWalletData,
@@ -1026,6 +1030,7 @@ impl TryFrom<(&GooglePayWalletData, Option<PaymentMethodToken>)> for PaymentMeth
 
 impl TryFrom<(&ApplePayWalletData, Option<PaymentMethodToken>)> for ApplePayPaymentData {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApplePayPaymentData as TryFrom<(&ApplePayWalletData, Option<PaymentMethodToken>)>>::try_from", makes))]
     fn try_from(
         (apple_pay_wallet_data, payment_method_token): (
             &ApplePayWalletData,

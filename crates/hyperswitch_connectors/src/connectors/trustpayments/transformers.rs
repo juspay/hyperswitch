@@ -420,6 +420,7 @@ pub struct TrustpaymentsAuthType {
 }
 
 impl TrustpaymentsAuthType {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "TrustpaymentsAuthType::get_basic_auth_header"))]
     pub fn get_basic_auth_header(&self) -> String {
         use base64::Engine;
         let credentials = format!(

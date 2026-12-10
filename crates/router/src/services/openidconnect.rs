@@ -49,6 +49,7 @@ pub async fn get_authorization_url(
     Ok(auth_url)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_user_email_from_oidc_provider", makes))]
 pub async fn get_user_email_from_oidc_provider(
     state: &SessionState,
     redirect_url: String,
@@ -158,6 +159,7 @@ fn get_oidc_core_client(
     )
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_nonce_from_redis"))]
 async fn get_nonce_from_redis(
     state: &SessionState,
     redirect_state: &Secret<String>,

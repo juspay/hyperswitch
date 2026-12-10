@@ -312,6 +312,7 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
         Ok(format!("{}spi/payment", self.base_url(connectors)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Powertranz as ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResponseData>>::get_request_body"))]
     fn get_request_body(
         &self,
         req: &PaymentsCompleteAuthorizeRouterData,

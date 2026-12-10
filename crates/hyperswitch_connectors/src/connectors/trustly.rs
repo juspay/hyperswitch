@@ -838,6 +838,7 @@ impl webhooks::IncomingWebhook for Trustly {
         Ok(Box::new(event))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Trustly as webhooks::IncomingWebhook>::get_webhook_api_response", makes))]
     fn get_webhook_api_response(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

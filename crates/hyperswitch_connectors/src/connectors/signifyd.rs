@@ -128,6 +128,7 @@ impl ConnectorCommon for Signifyd {
     }
 
     #[cfg(feature = "frm")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Signifyd as ConnectorCommon>::get_auth_header"))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,

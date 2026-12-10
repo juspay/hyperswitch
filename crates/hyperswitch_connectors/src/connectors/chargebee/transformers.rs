@@ -827,6 +827,7 @@ impl ChargebeeCustomer {
 #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
 impl TryFrom<ChargebeeWebhookBody> for revenue_recovery::RevenueRecoveryAttemptData {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<revenue_recovery::RevenueRecoveryAttemptData as TryFrom<ChargebeeWebhookBody>>::try_from", makes))]
     fn try_from(item: ChargebeeWebhookBody) -> Result<Self, Self::Error> {
         let amount = item.content.transaction.amount;
         let currency = item.content.transaction.currency_code.to_owned();

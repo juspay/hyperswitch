@@ -1092,6 +1092,7 @@ impl webhooks::IncomingWebhook for Payme {
         Ok(Box::new(crypto::Md5))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Payme as webhooks::IncomingWebhook>::get_webhook_source_verification_signature"))]
     fn get_webhook_source_verification_signature(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
@@ -1122,6 +1123,7 @@ impl webhooks::IncomingWebhook for Payme {
         .to_vec())
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Payme as webhooks::IncomingWebhook>::verify_webhook_source"))]
     async fn verify_webhook_source(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,

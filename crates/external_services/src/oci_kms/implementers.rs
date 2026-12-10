@@ -29,6 +29,7 @@ impl EncryptionManagementInterface for OciKmsClient {
 
 #[async_trait::async_trait]
 impl SecretManagementInterface for OciKmsClient {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<OciKmsClient as SecretManagementInterface>::get_secret"))]
     async fn get_secret(
         &self,
         input: Secret<String>,

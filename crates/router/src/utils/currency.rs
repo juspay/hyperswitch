@@ -201,6 +201,7 @@ async fn call_api_if_redis_forex_data_expired(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "call_forex_api_and_save_data_to_cache_and_redis"))]
 async fn call_forex_api_and_save_data_to_cache_and_redis(
     state: &SessionState,
     stale_redis_data: Option<FxExchangeRatesCacheEntry>,
@@ -285,6 +286,7 @@ async fn call_forex_api_if_redis_data_expired(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "fetch_forex_rates_from_primary_api"))]
 async fn fetch_forex_rates_from_primary_api(
     state: &SessionState,
 ) -> Result<FxExchangeRatesCacheEntry, error_stack::Report<ForexError>> {
@@ -351,6 +353,7 @@ async fn fetch_forex_rates_from_primary_api(
     )))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "fetch_forex_rates_from_fallback_api"))]
 pub async fn fetch_forex_rates_from_fallback_api(
     state: &SessionState,
 ) -> CustomResult<FxExchangeRatesCacheEntry, ForexError> {

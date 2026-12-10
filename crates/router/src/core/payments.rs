@@ -528,6 +528,7 @@ where
 #[cfg(feature = "v2")]
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 #[instrument(skip_all, fields(payment_id, merchant_id))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "internal_payments_operation_core"))]
 pub async fn internal_payments_operation_core<F, Req, Op, FData, D>(
     state: &SessionState,
     req_state: ReqState,
@@ -789,6 +790,7 @@ async fn restore_pre_call_state<F, D>(
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 #[instrument(skip_all, fields(payment_id, merchant_id))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "payments_operation_core"))]
 pub async fn payments_operation_core<F, Req, Op, FData, D>(
     state: &SessionState,
     req_state: ReqState,
@@ -2729,6 +2731,7 @@ where
 
 // MIT off-session: compute external surcharge inline via UCS. Decodes the saved-PM billing
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "compute_mit_external_surcharge"))]
 async fn compute_mit_external_surcharge<F, D>(
     state: &SessionState,
     processor: &domain::Processor,
@@ -8790,6 +8793,7 @@ async fn decrypt_apple_pay_wallet_data(
     decrypt_apple_pay_data(payment_processing_details, &apple_pay_data).await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decrypt_apple_pay_data"))]
 async fn decrypt_apple_pay_data(
     payment_processing_details: &payments_api::PaymentProcessingDetails,
     apple_pay_data: &ApplePayData,
@@ -8840,6 +8844,7 @@ pub(crate) async fn decrypt_apple_pay_resource(
     decrypt_apple_pay_data(&details, &apple_pay_data).await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "apple_pay_processing_details_from_resource", makes))]
 fn apple_pay_processing_details_from_resource(
     resource_data: &serde_json::Value,
     resource_key: &Secret<serde_json::Value>,
@@ -8957,6 +8962,7 @@ impl DecideWalletFlow {
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_merchant_bank_data_for_open_banking_connectors", makes))]
 pub async fn get_merchant_bank_data_for_open_banking_connectors(
     merchant_connector_account: &helpers::MerchantConnectorAccountType,
     processor: &domain::Processor,
@@ -10369,6 +10375,7 @@ async fn check_apple_pay_metadata(
     }
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_google_pay_connector_wallet_details", makes))]
 fn get_google_pay_connector_wallet_details(
     state: &SessionState,
     merchant_connector_account: &helpers::MerchantConnectorAccountType,
@@ -11406,6 +11413,7 @@ impl PaymentEligibilityData {
     /// resolve the Redis token to the payment method DB record, escalating to the
     /// modular service when the record itself is modular, and reading raw card data
     /// from the locker otherwise.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentEligibilityData::resolve_payment_token_to_method_data"))]
     async fn resolve_payment_token_to_method_data(
         state: &SessionState,
         platform: &domain::Platform,
@@ -12728,6 +12736,7 @@ fn preferred_connector_for_profile(
 
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "decide_connector"))]
 pub async fn decide_connector<F, D>(
     state: SessionState,
     processor: &domain::Processor,

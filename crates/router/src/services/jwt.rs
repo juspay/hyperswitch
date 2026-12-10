@@ -40,6 +40,7 @@ pub fn generate_exp(
         .change_context(UserErrors::InternalServerError)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_jwt"))]
 pub async fn generate_jwt<T>(
     claims_data: &T,
     settings: &Settings,
@@ -56,6 +57,7 @@ where
     .change_context(UserErrors::InternalServerError)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_internal_jwt"))]
 pub async fn generate_internal_jwt<T>(
     claims_data: &T,
     settings: &Settings,

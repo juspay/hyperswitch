@@ -226,6 +226,7 @@ impl TryFrom<&DeutschebankRouterData<&PaymentsAuthorizeRouterData>>
     for DeutschebankPaymentsRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DeutschebankPaymentsRequest as TryFrom<&DeutschebankRouterData<&PaymentsAuthorizeRouterData>>>::try_from"))]
     fn try_from(
         item: &DeutschebankRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
@@ -570,6 +571,7 @@ impl
     > for RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData> as TryFrom<ResponseRouterData<Authorize, DeutschebankMandatePostResponse, PaymentsAuthorizeData, PaymentsResponseData, >, >>::try_from", makes))]
     fn try_from(
         item: ResponseRouterData<
             Authorize,
@@ -757,6 +759,7 @@ impl TryFrom<&DeutschebankRouterData<&PaymentsCompleteAuthorizeRouterData>>
     for DeutschebankCompleteAuthorizeRequest
 {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DeutschebankCompleteAuthorizeRequest as TryFrom<&DeutschebankRouterData<&PaymentsCompleteAuthorizeRouterData>>>::try_from", makes))]
     fn try_from(
         item: &DeutschebankRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {

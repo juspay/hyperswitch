@@ -348,6 +348,7 @@ impl<T: serde::Serialize> ConvertRaw for T {
 impl TransientDecryptDataRequest {
     /// The wire request this transient form becomes; by reference so
     /// `convert_raw` and `wire_image` share one definition.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "TransientDecryptDataRequest::to_wire"))]
     fn to_wire(&self) -> DecryptDataRequest {
         DecryptDataRequest {
             identifier: self.identifier.clone(),
@@ -369,6 +370,7 @@ impl ConvertRaw for TransientDecryptDataRequest {
 impl TransientBatchDecryptDataRequest {
     /// The wire request this transient form becomes. See
     /// [`TransientDecryptDataRequest::to_wire`].
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "TransientBatchDecryptDataRequest::to_wire"))]
     fn to_wire(&self) -> BatchDecryptDataRequest {
         BatchDecryptDataRequest {
             identifier: self.identifier.clone(),

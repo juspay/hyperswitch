@@ -88,6 +88,7 @@ impl ConnectorCommon for Adyenplatform {
         "adyenplatform"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyenplatform as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -200,6 +201,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Adyen
         ))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyenplatform as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PayoutsRouterData<PoFulfill>,
@@ -407,6 +409,7 @@ impl IncomingWebhook for Adyenplatform {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Adyenplatform as IncomingWebhook>::get_webhook_api_response", makes))]
     fn get_webhook_api_response(
         &self,
         _request: &IncomingWebhookRequestDetails<'_>,

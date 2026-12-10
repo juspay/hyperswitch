@@ -48,6 +48,7 @@ impl TryFrom<&ConnectorAuthType> for FiservcommercehubAuthType {
 }
 
 impl FiservcommercehubAuthType {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "FiservcommercehubAuthType::generate_hmac_signature"))]
     fn generate_hmac_signature(
         &self,
         client_request_id: &str,
@@ -276,6 +277,7 @@ const ACCESS_TOKEN_SEPARATOR: &str = "|||";
 impl Fiservcommercehub {
     /// Build the 7 HMAC auth headers. Must be called with the already-serialised
     /// body string so that the signature covers the exact bytes that will be sent.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Fiservcommercehub::build_auth_headers", makes))]
     fn build_auth_headers(
         auth: &FiservcommercehubAuthType,
         body_str: &str,
@@ -304,6 +306,7 @@ impl Fiservcommercehub {
 
     /// Encrypt card fields via RSA-OAEP-SHA256 using the public key embedded in
     /// `access_token` ("keyId|||Base64DERPublicKey").
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Fiservcommercehub::encrypt_card", makes))]
     fn encrypt_card(
         card: &RecipientCardData,
         access_token: &str,

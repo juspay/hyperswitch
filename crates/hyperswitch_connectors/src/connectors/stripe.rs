@@ -145,6 +145,7 @@ impl ConnectorCommon for Stripe {
         connectors.stripe.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Stripe as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -273,6 +274,7 @@ impl api::ConnectorCustomer for Stripe {}
 impl ConnectorIntegration<CreateConnectorCustomer, ConnectorCustomerData, PaymentsResponseData>
     for Stripe
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Stripe as ConnectorIntegration<CreateConnectorCustomer, ConnectorCustomerData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &ConnectorCustomerRouterData,
@@ -450,6 +452,7 @@ impl api::PaymentToken for Stripe {}
 impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>
     for Stripe
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Stripe as ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &TokenizationRouterData,
@@ -1051,6 +1054,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Str
 
 #[async_trait::async_trait]
 impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData> for Stripe {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Stripe as ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -1838,6 +1842,7 @@ impl api::RefundExecute for Stripe {}
 impl api::RefundSync for Stripe {}
 
 impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Stripe {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Stripe as ConnectorIntegration<Execute, RefundsData, RefundsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &RefundsRouterData<Execute>,
@@ -3260,6 +3265,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Strip
         Ok(format!("{}v1/payouts", connectors.stripe.base_url,))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Stripe as ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData>>::get_headers", makes))]
     fn get_headers(
         &self,
         req: &PayoutsRouterData<PoFulfill>,

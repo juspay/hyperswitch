@@ -614,6 +614,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A> for ApiKeyAuth
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApiKeyAuth as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -723,6 +724,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A> for ApiKeyAuth
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApiKeyAuth as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -1059,6 +1061,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A> for PlatformOrgAdminAuth
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PlatformOrgAdminAuth as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -1192,6 +1195,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A> for PlatformOrgAdminAuthWith
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PlatformOrgAdminAuthWithMerchantIdFromRoute as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -2079,6 +2083,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A>
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdminApiAuthWithApiKeyFallbackAndMerchantIdFromRoute as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -2533,6 +2538,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A> for ApiKeyBasicAuthWithMerch
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ApiKeyBasicAuthWithMerchantIdFromRoute as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -2979,6 +2985,7 @@ impl<A> AuthenticateAndFetch<AuthenticationData, A> for V2ApiKeyAuth
 where
     A: SessionStateInfo + Sync,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<V2ApiKeyAuth as AuthenticateAndFetch<AuthenticationData, A>>::authenticate_and_fetch"))]
     async fn authenticate_and_fetch(
         &self,
         request_headers: &HeaderMap,
@@ -6437,6 +6444,7 @@ pub fn strip_basic_auth_token(token: &str) -> RouterResult<&str> {
         .ok_or_else(|| errors::ApiErrorResponse::InvalidBasicAuth.into())
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "parse_basic_auth_credentials", makes))]
 fn parse_basic_auth_credentials(
     headers: &HeaderMap,
 ) -> RouterResult<(String, hyperswitch_masking::Secret<String>)> {

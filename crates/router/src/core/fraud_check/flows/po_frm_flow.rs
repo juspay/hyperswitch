@@ -26,6 +26,7 @@ use crate::{
 impl ConstructFlowSpecificData<frm_api::PoFrm, FraudCheckPayoutData, FraudCheckResponseData>
     for PayoutFrmData
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<PayoutFrmData as ConstructFlowSpecificData<frm_api::PoFrm, FraudCheckPayoutData, FraudCheckResponseData>>::construct_router_data", makes))]
     async fn construct_router_data<'a>(
         &self,
         state: &SessionState,

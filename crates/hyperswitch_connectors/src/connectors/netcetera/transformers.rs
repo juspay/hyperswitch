@@ -138,6 +138,7 @@ impl
     > for ConnectorAuthenticationRouterData
 {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ConnectorAuthenticationRouterData as TryFrom<ResponseRouterData<Authentication, NetceteraAuthenticationResponse, ConnectorAuthenticationRequestData, AuthenticationResponseData, >, >>::try_from", makes))]
     fn try_from(
         item: ResponseRouterData<
             Authentication,

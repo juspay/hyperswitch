@@ -15,6 +15,7 @@ use crate::{
 };
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "apple_pay_certificates_migration", makes))]
 pub async fn apple_pay_certificates_migration(
     state: SessionState,
     req: &apple_pay_certificates_migration::ApplePayCertificatesMigrationRequest,

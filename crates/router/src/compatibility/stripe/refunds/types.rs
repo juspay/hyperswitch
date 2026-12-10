@@ -79,6 +79,7 @@ impl From<refunds::RefundStatus> for StripeRefundStatus {
 }
 
 impl From<refunds::RefundResponse> for StripeRefundResponse {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<StripeRefundResponse as From<refunds::RefundResponse>>::from", makes))]
     fn from(res: refunds::RefundResponse) -> Self {
         Self {
             id: res.refund_id,

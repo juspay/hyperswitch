@@ -158,6 +158,7 @@ pub struct TokenexRetrieveResponse {
 
 impl<F> TryFrom<&VaultRouterData<F>> for TokenexRetrieveRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<TokenexRetrieveRequest as TryFrom<&VaultRouterData<F>>>::try_from", makes))]
     fn try_from(item: &VaultRouterData<F>) -> Result<Self, Self::Error> {
         let connector_vault_id = item.request.connector_vault_id.as_ref().ok_or(
             errors::ConnectorError::MissingRequiredField {

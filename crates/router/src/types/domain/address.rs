@@ -193,6 +193,7 @@ impl behaviour::Conversion for Address {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Address as behaviour::Conversion>::convert_back", makes))]
     async fn convert_back(
         state: &KeyManagerState,
         other: Self::DstType,

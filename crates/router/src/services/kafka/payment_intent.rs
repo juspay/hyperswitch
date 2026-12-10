@@ -65,6 +65,7 @@ pub struct KafkaPaymentIntent<'a> {
 
 #[cfg(feature = "v1")]
 impl<'a> KafkaPaymentIntent<'a> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "KafkaPaymentIntent<'a>::from_storage", makes))]
     pub fn from_storage(intent: &'a PaymentIntent, infra_values: Option<Value>) -> Self {
         Self {
             payment_id: &intent.payment_id,
@@ -195,6 +196,7 @@ pub struct KafkaPaymentIntent<'a> {
 
 #[cfg(feature = "v2")]
 impl<'a> KafkaPaymentIntent<'a> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "KafkaPaymentIntent<'a>::from_storage", makes))]
     pub fn from_storage(intent: &'a PaymentIntent, infra_values: Option<Value>) -> Self {
         let PaymentIntent {
             id,

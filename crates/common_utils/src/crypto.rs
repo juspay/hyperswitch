@@ -367,6 +367,7 @@ impl EncodeMessage for GcmAes256 {
 }
 
 impl DecodeMessage for GcmAes256 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<GcmAes256 as DecodeMessage>::decode_message"))]
     fn decode_message(
         &self,
         secret: &[u8],
@@ -778,6 +779,7 @@ impl<'de, T: Clone> serde::Deserialize<'de> for Encryptable<T>
 where
     T: serde::Deserialize<'de>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Encryptable<T> as serde::Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -815,6 +817,7 @@ pub mod encryptable_exact {
             }
         }
 
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Halves<T>::into_encryptable", makes))]
         fn into_encryptable(self) -> Encryptable<T> {
             Encryptable {
                 inner: self.inner,
@@ -898,6 +901,7 @@ pub type EncryptableEmail = Encryptable<Secret<String, pii::EmailStrategy>>;
 
 /// Extract RSA public key components (n, e) from a private key PEM for JWKS
 /// Returns base64url-encoded modulus and exponent
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "extract_rsa_public_key_components"))]
 pub fn extract_rsa_public_key_components(
     private_key_pem: &Secret<String>,
 ) -> CustomResult<(String, String), errors::CryptoError> {

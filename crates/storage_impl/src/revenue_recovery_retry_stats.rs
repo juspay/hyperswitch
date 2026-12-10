@@ -20,6 +20,7 @@ use crate::{
 };
 
 /// Parse a diesel row into the strongly-typed domain model.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "domain_from_diesel_row"))]
 fn domain_from_diesel_row(
     item: RevenueRecoveryRetryStats,
 ) -> CustomResult<DomainRevenueRecoveryRetryStats, ValidationError> {
@@ -47,6 +48,7 @@ impl Conversion for DomainRevenueRecoveryRetryStats {
     type DstType = RevenueRecoveryRetryStats;
     type NewDstType = RevenueRecoveryRetryStatsNew;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DomainRevenueRecoveryRetryStats as Conversion>::convert", makes))]
     async fn convert(self) -> CustomResult<Self::DstType, ValidationError> {
         Ok(RevenueRecoveryRetryStats {
             cluster_key: self.cluster_key.as_db_string(),
@@ -63,6 +65,7 @@ impl Conversion for DomainRevenueRecoveryRetryStats {
         domain_from_diesel_row(item)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DomainRevenueRecoveryRetryStats as Conversion>::construct_new", makes))]
     async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(RevenueRecoveryRetryStatsNew {
             cluster_key: self.cluster_key.as_db_string(),
@@ -132,6 +135,7 @@ impl<T: DatabaseStore> RevenueRecoveryRetryStatsInterface for RouterStore<T> {
     }
 
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as RevenueRecoveryRetryStatsInterface>::insert_revenue_recovery_retry_stats", makes))]
     async fn insert_revenue_recovery_retry_stats(
         &self,
         revenue_recovery_retry_stats: DomainRevenueRecoveryRetryStats,
@@ -148,6 +152,7 @@ impl<T: DatabaseStore> RevenueRecoveryRetryStatsInterface for RouterStore<T> {
     }
 
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as RevenueRecoveryRetryStatsInterface>::update_revenue_recovery_retry_stats", makes))]
     async fn update_revenue_recovery_retry_stats(
         &self,
         revenue_recovery_retry_stats: DomainRevenueRecoveryRetryStats,

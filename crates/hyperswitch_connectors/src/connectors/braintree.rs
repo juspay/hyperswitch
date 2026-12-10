@@ -134,6 +134,7 @@ impl ConnectorCommon for Braintree {
         connectors.braintree.base_url.as_ref()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Braintree as ConnectorCommon>::get_auth_header", makes))]
     fn get_auth_header(
         &self,
         auth_type: &ConnectorAuthType,
@@ -990,6 +991,7 @@ impl IncomingWebhook for Braintree {
         Ok(Box::new(crypto::HmacSha1))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Braintree as IncomingWebhook>::get_webhook_source_verification_signature"))]
     fn get_webhook_source_verification_signature(
         &self,
         request: &IncomingWebhookRequestDetails<'_>,

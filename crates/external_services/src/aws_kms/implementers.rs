@@ -29,6 +29,7 @@ impl EncryptionManagementInterface for AwsKmsClient {
 
 #[async_trait::async_trait]
 impl SecretManagementInterface for AwsKmsClient {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AwsKmsClient as SecretManagementInterface>::get_secret"))]
     async fn get_secret(
         &self,
         input: Secret<String>,

@@ -519,6 +519,7 @@ impl ForeignTryFrom<(payments_grpc::PaymentServiceGetResponse, AttemptStatus)>
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Result<(PaymentsResponseData, AttemptStatus), ErrorResponse> as ForeignTryFrom<(payments_grpc::PaymentServiceGetResponse, AttemptStatus)>>::foreign_try_from"))]
     fn foreign_try_from(
         (response, prev_status): (payments_grpc::PaymentServiceGetResponse, AttemptStatus),
     ) -> Result<Self, Self::Error> {
@@ -642,6 +643,7 @@ impl ForeignTryFrom<payments_grpc::MandateReferenceDetails>
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<hyperswitch_domain_models::router_response_types::MandateReference as ForeignTryFrom<payments_grpc::MandateReferenceDetails>>::foreign_try_from"))]
     fn foreign_try_from(
         value: payments_grpc::MandateReferenceDetails,
     ) -> Result<Self, Self::Error> {
@@ -767,6 +769,7 @@ impl ForeignTryFrom<payments_grpc::AdditionalPaymentMethodConnectorResponse>
 {
     type Error = error_stack::Report<UnifiedConnectorServiceError>;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdditionalPaymentMethodConnectorResponse as ForeignTryFrom<payments_grpc::AdditionalPaymentMethodConnectorResponse>>::foreign_try_from"))]
     fn foreign_try_from(
         value: payments_grpc::AdditionalPaymentMethodConnectorResponse,
     ) -> Result<Self, Self::Error> {

@@ -403,6 +403,7 @@ impl CardNetworkTokenizeExecutor<'_, domain::TokenizeCardRequest> {
         )
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardNetworkTokenizeExecutor<'_, domain::TokenizeCardRequest>::create_customer", makes))]
     pub async fn create_customer(
         &self,
         initiator: Option<&domain::Initiator>,

@@ -23,6 +23,7 @@ trait ProxyClientCacheKey {
 // We may need to use outbound proxy to connect to external world.
 // Precedence will be the environment variables, followed by the config.
 #[allow(missing_docs)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_client"))]
 pub fn create_client(
     proxy_config: &Proxy,
     client_certificate: Option<hyperswitch_masking::Secret<String>>,
@@ -130,6 +131,7 @@ pub fn get_client_builder(
 }
 
 #[allow(missing_docs)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_identity_from_certificate_and_key"))]
 pub fn create_identity_from_certificate_and_key(
     encoded_certificate: hyperswitch_masking::Secret<String>,
     encoded_certificate_key: hyperswitch_masking::Secret<String>,
@@ -154,6 +156,7 @@ pub fn create_identity_from_certificate_and_key(
 }
 
 #[allow(missing_docs)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_certificate"))]
 pub fn create_certificate(
     encoded_certificate: hyperswitch_masking::Secret<String>,
 ) -> Result<Vec<reqwest::Certificate>, error_stack::Report<HttpClientError>> {
@@ -167,6 +170,7 @@ pub fn create_certificate(
         .change_context(HttpClientError::CertificateDecodeFailed)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "apply_mitm_certificate"))]
 fn apply_mitm_certificate(
     mut client_builder: reqwest::ClientBuilder,
     proxy_config: &Proxy,

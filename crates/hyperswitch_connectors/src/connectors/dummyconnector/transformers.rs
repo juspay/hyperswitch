@@ -134,6 +134,7 @@ pub struct DummyConnectorCard {
 
 impl TryFrom<(Card, Option<Secret<String>>)> for DummyConnectorCard {
     type Error = error_stack::Report<ConnectorError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<DummyConnectorCard as TryFrom<(Card, Option<Secret<String>>)>>::try_from", makes))]
     fn try_from(
         (value, card_holder_name): (Card, Option<Secret<String>>),
     ) -> Result<Self, Self::Error> {

@@ -192,6 +192,7 @@ impl PaymentLinks {
 }
 
 impl SecretPaymentLink {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "SecretPaymentLink::get_event_data"))]
     pub fn get_event_data(&self) -> Option<String> {
         self.href
             .clone()
@@ -279,6 +280,7 @@ pub struct Issuer {
 }
 
 impl Issuer {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Issuer::new", makes))]
     pub fn new(code: String) -> Self {
         Self {
             authorization_code: Secret::new(code),

@@ -22,6 +22,7 @@ pub struct ClientSecretType {
 
 #[cfg(feature = "v2")]
 impl ClientSecretType {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ClientSecretType::generate_secret_key"))]
     pub fn generate_secret_key(&self) -> String {
         format!("cs_{}", self.secret.peek())
     }

@@ -24,6 +24,7 @@ pub async fn transfer_encryption_key(
     send_request_to_key_service_for_merchant(state, key_stores).await
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "send_request_to_key_service_for_merchant", makes))]
 pub async fn send_request_to_key_service_for_merchant(
     state: &SessionState,
     keys: Vec<MerchantKeyStore>,
@@ -42,6 +43,7 @@ pub async fn send_request_to_key_service_for_merchant(
     Ok(total)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "send_request_to_key_service_for_user", makes))]
 pub async fn send_request_to_key_service_for_user(
     state: &SessionState,
     keys: Vec<UserKeyStore>,

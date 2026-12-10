@@ -60,6 +60,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
     #[instrument(skip_all)]
     // check customer not found in kv and fallback to db
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<kv_router_store::KVRouterStore<T> as domain::CustomerInterface>::find_customer_optional_by_customer_id_merchant_id"))]
     async fn find_customer_optional_by_customer_id_merchant_id(
         &self,
         customer_id: &id_type::CustomerId,
@@ -175,6 +176,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
     }
 
     #[cfg(feature = "v2")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<kv_router_store::KVRouterStore<T> as domain::CustomerInterface>::find_optional_by_merchant_id_merchant_reference_id"))]
     async fn find_optional_by_merchant_id_merchant_reference_id(
         &self,
         merchant_reference_id: &id_type::CustomerId,
@@ -323,6 +325,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
 
     #[cfg(feature = "v2")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<kv_router_store::KVRouterStore<T> as domain::CustomerInterface>::find_customer_by_merchant_reference_id_merchant_id"))]
     async fn find_customer_by_merchant_reference_id_merchant_id(
         &self,
         merchant_reference_id: &id_type::CustomerId,
@@ -357,6 +360,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
 
     #[cfg(feature = "v1")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<kv_router_store::KVRouterStore<T> as domain::CustomerInterface>::find_customer_by_customer_id_merchant_id"))]
     async fn find_customer_by_customer_id_merchant_id(
         &self,
         customer_id: &id_type::CustomerId,
@@ -752,6 +756,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
     type Error = StorageError;
     #[instrument(skip_all)]
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as domain::CustomerInterface>::find_customer_optional_by_customer_id_merchant_id"))]
     async fn find_customer_optional_by_customer_id_merchant_id(
         &self,
         customer_id: &id_type::CustomerId,
@@ -833,6 +838,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
     }
 
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as domain::CustomerInterface>::find_optional_by_merchant_id_merchant_reference_id"))]
     async fn find_optional_by_merchant_id_merchant_reference_id(
         &self,
         customer_id: &id_type::CustomerId,
@@ -926,6 +932,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
 
     #[cfg(feature = "v1")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as domain::CustomerInterface>::find_customer_by_customer_id_merchant_id"))]
     async fn find_customer_by_customer_id_merchant_id(
         &self,
         customer_id: &id_type::CustomerId,
@@ -964,6 +971,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
     }
 
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as domain::CustomerInterface>::find_customer_by_merchant_reference_id_merchant_id"))]
     async fn find_customer_by_merchant_reference_id_merchant_id(
         &self,
         merchant_reference_id: &id_type::CustomerId,
@@ -1103,6 +1111,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
 
     #[cfg(feature = "v2")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as domain::CustomerInterface>::find_customer_by_global_id"))]
     async fn find_customer_by_global_id(
         &self,
         id: &id_type::GlobalCustomerId,
@@ -1124,6 +1133,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
 
     #[cfg(feature = "v2")]
     #[instrument(skip_all)]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<RouterStore<T> as domain::CustomerInterface>::find_customer_by_global_id_merchant_id"))]
     async fn find_customer_by_global_id_merchant_id(
         &self,
         id: &id_type::GlobalCustomerId,
@@ -1528,6 +1538,7 @@ impl Conversion for domain::Customer {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::Customer as Conversion>::convert_back", makes))]
     async fn convert_back(
         state: &KeyManagerState,
         item: Self::DstType,
@@ -1777,6 +1788,7 @@ impl Conversion for domain::Customer {
         })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<domain::Customer as Conversion>::convert_back", makes))]
     async fn convert_back(
         state: &KeyManagerState,
         item: Self::DstType,

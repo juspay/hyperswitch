@@ -292,6 +292,7 @@ pub async fn get_frm_merchant_connector_account_and_routing_algorithm(
 }
 
 #[cfg(all(feature = "payouts", feature = "v1"))]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_payout_frm_applicability"))]
 pub async fn get_payout_frm_applicability(
     payout_data: &PayoutData,
     frm_merchant_connector_account: payments::helpers::MerchantConnectorAccountType,
@@ -498,6 +499,7 @@ pub async fn pre_payouts_frm_core(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "should_call_frm"))]
 pub async fn should_call_frm<F, D>(
     platform: &domain::Platform,
     payment_data: &D,
@@ -737,6 +739,7 @@ where
 
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "make_frm_data_and_fraud_check_operation", makes))]
 pub async fn make_frm_data_and_fraud_check_operation<F, D>(
     _db: &dyn StorageInterface,
     state: &SessionState,

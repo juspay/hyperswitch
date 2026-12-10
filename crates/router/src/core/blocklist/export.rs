@@ -174,6 +174,7 @@ pub(crate) fn is_export_downloadable(job: &storage::BatchBlocklistJob) -> bool {
 }
 
 /// Logs rather than propagating when the storage backend cannot sign.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "presign_export_download", makes))]
 pub(crate) async fn presign_export_download(
     state: &SessionState,
     job: &storage::BatchBlocklistJob,

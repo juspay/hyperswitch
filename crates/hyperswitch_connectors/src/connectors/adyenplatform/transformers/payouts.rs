@@ -262,6 +262,7 @@ impl TryFrom<&hyperswitch_domain_models::address::AddressDetails> for AdyenAddre
 impl<F> TryFrom<(&PayoutsRouterData<F>, &payouts::CardPayout)> for AdyenAccountHolder {
     type Error = Error;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<AdyenAccountHolder as TryFrom<(&PayoutsRouterData<F>, &payouts::CardPayout)>>::try_from", makes))]
     fn try_from(
         (router_data, card): (&PayoutsRouterData<F>, &payouts::CardPayout),
     ) -> Result<Self, Self::Error> {
@@ -362,6 +363,7 @@ impl<F> TryFrom<StoredPaymentCounterparty<'_, F>>
 {
     type Error = Error;
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<(AdyenPayoutMethodDetails, Option<AdyenPayoutPriority>) as TryFrom<StoredPaymentCounterparty<'_, F>>>::try_from", makes))]
     fn try_from(stored_payment: StoredPaymentCounterparty<'_, F>) -> Result<Self, Self::Error> {
         let request = &stored_payment.item.router_data.request;
         let payout_type = request.get_payout_type()?;
@@ -422,6 +424,7 @@ struct Name {
 }
 
 impl Name {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Name::get_full_name"))]
     fn get_full_name(&self) -> Secret<String> {
         Secret::new(format!(
             "{} {}",
@@ -433,6 +436,7 @@ impl Name {
 
 impl<F> TryFrom<&PayoutsRouterData<F>> for Name {
     type Error = Error;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Name as TryFrom<&PayoutsRouterData<F>>>::try_from", makes))]
     fn try_from(router_data: &PayoutsRouterData<F>) -> Result<Self, Self::Error> {
         let card_holder_name = router_data
             .request

@@ -240,6 +240,7 @@ fn is_mandate_payment(
     item.request.setup_mandate_details.is_some() || connector_mandate_id.is_some()
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_payment_method_data", makes))]
 fn get_payment_method_data(
     item: &PayeezyRouterData<&PaymentsAuthorizeRouterData>,
 ) -> Result<PayeezyPaymentMethod, error_stack::Report<ConnectorError>> {

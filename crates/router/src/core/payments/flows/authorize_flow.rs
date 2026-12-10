@@ -1445,6 +1445,7 @@ fn transform_redirection_response_for_pre_authenticate_flow(
         _ => Ok(response_data),
     }
 }
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "transform_response_for_pre_authenticate_flow"))]
 fn transform_response_for_pre_authenticate_flow(
     connector: enums::connector_enums::Connector,
     response_data: router_response_types::PaymentsResponseData,

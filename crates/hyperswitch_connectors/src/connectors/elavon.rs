@@ -46,6 +46,7 @@ use transformers as elavon;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "struct_to_xml", makes))]
 pub fn struct_to_xml<T: Serialize>(
     item: &T,
 ) -> Result<HashMap<String, Secret<String, WithoutType>>, errors::ConnectorError> {

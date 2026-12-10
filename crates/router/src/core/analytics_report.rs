@@ -326,6 +326,7 @@ fn webhook_body(
 }
 
 /// Posts `event` to the request's `return_url`; does nothing when it has none.
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "send_webhook"))]
 async fn send_webhook(
     state: &SessionState,
     tracking_data: &AnalyticsReportTrackingData,

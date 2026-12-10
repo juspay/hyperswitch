@@ -85,6 +85,7 @@ impl Wellsfargo {
         consts::BASE64_ENGINE.encode(payload_digest)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Wellsfargo::generate_signature"))]
     pub fn generate_signature(
         &self,
         auth: wellsfargo::WellsfargoAuthType,
@@ -294,6 +295,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for We
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Wellsfargo as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,

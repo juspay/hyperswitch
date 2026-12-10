@@ -163,6 +163,7 @@ impl ProxyRequestWrapper {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "ProxyRequestWrapper::get_headers", makes))]
     pub fn get_headers(&self) -> Vec<(String, hyperswitch_masking::Maskable<String>)> {
         self.0
             .headers

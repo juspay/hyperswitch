@@ -123,6 +123,7 @@ pub fn build_redirection_response(redirect_url: String) -> ApplicationResponse<(
 }
 
 /// Sign OIDC JWT tokens with RS256
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "sign_oidc_token"))]
 pub async fn sign_oidc_token<T>(
     state: &SessionState,
     claims: T,

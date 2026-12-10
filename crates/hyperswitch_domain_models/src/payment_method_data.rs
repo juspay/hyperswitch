@@ -722,6 +722,7 @@ pub struct CardWithOptionalCVC {
 }
 
 impl CardWithOptionalCVC {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardWithOptionalCVC::get_card_expiry_month_2_digit", makes))]
     pub fn get_card_expiry_month_2_digit(
         &self,
     ) -> Result<Secret<String>, common_utils::errors::ValidationError> {
@@ -1061,6 +1062,7 @@ impl VaultCardDetails {
 impl From<VaultCardDetails> for ExternalVaultCard {
     /// `card_cvc` is deliberately empty: an MIT has no cardholder present, and the transaction
     /// authorizes on the network transaction ID.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<ExternalVaultCard as From<VaultCardDetails>>::from", makes))]
     fn from(vault_card_details: VaultCardDetails) -> Self {
         Self {
             card_number: vault_card_details.vault_card_token,
@@ -1666,6 +1668,7 @@ pub enum BankRedirectData {
 }
 
 impl BankRedirectData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BankRedirectData::get_bank_redirect_details"))]
     pub fn get_bank_redirect_details(self) -> Option<BankRedirectDetailsPaymentMethod> {
         match self {
             Self::OpenBanking {
@@ -1940,6 +1943,7 @@ pub enum BankDebitData {
 }
 
 impl BankDebitData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BankDebitData::get_bank_debit_details"))]
     pub fn get_bank_debit_details(self) -> Option<BankDebitDetailsPaymentMethod> {
         match self {
             Self::AchBankDebit {
@@ -1999,6 +2003,7 @@ pub enum BankDebitDetail {
 }
 
 impl BankDebitDetail {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BankDebitDetail::get_masked_account_number"))]
     pub fn get_masked_account_number(&self) -> String {
         match self {
             Self::Ach { account_number, .. } => {
@@ -2007,6 +2012,7 @@ impl BankDebitDetail {
         }
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "BankDebitDetail::get_masked_routing_number"))]
     pub fn get_masked_routing_number(&self) -> String {
         match self {
             Self::Ach { routing_number, .. } => {
@@ -3483,6 +3489,7 @@ impl From<api_models::payments::GiftCardData> for GiftCardData {
 }
 
 impl From<GiftCardData> for payment_additional_types::GiftCardAdditionalData {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<payment_additional_types::GiftCardAdditionalData as From<GiftCardData>>::from"))]
     fn from(value: GiftCardData) -> Self {
         match value {
             GiftCardData::Givex(details) => Self::Givex(Box::new(

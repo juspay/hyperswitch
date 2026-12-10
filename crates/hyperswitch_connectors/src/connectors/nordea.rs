@@ -99,6 +99,7 @@ impl Nordea {
         format!("sha-256={}", consts::BASE64_ENGINE.encode(payload_digest))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Nordea::generate_digest_from_request"))]
     pub fn generate_digest_from_request(&self, payload: &RequestContent) -> String {
         let payload_bytes = match payload {
             RequestContent::RawBytes(bytes) => bytes.clone(),
@@ -142,6 +143,7 @@ impl Nordea {
     }
 
     // For non-production environments, signature generation can be skipped and instead `SKIP_SIGNATURE_VALIDATION_FOR_SANDBOX` can be passed.
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Nordea::generate_signature"))]
     fn generate_signature(
         &self,
         auth: &NordeaAuthType,
@@ -263,6 +265,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for No
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nordea as ConnectorCommonExt<Flow, Request, Response>>::build_headers", makes))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -453,6 +456,7 @@ impl
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nordea as ConnectorIntegration<AccessTokenAuthentication, AccessTokenAuthenticationRequestData, AccessTokenAuthenticationResponse, >>::build_request", makes))]
     fn build_request(
         &self,
         req: &AccessTokenAuthenticationRouterData,
@@ -536,6 +540,7 @@ impl
         Ok(request)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nordea as ConnectorIntegration<AccessTokenAuthentication, AccessTokenAuthenticationRequestData, AccessTokenAuthenticationResponse, >>::handle_response", makes))]
     fn handle_response(
         &self,
         data: &AccessTokenAuthenticationRouterData,
@@ -616,6 +621,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         Ok(RequestContent::RawBytes(body_bytes))
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Nordea as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::build_request", makes))]
     fn build_request(
         &self,
         req: &RefreshTokenRouterData,

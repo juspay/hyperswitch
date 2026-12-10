@@ -320,6 +320,7 @@ impl SessionStateInfo for SessionState {
     }
 
     #[cfg(feature = "partial-auth")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<SessionState as SessionStateInfo>::get_detached_auth", makes))]
     fn get_detached_auth(&self) -> RouterResult<(Blake3, &[u8])> {
         use error_stack::ResultExt;
         use hyperswitch_domain_models::errors::api_error_response as errors;

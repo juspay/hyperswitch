@@ -204,6 +204,7 @@ impl Customer {
 
     /// Get the connector customer ID for the specified connector label, if present
     #[cfg(feature = "v1")]
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Customer::get_connector_customer_id"))]
     pub fn get_connector_customer_id(&self, connector_label: &str) -> Option<&str> {
         use hyperswitch_masking::PeekInterface;
 
@@ -497,6 +498,7 @@ pub fn is_customer_id_in_global_format(customer_id: &id_type::CustomerId) -> boo
 
 #[cfg(feature = "v1")]
 #[instrument]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_connector_customer_in_customers"))]
 pub async fn update_connector_customer_in_customers(
     connector_label: &str,
     connector_customer_map: Option<&pii::SecretSerdeValue>,

@@ -705,6 +705,7 @@ pub async fn rotate_password(
 }
 
 #[cfg(feature = "email")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "reset_password_token_only_flow"))]
 pub async fn reset_password_token_only_flow(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
@@ -1456,6 +1457,7 @@ pub async fn resend_invite(
 }
 
 #[cfg(feature = "email")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "accept_invite_from_email_token_only_flow"))]
 pub async fn accept_invite_from_email_token_only_flow(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
@@ -1612,6 +1614,7 @@ pub async fn accept_invite_from_email_token_only_flow(
 }
 
 #[cfg(feature = "email")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "terminate_accept_invite_only_flow"))]
 pub async fn terminate_accept_invite_only_flow(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
@@ -2265,6 +2268,7 @@ pub async fn list_user_roles_details(
 }
 
 #[cfg(feature = "email")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "verify_email_token_only_flow"))]
 pub async fn verify_email_token_only_flow(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
@@ -2397,6 +2401,7 @@ pub async fn update_user_details(
 }
 
 #[cfg(feature = "email")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "user_from_email"))]
 pub async fn user_from_email(
     state: SessionState,
     req: user_api::UserFromEmailRequest,
@@ -2498,6 +2503,7 @@ pub async fn reset_totp(
     }))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "verify_totp"))]
 pub async fn verify_totp(
     state: SessionState,
     user_token: auth::UserIdFromAuth,
@@ -2552,6 +2558,7 @@ pub async fn verify_totp(
     Ok(ApplicationResponse::StatusOk)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_totp"))]
 pub async fn update_totp(
     state: SessionState,
     user_token: auth::UserIdFromAuth,
@@ -2854,6 +2861,7 @@ pub async fn check_two_factor_auth_status_with_attempts(
     }))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_user_authentication_method"))]
 pub async fn create_user_authentication_method(
     state: SessionState,
     req: user_api::CreateUserAuthenticationMethodRequest,
@@ -2973,6 +2981,7 @@ pub async fn create_user_authentication_method(
     ))
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "update_user_authentication_method"))]
 pub async fn update_user_authentication_method(
     state: SessionState,
     req: user_api::UpdateUserAuthenticationMethodRequest,
@@ -3300,6 +3309,7 @@ pub async fn update_auth_config(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_sso_auth_url", makes))]
 pub async fn get_sso_auth_url(
     state: SessionState,
     request: user_api::GetSsoAuthUrlRequest,
@@ -4516,6 +4526,7 @@ pub async fn list_members_for_entity(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "authorize_token"))]
 pub async fn authorize_token(
     state: SessionState,
     payload: user_api::AuthorizeTokenRequest,

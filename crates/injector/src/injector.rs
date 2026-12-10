@@ -65,6 +65,7 @@ pub mod core {
     impl Proxy {
         /// Builds a `Proxy` from an optional proxy URL secret, applying it to both HTTP and
         /// HTTPS slots. Returns `Proxy::default()` when `proxy_url` is `None`.
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Proxy::from_optional_url"))]
         fn from_optional_url(proxy_url: Option<hyperswitch_masking::Secret<String>>) -> Self {
             match proxy_url {
                 Some(url) => {
@@ -85,6 +86,7 @@ pub mod core {
     // TLS / HTTP client helpers
     // ---------------------------------------------------------------------------
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_client"))]
     fn create_client(
         proxy_config: &Proxy,
         client_certificate: Option<hyperswitch_masking::Secret<String>>,
@@ -203,6 +205,7 @@ pub mod core {
         Ok(builder)
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_identity_from_certificate_and_key"))]
     fn create_identity_from_certificate_and_key(
         encoded_certificate: hyperswitch_masking::Secret<String>,
         encoded_certificate_key: hyperswitch_masking::Secret<String>,
@@ -220,6 +223,7 @@ pub mod core {
             })
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "create_certificate"))]
     fn create_certificate(
         encoded_certificate: hyperswitch_masking::Secret<String>,
     ) -> error_stack::Result<Vec<reqwest::Certificate>, InjectorError> {
@@ -653,6 +657,7 @@ pub mod core {
 
         /// Top-level orchestration: select strategy -> process payload -> send -> record metrics.
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Injector::injector_core"))]
         async fn injector_core(
             &self,
             request: InjectorRequest,
@@ -886,6 +891,7 @@ pub mod core {
         /// Wraps the template (with `{{$field_name}}` placeholders intact) into the
         /// HyperswitchVault proxy request format and sends it to the vault endpoint.
         #[instrument(skip_all)]
+        #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Injector::make_hyperswitch_vault_request"))]
         async fn make_hyperswitch_vault_request(
             &self,
             request: &InjectorRequest,

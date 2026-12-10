@@ -16,6 +16,7 @@ pub trait PaymentAuthConnectorDataExt {
     ) -> errors::CustomResult<BoxedPaymentAuthConnector, ApiErrorResponse>;
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "get_connector_auth_type", makes))]
 pub fn get_connector_auth_type(
     merchant_connector_account: domain::MerchantConnectorAccount,
 ) -> errors::CustomResult<pm_auth_types::ConnectorAuthType, ApiErrorResponse> {

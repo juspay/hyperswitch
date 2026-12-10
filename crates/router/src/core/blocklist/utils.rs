@@ -524,6 +524,7 @@ async fn delete_card_bin_blocklist_entry(
         })
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "check_blocklist", makes))]
 pub async fn check_blocklist(
     state: &SessionState,
     processor: &domain::Processor,
@@ -898,6 +899,7 @@ pub async fn check_profile_blocking_config(
     Ok(block_reason)
 }
 
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "generate_payment_fingerprint", makes))]
 pub async fn generate_payment_fingerprint(
     state: &SessionState,
     merchant_account: &domain::MerchantAccount,

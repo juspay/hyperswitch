@@ -97,6 +97,7 @@ impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for De
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Deutschebank as ConnectorCommonExt<Flow, Request, Response>>::build_headers"))]
     fn build_headers(
         &self,
         req: &RouterData<Flow, Request, Response>,
@@ -206,6 +207,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         "application/x-www-form-urlencoded"
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<Deutschebank as ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken>>::build_request", makes))]
     fn build_request(
         &self,
         req: &RefreshTokenRouterData,

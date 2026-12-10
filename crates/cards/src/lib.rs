@@ -16,6 +16,7 @@ pub struct CardSecurityCode(StrongSecret<u16>);
 
 impl TryFrom<u16> for CardSecurityCode {
     type Error = error_stack::Report<errors::ValidationError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardSecurityCode as TryFrom<u16>>::try_from", makes))]
     fn try_from(csc: u16) -> Result<Self, Self::Error> {
         if (0..=9999).contains(&csc) {
             Ok(Self(StrongSecret::new(csc)))
@@ -28,6 +29,7 @@ impl TryFrom<u16> for CardSecurityCode {
 }
 
 impl<'de> Deserialize<'de> for CardSecurityCode {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardSecurityCode as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -41,6 +43,7 @@ impl<'de> Deserialize<'de> for CardSecurityCode {
 pub struct CardExpirationMonth(StrongSecret<u8>);
 
 impl CardExpirationMonth {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardExpirationMonth::two_digits"))]
     pub fn two_digits(&self) -> String {
         format!("{:02}", self.peek())
     }
@@ -48,6 +51,7 @@ impl CardExpirationMonth {
 
 impl TryFrom<u8> for CardExpirationMonth {
     type Error = error_stack::Report<errors::ValidationError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardExpirationMonth as TryFrom<u8>>::try_from", makes))]
     fn try_from(month: u8) -> Result<Self, Self::Error> {
         if (1..=12).contains(&month) {
             Ok(Self(StrongSecret::new(month)))
@@ -60,6 +64,7 @@ impl TryFrom<u8> for CardExpirationMonth {
 }
 
 impl<'de> Deserialize<'de> for CardExpirationMonth {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardExpirationMonth as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -77,6 +82,7 @@ impl CardExpirationYear {
         self.peek().to_string()
     }
 
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardExpirationYear::two_digits"))]
     pub fn two_digits(&self) -> String {
         let year = self.peek() % 100;
         year.to_string()
@@ -85,6 +91,7 @@ impl CardExpirationYear {
 
 impl TryFrom<u16> for CardExpirationYear {
     type Error = error_stack::Report<errors::ValidationError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardExpirationYear as TryFrom<u16>>::try_from", makes))]
     fn try_from(year: u16) -> Result<Self, Self::Error> {
         let curr_year = u16::try_from(date_time::now().year()).map_err(|_| {
             report!(errors::ValidationError::InvalidValue {
@@ -103,6 +110,7 @@ impl TryFrom<u16> for CardExpirationYear {
 }
 
 impl<'de> Deserialize<'de> for CardExpirationYear {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardExpirationYear as Deserialize<'de>>::deserialize", makes))]
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -119,6 +127,7 @@ pub struct CardExpiration {
 }
 
 impl CardExpiration {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "CardExpiration::is_expired"))]
     pub fn is_expired(&self) -> Result<bool, error_stack::Report<errors::ValidationError>> {
         let current_datetime_utc = date_time::now();
 
@@ -163,6 +172,7 @@ impl CardExpiration {
 
 impl TryFrom<(u8, u16)> for CardExpiration {
     type Error = error_stack::Report<errors::ValidationError>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<CardExpiration as TryFrom<(u8, u16)>>::try_from", makes))]
     fn try_from(items: (u8, u16)) -> errors::CustomResult<Self, errors::ValidationError> {
         let month = CardExpirationMonth::try_from(items.0)?;
         let year = CardExpirationYear::try_from(items.1)?;

@@ -37,6 +37,7 @@ use crate::{
 use crate::{controller::PaymentMethodsController, helpers::ForeignTryFrom, state};
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "migrate_payment_method"))]
 pub async fn migrate_payment_method(
     state: &state::PaymentMethodsState,
     req: pm_api::PaymentMethodMigrate,
@@ -281,6 +282,7 @@ pub async fn migrate_payment_method(
 }
 
 #[cfg(feature = "v1")]
+#[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "populate_bin_details_for_masked_card"))]
 pub async fn populate_bin_details_for_masked_card(
     card_details: &api_models::payment_methods::MigrateCardDetail,
     db: &dyn state::PaymentMethodsStorageInterface,
@@ -337,6 +339,7 @@ impl
     )> for pm_api::CardDetailFromLocker
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<pm_api::CardDetailFromLocker as ForeignTryFrom<(&api_models::payment_methods::MigrateCardDetail, Option<cards_info::CardInfo>,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (card_details, card_info): (
             &api_models::payment_methods::MigrateCardDetail,
@@ -428,6 +431,7 @@ impl
     )> for pm_api::CardDetailFromLocker
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "<pm_api::CardDetailFromLocker as ForeignTryFrom<(&api_models::payment_methods::MigrateCardDetail, Option<cards_info::CardInfo>,)>>::foreign_try_from"))]
     fn foreign_try_from(
         (card_details, card_info): (
             &api_models::payment_methods::MigrateCardDetail,

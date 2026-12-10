@@ -36,6 +36,7 @@ pub(super) enum PaymentCallbackFields<'a> {
 }
 
 impl<'a> PaymentCallbackFields<'a> {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "PaymentCallbackFields<'a>::create_url", makes))]
     pub(super) fn create_url(
         self,
         base_url: &str,

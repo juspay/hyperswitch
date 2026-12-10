@@ -313,6 +313,7 @@ pub struct Issuer {
 }
 
 impl Issuer {
+    #[cfg_attr(feature = "deja", deja::auto(host = router_env::deja_stand_in::Host, site = "Issuer::new", makes))]
     pub fn new(code: String) -> Self {
         Self {
             authorization_code: Secret::new(code),
