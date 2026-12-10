@@ -4,7 +4,7 @@ use api_models::{webhook_events, webhooks};
 use common_utils::{crypto::SignMessage, ext_traits::Encode};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_response_types::NotifyConnectorResponseData;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::Serialize;
 
 use crate::{
@@ -35,7 +35,7 @@ pub trait OutgoingWebhookType:
 {
     fn get_outgoing_webhooks_signature(
         &self,
-        payment_response_hash_key: Option<impl AsRef<[u8]>>,
+        payment_response_hash_key: Option<Secret<String>>,
     ) -> errors::CustomResult<OutgoingWebhookPayloadWithSignature, errors::WebhooksFlowError>;
 
     fn add_webhook_header(header: &mut Vec<(String, Maskable<String>)>, signature: String);
@@ -44,7 +44,7 @@ pub trait OutgoingWebhookType:
 impl OutgoingWebhookType for webhooks::OutgoingWebhook {
     fn get_outgoing_webhooks_signature(
         &self,
-        payment_response_hash_key: Option<impl AsRef<[u8]>>,
+        payment_response_hash_key: Option<Secret<String>>,
     ) -> errors::CustomResult<OutgoingWebhookPayloadWithSignature, errors::WebhooksFlowError> {
         let webhook_signature_payload = self
             .encode_to_string_of_json()
@@ -55,7 +55,7 @@ impl OutgoingWebhookType for webhooks::OutgoingWebhook {
             .map(|key| {
                 common_utils::crypto::HmacSha512::sign_message(
                     &common_utils::crypto::HmacSha512,
-                    key.as_ref(),
+                    key.peek().as_bytes(),
                     webhook_signature_payload.as_bytes(),
                 )
             })

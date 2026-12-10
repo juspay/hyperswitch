@@ -4935,7 +4935,7 @@ pub fn make_url_with_signature(
             .get_required_value("payment_response_hash_key")?;
         let signature = hmac_sha512_sorted_query_params(
             &mut url.query_pairs().collect::<Vec<_>>(),
-            key.as_str(),
+            key.peek(),
         )?;
 
         url.query_pairs_mut()
@@ -7414,14 +7414,15 @@ impl ApplePayData {
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
         payment_processing_certificate_key: &hyperswitch_masking::Secret<String>,
-    ) -> CustomResult<serde_json::Value, errors::ApplePayDecryptionError> {
+    ) -> CustomResult<hyperswitch_masking::Secret<serde_json::Value>, errors::ApplePayDecryptionError>
+    {
         let merchant_id = self.merchant_id(payment_processing_certificate)?;
         let shared_secret = self.shared_secret(payment_processing_certificate_key)?;
         let symmetric_key = self.symmetric_key(&merchant_id, &shared_secret)?;
         let decrypted = self.decrypt_ciphertext(&symmetric_key)?;
-        let parsed_decrypted: serde_json::Value = serde_json::from_str(&decrypted)
+        let parsed_decrypted: serde_json::Value = serde_json::from_str(decrypted.peek())
             .change_context(errors::ApplePayDecryptionError::DecryptionFailed)?;
-        Ok(parsed_decrypted)
+        Ok(hyperswitch_masking::Secret::new(parsed_decrypted))
     }
 
     pub fn merchant_id(
@@ -7523,7 +7524,7 @@ impl ApplePayData {
     pub fn decrypt_ciphertext(
         &self,
         symmetric_key: &[u8],
-    ) -> CustomResult<String, errors::ApplePayDecryptionError> {
+    ) -> CustomResult<hyperswitch_masking::Secret<String>, errors::ApplePayDecryptionError> {
         logger::info!("Decrypt apple pay token");
 
         let data = BASE64_ENGINE
@@ -7542,7 +7543,7 @@ impl ApplePayData {
         let decrypted = String::from_utf8(decrypted_data)
             .change_context(errors::ApplePayDecryptionError::DecryptionFailed)?;
 
-        Ok(decrypted)
+        Ok(hyperswitch_masking::Secret::new(decrypted))
     }
 }
 

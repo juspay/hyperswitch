@@ -8804,6 +8804,7 @@ async fn decrypt_apple_pay_data(
         .attach_printable("failed to decrypt apple pay token")?;
 
     let apple_pay_predecrypt_internal = apple_pay_data
+        .expose()
         .parse_value::<hyperswitch_domain_models::router_data::ApplePayPredecryptDataInternal>(
             "ApplePayPredecryptDataInternal",
         )
