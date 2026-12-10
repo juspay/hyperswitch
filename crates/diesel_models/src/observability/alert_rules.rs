@@ -23,6 +23,7 @@ pub struct AlertRuleUpdateInternal {
     pub name: Option<String>,
     pub status: Option<AlertRuleStatus>,
     pub alerts_configuration: Option<AlertConfiguration>,
+    pub next_run_at: Option<PrimitiveDateTime>,
     pub last_modified_at: PrimitiveDateTime,
 }
 
@@ -32,6 +33,9 @@ pub enum AlertRuleUpdate {
         name: String,
         status: AlertRuleStatus,
         alerts_configuration: AlertConfiguration,
+    },
+    ScheduleUpdate {
+        next_run_at: PrimitiveDateTime,
     },
 }
 
@@ -47,6 +51,14 @@ impl From<AlertRuleUpdate> for AlertRuleUpdateInternal {
                 name: Some(name),
                 status: Some(status),
                 alerts_configuration: Some(alerts_configuration),
+                next_run_at: None,
+                last_modified_at,
+            },
+            AlertRuleUpdate::ScheduleUpdate { next_run_at } => Self {
+                name: None,
+                status: None,
+                alerts_configuration: None,
+                next_run_at: Some(next_run_at),
                 last_modified_at,
             },
         }

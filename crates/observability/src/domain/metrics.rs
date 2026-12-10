@@ -3,10 +3,8 @@ pub mod implementations;
 use std::collections::BTreeMap;
 
 use common_enums::observability::alert_rules::{OccurrenceReason, Severity};
-use common_types::observability::alert_rules::AlertRuleConfig;
 use common_utils::date_time::convert_to_pdt;
 use error_stack::report;
-use serde::Deserialize;
 use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 
 use crate::errors::metrics::{MetricsError, MetricsResult};
@@ -16,14 +14,6 @@ pub const MAX_END_OFFSET_SECONDS: u32 = 3600;
 const NO_DATA_DESCRIPTION: &str = "The metric returned no data for the judged period.";
 
 pub type Readings = MetricsResult<Vec<MetricsResult<Reading>>>;
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AlertRule {
-    pub id: String,
-    pub name: String,
-    pub config: AlertRuleConfig,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetricRange {

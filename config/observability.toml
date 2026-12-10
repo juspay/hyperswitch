@@ -63,11 +63,9 @@ bypass_proxy_hosts = "localhost"
 # provider = "slack" # Options: slack, xyne
 # channel = "channel_id"
 
-# Metric rules evaluated by GET /alerts/grafana/{cloudwatch,loki}/evaluate. Grafana is required once
-# a rule is configured. `rules` is a JSON string so that it can also be set from the environment.
-# [metrics]
-# rules = '''[{"id":"example-cpu","name":"Example CPU","config":{"interval_seconds":60,"query":{"datasource":"grafana_cloudwatch","region":"us-east-1","namespace":"AWS/EC2","metric_name":"CPUUtilization","dimensions":{"InstanceId":"i-example"},"statistic":"Average","period":60,"end_offset_seconds":120},"thresholds":{"severities":{"sev1":{"threshold":90,"comparison_operator":"GreaterThanOrEqualToThreshold","destination":"alerts","description":"CPU utilization is above 90%."}}}}},{"id":"example-router-errors","name":"Router error logs","config":{"interval_seconds":60,"query":{"datasource":"grafana_loki","region":"us-east-1","expr":"sum(count_over_time({app=\"router\"} |= \"error\" [1m]))","period":60},"thresholds":{"severities":{"sev1":{"threshold":0,"comparison_operator":"GreaterThanThreshold","destination":"alerts","description":"Router logged errors."}}}}}]'''
-
+# Metric alert rules are created through POST /alerts/rules and stored in the database. A scheduler
+# calls POST /alerts/metrics/run, which evaluates the rules that are due and
+# records their occurrences. Grafana is required once a datasource is configured.
 # [metrics.grafana]
 # base_url = "http://localhost:3000"
 # api_token = "grafana_api_token"

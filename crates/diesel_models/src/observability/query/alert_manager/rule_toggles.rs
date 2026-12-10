@@ -13,9 +13,7 @@ use crate::{
 
 impl RuleToggle {
     pub async fn list(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        let query = dsl::alert_rule_toggles
-            .order(dsl::rule_id)
-            .select(Self::as_select());
+        let query = dsl::alert_rule_toggles.order(dsl::rule_id);
         conn.track_load::<alert_rule_toggles::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)
@@ -35,8 +33,7 @@ impl RuleToggleNew {
                 dsl::is_enabled.eq(diesel::upsert::excluded(dsl::is_enabled)),
                 dsl::updated_by.eq(diesel::upsert::excluded(dsl::updated_by)),
                 dsl::last_updated_at.eq(diesel::upsert::excluded(dsl::last_updated_at)),
-            ))
-            .returning(RuleToggle::as_returning());
+            ));
         conn.track_get_result::<alert_rule_toggles::table, _, _>(DatabaseOperation::Insert, query)
             .await
             .change_context(DatabaseError::Others)

@@ -1,5 +1,7 @@
+use common_enums::observability::alert_rules::AlertRuleStatus;
 use diesel::prelude::*;
 use error_stack::ResultExt;
+use time::PrimitiveDateTime;
 
 use crate::{
     errors::DatabaseError,
@@ -22,7 +24,18 @@ impl AlertRuleNew {
 
 impl AlertRule {
     pub async fn list_all(conn: &DatabaseConnectionWithContext<'_>) -> StorageResult<Vec<Self>> {
-        let query = dsl::alert_rule.order(dsl::id).select(Self::as_select());
+        conn.track_load::<alert_rule::table, _, _>(DatabaseOperation::Filter, dsl::alert_rule)
+            .await
+            .change_context(DatabaseError::Others)
+    }
+
+    pub async fn list_due(
+        conn: &DatabaseConnectionWithContext<'_>,
+        now: PrimitiveDateTime,
+    ) -> StorageResult<Vec<Self>> {
+        let query = dsl::alert_rule
+            .filter(dsl::status.eq(AlertRuleStatus::Active))
+            .filter(dsl::next_run_at.le(now));
         conn.track_load::<alert_rule::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)

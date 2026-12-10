@@ -18,6 +18,12 @@ pub enum DatabaseError {
     Others,
 }
 
+impl From<diesel::result::Error> for DatabaseError {
+    fn from(error: diesel::result::Error) -> Self {
+        common_utils::errors::ErrorSwitchFrom::switch_from(&error)
+    }
+}
+
 impl common_utils::errors::ErrorSwitchFrom<diesel::result::Error> for DatabaseError {
     fn switch_from(error: &diesel::result::Error) -> Self {
         match *error {

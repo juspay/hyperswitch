@@ -18,14 +18,16 @@ pub enum MetricsError {
     Unauthorized,
     #[error("The datasource responded with HTTP status {status}")]
     HttpStatus { status: u16 },
-    #[error("The datasource refused the query: {reason}")]
-    QueryRefused { reason: String },
-    #[error("The datasource reported itself unhealthy: {reason}")]
-    Unhealthy { reason: String },
+    #[error("The datasource refused the query")]
+    QueryRefused,
+    #[error("The datasource reported itself unhealthy")]
+    Unhealthy,
     #[error("The datasource returned an unexpected response")]
     UnexpectedResponse,
     #[error("The evaluation time range is invalid")]
     InvalidTimeRange,
+    #[error("The alert rules could not be read")]
+    RulesUnavailable,
 }
 
 pub type MetricsResult<T> = CustomResult<T, MetricsError>;
@@ -40,10 +42,11 @@ impl ErrorSwitchFrom<MetricsError> for ApiErrorResponse {
             | MetricsError::RequestTimedOut
             | MetricsError::Unauthorized
             | MetricsError::HttpStatus { .. }
-            | MetricsError::QueryRefused { .. }
-            | MetricsError::Unhealthy { .. }
+            | MetricsError::QueryRefused
+            | MetricsError::Unhealthy
             | MetricsError::UnexpectedResponse
-            | MetricsError::InvalidTimeRange => {
+            | MetricsError::InvalidTimeRange
+            | MetricsError::RulesUnavailable => {
                 Self::InternalServerError(ApiError::new("HE", 0, "Something went wrong", None))
             }
         }

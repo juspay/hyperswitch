@@ -101,15 +101,9 @@ impl Alerts {
             )
             .service(web::resource("/notify").route(web::post().to(notify::notify)))
             .service(
-                web::scope("/grafana")
-                    .service(
-                        web::resource("/cloudwatch/evaluate")
-                            .route(web::get().to(metrics::evaluate_grafana_cloudwatch)),
-                    )
-                    .service(
-                        web::resource("/loki/evaluate")
-                            .route(web::get().to(metrics::evaluate_grafana_loki)),
-                    ),
+                web::scope("/metrics").service(
+                    web::resource("/run").route(web::post().to(metrics::run_due_alert_rules)),
+                ),
             )
     }
 }

@@ -26,10 +26,7 @@ impl AlertLabel {
         conn: &DatabaseConnectionWithContext<'_>,
         occurrence_id: String,
     ) -> StorageResult<Vec<Self>> {
-        let query = dsl::alert_label
-            .filter(dsl::occurrence_id.eq(occurrence_id))
-            .order(dsl::key.asc())
-            .select(Self::as_select());
+        let query = dsl::alert_label.filter(dsl::occurrence_id.eq(occurrence_id));
         conn.track_load::<alert_label::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)

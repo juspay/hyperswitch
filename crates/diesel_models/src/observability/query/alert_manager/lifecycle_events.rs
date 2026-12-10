@@ -25,7 +25,7 @@ impl LifecycleEvent {
         if let Some(to) = to {
             query = query.filter(dsl::first_seen.le(to));
         }
-        let query = query.order(dsl::alert_key).select(Self::as_select());
+        let query = query.order(dsl::alert_key);
         conn.track_load::<alert_lifecycle_events::table, _, _>(DatabaseOperation::Filter, query)
             .await
             .change_context(DatabaseError::Others)
