@@ -34,6 +34,13 @@ const failedNo3DSCardDetails = {
   card_cvc: "123",
 };
 
+const noCardHolderNameCardDetails = {
+  card_number: successfulNo3DSCardDetails.card_number,
+  card_exp_month: successfulNo3DSCardDetails.card_exp_month,
+  card_exp_year: successfulNo3DSCardDetails.card_exp_year,
+  card_cvc: successfulNo3DSCardDetails.card_cvc,
+};
+
 const singleUseMandateData = {
   customer_acceptance: customerAcceptance,
   mandate_type: {
@@ -1173,6 +1180,74 @@ export const connectorDetails = {
           status: "failed",
           error_code: "9999",
           error_message: "Default",
+        },
+      },
+    },
+    CardHolderNameFallbackToBilling: {
+      Request: {
+        payment_method: "card",
+        payment_method_type: "credit",
+        amount: 6000,
+        payment_method_data: {
+          card: noCardHolderNameCardDetails,
+        },
+        billing: {
+          address: {
+            line1: "1467",
+            line2: "Harrison Street",
+            line3: "Harrison Street",
+            city: "San Fransico",
+            state: "California",
+            zip: "94122",
+            country: "US",
+            first_name: "Sakil",
+            last_name: "Mostak",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount_received: 6000,
+        },
+      },
+    },
+    // Unlike Worldpayxml, Nuvei's own API doesn't require a cardholder name
+    // at all - a payment with neither card_holder_name nor a billing name to
+    // fall back to still succeeds. So this isn't a negative case here; it
+    // confirms the fallback logic doesn't *break* the no-name-at-all path.
+    CardHolderNameMissingBoth: {
+      Request: {
+        payment_method: "card",
+        payment_method_type: "credit",
+        amount: 6000,
+        payment_method_data: {
+          card: noCardHolderNameCardDetails,
+        },
+        billing: {
+          address: {
+            line1: "1467",
+            line2: "Harrison Street",
+            line3: "Harrison Street",
+            city: "San Fransico",
+            state: "California",
+            zip: "94122",
+            country: "US",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount_received: 6000,
         },
       },
     },
