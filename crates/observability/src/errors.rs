@@ -47,17 +47,12 @@ pub enum ObservabilityAppError {
     InvalidRequestUrl,
     #[error("The HTTP method is not applicable for this API")]
     InvalidHttpMethod,
-    // Names only the component: the route is unauthenticated, and the cause, which is logged, can
-    // name AWS accounts, roles and hosts.
-    #[error("The {component} health check failed")]
-    DependencyUnhealthy { component: String },
 }
 
 impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
     fn switch_from(error: &ObservabilityAppError) -> Self {
         match error {
-            ObservabilityAppError::InternalServerError
-            | ObservabilityAppError::DependencyUnhealthy { .. } => {
+            ObservabilityAppError::InternalServerError => {
                 Self::InternalServerError(ApiError::new("HE", 0, error.to_string(), None))
             }
             ObservabilityAppError::Unauthorized => {

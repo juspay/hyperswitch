@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use actix_web::{web, Scope};
 use api_models::errors::types::ApiErrorResponse;
 use common_utils::errors::ErrorSwitch;
@@ -8,12 +10,16 @@ use super::{
     alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, health, lifecycle_events,
     metadata, metrics, notify, rule_toggles, thresholds,
 };
-use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
+use crate::{
+    db::Store, errors::alert_manager::AlertManagerError, services::router_client::RouterClient,
+    settings::Settings,
+};
 
 #[derive(Clone)]
 pub struct AppState {
     pub store: Store,
     pub conf: Settings<RawSecret>,
+    pub router_transport: Option<Arc<RouterClient>>,
 }
 
 pub struct Health;
