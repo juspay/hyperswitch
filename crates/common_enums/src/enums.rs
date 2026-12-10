@@ -9389,6 +9389,11 @@ impl PayoutStatus {
         )
     }
 
+    /// Statuses the payout card testing guard counts as failures
+    pub fn is_card_testing_failure(&self) -> bool {
+        matches!(self, Self::Failed | Self::Ineligible)
+    }
+
     pub fn is_non_terminal_status(&self) -> bool {
         !self.is_terminal_status()
     }
