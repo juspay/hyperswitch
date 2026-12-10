@@ -3,6 +3,7 @@ pub mod metrics;
 use std::{collections::HashMap, path::PathBuf};
 
 use api_models::observability::notifier::AlertSeverity;
+pub use common_types::observability::notify::chat::{ChatDestination, ChatProvider};
 use config::{Environment, File};
 use error_stack::ResultExt;
 use external_services::{
@@ -163,19 +164,6 @@ pub struct ChatSettings {
     pub slack: Option<SlackSettings>,
     pub xyne: Option<XyneSettings>,
     pub destinations: HashMap<String, ChatDestination>,
-}
-
-#[derive(Debug, Deserialize, Clone)]
-pub struct ChatDestination {
-    pub provider: ChatProvider,
-    pub channel: String,
-}
-
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatProvider {
-    Slack,
-    Xyne,
 }
 
 #[derive(Debug, Deserialize, Clone)]
