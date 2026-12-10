@@ -10,16 +10,16 @@ iconType: "solid"
 Hyperswitch provides a collection of APIs that enable you to process and manage payments. Our APIs accept and return JSON in the HTTP body and return standard HTTP response codes. You can consume the APIs directly using your favorite HTTP/REST library.
 
 <CardGroup cols={2}>
-  <Card title="Try a Payment" icon="money-bill" horizontal={false} href="https://api-reference.hyperswitch.io/v1/payments/payments--create?playground=open">
+  <Card title="Try a Payment" icon="money-bill" horizontal={false} href="/v1/payments/payments--create?playground=open">
     Create your first payment using Hyperswitch APIs.
   </Card>
-  <Card title="Payment Flows" icon="receipt" horizontal={false} href="https://api-reference.hyperswitch.io/v1/payments/payment--flows">
+  <Card title="Payment Flows" icon="receipt" horizontal={false} href="/v1/payments/payment--flows">
     Discover how to process one-time and recurring payments, save payment methods, and more.
   </Card>
-  <Card title="Save a payment method" icon="vault" iconType="regular" horizontal={false} href="https://api-reference.hyperswitch.io/v1/payment-methods/paymentmethods--create">
+  <Card title="Save a payment method" icon="vault" iconType="regular" horizontal={false} href="/v1/payment-methods/paymentmethods--create">
     Save customer payment methods securely for future transactions
   </Card>
-  <Card title="Self Hosted?" icon="circle-down" horizontal={false} href="https://api-reference.hyperswitch.io/v1/organization/organization--create">
+  <Card title="Self Hosted?" icon="circle-down" horizontal={false} href="/v1/organization/organization--create">
     Host Hyperswitch on-premise? Utilize our full API suite.
   </Card>
 </CardGroup>
@@ -36,7 +36,7 @@ Use the following base URLs when making requests to the APIs:
 | Production  | https://api.hyperswitch.io     |
 
 <Note>
-  If you **do not hold a PCI certification** to collect and store card data on your servers, we recommend using [**Unified Checkout**](https://hyperswitch.io/docs/sdkIntegrations/unifiedCheckoutWeb/#unified-checkout) to accept card information from users.
+  If you **do not hold a PCI certification** to collect and store card data on your servers, we recommend using [**Unified Checkout**](https://docs.hyperswitch.io/integration-guide/payment-suite/payment-method-card/web) to accept card information from users.
 </Note>
 
 ## Authentication and API keys
