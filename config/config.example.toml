@@ -698,6 +698,10 @@ forgot_password_attempts_window_in_secs = 1800 # Window for forgot password requ
 signup_disabled = false              # Whether to reject self-serve sign ups (magic link and password)
 signup_contact_email = "signup@example.com" # Address shown to unknown emails that request a magic link while sign up is disabled
 
+[user.default_magic_link_config.restrictions]                # Restrictions applied to every magic link login. The table and its keys are optional
+email_domain = { allowlist = [], blocklist = [] }            # allowlist: when not empty, only these email domains are allowed. blocklist: these email domains are blocked
+role = { blocklist = [] }                                    # blocklist: users having one of these roles are blocked
+
 [oidc.key.k1]
 kid = ""          # Key ID used to identify the signing key in JWKS and JWT headers (Generate using: openssl rand -hex 16)
 private_key = ""  # RSA private key used for signing ID tokens (Generate using: openssl genrsa -out private.key 4096)
@@ -1715,6 +1719,10 @@ id_reuse_strategy = "ignore_incoming"  # Options: "ignore_incoming" (default) or
 
 [proxy_status_mapping]
 proxy_connector_http_status_code = false    # If enabled, the http status code of the connector will be proxied in the response
+
+[health_check] # Deep health check settings
+outgoing_call_url = "https://api.stripe.com/healthcheck" # External URL called to verify outgoing connectivity
+
 [list_dispute_supported_connectors]
 connector_list = "worldpayvantiv"
 
