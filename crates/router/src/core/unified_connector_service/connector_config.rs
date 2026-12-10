@@ -294,7 +294,6 @@ pub struct JuspayMetadata {
     pub card_sync_key_id: String,
 }
 
-
 /// `RapidconnectConfig.payment_channel` oneof. Only ecommerce is implemented in Prism (no MOTO).
 #[derive(Debug, Clone, serde::Serialize)]
 pub enum RapidconnectPaymentChannel {

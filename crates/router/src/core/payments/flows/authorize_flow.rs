@@ -1331,12 +1331,12 @@ impl<F>
                     connector_response.additional_payment_method_data.clone()
                 }),
         ) {
-            (Some(additional_payment_method_data), Some(connector_response_pm_data)) => Some(
-                helpers::add_connector_response_to_additional_payment_data(
+            (Some(additional_payment_method_data), Some(connector_response_pm_data)) => {
+                Some(helpers::add_connector_response_to_additional_payment_data(
                     additional_payment_method_data,
                     connector_response_pm_data,
-                ),
-            ),
+                ))
+            }
             (additional_payment_method_data, _) => additional_payment_method_data,
         };
 

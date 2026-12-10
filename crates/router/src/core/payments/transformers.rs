@@ -6420,16 +6420,14 @@ fn get_additional_payment_method_data_from_attempt(
         .check_and_get_payment_method_data_based_on_encryption_strategy()
         .filter(|data| !data.is_null())
         .and_then(|data| {
-            data.parse_value::<api_models::payments::AdditionalPaymentData>(
-                "AdditionalPaymentData",
-            )
-            .inspect_err(|_| {
-                router_env::logger::warn!(
-                    attempt_id = %payment_attempt.attempt_id,
-                    "Failed to parse additional payment method data of the payment attempt"
-                );
-            })
-            .ok()
+            data.parse_value::<api_models::payments::AdditionalPaymentData>("AdditionalPaymentData")
+                .inspect_err(|_| {
+                    router_env::logger::warn!(
+                        attempt_id = %payment_attempt.attempt_id,
+                        "Failed to parse additional payment method data of the payment attempt"
+                    );
+                })
+                .ok()
         })
 }
 
@@ -6450,21 +6448,22 @@ fn get_original_payment_details(
     payment_attempt: &storage::PaymentAttempt,
 ) -> OriginalPaymentDetails {
     // A value that cannot be parsed is dropped, so a follow-up never fails because of it.
-    let customer_acceptance = payment_attempt
-        .customer_acceptance
-        .clone()
-        .and_then(|customer_acceptance| {
-            customer_acceptance
-                .expose()
-                .parse_value::<common_types::payments::CustomerAcceptance>("CustomerAcceptance")
-                .inspect_err(|_| {
-                    router_env::logger::warn!(
-                        attempt_id = %payment_attempt.attempt_id,
-                        "Failed to parse customer acceptance of the payment attempt"
-                    );
-                })
-                .ok()
-        });
+    let customer_acceptance =
+        payment_attempt
+            .customer_acceptance
+            .clone()
+            .and_then(|customer_acceptance| {
+                customer_acceptance
+                    .expose()
+                    .parse_value::<common_types::payments::CustomerAcceptance>("CustomerAcceptance")
+                    .inspect_err(|_| {
+                        router_env::logger::warn!(
+                            attempt_id = %payment_attempt.attempt_id,
+                            "Failed to parse customer acceptance of the payment attempt"
+                        );
+                    })
+                    .ok()
+            });
 
     OriginalPaymentDetails {
         network_transaction_link_id: payment_attempt.network_transaction_link_id.clone(),
