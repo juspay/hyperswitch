@@ -4,6 +4,46 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.10.0
+
+### Features
+
+- **ci:** Fail Cypress checks on duplicate database reads ([#15133](https://github.com/juspay/hyperswitch/pull/15133)) ([`bce1d86`](https://github.com/juspay/hyperswitch/commit/bce1d86c3658ef9040f23b2b61589df07d1b451d))
+- **revenue_recovery:** Store each card's last merchant transaction ([#15514](https://github.com/juspay/hyperswitch/pull/15514)) ([`2ec3932`](https://github.com/juspay/hyperswitch/commit/2ec393204f1f7f7150b02b231b218259253e789a))
+- **roles:** Limit alerts and monitoring groups to internal_operator ([#15500](https://github.com/juspay/hyperswitch/pull/15500)) ([`83f5b2a`](https://github.com/juspay/hyperswitch/commit/83f5b2a85b9847567741707a576b36d3aebf1e9f))
+- **router:** Decrypt google pay direct tokens in v2 vaulting ([#15397](https://github.com/juspay/hyperswitch/pull/15397)) ([`9d15a3b`](https://github.com/juspay/hyperswitch/commit/9d15a3bacafeaf586076a1b453080d4c4de39c8a))
+- **superposition:** Added superpositon validate as a part of CI check ([#15471](https://github.com/juspay/hyperswitch/pull/15471)) ([`558d779`](https://github.com/juspay/hyperswitch/commit/558d7790d138db67fa9c5f40b809fffcf29c5f25))
+- **users:**
+  - Add auth config CRUD endpoints for user authentication methods ([#15564](https://github.com/juspay/hyperswitch/pull/15564)) ([`58838b8`](https://github.com/juspay/hyperswitch/commit/58838b8fe0e482d5b8887a28dc8f5c09ac087dcb))
+  - Add v2 auth apis for connect account, sso and auth select ([#15574](https://github.com/juspay/hyperswitch/pull/15574)) ([`3b3d3ff`](https://github.com/juspay/hyperswitch/commit/3b3d3fffab09a11226e731e4092a528c996447cf))
+
+### Refactors
+
+- **health_check:** Make deep health check outgoing URL configurable ([#15592](https://github.com/juspay/hyperswitch/pull/15592)) ([`07a73db`](https://github.com/juspay/hyperswitch/commit/07a73db9a7bfec4309c6922defb7f445c4a15b0a))
+
+**Full Changelog:** [`2026.12.09.1...2026.12.10.0`](https://github.com/juspay/hyperswitch/compare/2026.12.09.1...2026.12.10.0)
+
+- - -
+
+## 2026.12.09.1
+
+### Features
+
+- **ProxyVault:** Implementing Api changes for encryption vault proxy ([#15430](https://github.com/juspay/hyperswitch/pull/15430)) ([`780f2a3`](https://github.com/juspay/hyperswitch/commit/780f2a3cc5f090ac5ffb9cbbe19a54c7103668e4))
+
+### Bug Fixes
+
+- **connector-config:** Restore the santander pix_automatico_push array header in production.toml ([#15447](https://github.com/juspay/hyperswitch/pull/15447)) ([`1627bbc`](https://github.com/juspay/hyperswitch/commit/1627bbce4d8e17b6bca2b7c44662c10ea602389e))
+- **webhooks:** Propagate payout IDs to incoming webhook events ([#15486](https://github.com/juspay/hyperswitch/pull/15486)) ([`4cca308`](https://github.com/juspay/hyperswitch/commit/4cca3080252cfd1d006755c44a8259d5690e2e91))
+
+### Documentation
+
+- **api-reference:** Restructure product navigation and mark legacy APIs deprecated ([#15585](https://github.com/juspay/hyperswitch/pull/15585)) ([`72394b3`](https://github.com/juspay/hyperswitch/commit/72394b392232cff53dacf4b29c5f12450ba92ce7))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.09.1`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0...2026.12.09.1)
+
+- - -
+
 ## 2026.12.09.0
 
 ### Features
