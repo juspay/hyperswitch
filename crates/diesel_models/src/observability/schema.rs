@@ -20,7 +20,9 @@ diesel::table! {
 }
 
 diesel::table! {
-    alert_action_data (occurrence_id, action_id) {
+    alert_action_data (id) {
+        #[max_length = 64]
+        id -> Varchar,
         #[max_length = 64]
         occurrence_id -> Varchar,
         #[max_length = 64]

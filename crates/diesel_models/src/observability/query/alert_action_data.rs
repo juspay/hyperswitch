@@ -1,7 +1,10 @@
-use diesel::associations::HasTable;
+use diesel::{associations::HasTable, prelude::*};
 
 use crate::{
-    observability::alert_action_data::{AlertActionData, AlertActionDataNew},
+    observability::{
+        alert_action_data::{AlertActionData, AlertActionDataNew},
+        schema::alert_action_data::dsl,
+    },
     query::generics,
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -21,9 +24,11 @@ impl AlertActionData {
         occurrence_id: String,
         action_id: String,
     ) -> StorageResult<Option<Self>> {
-        generics::generic_find_by_id_optional::<<Self as HasTable>::Table, _, _>(
+        generics::generic_find_one_optional::<<Self as HasTable>::Table, _, _>(
             conn,
-            (occurrence_id, action_id),
+            dsl::occurrence_id
+                .eq(occurrence_id)
+                .and(dsl::action_id.eq(action_id)),
         )
         .await
     }

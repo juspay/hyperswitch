@@ -99,6 +99,24 @@ pub enum AlertActionMetadata {
 pub enum AlertActionMetadataV1 {
     /// What a notification action recorded.
     Notification(NotificationMetadata),
+    /// What a silence action recorded.
+    Silence(SilenceMetadata),
+    /// What a grouping action recorded.
+    Grouping(GroupingMetadata),
+}
+
+/// What a silence action recorded for one occurrence.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SilenceMetadata {
+    /// Whether the silence muted the occurrence.
+    pub was_silenced: bool,
+}
+
+/// What a grouping action recorded for one occurrence.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupingMetadata {
+    /// Earlier occurrence of the same group, if any.
+    pub previous_occurrence_id: Option<String>,
 }
 
 /// What a notification action recorded for one occurrence.

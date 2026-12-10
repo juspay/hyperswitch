@@ -125,6 +125,7 @@ impl From<AlertAction> for api::AlertActionResponse {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertActionData {
+    pub id: String,
     pub occurrence_id: String,
     pub action_id: String,
     pub action_version: i32,
@@ -133,12 +134,35 @@ pub struct AlertActionData {
     pub last_modified_at: PrimitiveDateTime,
 }
 
+const ALERT_ACTION_DATA_ID_PREFIX: &str = "aad";
+
+impl AlertActionData {
+    pub fn new(
+        occurrence_id: String,
+        action_id: String,
+        action_version: i32,
+        metadata: AlertActionMetadata,
+    ) -> Self {
+        let now = date_time::now();
+        Self {
+            id: generate_time_ordered_id(ALERT_ACTION_DATA_ID_PREFIX),
+            occurrence_id,
+            action_id,
+            action_version,
+            metadata,
+            created_at: now,
+            last_modified_at: now,
+        }
+    }
+}
+
 impl Conversion for AlertActionData {
     type DstType = data_storage::AlertActionData;
     type NewDstType = data_storage::AlertActionDataNew;
 
     fn convert(self) -> Self::DstType {
         data_storage::AlertActionData {
+            id: self.id,
             occurrence_id: self.occurrence_id,
             action_id: self.action_id,
             action_version: self.action_version,
@@ -150,6 +174,7 @@ impl Conversion for AlertActionData {
 
     fn construct_new(self) -> Self::NewDstType {
         data_storage::AlertActionDataNew {
+            id: self.id,
             occurrence_id: self.occurrence_id,
             action_id: self.action_id,
             action_version: self.action_version,
@@ -161,6 +186,7 @@ impl Conversion for AlertActionData {
 
     fn convert_back(item: Self::DstType) -> Self {
         Self {
+            id: item.id,
             occurrence_id: item.occurrence_id,
             action_id: item.action_id,
             action_version: item.action_version,

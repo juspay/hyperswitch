@@ -7,6 +7,7 @@ use crate::observability::schema::alert_action_data;
 #[derive(Clone, Debug, Insertable)]
 #[diesel(table_name = alert_action_data)]
 pub struct AlertActionDataNew {
+    pub id: String,
     pub occurrence_id: String,
     pub action_id: String,
     pub action_version: i32,
@@ -20,10 +21,11 @@ pub struct AlertActionDataNew {
 )]
 #[diesel(
     table_name = alert_action_data,
-    primary_key(occurrence_id, action_id),
+    primary_key(id),
     check_for_backend(diesel::pg::Pg)
 )]
 pub struct AlertActionData {
+    pub id: String,
     pub occurrence_id: String,
     pub action_id: String,
     pub action_version: i32,
