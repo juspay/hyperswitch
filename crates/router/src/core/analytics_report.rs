@@ -21,7 +21,7 @@ use common_utils::{
 };
 use error_stack::{report, ResultExt};
 use external_services::file_storage::MultipartUpload;
-use hyperswitch_masking::PeekInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::instrument;
 
 use crate::{
@@ -344,7 +344,7 @@ async fn send_webhook(
     if let Some(hash_key) = payment_response_hash_key(state, &tracking_data.request).await? {
         request = request.header(
             "X-Webhook-Signature-512",
-            &webhook_signature(&hash_key, &body)?,
+            &webhook_signature(hash_key.peek(), &body)?,
         );
     }
 
@@ -382,7 +382,7 @@ fn webhook_signature(hash_key: &str, body: &[u8]) -> CustomResult<String, Analyt
 async fn payment_response_hash_key(
     state: &SessionState,
     request: &GenerateReportRequest,
-) -> CustomResult<Option<String>, AnalyticsError> {
+) -> CustomResult<Option<Secret<String>>, AnalyticsError> {
     let Some(merchant_id) = request.merchant_id.as_ref() else {
         return Ok(None);
     };
