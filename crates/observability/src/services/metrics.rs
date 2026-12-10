@@ -51,15 +51,6 @@ impl MetricsSources {
             .await
     }
 
-    pub async fn grafana_server_health(&self) -> MetricsResult<()> {
-        self.grafana.server_health().await
-    }
-
-    pub async fn test_datasource(&self, source: MetricSource) -> MetricsResult<()> {
-        let datasource = self.datasource(source)?;
-        self.grafana.test_datasource(&datasource.uid).await
-    }
-
     fn datasource(&self, source: MetricSource) -> MetricsResult<&DatasourceSettings> {
         self.datasources.get(&source).ok_or_else(|| {
             report!(MetricsError::DatasourceNotConfigured)

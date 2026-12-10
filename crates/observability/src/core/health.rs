@@ -12,7 +12,7 @@ use crate::{
     db::health_check::HealthCheckDbInterface,
     errors::health::HealthCheckError,
     routes::AppState,
-    services::metrics::MetricsSources,
+    services::metrics::grafana::GrafanaClient,
     types::{ApplicationResponse, ObservabilityResponse},
 };
 
@@ -72,33 +72,43 @@ pub async fn deep_health_check(state: AppState) -> ObservabilityResponse<HealthC
 /// The cause of a failure is logged, never returned: the route is unauthenticated, and causes can
 /// name AWS accounts, roles and hosts.
 async fn check(state: &AppState, component: HealthComponent) -> Option<bool> {
-    if !is_configured(state, component) {
-        return None;
-    }
+    let metrics = state.conf.metrics.get_inner();
+    let grafana = GrafanaClient::new(metrics.grafana.clone(), state.conf.proxy.clone());
     let health_check = async {
-        match component {
+        Some(match component {
             HealthComponent::Database => state
                 .store
                 .select_one()
                 .await
                 .change_context(HealthCheckError::DatabaseUnreachable),
-            HealthComponent::Grafana => MetricsSources::from_settings(state)
-                .grafana_server_health()
-                .await
-                .change_context(HealthCheckError::GrafanaUnhealthy),
-            HealthComponent::GrafanaCloudwatch => MetricsSources::from_settings(state)
-                .test_datasource(MetricSource::GrafanaCloudwatch)
-                .await
-                .change_context(HealthCheckError::DatasourceUnhealthy),
-            HealthComponent::GrafanaLoki => MetricsSources::from_settings(state)
-                .test_datasource(MetricSource::GrafanaLoki)
-                .await
-                .change_context(HealthCheckError::DatasourceUnhealthy),
-        }
+            HealthComponent::Grafana => {
+                metrics.grafana.base_url.as_ref()?;
+                grafana
+                    .server_health()
+                    .await
+                    .change_context(HealthCheckError::GrafanaUnhealthy)
+            }
+            HealthComponent::GrafanaCloudwatch => {
+                let datasource = metrics.datasources.get(&MetricSource::GrafanaCloudwatch)?;
+                grafana
+                    .test_datasource(&datasource.uid)
+                    .await
+                    .change_context(HealthCheckError::DatasourceUnhealthy)
+            }
+            HealthComponent::GrafanaLoki => {
+                let datasource = metrics.datasources.get(&MetricSource::GrafanaLoki)?;
+                grafana
+                    .test_datasource(&datasource.uid)
+                    .await
+                    .change_context(HealthCheckError::DatasourceUnhealthy)
+            }
+        })
     };
-    let result = actix_web::rt::time::timeout(CHECK_TIMEOUT, health_check)
-        .await
-        .unwrap_or_else(|_| Err(report!(HealthCheckError::TimedOut)));
+    let result = match actix_web::rt::time::timeout(CHECK_TIMEOUT, health_check).await {
+        Ok(None) => return None,
+        Ok(Some(result)) => result,
+        Err(_) => Err(report!(HealthCheckError::TimedOut)),
+    };
 
     Some(match result {
         Ok(()) => true,
@@ -107,23 +117,4 @@ async fn check(state: &AppState, component: HealthComponent) -> Option<bool> {
             false
         }
     })
-}
-
-fn is_configured(state: &AppState, component: HealthComponent) -> bool {
-    let metrics = state.conf.metrics.get_inner();
-    // Without a Grafana URL no rule can be evaluated, so Grafana is not a dependency.
-    let grafana = metrics.grafana.base_url.is_some();
-    match component {
-        HealthComponent::Database => true,
-        HealthComponent::Grafana => grafana,
-        HealthComponent::GrafanaCloudwatch => {
-            grafana
-                && metrics
-                    .datasources
-                    .contains_key(&MetricSource::GrafanaCloudwatch)
-        }
-        HealthComponent::GrafanaLoki => {
-            grafana && metrics.datasources.contains_key(&MetricSource::GrafanaLoki)
-        }
-    }
 }

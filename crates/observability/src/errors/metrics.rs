@@ -20,7 +20,7 @@ pub enum MetricsError {
     HttpStatus { status: u16 },
     #[error("The datasource refused the query")]
     QueryRefused,
-    #[error("The datasource reported itself unhealthy")]
+    #[error("Grafana reported the health check as failed")]
     Unhealthy,
     #[error("The datasource returned an unexpected response")]
     UnexpectedResponse,
