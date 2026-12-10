@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.09.0-hotfix1
+
+### Features
+
+- **users:** Add auth config CRUD endpoints for user authentication methods ([#15599](https://github.com/juspay/hyperswitch/pull/15599)) ([`d9add88`](https://github.com/juspay/hyperswitch/commit/d9add8893bf5e07e71fe21ff00f38fd4ed1dbc0f))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.09.0-hotfix1`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0...2026.12.09.0-hotfix1)
+
+- - -
+
 ## 2026.12.09.0
 
 ### Features
