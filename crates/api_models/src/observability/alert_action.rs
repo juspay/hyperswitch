@@ -7,24 +7,17 @@ use time::PrimitiveDateTime;
 pub struct AlertActionCreateRequest {
     pub user_id: String,
     pub rule_id: String,
-    #[serde(flatten)]
     pub config: AlertActionConfig,
-    pub priority: Option<i32>,
+    pub priority: i32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct AlertActionConfigUpdateRequest {
+pub struct AlertActionUpdateRequest {
     pub user_id: String,
     pub version: i32,
-    #[serde(flatten)]
-    pub config: AlertActionConfig,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "update_type", rename_all = "snake_case")]
-pub enum AlertActionUpdateRequest {
-    Status { status: AlertActionStatus },
-    Priority { priority: i32 },
+    pub config: Option<AlertActionConfig>,
+    pub status: Option<AlertActionStatus>,
+    pub priority: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -37,7 +30,6 @@ pub struct AlertActionResponse {
     pub id: String,
     pub version: i32,
     pub rule_id: String,
-    #[serde(flatten)]
     pub config: AlertActionConfig,
     pub status: AlertActionStatus,
     pub priority: i32,

@@ -83,10 +83,6 @@ impl Alerts {
                     .service(
                         web::resource("/{alert_action_id}")
                             .route(web::get().to(alert_action::get_alert_action_by_id))
-                            .route(web::post().to(alert_action::update_alert_action_config)),
-                    )
-                    .service(
-                        web::resource("/{alert_action_id}/update")
                             .route(web::post().to(alert_action::update_alert_action)),
                     ),
             )

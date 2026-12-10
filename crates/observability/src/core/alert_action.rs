@@ -19,13 +19,6 @@ pub async fn create_alert_action(
     state: AppState,
     request: api::AlertActionCreateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    let priority = match request.priority {
-        Some(priority) => priority,
-        None => list_rule_actions(&state, &request.rule_id)
-            .await?
-            .last()
-            .map_or(1, |action| action.priority.saturating_add(1)),
-    };
     let id = generate_time_ordered_id("act");
     let action = AlertAction {
         id: id.clone(),
@@ -34,7 +27,7 @@ pub async fn create_alert_action(
         rule_id: request.rule_id,
         config: request.config,
         status: AlertActionStatus::Active,
-        priority,
+        priority: request.priority,
         created_by: request.user_id,
         created_at: date_time::now(),
     };
@@ -71,36 +64,13 @@ pub async fn get_alert_action_by_id(
     state: AppState,
     alert_action_id: String,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    let action = find_latest_alert_action(&state, alert_action_id).await?;
-    Ok(ApplicationResponse::json(action.into()))
-}
-
-pub async fn update_alert_action_config(
-    state: AppState,
-    alert_action_id: String,
-    request: api::AlertActionConfigUpdateRequest,
-) -> AlertActionResponse<api::AlertActionResponse> {
-    let latest = find_latest_alert_action(&state, alert_action_id).await?;
-    if latest.version != request.version {
-        return Err(report!(AlertActionError::VersionConflict));
-    }
-    let next = AlertAction {
-        id: generate_time_ordered_id("act"),
-        version: latest.version.saturating_add(1),
-        config: request.config,
-        created_by: request.user_id,
-        created_at: date_time::now(),
-        ..latest
-    };
-    let stored = state
+    let action = state
         .store
-        .insert_alert_action(next.construct_new())
+        .find_latest_alert_action_version_by_id(alert_action_id)
         .await
-        .change_context(AlertActionError::InternalServerError)
-        .attach_printable("Failed to insert alert action version")?;
-    Ok(ApplicationResponse::json(
-        AlertAction::convert_back(stored).into(),
-    ))
+        .to_not_found_response(AlertActionError::ActionNotFound)
+        .map(AlertAction::convert_back)?;
+    Ok(ApplicationResponse::json(action.into()))
 }
 
 pub async fn update_alert_action(
@@ -108,22 +78,48 @@ pub async fn update_alert_action(
     alert_action_id: String,
     request: api::AlertActionUpdateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    let update = match request {
-        api::AlertActionUpdateRequest::Status { status } => {
-            AlertActionUpdate::StatusUpdate { status }
-        }
-        api::AlertActionUpdateRequest::Priority { priority } => {
-            AlertActionUpdate::PriorityUpdate { priority }
-        }
-    };
-    let latest = find_latest_alert_action(&state, alert_action_id).await?;
-    let updated = state
+    let latest = state
         .store
-        .update_alert_action_by_id(latest.id, update)
+        .find_latest_alert_action_version_by_id(alert_action_id)
         .await
-        .to_not_found_response(AlertActionError::ActionNotFound)?;
+        .to_not_found_response(AlertActionError::ActionNotFound)
+        .map(AlertAction::convert_back)?;
+    if latest.version != request.version {
+        return Err(report!(AlertActionError::VersionConflict));
+    }
+    let stored = match request.config {
+        Some(config) => {
+            let next = AlertAction {
+                id: generate_time_ordered_id("act"),
+                version: latest.version.saturating_add(1),
+                config,
+                status: request.status.unwrap_or(latest.status),
+                priority: request.priority.unwrap_or(latest.priority),
+                created_by: request.user_id,
+                created_at: date_time::now(),
+                ..latest
+            };
+            state
+                .store
+                .insert_alert_action(next.construct_new())
+                .await
+                .change_context(AlertActionError::InternalServerError)
+                .attach_printable("Failed to insert alert action version")?
+        }
+        None => state
+            .store
+            .update_alert_action_by_id(
+                latest.id,
+                AlertActionUpdate::Update {
+                    status: request.status,
+                    priority: request.priority,
+                },
+            )
+            .await
+            .to_not_found_response(AlertActionError::ActionNotFound)?,
+    };
     Ok(ApplicationResponse::json(
-        AlertAction::convert_back(updated).into(),
+        AlertAction::convert_back(stored).into(),
     ))
 }
 
@@ -141,21 +137,9 @@ pub async fn list_rule_actions(
         .map(AlertAction::convert_back)
         .filter(|action| match action.status {
             AlertActionStatus::Active => true,
-            AlertActionStatus::Inactive => false,
+            AlertActionStatus::Inactive | AlertActionStatus::Archived => false,
         })
         .collect();
     actions.sort_by_key(|action| action.priority);
     Ok(actions)
-}
-
-async fn find_latest_alert_action(
-    state: &AppState,
-    alert_action_id: String,
-) -> AlertActionResult<AlertAction> {
-    state
-        .store
-        .find_latest_alert_action_version_by_id(alert_action_id)
-        .await
-        .to_not_found_response(AlertActionError::ActionNotFound)
-        .map(AlertAction::convert_back)
 }

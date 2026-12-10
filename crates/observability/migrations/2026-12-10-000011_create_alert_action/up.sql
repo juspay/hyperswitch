@@ -9,3 +9,6 @@ CREATE TABLE alert_action (
     created_by      VARCHAR(64) NOT NULL,
     created_at      TIMESTAMP   NOT NULL
 );
+
+CREATE INDEX idx_alert_action_rule_id_priority ON alert_action (rule_id, priority)
+    WHERE status <> 'archived';
