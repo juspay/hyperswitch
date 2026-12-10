@@ -3201,8 +3201,8 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
             ))
             .into())
         }
-        // A vault-held wallet: the DPAN, cryptogram and ECI are vault tokens the vault fills into
-        // the connector request; the expiry is plaintext.
+        // A vault-held wallet: the DPAN, expiry, cryptogram and ECI are vault tokens the vault
+        // fills into the connector request.
         hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
             wallet,
         ) => {
@@ -3219,6 +3219,7 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                     .card_network
                     .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into()),
                 last4: wallet.last4,
+                transaction_identifier: wallet.transaction_identifier,
             };
             let wallet_proxy = match wallet.wallet_type {
                 common_types::payments::TokenSource::ApplePay => {

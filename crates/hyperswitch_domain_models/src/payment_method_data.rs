@@ -865,9 +865,9 @@ pub struct VaultToken {
     pub card_holder_name: Option<Secret<String>>,
 }
 
-/// Apple Pay / Google Pay held in an external vault. The DPAN, cryptogram and ECI are vault tokens
-/// (the retrieval token for the Hyperswitch vault, a per-field alias for a proxy vault) that the
-/// vault fills into the processor request; the expiry is plaintext.
+/// Apple Pay / Google Pay held in an external vault. The DPAN, expiry, cryptogram and ECI are
+/// vault tokens (the retrieval token for the Hyperswitch vault, a per-field alias for a proxy
+/// vault) that the vault fills into the processor request.
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub struct ExternalVaultWallet {
     pub wallet_type: common_types::payments::TokenSource,
@@ -878,6 +878,9 @@ pub struct ExternalVaultWallet {
     pub eci: Option<Secret<String>>,
     pub card_network: Option<common_enums::CardNetwork>,
     pub last4: Option<String>,
+    /// The Apple Pay transaction identifier, sent to processors that screen on it; `None` for
+    /// Google Pay
+    pub transaction_identifier: Option<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize, Default)]

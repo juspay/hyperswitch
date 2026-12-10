@@ -76,6 +76,15 @@ pub(crate) fn validate_proxy_wallet_request(request: &PaymentsRequest) -> Router
     {
         return invalid("payment_method_type must match the vault_data_wallet wallet".into());
     }
+    if let api_models::payments::ProxyWalletData::ApplePay(apple_pay) = wallet {
+        if apple_pay
+            .transaction_identifier
+            .as_deref()
+            .is_some_and(str::is_empty)
+        {
+            return invalid("vault_data_wallet.transaction_identifier must not be empty".into());
+        }
+    }
     let network_token = wallet.get_network_token();
     match [
         (
@@ -244,12 +253,13 @@ pub(crate) fn build_external_vault_payment_method_data(
                     })
                     .ok()
             });
-            let wallet_type = match wallet.as_ref() {
-                api_models::payments::ProxyWalletData::ApplePay(_) => {
-                    common_types::payments::TokenSource::ApplePay
-                }
+            let (wallet_type, transaction_identifier) = match wallet.as_ref() {
+                api_models::payments::ProxyWalletData::ApplePay(apple_pay) => (
+                    common_types::payments::TokenSource::ApplePay,
+                    apple_pay.transaction_identifier.clone(),
+                ),
                 api_models::payments::ProxyWalletData::GooglePay(_) => {
-                    common_types::payments::TokenSource::GooglePay
+                    (common_types::payments::TokenSource::GooglePay, None)
                 }
             };
             let network_token = wallet.get_network_token().clone();
@@ -265,6 +275,7 @@ pub(crate) fn build_external_vault_payment_method_data(
                         eci: network_token.eci,
                         card_network,
                         last4: wallet_info.last4,
+                        transaction_identifier,
                     }),
                 ),
             )

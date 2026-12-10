@@ -3186,8 +3186,9 @@ pub struct ProxyApplePayData {
     pub network_token: ProxyWalletNetworkToken,
     /// The card shown in the Apple Pay sheet (display name, network, type)
     pub payment_method: ApplepayPaymentMethod,
-    /// The unique identifier for the transaction
-    pub transaction_identifier: String,
+    /// The unique identifier for the transaction. Optional: when sent, it is passed to the
+    /// processor, which uses it where its API accepts it.
+    pub transaction_identifier: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]

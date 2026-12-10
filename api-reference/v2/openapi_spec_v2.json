@@ -32037,8 +32037,7 @@
           {
             "type": "object",
             "required": [
-              "payment_method",
-              "transaction_identifier"
+              "payment_method"
             ],
             "properties": {
               "payment_method": {
@@ -32046,7 +32045,8 @@
               },
               "transaction_identifier": {
                 "type": "string",
-                "description": "The unique identifier for the transaction"
+                "description": "The unique identifier for the transaction. Optional: when sent, it is passed to the\nprocessor, which uses it where its API accepts it.",
+                "nullable": true
               }
             }
           }
