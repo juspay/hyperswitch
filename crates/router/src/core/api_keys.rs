@@ -23,29 +23,28 @@ const API_KEY_EXPIRY_NAME: &str = "API_KEY_EXPIRY";
 const API_KEY_EXPIRY_RUNNER: diesel_models::ProcessTrackerRunner =
     diesel_models::ProcessTrackerRunner::ApiKeyExpiryWorkflow;
 
-/// Maximum length of an API key name, as defined by the `api_keys.name` column (`VARCHAR(64)`).
+// Limits match the `api_keys.name` / `api_keys.description` column sizes
 const API_KEY_NAME_MAX_LENGTH: usize = 64;
-/// Maximum length of an API key description, as defined by the `api_keys.description` column
-/// (`VARCHAR(256)`).
 const API_KEY_DESCRIPTION_MAX_LENGTH: usize = 256;
 
-/// Validates the user-supplied API key name and description against the database column limits,
-/// so that oversized values are rejected with a client error instead of failing at the database.
-fn validate_api_key_name_and_description(
+fn validate_api_key_request(
     name: Option<&str>,
     description: Option<&str>,
-) -> Result<(), errors::ApiErrorResponse> {
-    let fields = [
-        ("name", name, API_KEY_NAME_MAX_LENGTH),
-        ("description", description, API_KEY_DESCRIPTION_MAX_LENGTH),
-    ];
+) -> errors::RouterResult<()> {
+    if name.is_some_and(|name| name.chars().count() > API_KEY_NAME_MAX_LENGTH) {
+        return Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+            message: format!("`name` must be at most {API_KEY_NAME_MAX_LENGTH} characters long"),
+        }));
+    }
 
-    for (field_name, value, max_length) in fields {
-        if value.is_some_and(|value| value.chars().count() > max_length) {
-            return Err(errors::ApiErrorResponse::InvalidRequestData {
-                message: format!("`{field_name}` must be at most {max_length} characters long"),
-            });
-        }
+    if description
+        .is_some_and(|description| description.chars().count() > API_KEY_DESCRIPTION_MAX_LENGTH)
+    {
+        return Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+            message: format!(
+                "`description` must be at most {API_KEY_DESCRIPTION_MAX_LENGTH} characters long"
+            ),
+        }));
     }
 
     Ok(())
@@ -147,7 +146,7 @@ pub async fn create_api_key(
 
     let merchant_id = key_store.merchant_id.clone();
 
-    validate_api_key_name_and_description(Some(&api_key.name), api_key.description.as_deref())?;
+    validate_api_key_request(Some(&api_key.name), api_key.description.as_deref())?;
 
     let hash_key = api_key_config.get_hash_key()?;
     let plaintext_api_key = PlaintextApiKey::new(consts::API_KEY_LENGTH);
@@ -313,7 +312,7 @@ pub async fn update_api_key(
     let key_id = api_key.key_id.clone();
     let store = state.store.as_ref();
 
-    validate_api_key_name_and_description(api_key.name.as_deref(), api_key.description.as_deref())?;
+    validate_api_key_request(api_key.name.as_deref(), api_key.description.as_deref())?;
 
     let api_key = store
         .update_api_key(
