@@ -742,10 +742,11 @@ pub async fn get_token_pm_type_mandate_details(
                     } else if request
                         .payment_method_type
                         .map(|payment_method_type_value| {
-                            payment_method_type_value
-                                .should_check_for_customer_saved_payment_method_type(
-                                    WalletDecryptedToken::None,
-                                )
+                            payment_method_type_value.is_customer_selectable()
+                                && payment_method_type_value
+                                    .should_check_for_customer_saved_payment_method_type(
+                                        WalletDecryptedToken::None,
+                                    )
                         })
                         .unwrap_or(false)
                     {

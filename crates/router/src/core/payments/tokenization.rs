@@ -1005,10 +1005,11 @@ where
                     None => {
                         let check_for_customer_pm = payment_method_type
                             .map(|payment_method_type_value| {
-                                payment_method_type_value
-                                    .should_check_for_customer_saved_payment_method_type(
-                                        wallet_decrypt_preference,
-                                    )
+                                payment_method_type_value.is_customer_selectable()
+                                    && payment_method_type_value
+                                        .should_check_for_customer_saved_payment_method_type(
+                                            wallet_decrypt_preference,
+                                        )
                             })
                             .unwrap_or(false);
 

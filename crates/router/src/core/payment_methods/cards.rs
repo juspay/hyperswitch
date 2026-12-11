@@ -6645,6 +6645,13 @@ pub async fn list_customer_payment_method(
         .and_then(|routing_info| routing_info.pre_routing_results);
 
     for pm in resp.into_iter() {
+        if pm
+            .get_payment_method_subtype()
+            .is_some_and(|payment_method_type| !payment_method_type.is_customer_selectable())
+        {
+            continue;
+        }
+
         let parent_payment_method_token = generate_id(consts::ID_LENGTH, "token");
 
         let payment_method = pm
