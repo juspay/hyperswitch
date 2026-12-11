@@ -1,8 +1,7 @@
 use actix_web::{web, HttpRequest};
 use api_models::health_check::{RouterHealthCheckResponse, UcsDependencyHealth};
 use external_services::grpc_client::unified_connector_service::{
-    dependency_health::{DependencyFailureReason, DependencyStatus, OtelExportStatus},
-    UcsDependencyHealthError,
+    dependency_health::DependencyStatus, UcsDependencyHealthError,
 };
 use router_env::{instrument, logger, Flow};
 
@@ -210,16 +209,8 @@ async fn check_ucs_dependencies(state: &app::SessionState) -> Option<UcsDependen
         .as_ref()?;
     let status = match client.check_dependencies().await {
         Ok(report) => {
-            let otel = report.otel_metrics.as_ref();
             logger::debug!(
-                kafka_events = ?DependencyStatus::try_from(report.kafka_events).ok(),
-                kafka_events_failure = ?DependencyFailureReason::try_from(report.kafka_events_failure).ok(),
-                proxy_egress = ?DependencyStatus::try_from(report.proxy_egress).ok(),
-                proxy_egress_failure = ?DependencyFailureReason::try_from(report.proxy_egress_failure).ok(),
-                proxy_egress_http_status = ?report.proxy_egress_http_status,
-                otel_metrics_status = ?otel.and_then(|metrics| OtelExportStatus::try_from(metrics.status).ok()),
-                otel_last_result_age_ms = ?otel.and_then(|metrics| metrics.last_result_age_ms),
-                otel_last_success_age_ms = ?otel.and_then(|metrics| metrics.last_success_age_ms),
+                ucs_dependency_health = ?report,
                 "Unified Connector Service dependency health"
             );
             DependencyStatus::try_from(report.status)

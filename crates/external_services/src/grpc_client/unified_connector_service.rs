@@ -23,9 +23,7 @@ use crate::{
     utils::deserialize_hashset,
 };
 
-pub mod dependency_health {
-    tonic::include_proto!("ucs.health.v1");
-}
+pub use grpc_api_types::dependency_health;
 
 const DEPENDENCY_HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 
