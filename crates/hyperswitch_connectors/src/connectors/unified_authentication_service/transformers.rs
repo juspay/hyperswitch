@@ -2,6 +2,7 @@ use common_enums::{enums, MerchantCategoryCode, RoutingRegion};
 use common_types::payments::MerchantCountryCode;
 use common_utils::{ext_traits::OptionExt as _, types::FloatMajorUnit};
 use hyperswitch_domain_models::{
+    payments::payment_intent::CustomerData,
     router_data::{ConnectorAuthType, RouterData},
     router_request_types::{
         authentication::{AuthNFlowType, ChallengeParams},
@@ -17,7 +18,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{ExposeInterface, Secret};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -216,20 +217,42 @@ pub struct Address {
     pub state: Option<Secret<String>>,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Default, Clone, Debug, Serialize, PartialEq, Deserialize)]
 pub struct CustomerDetails {
-    pub name: Secret<String>,
+    pub first_name: Option<Secret<String>>,
+    pub last_name: Option<Secret<String>>,
     pub email: Option<Secret<String>>,
     pub phone_number: Option<Secret<String>>,
-    pub customer_id: String,
+    pub customer_id: Option<String>,
     #[serde(rename = "type")]
     pub customer_type: Option<String>,
-    pub billing_address: Address,
-    pub shipping_address: Address,
-    pub wallet_account_id: Secret<String>,
-    pub email_hash: Secret<String>,
-    pub country_code: String,
-    pub national_identifier: String,
+    pub shipping_address: Option<Address>,
+    pub wallet_account_id: Option<Secret<String>>,
+    pub email_hash: Option<Secret<String>>,
+    pub country_code: Option<String>,
+    pub national_identifier: Option<String>,
+}
+
+impl From<CustomerData> for CustomerDetails {
+    fn from(customer: CustomerData) -> Self {
+        // UAS joins first and last name, so the full name goes in first_name
+        Self {
+            first_name: customer.name,
+            last_name: None,
+            email: customer
+                .email
+                .map(|email| Secret::new(email.expose().expose())),
+            phone_number: customer.phone,
+            customer_id: None,
+            customer_type: None,
+            shipping_address: None,
+            wallet_account_id: None,
+            email_hash: None,
+            country_code: customer.phone_country_code,
+            national_identifier: None,
+        }
+    }
 }
 
 #[derive(Default, Debug, Serialize, Eq, PartialEq)]
@@ -717,7 +740,11 @@ impl TryFrom<&UasPreAuthenticationRouterData>
             source_authentication_id: authentication_id,
             authentication_info,
             service_details,
-            customer_details: None,
+            customer_details: item
+                .request
+                .customer_details
+                .clone()
+                .map(CustomerDetails::from),
             pmt_details: item
                 .request
                 .payment_details
@@ -1062,7 +1089,12 @@ impl TryFrom<&UnifiedAuthenticationServiceRouterData<&UasAuthenticationRouterDat
             transaction_details,
             auth_creds: auth_type,
             device_details,
-            customer_details: None,
+            customer_details: item
+                .router_data
+                .request
+                .customer_details
+                .clone()
+                .map(CustomerDetails::from),
             authentication_info,
             routing_region: item.router_data.request.routing_region.clone(),
         })

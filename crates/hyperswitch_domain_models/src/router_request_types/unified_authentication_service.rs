@@ -4,7 +4,7 @@ use common_types::payments::MerchantCountryCode;
 use common_utils::types::MinorUnit;
 use hyperswitch_masking::Secret;
 
-use crate::address::Address;
+use crate::{address::Address, payments::payment_intent::CustomerData};
 
 #[derive(Clone, Debug)]
 pub struct UasPreAuthenticationRequestData {
@@ -17,6 +17,7 @@ pub struct UasPreAuthenticationRequestData {
     pub acquirer_bin: Option<String>,
     pub acquirer_merchant_id: Option<String>,
     pub routing_region: Option<RoutingRegion>,
+    pub customer_details: Option<CustomerData>,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +57,7 @@ pub struct UasAuthenticationRequestData {
     pub webhook_url: String,
     pub authentication_info: Option<AuthenticationInfo>,
     pub routing_region: Option<RoutingRegion>,
+    pub customer_details: Option<CustomerData>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]

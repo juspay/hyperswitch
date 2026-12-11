@@ -4,6 +4,34 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.11.0
+
+### Features
+
+- **connector:** Add tesouro config for network token ([#15583](https://github.com/juspay/hyperswitch/pull/15583)) ([`c859ede`](https://github.com/juspay/hyperswitch/commit/c859ede36e08e8415197dac525400ecaf00019b9))
+- **revenue_recovery:** Require error details on a failed recovery transaction ([#15515](https://github.com/juspay/hyperswitch/pull/15515)) ([`127176c`](https://github.com/juspay/hyperswitch/commit/127176c24e7cd3c357aa69af9e700c8300b762c6))
+- **routing:** Report auto-retried attempts to decision engine ([#15571](https://github.com/juspay/hyperswitch/pull/15571)) ([`1ab7013`](https://github.com/juspay/hyperswitch/commit/1ab7013372bf91216ea41553119bc14f0c58e402))
+
+### Bug Fixes
+
+- **authentication:** Send merchant name and customer details in modular authentication flow ([#15588](https://github.com/juspay/hyperswitch/pull/15588)) ([`dc8204f`](https://github.com/juspay/hyperswitch/commit/dc8204f12bf6842f3adc4aa4d5994a074f28f946))
+- **cypress:** Handle new Adyen 3DS challenge page, update PayPal card and avoid cached poll 404 ([#15586](https://github.com/juspay/hyperswitch/pull/15586)) ([`410ad72`](https://github.com/juspay/hyperswitch/commit/410ad72a8298f13860dbe1945292c20a09f5943c))
+- **payouts:** Require an existing customer to update, confirm and fulfill payouts ([#15595](https://github.com/juspay/hyperswitch/pull/15595)) ([`66fe810`](https://github.com/juspay/hyperswitch/commit/66fe81000e2a5bb150694b26607fb5bcc490516f))
+- **proxy:** Honor request routing and connector in external vault proxy flow ([#15510](https://github.com/juspay/hyperswitch/pull/15510)) ([`5235a83`](https://github.com/juspay/hyperswitch/commit/5235a83c276adc1835c094354fcff0f487ac3ce5))
+- **routing:** Make card BIN extraction in make_dsl_input exhaustive ([#15590](https://github.com/juspay/hyperswitch/pull/15590)) ([`bc8ae3b`](https://github.com/juspay/hyperswitch/commit/bc8ae3bc771a036b427592d2a71ce7839bc2ade8))
+
+### Testing
+
+- **cypress:** Add card_with_no_cvc coverage for Stripe ([#15573](https://github.com/juspay/hyperswitch/pull/15573)) ([`9597bdd`](https://github.com/juspay/hyperswitch/commit/9597bdda71e83f9b1093ed61822ece359afdc876))
+
+### Documentation
+
+- **api-reference:** Move account management to Additional Products ([#15593](https://github.com/juspay/hyperswitch/pull/15593)) ([`96ff1c3`](https://github.com/juspay/hyperswitch/commit/96ff1c37060661b960f385235a8ab648d3af7ad7))
+
+**Full Changelog:** [`2026.12.10.0...2026.12.11.0`](https://github.com/juspay/hyperswitch/compare/2026.12.10.0...2026.12.11.0)
+
+- - -
+
 ## 2026.12.10.0
 
 ### Features
