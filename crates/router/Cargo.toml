@@ -162,6 +162,7 @@ tokenization_v2 = [
 deja = [
     "dep:deja",
     "dep:deja-core",
+    "cards/deja",
     "common_utils/deja",
     "router_env/deja",
     "external_services/deja",

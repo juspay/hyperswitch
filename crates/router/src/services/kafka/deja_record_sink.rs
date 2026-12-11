@@ -25,6 +25,12 @@
 //! `write_marker` — the compactor skips them when building sessions;
 //! auditors read them to verify delivery.
 //!
+//! Stand-ins: an event of a request that is still running is held here, not sent. A request
+//! can open a secret after it has recorded a plain copy of it, so only when the request ends
+//! is every secret it met known. Then each held event has those secrets replaced by their
+//! stand-ins (`router_env::deja_stand_in`) and is sent. Nothing real leaves the process in
+//! between, and nothing is held past the end of its request.
+//!
 //! Partition key: `correlation_id` when present, otherwise
 //! `{recording_run_id}:{global_sequence}` so background-task events still
 //! land deterministically.
@@ -144,7 +150,21 @@ pub struct HyperswitchKafkaRecordSink {
     instance_id: String,
     /// Typed code identity resolved during Deja boot; `None` when unavailable.
     code_sha: Option<String>,
+    /// Events of requests that are still running, by correlation id.
+    held: std::collections::HashMap<String, Vec<deja::BoundaryEvent>>,
 }
+
+/// The parts of an event that hold recorded values.
+const PAYLOADS: [&str; 8] = [
+    "receiver",
+    "request",
+    "args",
+    "response",
+    "result",
+    "result_image",
+    "pre_image",
+    "raw_draw",
+];
 
 impl HyperswitchKafkaRecordSink {
     /// Build the sink with its own hardened producer from the broker list of
@@ -192,7 +212,59 @@ impl HyperswitchKafkaRecordSink {
             recording_run_id: config.recording_run_id.to_owned(),
             instance_id: config.instance_id,
             code_sha: config.code_sha,
+            held: Default::default(),
         })
+    }
+
+    /// Sends `event`, or holds it while its request is still running.
+    fn hold_or_write(&mut self, event: &deja::BoundaryEvent) -> io::Result<()> {
+        match event.correlation_id.as_deref() {
+            // Also behind events of its request that are still held, to keep their order.
+            Some(correlation_id)
+                if self.held.contains_key(correlation_id)
+                    || router_env::deja_stand_in::is_running(correlation_id) =>
+            {
+                self.held
+                    .entry(correlation_id.to_owned())
+                    .or_default()
+                    .push(event.clone());
+                Ok(())
+            }
+            _ => self.write_boundary_event(event),
+        }
+    }
+
+    /// Sends the held events of every request that has ended; of every request when `all`.
+    fn release(&mut self, all: bool) -> io::Result<()> {
+        let ended: Vec<String> = self
+            .held
+            .keys()
+            .filter(|correlation_id| all || !router_env::deja_stand_in::is_running(correlation_id))
+            .cloned()
+            .collect();
+        for correlation_id in ended {
+            for event in self.held.remove(&correlation_id).unwrap_or_default() {
+                self.write_boundary_event(&event)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `envelope` as it is sent, with every secret its request met replaced by the stand-in.
+    /// `None` when the request has no stand-ins.
+    fn stood_in(envelope: &Envelope<'_>) -> Option<io::Result<Vec<u8>>> {
+        let swap = router_env::deja_stand_in::swap_for(envelope.correlation_id?)?;
+        let stood_in = serde_json::to_value(envelope).and_then(|mut envelope| {
+            if let Some(event) = envelope.get_mut("event") {
+                for payload in PAYLOADS {
+                    if let Some(payload) = event.get_mut(payload) {
+                        swap.apply(payload);
+                    }
+                }
+            }
+            serde_json::to_vec(&envelope)
+        });
+        Some(stood_in.map_err(io::Error::other))
     }
 
     fn send(&self, key: &str, payload: &[u8], headers: OwnedHeaders) -> io::Result<()> {
@@ -226,7 +298,10 @@ impl HyperswitchKafkaRecordSink {
             },
             event,
         };
-        let payload = serde_json::to_vec(&envelope).map_err(io::Error::other)?;
+        let payload = match Self::stood_in(&envelope) {
+            Some(stood_in) => stood_in?,
+            None => serde_json::to_vec(&envelope).map_err(io::Error::other)?,
+        };
 
         let key = match &event.correlation_id {
             Some(cid) => cid.clone(),
@@ -308,7 +383,7 @@ impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
     fn write_batch(&mut self, records: &[deja::DejaRecord]) -> io::Result<()> {
         for record in records {
             match record {
-                deja::DejaRecord::BoundaryEvent(event) => self.write_boundary_event(event)?,
+                deja::DejaRecord::BoundaryEvent(event) => self.hold_or_write(event)?,
                 deja::DejaRecord::GraphNode(node) => self.write_graph_node(node)?,
                 // Record mode never produces observations; skip instead of
                 // failing the writer if the library contract is breached.
@@ -317,10 +392,11 @@ impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
                 }
             }
         }
-        Ok(())
+        self.release(false)
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.release(false)?;
         // Cadence flush: a short bounded poll. Delivery happens continuously on
         // the producer's own background thread; a long synchronous drain here
         // would park the writer thread behind a slow broker, backing up the
@@ -341,6 +417,10 @@ impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
         kind: deja::MarkerKind,
         payload: &serde_json::Value,
     ) -> io::Result<()> {
+        // The end of the run: nothing more will end a request, so nothing stays held.
+        if kind == deja::MarkerKind::Eof {
+            self.release(true)?;
+        }
         let envelope = MarkerEnvelope {
             schema_version: SCHEMA_VERSION,
             artifact_type: MARKER_ARTIFACT_TYPE,

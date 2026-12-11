@@ -4,7 +4,7 @@ use api_models::{
     enums::{Currency, DisputeStatus, MandateStatus},
     webhooks as api,
 };
-use common_utils::{crypto::SignMessage, date_time, ext_traits::Encode};
+use common_utils::{crypto::SignMessage, date_time, ext_traits::Encode, secret::PeekSecret};
 #[cfg(feature = "payouts")]
 use common_utils::{
     id_type,
@@ -40,7 +40,7 @@ pub struct StripeOutgoingWebhook {
 impl OutgoingWebhookType for StripeOutgoingWebhook {
     fn get_outgoing_webhooks_signature(
         &self,
-        payment_response_hash_key: Option<impl AsRef<[u8]>>,
+        payment_response_hash_key: Option<hyperswitch_masking::Secret<String>>,
     ) -> errors::CustomResult<OutgoingWebhookPayloadWithSignature, errors::WebhooksFlowError> {
         let timestamp = self.created;
 
@@ -57,7 +57,7 @@ impl OutgoingWebhookType for StripeOutgoingWebhook {
         let v1 = hex::encode(
             common_utils::crypto::HmacSha256::sign_message(
                 &common_utils::crypto::HmacSha256,
-                payment_response_hash_key.as_ref(),
+                payment_response_hash_key.peek_secret().as_bytes(),
                 new_signature_payload.as_bytes(),
             )
             .change_context(errors::WebhooksFlowError::OutgoingWebhookSigningFailed)

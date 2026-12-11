@@ -6,10 +6,11 @@ use common_utils::{
     ext_traits::AsyncExt,
     metrics::utils::record_operation_time,
     pii::EncryptionStrategy,
+    secret::PeekSecret,
     types::keymanager::{Identifier, KeyManagerState},
 };
 use encrypt::TypeEncryption;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, logger};
 use rustc_hash::FxHashMap;
 
@@ -21,6 +22,7 @@ mod encrypt {
         errors::{self, CustomResult},
         ext_traits::ByteSliceExt,
         keymanager::call_encryption_service,
+        secret::{ExposeSecret, PeekSecret},
         transformers::{ForeignFrom, ForeignTryFrom},
         types::keymanager::{
             BatchDecryptDataResponse, BatchEncryptDataRequest, BatchEncryptDataResponse,
@@ -30,7 +32,7 @@ mod encrypt {
     };
     use error_stack::ResultExt;
     use http::Method;
-    use hyperswitch_masking::{PeekInterface, Secret};
+    use hyperswitch_masking::Secret;
     use router_env::{instrument, logger};
     use rustc_hash::FxHashMap;
 
@@ -193,7 +195,8 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
-            let encrypted_data = crypt_algo.encode_message(key, masked_data.peek().as_bytes())?;
+            let encrypted_data =
+                crypt_algo.encode_message(key, masked_data.peek_secret().as_bytes())?;
             Ok(Self::new(masked_data, encrypted_data.into()))
         }
 
@@ -208,7 +211,7 @@ mod encrypt {
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-            let value: String = std::str::from_utf8(&data)
+            let value: String = std::str::from_utf8(data.peek_secret())
                 .change_context(errors::CryptoError::DecodingFailed)?
                 .to_string();
 
@@ -308,7 +311,9 @@ mod encrypt {
                         k,
                         Self::new(
                             v.clone(),
-                            crypt_algo.encode_message(key, v.peek().as_bytes())?.into(),
+                            crypt_algo
+                                .encode_message(key, v.peek_secret().as_bytes())?
+                                .into(),
                         ),
                     ))
                 })
@@ -329,7 +334,7 @@ mod encrypt {
                     let original = v.into_inner();
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-                    let value: String = std::str::from_utf8(&data)
+                    let value: String = std::str::from_utf8(data.peek_secret())
                         .change_context(errors::CryptoError::DecodingFailed)?
                         .to_string();
                     Ok((k, Self::new(value.into(), original)))
@@ -431,7 +436,7 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
-            let data = serde_json::to_vec(&masked_data.peek())
+            let data = serde_json::to_vec(&masked_data.peek_secret())
                 .change_context(errors::CryptoError::DecodingFailed)?;
             let encrypted_data = crypt_algo.encode_message(key, &data)?;
             Ok(Self::new(masked_data, encrypted_data.into()))
@@ -448,7 +453,7 @@ mod encrypt {
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-            let value: serde_json::Value = serde_json::from_slice(&data)
+            let value: serde_json::Value = serde_json::from_slice(data.peek_secret())
                 .change_context(errors::CryptoError::DecodingFailed)?;
             Ok(Self::new(value.into(), original))
         }
@@ -542,7 +547,7 @@ mod encrypt {
             masked_data
                 .into_iter()
                 .map(|(k, v)| {
-                    let data = serde_json::to_vec(v.peek())
+                    let data = serde_json::to_vec(v.peek_secret())
                         .change_context(errors::CryptoError::DecodingFailed)?;
                     Ok((
                         k,
@@ -567,7 +572,7 @@ mod encrypt {
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-                    let value: serde_json::Value = serde_json::from_slice(&data)
+                    let value: serde_json::Value = serde_json::from_slice(data.peek_secret())
                         .change_context(errors::CryptoError::DecodingFailed)?;
                     Ok((k, Self::new(value.into(), original)))
                 })
@@ -593,7 +598,7 @@ mod encrypt {
             S: hyperswitch_masking::Strategy<Self>,
         {
             bytes
-                .peek()
+                .peek_secret()
                 .as_slice()
                 .parse_struct::<T>(std::any::type_name::<T>())
                 .map(|result| Secret::new(Self::from(result)))
@@ -603,7 +608,12 @@ mod encrypt {
 
     #[async_trait]
     impl<
-            T: std::fmt::Debug + Clone + serde::Serialize + serde::de::DeserializeOwned + Send,
+            T: std::fmt::Debug
+                + Clone
+                + serde::Serialize
+                + serde::de::DeserializeOwned
+                + Send
+                + 'static,
             V: crypto::DecodeMessage + crypto::EncodeMessage + Send + 'static,
             S: hyperswitch_masking::Strategy<EncryptedJsonType<T>> + Send + Sync,
         > TypeEncryption<EncryptedJsonType<T>, V, S>
@@ -618,7 +628,7 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
-            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek())?;
+            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek_secret())?;
             let result: crypto::Encryptable<Secret<Vec<u8>>> =
                 TypeEncryption::encrypt_via_api(state, data_bytes, identifier, key, crypt_algo)
                     .await?;
@@ -649,7 +659,7 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
-            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek())?;
+            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek_secret())?;
             let result: crypto::Encryptable<Secret<Vec<u8>>> =
                 TypeEncryption::encrypt(data_bytes, key, crypt_algo).await?;
             Ok(Self::new(masked_data, result.into_encrypted()))
@@ -682,7 +692,7 @@ mod encrypt {
             let data_bytes = masked_data.iter().try_fold(
                 FxHashMap::with_capacity_and_hasher(hashmap_capacity, Default::default()),
                 |mut map, (key, value)| {
-                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek())?;
+                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek_secret())?;
                     map.insert(key.to_owned(), value_bytes);
                     Ok::<_, error_stack::Report<errors::CryptoError>>(map)
                 },
@@ -758,7 +768,7 @@ mod encrypt {
             let data_bytes = masked_data.iter().try_fold(
                 FxHashMap::with_capacity_and_hasher(hashmap_capacity, Default::default()),
                 |mut map, (key, value)| {
-                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek())?;
+                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek_secret())?;
                     map.insert(key.to_owned(), value_bytes);
                     Ok::<_, error_stack::Report<errors::CryptoError>>(map)
                 },
@@ -904,7 +914,7 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
-            let encrypted_data = crypt_algo.encode_message(key, masked_data.peek())?;
+            let encrypted_data = crypt_algo.encode_message(key, masked_data.peek_secret())?;
             Ok(Self::new(masked_data, encrypted_data.into()))
         }
 
@@ -918,7 +928,7 @@ mod encrypt {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-            Ok(Self::new(data.into(), original))
+            Ok(Self::new(data.expose_secret().into(), original))
         }
 
         // Do not remove the `skip_all` as the key would be logged otherwise
@@ -1012,7 +1022,10 @@ mod encrypt {
                 .map(|(k, v)| {
                     Ok((
                         k,
-                        Self::new(v.clone(), crypt_algo.encode_message(key, v.peek())?.into()),
+                        Self::new(
+                            v.clone(),
+                            crypt_algo.encode_message(key, v.peek_secret())?.into(),
+                        ),
                     ))
                 })
                 .collect()
@@ -1032,7 +1045,7 @@ mod encrypt {
                     let original = v.into_inner();
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-                    Ok((k, Self::new(data.into(), original)))
+                    Ok((k, Self::new(data.expose_secret().into(), original)))
                 })
                 .collect()
         }
@@ -1304,11 +1317,161 @@ pub enum CryptoOutput<T: Clone, S: hyperswitch_masking::Strategy<T>> {
     BatchOperation(FxHashMap<String, crypto::Encryptable<Secret<T, S>>>),
 }
 
-// deja: intentionally NOT a boundary — see `docs/design/deja-non-boundaries.md`.
-//
+/// What deja needs of a value that is encrypted or decrypted here: to write it into a
+/// recording and read it back. Nothing when deja is compiled out.
+#[cfg(feature = "deja")]
+pub trait DejaCryptoValue: serde::Serialize + serde::de::DeserializeOwned + 'static {}
+#[cfg(feature = "deja")]
+impl<T> DejaCryptoValue for T where T: serde::Serialize + serde::de::DeserializeOwned + 'static {}
+#[cfg(not(feature = "deja"))]
+pub trait DejaCryptoValue {}
+#[cfg(not(feature = "deja"))]
+impl<T> DejaCryptoValue for T {}
+
+/// deja: the one place every field is encrypted and decrypted, recorded as one call.
+///
+/// A recording holds stand-ins, and real cryptography cannot turn a stand-in ciphertext back
+/// into a stand-in plaintext. So replay answers this call from the recording, by the operation
+/// and its data; the key is not part of what is matched, as replay has its own. A call the
+/// recording has no answer for runs for real.
+#[cfg(feature = "deja")]
+mod deja_crypto {
+    use common_utils::{
+        crypto::Encryptable, encryption::Encryption, errors::CryptoError, secret::PeekSecret,
+    };
+    use error_stack::report;
+    use hyperswitch_masking::{Secret, Strategy};
+    use router_env::deja_stand_in::{capture, capture_secret};
+    use serde_json::{json, Value};
+
+    use super::{CryptoOperation, CryptoOutput, DejaCryptoValue, Identifier};
+    use crate::type_encryption::EncryptionStrategy;
+
+    pub(super) const BOUNDARY: &str = "crypto";
+    pub(super) const COMPONENT: &str = "hyperswitch_domain_models::type_encryption";
+    pub(super) const OPERATION: &str = "crypto_operation";
+
+    pub(super) fn args<T, S>(
+        table_name: &str,
+        operation: &CryptoOperation<T, S>,
+        identifier: &Identifier,
+    ) -> Value
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        let (name, data) = match operation {
+            CryptoOperation::Encrypt(data) => ("Encrypt", capture_secret(data.peek_secret())),
+            CryptoOperation::EncryptOptional(data) => (
+                "EncryptOptional",
+                data.as_ref()
+                    .map_or(Value::Null, |data| capture_secret(data.peek_secret())),
+            ),
+            CryptoOperation::EncryptLocally(data) => {
+                ("EncryptLocally", capture_secret(data.peek_secret()))
+            }
+            CryptoOperation::Decrypt(data) => ("Decrypt", capture(data)),
+            CryptoOperation::DecryptOptional(data) => ("DecryptOptional", capture(data)),
+            CryptoOperation::DecryptLocally(data) => ("DecryptLocally", capture(data)),
+            CryptoOperation::BatchEncrypt(data) => (
+                "BatchEncrypt",
+                Value::Object(
+                    data.iter()
+                        .map(|(name, data)| (name.clone(), capture_secret(data.peek_secret())))
+                        .collect(),
+                ),
+            ),
+            CryptoOperation::BatchDecrypt(data) => ("BatchDecrypt", capture(data)),
+        };
+        json!({ "table": table_name, "operation": name, "data": data, "identifier": identifier })
+    }
+
+    fn encryptable<T, S>(value: &Encryptable<Secret<T, S>>) -> Value
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        json!({
+            "inner": capture_secret(value.get_inner().peek_secret()),
+            "encrypted": capture(&value.clone().into_encrypted()),
+        })
+    }
+
+    fn rebuilt<T, S>(mut recorded: Value) -> Option<Encryptable<Secret<T, S>>>
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        let inner: T = deja::canonical::from_value(recorded.get_mut("inner")?.take()).ok()?;
+        let inner: Secret<T, S> = Secret::new(inner);
+        let encrypted: Secret<Vec<u8>, EncryptionStrategy> =
+            deja::canonical::from_value(recorded.get_mut("encrypted")?.take()).ok()?;
+        Some(Encryptable::new(inner, encrypted))
+    }
+
+    pub(super) fn result<T, S>(
+        out: &error_stack::Result<CryptoOutput<T, S>, CryptoError>,
+    ) -> (Value, bool)
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        match out {
+            Ok(CryptoOutput::Operation(value)) => (json!({ "one": encryptable(value) }), false),
+            Ok(CryptoOutput::OptionalOperation(value)) => (
+                json!({ "optional": value.as_ref().map(encryptable) }),
+                false,
+            ),
+            Ok(CryptoOutput::BatchOperation(values)) => {
+                let values: serde_json::Map<String, Value> = values
+                    .iter()
+                    .map(|(name, value)| (name.clone(), encryptable(value)))
+                    .collect();
+                (json!({ "batch": values }), false)
+            }
+            Err(error) => (json!({ "error": error.current_context() }), true),
+        }
+    }
+
+    /// The outcome a recording holds as `recorded`, or `None` when it does not read back.
+    pub(super) fn recorded_result<T, S>(
+        mut recorded: Value,
+    ) -> Option<error_stack::Result<CryptoOutput<T, S>, CryptoError>>
+    where
+        T: Clone + DejaCryptoValue,
+        S: Strategy<T>,
+    {
+        let fields = recorded.as_object_mut()?;
+        if let Some(one) = fields.remove("one") {
+            return Some(Ok(CryptoOutput::Operation(rebuilt(one)?)));
+        }
+        if let Some(optional) = fields.remove("optional") {
+            return Some(Ok(CryptoOutput::OptionalOperation(match optional {
+                Value::Null => None,
+                value => Some(rebuilt(value)?),
+            })));
+        }
+        if let Some(Value::Object(batch)) = fields.remove("batch") {
+            let values = batch
+                .into_iter()
+                .map(|(name, value)| Some((name, rebuilt(value)?)))
+                .collect::<Option<_>>()?;
+            return Some(Ok(CryptoOutput::BatchOperation(values)));
+        }
+        let error: CryptoError = serde_json::from_value(fields.remove("error")?).ok()?;
+        Some(Err(report!(error)))
+    }
+
+    // `Encryption` is only named here so a change to what is captured shows up as an error.
+    #[allow(dead_code)]
+    fn captures_ciphertext(value: &Encryption) -> Value {
+        capture(value)
+    }
+}
+
 // Do not remove the `skip_all` as the key would be logged otherwise
 #[instrument(skip_all, fields(table = table_name))]
-pub async fn crypto_operation<T: Clone + Send, S: hyperswitch_masking::Strategy<T>>(
+pub async fn crypto_operation<T, S>(
     state: &KeyManagerState,
     table_name: &str,
     operation: CryptoOperation<T, S>,
@@ -1316,6 +1479,67 @@ pub async fn crypto_operation<T: Clone + Send, S: hyperswitch_masking::Strategy<
     key: &[u8],
 ) -> CustomResult<CryptoOutput<T, S>, CryptoError>
 where
+    T: Clone + Send + DejaCryptoValue,
+    S: hyperswitch_masking::Strategy<T>,
+    Secret<T, S>: Send,
+    crypto::Encryptable<Secret<T, S>>: TypeEncryption<T, crypto::GcmAes256, S>,
+{
+    #[cfg(feature = "deja")]
+    if deja::__private::observation_is_active() {
+        let caller = std::panic::Location::caller();
+        let spec = || {
+            deja::__private::BoundarySpec::new(
+                deja_crypto::BOUNDARY,
+                deja_crypto::COMPONENT,
+                deja_crypto::OPERATION,
+            )
+        };
+        let args = deja_crypto::args(table_name, &operation, &identifier);
+        if matches!(
+            deja::__private::runtime_mode(),
+            deja::__private::RuntimeMode::Replay
+        ) {
+            let deja::__private::SubstitutePeek { recorded, token } =
+                deja::__private::substitute_peek_boundary(caller, &spec(), &args, None);
+            let answer = recorded.and_then(deja_crypto::recorded_result::<T, S>);
+            if let Some(token) = token {
+                deja::__private::substitute_observe_boundary(
+                    token,
+                    if answer.is_some() {
+                        deja::__private::SubstituteOutcome::Substituted
+                    } else {
+                        deja::__private::SubstituteOutcome::Synthesized
+                    },
+                );
+            }
+            if let Some(answer) = answer {
+                return answer;
+            }
+        } else {
+            return deja::__private::record_boundary_async_lazy(
+                caller,
+                spec(),
+                None,
+                move || args,
+                run_crypto_operation(state, table_name, operation, identifier, key),
+                deja_crypto::result::<T, S>,
+            )
+            .await;
+        }
+    }
+    run_crypto_operation(state, table_name, operation, identifier, key).await
+}
+
+async fn run_crypto_operation<T, S>(
+    state: &KeyManagerState,
+    table_name: &str,
+    operation: CryptoOperation<T, S>,
+    identifier: Identifier,
+    key: &[u8],
+) -> CustomResult<CryptoOutput<T, S>, CryptoError>
+where
+    T: Clone + Send,
+    S: hyperswitch_masking::Strategy<T>,
     Secret<T, S>: Send,
     crypto::Encryptable<Secret<T, S>>: TypeEncryption<T, crypto::GcmAes256, S>,
 {
@@ -1366,7 +1590,9 @@ where
     use common_utils::consts::BASE64_ENGINE;
     use error_stack::ResultExt;
 
-    if let Some((_version, base64_encoded_data)) = split_version_prefix(encrypted_data.peek()) {
+    if let Some((_version, base64_encoded_data)) =
+        split_version_prefix(encrypted_data.peek_secret())
+    {
         // Data encrypted by encryption service.
         // Split data at colon (to remove version prefix), base64 decode and then proceed with decryption.
         router_env::logger::debug!("Attempting to decrypt data encrypted by encryption service");
@@ -1389,18 +1615,19 @@ fn decrypt_resolving_format_ambiguity<V: crypto::DecodeMessage>(
     original: Secret<Vec<u8>, EncryptionStrategy>,
     key: &[u8],
     crypt_algo: &V,
-) -> CustomResult<Vec<u8>, CryptoError> {
-    if split_version_prefix(original.peek()).is_some() {
+) -> CustomResult<Secret<Vec<u8>>, CryptoError> {
+    // The plaintext is a secret from the moment it exists.
+    if split_version_prefix(original.peek_secret()).is_some() {
         let remote_format_attempt = obtain_data_to_decrypt_locally(original.clone())
             .and_then(|stripped| crypt_algo.decode_message(key, stripped));
 
         match remote_format_attempt {
-            Ok(data) => Ok(data),
+            Ok(data) => Ok(Secret::new(data)),
             Err(first_err) => match crypt_algo.decode_message(key, original) {
                 Ok(data) => {
                     metrics::LOCAL_DECRYPT_PREFIX_COLLISION_RECOVERED.add(1, &[]);
                     logger::info!("Recovered from a version-prefix collision on local ciphertext");
-                    Ok(data)
+                    Ok(Secret::new(data))
                 }
                 Err(_) => Err(first_err),
             },
@@ -1408,7 +1635,7 @@ fn decrypt_resolving_format_ambiguity<V: crypto::DecodeMessage>(
     } else {
         // No prefix match at all means there was never a second interpretation to try — this
         // *is* the local-format attempt. Decode directly: no retry, no extra clone.
-        crypt_algo.decode_message(key, original)
+        crypt_algo.decode_message(key, original).map(Secret::new)
     }
 }
 
@@ -1485,7 +1712,7 @@ mod tests {
             msg: Secret<Vec<u8>, EncryptionStrategy>,
         ) -> CustomResult<Vec<u8>, CryptoError> {
             self.calls.set(self.calls.get() + 1);
-            if msg.peek() == self.accepts.as_slice() {
+            if msg.peek_secret() == self.accepts.as_slice() {
                 Ok(self.plaintext.clone())
             } else {
                 Err(CryptoError::DecodingFailed.into())
@@ -1500,7 +1727,7 @@ mod tests {
         let original: Secret<Vec<u8>, EncryptionStrategy> =
             Secret::new(b"v0:\x01\x02\x03not-valid-base64!!".to_vec());
         let decoder = FixedInputDecoder {
-            accepts: original.peek().clone(),
+            accepts: original.peek_secret().clone(),
             plaintext: b"real plaintext".to_vec(),
             calls: std::cell::Cell::new(0),
         };

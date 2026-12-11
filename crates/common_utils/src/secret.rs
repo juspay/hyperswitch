@@ -3,8 +3,20 @@
 //! This module is the one place where a secret is opened. Everything else in the
 //! workspace reaches the inner value of a secret through the traits defined here,
 //! and never through the `hyperswitch_masking` interfaces directly.
+//!
+//! Once opened, a secret is plain data that no type describes: it can be copied into a URL, a
+//! header or a JSON document. So each opening is reported to the recorder, which then knows
+//! the value to look for in what the request records.
 
 use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface, PeekInterface};
+
+/// Reports an opened secret to the recorder. Does nothing unless the request that opened it
+/// is being recorded.
+#[inline]
+fn opened<S: 'static>(_secret: &S) {
+    #[cfg(feature = "deja")]
+    router_env::deja_stand_in::opened(_secret);
+}
 
 /// Borrow the inner value of a secret.
 ///
@@ -16,12 +28,15 @@ pub trait PeekSecret<S> {
 
 impl<S, T> PeekSecret<S> for T
 where
+    S: 'static,
     T: PeekInterface<S> + ?Sized,
 {
     #[inline]
     fn peek_secret(&self) -> &S {
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
-        self.peek()
+        let secret = self.peek();
+        opened(secret);
+        secret
     }
 }
 
@@ -35,12 +50,15 @@ pub trait ExposeSecret<S> {
 
 impl<S, T> ExposeSecret<S> for T
 where
+    S: 'static,
     T: ExposeInterface<S>,
 {
     #[inline]
     fn expose_secret(self) -> S {
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
-        self.expose()
+        let secret = self.expose();
+        opened(&secret);
+        secret
     }
 }
 
@@ -54,12 +72,15 @@ pub trait ExposeSecretOption<S> {
 
 impl<S, T> ExposeSecretOption<S> for T
 where
+    S: 'static,
     T: ExposeOptionInterface<S>,
 {
     #[inline]
     fn expose_secret_option(self) -> S {
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
-        self.expose_option()
+        let secret = self.expose_option();
+        opened(&secret);
+        secret
     }
 }
 

@@ -8,6 +8,7 @@ readme = "README.md"
 license.workspace = true
 
 [features]
+deja = ["router_env/deja"]
 
 [dependencies]
 error-stack = "0.4.1"

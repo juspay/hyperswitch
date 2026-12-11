@@ -7,10 +7,11 @@ use common_utils::{
     errors::{self, CustomResult},
     ext_traits::Encode,
     id_type, link_utils, pii,
+    secret::{ExposeSecret, PeekSecret},
 };
 #[cfg(feature = "v1")]
 use common_utils::{crypto::OptionalEncryptableName, ext_traits::ValueExt};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use smithy::SmithyModel;
 use utoipa::ToSchema;
@@ -27,7 +28,7 @@ const MIN_PAYMENT_RESPONSE_HASH_KEY_LENGTH: usize = 32;
 
 fn deserialize_payment_response_hash_key<'de, D>(
     deserializer: D,
-) -> Result<Option<String>, D::Error>
+) -> Result<Option<Secret<String>>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -40,7 +41,7 @@ where
             "payment_response_hash_key must be at least {MIN_PAYMENT_RESPONSE_HASH_KEY_LENGTH} characters long"
         )));
     }
-    Ok(key)
+    Ok(key.map(Secret::new))
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
@@ -93,9 +94,9 @@ pub struct MerchantAccountCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    #[schema(min_length = 32)]
+    #[schema(value_type = Option<String>, min_length = 32)]
     #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled.
     #[schema(default = false, example = true)]
@@ -147,7 +148,8 @@ pub struct MerchantAccountCreate {
 impl MerchantAccountCreate {
     pub fn validate(&self) -> Result<(), String> {
         if let Some(ref merchant_name) = self.merchant_name {
-            if common_utils::validation::contains_potential_xss_or_sqli(merchant_name.peek()) {
+            if common_utils::validation::contains_potential_xss_or_sqli(merchant_name.peek_secret())
+            {
                 return Err(
                     "merchant_name contains potential XSS or SQLi attack vectors".to_string(),
                 );
@@ -160,10 +162,10 @@ impl MerchantAccountCreate {
         self.merchant_id.clone()
     }
 
-    pub fn get_payment_response_hash_key(&self) -> Option<String> {
-        self.payment_response_hash_key.clone().or(Some(
+    pub fn get_payment_response_hash_key(&self) -> Option<Secret<String>> {
+        self.payment_response_hash_key.clone().or(Some(Secret::new(
             common_utils::crypto::generate_cryptographically_secure_random_string(64),
-        ))
+        )))
     }
 
     pub fn get_primary_details_as_value(
@@ -243,7 +245,7 @@ pub struct MerchantAccountCreateWithoutOrgId {
 #[cfg(feature = "v2")]
 impl MerchantAccountCreateWithoutOrgId {
     pub fn validate(&self) -> Result<(), String> {
-        let merchant_name_string = self.merchant_name.peek().clone().into_inner();
+        let merchant_name_string = self.merchant_name.peek_secret().clone().into_inner();
         if common_utils::validation::contains_potential_xss_or_sqli(&merchant_name_string) {
             return Err("merchant_name contains potential XSS or SQLi attack vectors".to_string());
         }
@@ -269,7 +271,7 @@ pub struct MerchantAccountCreate {
 #[cfg(feature = "v2")]
 impl MerchantAccountCreate {
     pub fn validate(&self) -> Result<(), String> {
-        let merchant_name_string = self.merchant_name.peek().clone().into_inner();
+        let merchant_name_string = self.merchant_name.peek_secret().clone().into_inner();
         if common_utils::validation::contains_potential_xss_or_sqli(&merchant_name_string) {
             return Err("merchant_name contains potential XSS or SQLi attack vectors".to_string());
         }
@@ -277,7 +279,7 @@ impl MerchantAccountCreate {
     }
 
     pub fn get_merchant_reference_id(&self) -> id_type::MerchantId {
-        id_type::MerchantId::from_merchant_name(self.merchant_name.clone().expose())
+        id_type::MerchantId::from_merchant_name(self.merchant_name.clone().expose_secret())
     }
 
     pub fn get_merchant_details_as_secret(
@@ -497,9 +499,9 @@ pub struct MerchantAccountUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response.
-    #[schema(min_length = 32)]
+    #[schema(value_type = Option<String>, min_length = 32)]
     #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -685,8 +687,8 @@ pub struct MerchantAccountResponse {
     pub enable_payment_response_hash: bool,
 
     /// The first 4 characters of the hash key used to sign webhooks and redirect responses.
-    #[schema(max_length = 4, example = "xkkd")]
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 4, example = "xkkd")]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -1014,7 +1016,7 @@ impl From<WebhookDetailsRequest> for WebhookDetailsResponse {
             webhook_password: item.webhook_password,
             webhook_url: item
                 .webhook_url
-                .map(|url| Secret::new(url.expose().get_string_repr().to_owned())),
+                .map(|url| Secret::new(url.expose_secret().get_string_repr().to_owned())),
             payment_created_enabled: item.payment_created_enabled,
             payment_failed_enabled: item.payment_failed_enabled,
             payment_succeeded_enabled: item.payment_succeeded_enabled,
@@ -1652,7 +1654,7 @@ pub struct MerchantConnectorWebhookDetails {
 impl MerchantConnectorWebhookDetails {
     /// Validate newly supplied secrets without changing stored values or deserialization.
     pub fn validate(&self) -> Result<(), String> {
-        if self.merchant_secret.peek().trim().is_empty() {
+        if self.merchant_secret.peek_secret().trim().is_empty() {
             Err(
                 "connector_webhook_details.merchant_secret must not be empty or whitespace-only"
                     .to_string(),
@@ -1660,7 +1662,7 @@ impl MerchantConnectorWebhookDetails {
         } else if self
             .additional_secret
             .as_ref()
-            .is_some_and(|secret| secret.peek().trim().is_empty())
+            .is_some_and(|secret| secret.peek_secret().trim().is_empty())
         {
             Err(
                 "connector_webhook_details.additional_secret must not be empty or whitespace-only"
@@ -2516,9 +2518,9 @@ pub struct ProfileCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    #[schema(min_length = 32)]
+    #[schema(value_type = Option<String>, min_length = 32)]
     #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -2732,9 +2734,9 @@ pub struct ProfileCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    #[schema(min_length = 32)]
+    #[schema(value_type = Option<String>, min_length = 32)]
     #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -2910,8 +2912,8 @@ pub struct ProfileResponse {
     pub enable_payment_response_hash: bool,
 
     /// The first 4 characters of the hash key used to sign webhooks and redirect responses.
-    #[schema(max_length = 4, example = "xkkd")]
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 4, example = "xkkd")]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3139,8 +3141,8 @@ pub struct ProfileResponse {
     pub enable_payment_response_hash: bool,
 
     /// The first 4 characters of the hash key used to sign webhooks and redirect responses.
-    #[schema(max_length = 4, example = "xkkd")]
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 4, example = "xkkd")]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3321,9 +3323,9 @@ pub struct ProfileUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response.
-    #[schema(min_length = 32)]
+    #[schema(value_type = Option<String>, min_length = 32)]
     #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3536,9 +3538,9 @@ pub struct ProfileUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    #[schema(min_length = 32)]
+    #[schema(value_type = Option<String>, min_length = 32)]
     #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3741,7 +3743,7 @@ impl MaskedHeaders {
     pub fn from_headers(headers: HashMap<String, Secret<String>>) -> Self {
         let masked_headers = headers
             .into_iter()
-            .map(|(key, value)| (key, Self::mask_value(value.peek())))
+            .map(|(key, value)| (key, Self::mask_value(value.peek_secret())))
             .collect();
 
         Self(masked_headers)

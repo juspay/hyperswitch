@@ -38,7 +38,7 @@ pub(super) fn request_args(
         .into_iter()
         .map(|(key, value)| json!({ "key": key, "value": value }))
         .collect();
-    Secret::new(json!({
+    let args = json!({
         "method": format!("{:?}", request.method),
         "url": request.url.as_str(),
         "request_id": request_id(request),
@@ -51,7 +51,21 @@ pub(super) fn request_args(
             "certificate_key": request.certificate_key.is_some(),
             "ca_certificate": request.ca_certificate.is_some(),
         },
-    }))
+    });
+    Secret::new(args)
+}
+
+/// The deja handoff: the recorded form of an outgoing request, taken out of the wrapper that
+/// keeps it out of logs (`Secret` only redacts `Debug` and log output).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "what was captured is wrapped only to keep it out of logs; reading it back to record it is not a use of a secret"
+)]
+pub(super) fn recorded_request_args(
+    request: &Request,
+    timeout_secs: Option<u64>,
+) -> serde_json::Value {
+    request_args(request, timeout_secs).expose()
 }
 
 // Captured payloads travel as `Secret<serde_json::Value>` between helpers so
@@ -78,35 +92,37 @@ fn response_headers_json(response: &reqwest::Response) -> Secret<serde_json::Val
     )))
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "what was captured is wrapped only to keep it out of logs; reading it back to record it is not a use of a secret"
+)]
 pub(super) fn response_result(
     result: &CustomResult<reqwest::Response, HttpClientError>,
     body: Result<&[u8], &str>,
 ) -> (Secret<serde_json::Value>, bool) {
-    (
-        Secret::new(match result {
-            Ok(response) => json!({
-                "status": response.status().as_u16(),
-                "reason": response.status().canonical_reason(),
-                "response_headers": response_headers_json(response).expose(),
-                // A failed read records why; replay fails the body the same way.
-                "response_body": match body {
-                    Ok(body) => deja::http::body(body),
-                    Err(reason) => json!({ "captured": false, "read_error": reason }),
-                },
-            }),
-            // The typed variant, not report text: callers branch on it, and report
-            // text varies per build.
-            Err(error) => json!({
-                "version": 1,
-                "result": "Err",
-                "kind": error.current_context(),
-                "response_body": {
-                    "captured": false,
-                },
-            }),
+    let recorded = match result {
+        Ok(response) => json!({
+            "status": response.status().as_u16(),
+            "reason": response.status().canonical_reason(),
+            "response_headers": response_headers_json(response).expose(),
+            // A failed read records why; replay fails the body the same way.
+            "response_body": match body {
+                Ok(body) => deja::http::body(body),
+                Err(reason) => json!({ "captured": false, "read_error": reason }),
+            },
         }),
-        result.is_err(),
-    )
+        // The typed variant, not report text: callers branch on it, and report
+        // text varies per build.
+        Err(error) => json!({
+            "version": 1,
+            "result": "Err",
+            "kind": error.current_context(),
+            "response_body": {
+                "captured": false,
+            },
+        }),
+    };
+    (Secret::new(recorded), result.is_err())
 }
 
 /// Capture and rebuild a `send_request` outcome on the `http_outgoing`
@@ -162,6 +178,10 @@ impl deja::codec::OwnedReplayCodec for HttpResponseCodec {
         (Ok(reqwest::Response::from(response)), Ok(read))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "what was captured is wrapped only to keep it out of logs; reading it back to record it is not a use of a secret"
+    )]
     fn record(read: Self::Read, value: &Self::Value) -> (serde_json::Value, bool) {
         let (payload, is_error) = response_result(value, read.as_deref().map_err(String::as_str));
         // The deja handoff: the tape records the full-fidelity value.
@@ -233,9 +253,14 @@ fn byte_from_json(value: &serde_json::Value) -> Option<u8> {
     value.as_u64().and_then(|byte| byte.try_into().ok())
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a masked header is read to be recorded as its stand-in, which is not a use of it"
+)]
 fn header_value(value: &Maskable<String>) -> String {
     match value {
-        Maskable::Masked(value) => value.peek().to_string(),
+        // A recording holds a masked header as its stand-in.
+        Maskable::Masked(value) => router_env::deja_stand_in::header_stand_in(value.peek()),
         Maskable::Normal(value) => value.clone(),
     }
 }
@@ -252,19 +277,25 @@ fn request_body(body: &RequestContent) -> serde_json::Value {
             }
             body
         }
-        _ => {
-            let value = body.get_inner_value();
-            let text = value.peek();
-            let kind = format!("{body:?}");
-            let mut captured = deja::http::body(text.as_bytes());
-            if let serde_json::Value::Object(ref mut object) = captured {
-                object.insert("kind".to_string(), serde_json::Value::String(kind));
-            }
-            captured
-        }
+        // A typed body is recorded as its value, not as the text it is sent as: the type says
+        // which parts are secret, and a recording holds those as stand-ins.
+        RequestContent::Json(typed)
+        | RequestContent::FormUrlEncoded(typed)
+        | RequestContent::FormData((_, typed))
+        | RequestContent::Xml(typed, _) => json!({
+            "kind": format!("{body:?}"),
+            "value": router_env::deja_stand_in::capture_erased(
+                serde_json::to_value(typed),
+                typed.masked_serialize(),
+            ),
+        }),
     }
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "what was captured is wrapped only to keep it out of logs; reading it back to record it is not a use of a secret"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

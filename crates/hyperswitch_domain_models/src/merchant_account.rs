@@ -4,9 +4,10 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ValueExt,
     pii,
+    secret::PeekSecret,
 };
 use diesel_models::enums::MerchantStorageScheme;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::merchant_key_store;
@@ -17,7 +18,7 @@ pub struct MerchantAccount {
     merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: OptionalEncryptableName,
     pub merchant_details: OptionalEncryptableValue,
@@ -61,7 +62,7 @@ pub struct MerchantAccountSetter {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: OptionalEncryptableName,
     pub merchant_details: OptionalEncryptableValue,
@@ -283,7 +284,7 @@ impl MerchantAccount {
         self.merchant_details.as_ref().and_then(|details| {
             details
                 .get_inner()
-                .peek()
+                .peek_secret()
                 .get("merchant_tax_registration_id")
                 .and_then(|id| id.as_str().map(|s| Secret::new(s.to_string())))
         })
@@ -294,7 +295,7 @@ impl MerchantAccount {
         self.merchant_details.as_ref().and_then(|details| {
             details
                 .get_inner()
-                .peek()
+                .peek_secret()
                 .get("merchant_vat_registration_id")
                 .and_then(|id| id.as_str().map(|s| Secret::new(s.to_string())))
         })
@@ -321,7 +322,7 @@ pub enum MerchantAccountUpdate {
         sub_merchants_enabled: Option<bool>,
         parent_merchant_id: Option<common_utils::id_type::MerchantId>,
         enable_payment_response_hash: Option<bool>,
-        payment_response_hash_key: Option<String>,
+        payment_response_hash_key: Option<Secret<String>>,
         redirect_to_merchant_with_http_post: Option<bool>,
         publishable_key: Option<String>,
         locker_id: Option<String>,

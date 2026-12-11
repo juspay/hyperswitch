@@ -16,11 +16,15 @@ pub use api_models::{
         OrganizationCreateRequest, OrganizationId, OrganizationResponse, OrganizationUpdateRequest,
     },
 };
-use common_utils::{ext_traits::ValueExt, types::keymanager as km_types};
+use common_utils::{
+    ext_traits::ValueExt,
+    secret::{ExposeSecret, PeekSecret},
+    types::keymanager as km_types,
+};
 use diesel_models::{business_profile::CardTestingGuardConfig, organization::OrganizationBridge};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     consts,
@@ -109,7 +113,7 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
             .map(|headers| {
                 headers
                     .into_inner()
-                    .expose()
+                    .expose_secret()
                     .parse_value("network_tokenization_credentials")
             })
             .transpose()?;
@@ -120,9 +124,12 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                key.chars()
-                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                    .collect()
+                Secret::new(
+                    key.peek_secret()
+                        .chars()
+                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                        .collect(),
+                )
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             merchant_details: item.merchant_details,
@@ -185,7 +192,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             .map(|headers| {
                 headers
                     .into_inner()
-                    .expose()
+                    .expose_secret()
                     .parse_value::<HashMap<String, Secret<String>>>(
                         "HashMap<String, Secret<String>>",
                     )
@@ -197,7 +204,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             .map(|headers| {
                 headers
                     .into_inner()
-                    .expose()
+                    .expose_secret()
                     .parse_value("network_tokenization_credentials")
             })
             .transpose()?;
@@ -218,9 +225,12 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                key.chars()
-                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                    .collect()
+                Secret::new(
+                    key.peek_secret()
+                        .chars()
+                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                        .collect(),
+                )
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
@@ -240,7 +250,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             use_billing_as_payment_method_billing: item.use_billing_as_payment_method_billing,
             extended_card_info_config: item
                 .extended_card_info_config
-                .map(|config| config.expose().parse_value("ExtendedCardInfoConfig"))
+                .map(|config| config.expose_secret().parse_value("ExtendedCardInfoConfig"))
                 .transpose()?,
             collect_shipping_details_from_wallet_connector: item
                 .collect_shipping_details_from_wallet_connector,
@@ -319,7 +329,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             .map(|headers| {
                 headers
                     .into_inner()
-                    .expose()
+                    .expose_secret()
                     .parse_value::<HashMap<String, Secret<String>>>(
                         "HashMap<String, Secret<String>>",
                     )
@@ -345,9 +355,12 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                key.chars()
-                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                    .collect()
+                Secret::new(
+                    key.peek()
+                        .chars()
+                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                        .collect(),
+                )
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
@@ -362,7 +375,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             use_billing_as_payment_method_billing: item.use_billing_as_payment_method_billing,
             extended_card_info_config: item
                 .extended_card_info_config
-                .map(|config| config.expose().parse_value("ExtendedCardInfoConfig"))
+                .map(|config| config.expose_secret().parse_value("ExtendedCardInfoConfig"))
                 .transpose()?,
             collect_shipping_details_from_wallet_connector_if_required: item
                 .collect_shipping_details_from_wallet_connector,
@@ -428,7 +441,7 @@ pub async fn create_profile_from_merchant_account(
         .webhook_details
         .as_ref()
         .and_then(|details| details.webhook_url.as_ref())
-        .map(|secret| secret.peek())
+        .map(|secret| secret.peek_secret())
     {
         external_services::http_client::outbound_destination::validate_destination(
             url,
@@ -445,7 +458,9 @@ pub async fn create_profile_from_merchant_account(
     let payment_response_hash_key = request
         .payment_response_hash_key
         .or(merchant_account.payment_response_hash_key)
-        .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+        .unwrap_or(Secret::new(
+            common_utils::crypto::generate_cryptographically_secure_random_string(64),
+        ));
 
     let payment_link_config = request.payment_link_config.map(ForeignInto::foreign_into);
     let key_manager_state = state.into();
@@ -570,7 +585,7 @@ pub async fn create_profile_from_merchant_account(
                     common_utils::type_name!(domain::Profile),
                     domain_types::CryptoOperation::EncryptOptional(inner),
                     km_types::Identifier::Merchant(key_store.merchant_id.clone()),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())

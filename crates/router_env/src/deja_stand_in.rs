@@ -1,0 +1,1821 @@
+//! deja: what a recording holds in place of a secret.
+//!
+//! A secret is found by type, with no list of fields: a value is serialized as it is and again
+//! with `hyperswitch_masking::masked_serialize`, and wherever the two differ is a secret. The
+//! comparison is only sound when `masked_serialize` is called on the concrete type. Through a
+//! type-erased or wrapping serializer a secret is written as it is and nothing would be found,
+//! so [`stand_in_place`] is generic and is never handed a `dyn` value.
+//!
+//! The stand-in is FF1 (NIST SP 800-38G, AES-256) under a key that exists only for the request
+//! being recorded and is dropped when the request ends, so nobody can turn a stand-in back
+//! afterwards. It is one-to-one within the request and keeps the value's shape: a digit stays a
+//! digit, a letter a letter, case and punctuation stay. FF1 is not defined below a million
+//! values; a value shorter than that gets a random stand-in, remembered for the request.
+//!
+//! Stand-ins are made only while recording. Replay carries recorded values and makes none.
+
+use std::{
+    collections::{HashMap, HashSet},
+    marker::PhantomData,
+    sync::{Arc, LazyLock, Mutex, RwLock},
+};
+
+use aes::Aes256;
+use fpe::ff1::{BinaryNumeralString, FlexibleNumeralString, FF1};
+use rand::{Rng, RngCore};
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
+
+/// The most digits or letters replaced in one FF1 call. FF1 over them takes time that grows
+/// with the square of their count, so longer runs go block by block.
+const BLOCK_LEN: usize = 256;
+
+/// The fewest values FF1 is defined for.
+const FF1_MIN_VALUES: u64 = 1_000_000;
+
+/// Written in place of a value that could not be given stand-ins. Never the value itself.
+pub const CAPTURE_FAILED: &str = "deja_capture_failed";
+
+/// Why a value could not be given stand-ins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureError {
+    /// No request is being recorded here, or its key has already been dropped.
+    NoRequestKey,
+    /// The value did not serialize in its masked form.
+    Masked,
+    /// A statement's bound values did not line up with its debug form.
+    Binds,
+}
+
+/// What one recorded request replaces its secrets with.
+pub struct RequestKey {
+    digits: FF1<Aes256>,
+    letters: FF1<Aes256>,
+    bits: FF1<Aes256>,
+    short: Mutex<Short>,
+    known: Mutex<Known>,
+}
+
+/// Every secret the request has met so far, as it is, with its stand-in. A secret is met when
+/// a recording point finds it by type or when code opens it (`peek`, `expose`). A plain copy
+/// of a secret can only be made after it was opened, so by the time a copy reaches a
+/// recording point the secret is in here.
+#[derive(Default)]
+struct Known {
+    texts: HashMap<String, String>,
+    bytes: HashMap<Vec<u8>, Vec<u8>>,
+    /// Secret documents (JSON with no field types), by a hash of their content.
+    documents: HashSet<u64>,
+}
+
+fn document_hash(document: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    document.to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The shortest secret that is remembered, and the shortest that is looked for inside longer
+/// text. Shorter values match unrelated data by chance.
+const MIN_KNOWN_LEN: usize = 3;
+const MIN_KNOWN_INSIDE_LEN: usize = 6;
+
+/// Random stand-ins given to values too short for FF1: each value's stand-in, and the stand-ins
+/// already given, by radix.
+#[derive(Default)]
+struct Short {
+    given: HashMap<(u32, Vec<u32>), Vec<u32>>,
+    taken: HashSet<(u32, Vec<u32>)>,
+}
+
+impl std::fmt::Debug for RequestKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RequestKey(..)")
+    }
+}
+
+impl RequestKey {
+    /// A key drawn from the system's random source.
+    pub fn random() -> Option<Self> {
+        let mut key = [0_u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        let made = Self::from_key(&key);
+        key.fill(0);
+        made
+    }
+
+    fn from_key(key: &[u8; 32]) -> Option<Self> {
+        Some(Self {
+            digits: FF1::new(key, 10).ok()?,
+            letters: FF1::new(key, 26).ok()?,
+            bits: FF1::new(key, 2).ok()?,
+            short: Mutex::new(Short::default()),
+            known: Mutex::new(Known::default()),
+        })
+    }
+
+    /// A one-to-one replacement of `numerals` in base `radix` (10, 26 or 256), keeping their
+    /// count.
+    fn permute(&self, numerals: &[u32], radix: u32) -> Vec<u32> {
+        if numerals.is_empty() {
+            Vec::new()
+        } else if numerals.len() < min_len(radix) {
+            self.short(numerals, radix)
+        } else if radix == 256 || numerals.len() <= BLOCK_LEN {
+            self.ff1(numerals, radix, 0)
+        } else {
+            blocks(numerals, min_len(radix))
+                .into_iter()
+                .zip(1_u64..)
+                .flat_map(|(block, index)| self.ff1(block, radix, index))
+                .collect()
+        }
+    }
+
+    /// FF1 over `numerals`; `block` goes in the tweak. FF1 refuses only a count or a numeral
+    /// out of range, which [`Self::permute`] never passes; if it did, the result is zeros,
+    /// never the real value.
+    fn ff1(&self, numerals: &[u32], radix: u32, block: u64) -> Vec<u32> {
+        let tweak = block.to_be_bytes();
+        let encrypted = if radix == 256 {
+            let bytes: Vec<u8> = numerals
+                .iter()
+                .filter_map(|&numeral| u8::try_from(numeral).ok())
+                .collect();
+            self.bits
+                .encrypt(&tweak, &BinaryNumeralString::from_bytes_le(&bytes))
+                .ok()
+                .map(|out| out.to_bytes_le().into_iter().map(u32::from).collect())
+        } else {
+            let narrow: Vec<u16> = numerals
+                .iter()
+                .filter_map(|&numeral| u16::try_from(numeral).ok())
+                .collect();
+            let ff1 = if radix == 10 {
+                &self.digits
+            } else {
+                &self.letters
+            };
+            ff1.encrypt(&tweak, &FlexibleNumeralString::from(narrow))
+                .ok()
+                .map(|out| Vec::<u16>::from(out).into_iter().map(u32::from).collect())
+        };
+        encrypted
+            .filter(|out: &Vec<u32>| out.len() == numerals.len())
+            .unwrap_or_else(|| vec![0; numerals.len()])
+    }
+
+    /// A random stand-in for a value too short for FF1, the same each time the value is seen
+    /// in this request, and never shared by two values.
+    fn short(&self, numerals: &[u32], radix: u32) -> Vec<u32> {
+        let Ok(mut short) = self.short.lock() else {
+            return vec![0; numerals.len()];
+        };
+        let key = (radix, numerals.to_vec());
+        if let Some(given) = short.given.get(&key) {
+            return given.clone();
+        }
+        let values = u32::try_from(numerals.len())
+            .ok()
+            .and_then(|len| u64::from(radix).checked_pow(len))
+            .unwrap_or(u64::MAX);
+        let used = short
+            .taken
+            .iter()
+            .filter(|(r, taken)| *r == radix && taken.len() == numerals.len())
+            .count();
+        let mut rng = rand::rngs::OsRng;
+        let mut draw =
+            || -> Vec<u32> { numerals.iter().map(|_| rng.gen_range(0..radix)).collect() };
+        let mut stand_in = draw();
+        // Every value of this length is taken only if the request held all of them.
+        while u64::try_from(used).unwrap_or(u64::MAX) < values
+            && short.taken.contains(&(radix, stand_in.clone()))
+        {
+            stand_in = draw();
+        }
+        short.taken.insert((radix, stand_in.clone()));
+        short.given.insert(key, stand_in.clone());
+        stand_in
+    }
+
+    /// The stand-in for text, word by word. A word is a run of ASCII letters and digits;
+    /// everything between words is kept. In each word the digits are replaced among the digits
+    /// and the letters among the letters, and each letter keeps its case.
+    pub fn text(&self, value: &str) -> String {
+        if let Some(card) = self.card_number(value) {
+            return card;
+        }
+        if (12..=19).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit()) {
+            // Digits the length of a card number that fail the Luhn check, such as a card
+            // stand-in met again. Their stand-in must fail it too, so it is replaced again
+            // until it does: still one-to-one among the values that fail.
+            let mut stand_in: String = self
+                .word(&value.chars().collect::<Vec<_>>())
+                .into_iter()
+                .collect();
+            while passes_luhn(&stand_in) {
+                stand_in = self
+                    .word(&stand_in.chars().collect::<Vec<_>>())
+                    .into_iter()
+                    .collect();
+            }
+            return stand_in;
+        }
+        if let Ok(address) = value.parse::<std::net::IpAddr>() {
+            // An address keeps being one: its bytes are replaced, not its digits.
+            let octets: Vec<u32> = match address {
+                std::net::IpAddr::V4(v4) => v4.octets().iter().map(|&b| u32::from(b)).collect(),
+                std::net::IpAddr::V6(v6) => v6.octets().iter().map(|&b| u32::from(b)).collect(),
+            };
+            let replaced: Vec<u8> = self
+                .permute(&octets, 256)
+                .into_iter()
+                .filter_map(|octet| u8::try_from(octet).ok())
+                .collect();
+            let stand_in = match (
+                <[u8; 4]>::try_from(replaced.as_slice()),
+                <[u8; 16]>::try_from(replaced.as_slice()),
+            ) {
+                (Ok(v4), _) => Some(std::net::IpAddr::from(v4)),
+                (_, Ok(v6)) => Some(std::net::IpAddr::from(v6)),
+                _ => None,
+            };
+            if let Some(stand_in) = stand_in {
+                return stand_in.to_string();
+            }
+        }
+        if let Some(json) = self.json_text(value) {
+            return json;
+        }
+        if let Some(encoded) = self.base64_text(value) {
+            return encoded;
+        }
+        let mut out = String::with_capacity(value.len());
+        let mut word = Vec::new();
+        for ch in value.chars() {
+            if ch.is_ascii_alphanumeric() {
+                word.push(ch);
+            } else {
+                out.extend(self.word(&word));
+                word.clear();
+                out.push(ch);
+            }
+        }
+        out.extend(self.word(&word));
+        out
+    }
+
+    fn word(&self, real: &[char]) -> Vec<char> {
+        let mut chars: Vec<char> = real.iter().map(char::to_ascii_lowercase).collect();
+        for (radix, first) in [(10_u32, '0'), (26, 'a')] {
+            let in_class = |ch: &char| {
+                if radix == 10 {
+                    ch.is_ascii_digit()
+                } else {
+                    ch.is_ascii_lowercase()
+                }
+            };
+            let numerals: Vec<u32> = chars
+                .iter()
+                .filter(|ch| in_class(ch))
+                .map(|&ch| u32::from(ch) - u32::from(first))
+                .collect();
+            let mut replaced = self.permute(&numerals, radix).into_iter();
+            for slot in chars.iter_mut().filter(|ch| in_class(ch)) {
+                if let Some(ch) = replaced
+                    .next()
+                    .and_then(|numeral| char::from_u32(u32::from(first) + numeral))
+                {
+                    *slot = ch;
+                }
+            }
+        }
+        chars
+            .into_iter()
+            .zip(real)
+            .map(|(ch, real)| {
+                if real.is_ascii_uppercase() {
+                    ch.to_ascii_uppercase()
+                } else {
+                    ch
+                }
+            })
+            .collect()
+    }
+
+    /// The stand-in for a card number: 12 to 19 digits that pass the Luhn check. The first six
+    /// and the last four digits are kept, as hyperswitch itself stores and shows them (the
+    /// ISIN and the last four), so everything derived from them is the same on replay. The
+    /// digits between are replaced, and replaced again until the whole fails the Luhn check.
+    /// Every card hyperswitch accepts passes it, so a stand-in can never be a live card.
+    fn card_number(&self, value: &str) -> Option<String> {
+        let is_card = (12..=19).contains(&value.len())
+            && value.bytes().all(|b| b.is_ascii_digit())
+            && passes_luhn(value);
+        if !is_card {
+            return None;
+        }
+        let (first, rest) = value.split_at_checked(6)?;
+        let (middle, last) = rest.split_at_checked(rest.len().checked_sub(4)?)?;
+        let mut numerals: Vec<u32> = middle.bytes().map(|b| u32::from(b - b'0')).collect();
+        for _ in 0..64 {
+            numerals = self.permute(&numerals, 10);
+            let middle: String = numerals
+                .iter()
+                .filter_map(|&numeral| char::from_digit(numeral, 10))
+                .collect();
+            let stand_in = format!("{first}{middle}{last}");
+            if !passes_luhn(&stand_in) && stand_in != value {
+                return Some(stand_in);
+            }
+        }
+        None
+    }
+
+    /// The stand-in for text that is a JSON object or array: the same document with its values
+    /// replaced and its keys kept, so whatever parses the real text parses the stand-in.
+    fn json_text(&self, value: &str) -> Option<String> {
+        let trimmed = value.trim_start();
+        if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
+            return None;
+        }
+        let mut document: Value = serde_json::from_str(value).ok()?;
+        self.secret(&mut document);
+        serde_json::to_string(&document).ok()
+    }
+
+    /// The stand-in for text that is the base64 of readable text: the base64 of that text's
+    /// stand-in. Decrypted values travel this way.
+    fn base64_text(&self, value: &str) -> Option<String> {
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        if value.len() < 8 || !value.len().is_multiple_of(4) {
+            return None;
+        }
+        let decoded = String::from_utf8(engine.decode(value).ok()?).ok()?;
+        let readable = decoded.len() >= 3
+            && decoded
+                .chars()
+                .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'));
+        readable.then(|| engine.encode(self.text(&decoded)))
+    }
+
+    /// The stand-in for bytes: the same length, with no structure kept. Bytes that are
+    /// readable text are replaced as text, so they stay readable.
+    pub fn bytes(&self, value: &[u8]) -> Vec<u8> {
+        if let Some(text) = std::str::from_utf8(value).ok().filter(|text| {
+            text.len() >= 3
+                && text
+                    .chars()
+                    .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
+        }) {
+            return self.text(text).into_bytes();
+        }
+        let numerals: Vec<u32> = value.iter().map(|&byte| u32::from(byte)).collect();
+        self.permute(&numerals, 256)
+            .into_iter()
+            .filter_map(|numeral| u8::try_from(numeral).ok())
+            .collect()
+    }
+
+    /// The stand-in for a whole number: its digits replaced. A sign is kept. A number that is
+    /// not whole is recorded as zero.
+    fn number(&self, value: &serde_json::Number) -> serde_json::Number {
+        let text = self.text(&value.to_string());
+        text.parse::<u64>()
+            .map(serde_json::Number::from)
+            .or_else(|_| text.parse::<i64>().map(serde_json::Number::from))
+            .unwrap_or_else(|_| serde_json::Number::from(0_u8))
+    }
+
+    /// Replaces everything inside `value`, which is a secret: text, numbers and bytes. Keys,
+    /// booleans and nulls are kept, so secret JSON keeps its structure.
+    ///
+    /// A secret that is one text or one run of bytes is also remembered, so its plain copies
+    /// can be found. The values inside a secret document are not: the document as a whole is
+    /// the secret, and a word in it (`USD`, `card`) says nothing about the same word elsewhere.
+    fn secret(&self, value: &mut Value) {
+        match value {
+            Value::String(text) => *text = self.learn_text(text),
+            Value::Array(items) => match as_bytes(items) {
+                Some(bytes) => {
+                    *items = self
+                        .learn_bytes(&bytes)
+                        .into_iter()
+                        .map(Value::from)
+                        .collect();
+                }
+                None => {
+                    self.learn_document(&Value::Array(items.clone()));
+                    items.iter_mut().for_each(|item| self.inside(item));
+                }
+            },
+            other => {
+                if other.is_object() {
+                    self.learn_document(other);
+                }
+                self.inside(other);
+            }
+        }
+    }
+
+    fn learn_document(&self, document: &Value) {
+        if let Ok(mut known) = self.known.lock() {
+            known.documents.insert(document_hash(document));
+        }
+    }
+
+    /// Replaces everything inside a secret document, remembering none of it.
+    fn inside(&self, value: &mut Value) {
+        match value {
+            Value::String(text) => *text = self.text(text),
+            Value::Number(number) => *number = self.number(number),
+            Value::Array(items) => match as_bytes(items) {
+                Some(bytes) => {
+                    *items = self.bytes(&bytes).into_iter().map(Value::from).collect();
+                }
+                None => items.iter_mut().for_each(|item| self.inside(item)),
+            },
+            Value::Object(fields) => fields.values_mut().for_each(|field| self.inside(field)),
+            Value::Bool(_) | Value::Null => {}
+        }
+    }
+
+    /// Walks `recorded` beside `masked`: where they agree the value is not a secret and stays;
+    /// where they differ it is replaced.
+    fn replace(&self, recorded: &mut Value, masked: &Value) {
+        if recorded == masked {
+            return;
+        }
+        match (recorded, masked) {
+            (Value::Object(fields), Value::Object(masked)) => {
+                for (name, field) in fields.iter_mut() {
+                    match masked.get(name) {
+                        Some(masked) => self.replace(field, masked),
+                        // The recorder writes `Some(None)` as `{"deja:some": null}`.
+                        None if name == "deja:some" => {
+                            self.replace(field, &Value::Object(masked.clone()));
+                        }
+                        None => self.secret(field),
+                    }
+                }
+            }
+            (Value::Array(items), Value::Array(masked)) if items.len() == masked.len() => {
+                // The recorder writes a set in sorted order and the masked form does not, so
+                // an item is first paired with one equal to it; an equal item holds no secret.
+                let mut rest: Vec<&Value> = masked.iter().collect();
+                let mut unpaired = Vec::new();
+                for (index, item) in items.iter().enumerate() {
+                    match rest.iter().position(|masked| *masked == item) {
+                        Some(found) => {
+                            rest.swap_remove(found);
+                        }
+                        None => unpaired.push(index),
+                    }
+                }
+                if unpaired.len() == items.len() {
+                    rest = masked.iter().collect();
+                }
+                for (index, masked) in unpaired.into_iter().zip(rest) {
+                    if let Some(item) = items.get_mut(index) {
+                        self.replace(item, masked);
+                    }
+                }
+            }
+            (recorded @ Value::Object(_), masked) if is_some_marker(recorded) => {
+                if let Some(inner) = recorded.get_mut("deja:some") {
+                    self.replace(inner, masked);
+                }
+            }
+            (recorded, _) => self.secret(recorded),
+        }
+    }
+}
+
+fn is_some_marker(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|fields| fields.len() == 1 && fields.contains_key("deja:some"))
+}
+
+/// `items` as bytes, when every item is a whole number from 0 to 255.
+fn as_bytes(items: &[Value]) -> Option<Vec<u8>> {
+    if items.is_empty() {
+        return None;
+    }
+    items
+        .iter()
+        .map(|item| item.as_u64().and_then(|n| u8::try_from(n).ok()))
+        .collect()
+}
+
+/// The fewest numerals of `radix` FF1 accepts: 6 digits, 5 letters, 3 bytes.
+fn min_len(radix: u32) -> usize {
+    let (mut len, mut values) = (1, u64::from(radix));
+    while values < FF1_MIN_VALUES {
+        values = values.saturating_mul(u64::from(radix));
+        len += 1;
+    }
+    len.max(2)
+}
+
+/// `numerals` in blocks of [`BLOCK_LEN`]. A last block shorter than `min_len` is joined to the
+/// one before it, so FF1 accepts every block.
+fn blocks(numerals: &[u32], min_len: usize) -> Vec<&[u32]> {
+    let mut blocks = Vec::new();
+    let mut rest = numerals;
+    while rest.len() > BLOCK_LEN && rest.len() - BLOCK_LEN >= min_len {
+        let (block, after) = rest.split_at(BLOCK_LEN);
+        blocks.push(block);
+        rest = after;
+    }
+    blocks.push(rest);
+    blocks
+}
+
+/// Whether `digits` passes the Luhn check.
+fn passes_luhn(digits: &str) -> bool {
+    digits
+        .len()
+        .checked_sub(1)
+        .and_then(|at| digits.split_at_checked(at))
+        .is_some_and(|(body, check)| check.starts_with(luhn_check_digit(body)))
+}
+
+/// The digit that makes `body` followed by it pass the Luhn check.
+fn luhn_check_digit(body: &str) -> char {
+    let sum: u32 = body
+        .bytes()
+        .rev()
+        .enumerate()
+        .map(|(position, byte)| {
+            let digit = u32::from(byte.saturating_sub(b'0'));
+            if position % 2 == 0 {
+                let doubled = digit * 2;
+                if doubled > 9 {
+                    doubled - 9
+                } else {
+                    doubled
+                }
+            } else {
+                digit
+            }
+        })
+        .sum();
+    char::from_digit((10 - sum % 10) % 10, 10).unwrap_or('0')
+}
+
+/// The key of each request being recorded, by correlation id, with the number of guards that hold it.
+type Keys = HashMap<String, (Arc<RequestKey>, usize)>;
+static KEYS: LazyLock<RwLock<Keys>> = LazyLock::new(Default::default);
+/// How many requests hold a key. Read by the seam before anything else, so opening a secret
+/// costs one atomic load when nothing is being recorded.
+static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Holds a recorded request's key. The key is dropped with the last guard for the request.
+#[derive(Debug)]
+pub struct KeyGuard(String);
+
+/// Starts, or joins, a recorded request: its key is drawn on the first call and kept until
+/// every guard for the request is dropped. Two requests that share a correlation id share a
+/// key.
+pub fn begin(correlation_id: &str) -> Option<KeyGuard> {
+    let mut keys = KEYS.write().ok()?;
+    match keys.get_mut(correlation_id) {
+        Some((_, guards)) => *guards += 1,
+        None => {
+            keys.insert(
+                correlation_id.to_owned(),
+                (Arc::new(RequestKey::random()?), 1),
+            );
+            HELD.store(keys.len(), std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    Some(KeyGuard(correlation_id.to_owned()))
+}
+
+/// How long a request's key is kept after its handling ends. A request can leave work running
+/// that still records under it, such as a refund it hands to a background task.
+const KEY_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
+
+impl Drop for KeyGuard {
+    /// Anything recorded for the request after its key is dropped is written as a failure,
+    /// never as the value.
+    fn drop(&mut self) {
+        let released = KEYS.write().ok().is_some_and(|mut keys| {
+            keys.get_mut(&self.0).is_some_and(|(_, guards)| {
+                *guards = guards.saturating_sub(1);
+                *guards == 0
+            })
+        });
+        if !released {
+            return;
+        }
+        let correlation_id = std::mem::take(&mut self.0);
+        let forget = move || {
+            if let Ok(mut keys) = KEYS.write() {
+                if keys
+                    .get(&correlation_id)
+                    .is_some_and(|(_, guards)| *guards == 0)
+                {
+                    keys.remove(&correlation_id);
+                    HELD.store(keys.len(), std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn(async move {
+                    tokio::time::sleep(KEY_GRACE).await;
+                    forget();
+                });
+            }
+            Err(_) => forget(),
+        }
+    }
+}
+
+/// Called by the seam (`common_utils::secret`) each time code opens a secret. While the
+/// request that opened it is being recorded, the secret is remembered with its stand-in.
+pub fn opened(value: &dyn std::any::Any) {
+    // No request is being recorded: nothing to do, and nothing to pay.
+    if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
+        return;
+    }
+    if let Some(key) = request_key() {
+        key.learn(value);
+    }
+}
+
+/// Whether this process is replaying a recording.
+pub fn is_replaying() -> bool {
+    deja::installed_runtime_hook().is_some_and(|hook| hook.is_replay())
+}
+
+/// The recorded form of a header value that is marked masked. Where it holds secrets the
+/// request has met (`Bearer <key>`), those are replaced and the rest is kept, which is what
+/// replay will send. Otherwise all of it is replaced. It is not remembered as a secret:
+/// headers are masked freely, and a masked header can hold an ordinary word.
+pub fn header_stand_in(value: &str) -> String {
+    if !is_recording() {
+        return value.to_owned();
+    }
+    let Some(key) = request_key() else {
+        return CAPTURE_FAILED.to_owned();
+    };
+    let swept = key
+        .known
+        .lock()
+        .ok()
+        .and_then(|known| sweep_text(&known, value));
+    swept.unwrap_or_else(|| key.text(value))
+}
+
+/// `document` as the recording holds it, when it is a secret document this request has met:
+/// every value in it replaced. `None` for any other JSON, and while not recording.
+pub fn secret_document(document: &Value) -> Option<Value> {
+    if !is_recording() || !(document.is_object() || document.is_array()) {
+        return None;
+    }
+    let key = request_key()?;
+    let known = key
+        .known
+        .lock()
+        .ok()?
+        .documents
+        .contains(&document_hash(document));
+    known.then(|| {
+        let mut stand_in = document.clone();
+        key.inside(&mut stand_in);
+        stand_in
+    })
+}
+
+/// The swap, done once when a request finishes: every secret the request met, with its
+/// stand-in. `None` when the request has none (it was not recorded here, or it ended long
+/// enough ago that they are dropped).
+pub fn swap_for(correlation_id: &str) -> Option<Swap> {
+    let keys = KEYS.read().ok()?;
+    keys.get(correlation_id)
+        .map(|(key, _)| Swap(Arc::clone(key)))
+}
+
+/// See [`swap_for`].
+#[derive(Debug)]
+pub struct Swap(Arc<RequestKey>);
+
+impl Swap {
+    /// Replaces every copy of a secret the request met in `value`, one of its recorded
+    /// payloads. A copy is a plain text or run of bytes that is one of those secrets, or
+    /// longer text that contains one.
+    pub fn apply(&self, value: &mut Value) {
+        self.0.sweep(value);
+    }
+}
+
+/// Whether `correlation_id` is a recorded request whose handling has not ended. Until it
+/// ends the request can still open a secret, so what it has recorded so far waits for
+/// [`swap`].
+pub fn is_running(correlation_id: &str) -> bool {
+    KEYS.read().is_ok_and(|keys| {
+        keys.get(correlation_id)
+            .is_some_and(|(_, guards)| *guards > 0)
+    })
+}
+
+fn request_key() -> Option<Arc<RequestKey>> {
+    let correlation_id = deja::current_correlation_id()?;
+    KEYS.read()
+        .ok()?
+        .get(&correlation_id)
+        .map(|(key, _)| Arc::clone(key))
+}
+
+/// Whether this process is recording, as opposed to replaying or doing neither.
+pub fn is_recording() -> bool {
+    deja::installed_runtime_hook().is_some_and(|hook| !hook.is_replay())
+}
+
+/// Replaces every secret in `recorded`, which is `value` as the recorder serialized it.
+///
+/// Call it with the concrete type; see the module documentation.
+pub fn stand_in_place<T: Serialize>(value: &T, recorded: &mut Value) -> Result<(), CaptureError> {
+    let key = request_key().ok_or(CaptureError::NoRequestKey)?;
+    stand_in_with(&key, value, recorded)
+}
+
+fn stand_in_with<T: Serialize>(
+    key: &RequestKey,
+    value: &T,
+    recorded: &mut Value,
+) -> Result<(), CaptureError> {
+    // The plain and masked forms come from the same serializer, so they differ only where a
+    // value is a secret. The recorder's own form can differ from both for other reasons (a
+    // date is one), so it is not the one compared.
+    let plain = serde_json::to_value(value).map_err(|_| CaptureError::Masked)?;
+    let masked = hyperswitch_masking::masked_serialize(value).map_err(|_| CaptureError::Masked)?;
+    key.replace_raw(recorded, &plain, &masked);
+    Ok(())
+}
+
+/// `value` as the recording holds it: serialized, with every secret replaced. While not
+/// recording it is serialized as it is. A value that cannot be given stand-ins is written as
+/// [`CAPTURE_FAILED`].
+pub fn capture<T: Serialize>(value: &T) -> Value {
+    if !is_recording() {
+        return deja::canonical::to_value_or_null(value);
+    }
+    request_key()
+        .ok_or(CaptureError::NoRequestKey)
+        .and_then(|key| capture_with(&key, value))
+        .unwrap_or_else(failed)
+}
+
+/// [`capture`] for a value held behind `dyn ErasedMaskSerialize`, which has no concrete type
+/// to hand over: `plain` is the value serialized as it is, and `masked` is what its own
+/// `masked_serialize()` returns, which is exact for a type-erased value.
+pub fn capture_erased(
+    plain: Result<Value, serde_json::Error>,
+    masked: Result<Value, serde_json::Error>,
+) -> Value {
+    let Ok(mut recorded) = plain else {
+        return failed(CaptureError::Masked);
+    };
+    if !is_recording() {
+        return recorded;
+    }
+    let done = request_key()
+        .ok_or(CaptureError::NoRequestKey)
+        .and_then(|key| {
+            let masked = masked.map_err(|_| CaptureError::Masked)?;
+            key.replace(&mut recorded, &masked);
+            Ok(())
+        });
+    match done {
+        Ok(()) => recorded,
+        Err(error) => failed(error),
+    }
+}
+
+/// [`capture`] for the content of a secret, handed over outside its wrapper. If its own type
+/// marks parts of it secret, those are replaced and the rest is kept, as [`capture`] does. If
+/// its type marks nothing (text, bytes, untyped JSON), all of it is the secret.
+pub fn capture_secret<T: Serialize>(value: &T) -> Value {
+    if !is_recording() {
+        return deja::canonical::to_value_or_null(value);
+    }
+    let Some(key) = request_key() else {
+        return failed(CaptureError::NoRequestKey);
+    };
+    let plain = deja::canonical::to_value_or_null(value);
+    let mut recorded = plain.clone();
+    if stand_in_with(&key, value, &mut recorded).is_err() || recorded == plain {
+        recorded = plain;
+        key.secret(&mut recorded);
+    }
+    recorded
+}
+
+fn capture_with<T: Serialize>(key: &RequestKey, value: &T) -> Result<Value, CaptureError> {
+    let mut recorded = deja::canonical::to_value_or_null(value);
+    stand_in_with(key, value, &mut recorded)?;
+    Ok(recorded)
+}
+
+fn failed(error: CaptureError) -> Value {
+    serde_json::json!({ CAPTURE_FAILED: format!("{error:?}") })
+}
+
+impl RequestKey {
+    /// The stand-in for a secret text, which is remembered.
+    fn learn_text(&self, real: &str) -> String {
+        // A secret is opened many times in a request; its stand-in is worked out once.
+        let known = self
+            .known
+            .lock()
+            .ok()
+            .and_then(|known| known.texts.get(real).cloned());
+        if let Some(stand_in) = known {
+            return stand_in;
+        }
+        let stand_in = self.text(real);
+        // Short runs of digits (a CVC, an expiry) match unrelated numbers by chance.
+        let long_enough = if real.bytes().all(|b| b.is_ascii_digit()) {
+            real.len() >= MIN_KNOWN_INSIDE_LEN
+        } else {
+            real.len() >= MIN_KNOWN_LEN
+        };
+        if long_enough && stand_in != real {
+            if let Ok(mut known) = self.known.lock() {
+                known.texts.insert(real.to_owned(), stand_in.clone());
+            }
+        }
+        stand_in
+    }
+
+    /// The stand-in for secret bytes, which are remembered.
+    fn learn_bytes(&self, real: &[u8]) -> Vec<u8> {
+        let known = self
+            .known
+            .lock()
+            .ok()
+            .and_then(|known| known.bytes.get(real).cloned());
+        if let Some(stand_in) = known {
+            return stand_in;
+        }
+        let stand_in = self.bytes(real);
+        if real.len() >= MIN_KNOWN_INSIDE_LEN && stand_in != real {
+            if let Ok(mut known) = self.known.lock() {
+                known.bytes.insert(real.to_owned(), stand_in.clone());
+                // Bytes that are text are also met as text.
+                if let (Ok(real), Ok(stand_in)) =
+                    (std::str::from_utf8(real), std::str::from_utf8(&stand_in))
+                {
+                    known.texts.insert(real.to_owned(), stand_in.to_owned());
+                }
+            }
+        }
+        stand_in
+    }
+
+    /// Remembers a secret that code has just opened.
+    fn learn(&self, opened: &dyn std::any::Any) {
+        // An optional secret opens as an optional value.
+        if let Some(Some(text)) = opened.downcast_ref::<Option<String>>() {
+            self.learn_text(text);
+        } else if let Some(Some(bytes)) = opened.downcast_ref::<Option<Vec<u8>>>() {
+            self.learn_bytes(bytes);
+        } else if let Some(text) = opened.downcast_ref::<String>() {
+            self.learn_text(text);
+        } else if let Some(bytes) = opened.downcast_ref::<Vec<u8>>() {
+            self.learn_bytes(bytes);
+        } else if let Some(json) = opened.downcast_ref::<Value>() {
+            match json {
+                Value::String(text) => {
+                    self.learn_text(text);
+                }
+                Value::Object(_) | Value::Array(_) => self.learn_document(json),
+                _ => {}
+            }
+        }
+    }
+
+    /// Replaces every copy of a known secret in `value`: a plain text or byte value that is
+    /// one, and any occurrence of a longer one inside other text.
+    fn sweep(&self, value: &mut Value) {
+        let Ok(known) = self.known.lock() else {
+            return;
+        };
+        if known.texts.is_empty() && known.bytes.is_empty() {
+            return;
+        }
+        sweep_with(&known, value);
+    }
+}
+
+fn sweep_with(known: &Known, value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            if let Some(swept) = sweep_text(known, text).or_else(|| sweep_hex(known, text)) {
+                *text = swept;
+            }
+        }
+        Value::Array(items) => match as_bytes(items) {
+            Some(bytes) => {
+                let swept = known.bytes.get(&bytes).cloned().or_else(|| {
+                    let text = std::str::from_utf8(&bytes).ok()?;
+                    sweep_text(known, text).map(String::into_bytes)
+                });
+                if let Some(swept) = swept {
+                    *items = swept.into_iter().map(Value::from).collect();
+                }
+            }
+            None => items.iter_mut().for_each(|item| sweep_with(known, item)),
+        },
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|field| sweep_with(known, field)),
+        Value::Number(_) | Value::Bool(_) | Value::Null => {}
+    }
+}
+
+/// `hex`, the bytes of a database column as the recording holds them, with every known secret
+/// in those bytes replaced. `None` when it is not hex or holds none.
+fn sweep_hex(known: &Known, hex: &str) -> Option<String> {
+    if hex.len() < 2 * MIN_KNOWN_INSIDE_LEN || !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let digit = |b: u8| {
+        char::from(b)
+            .to_digit(16)
+            .filter(|_| !b.is_ascii_uppercase())
+    };
+    let bytes = hex
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| match pair {
+            [high, low] => Some(u8::try_from(digit(*high)? * 16 + digit(*low)?).ok()?),
+            _ => None,
+        })
+        .collect::<Option<Vec<u8>>>()?;
+    let swept = known.bytes.get(&bytes).cloned().or_else(|| {
+        let text = std::str::from_utf8(&bytes).ok()?;
+        sweep_text(known, text).map(String::into_bytes)
+    })?;
+    Some(swept.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// `text` with every known secret in it replaced, or `None` when it holds none.
+fn sweep_text(known: &Known, text: &str) -> Option<String> {
+    if let Some(stand_in) = known.texts.get(text) {
+        return Some(stand_in.clone());
+    }
+    let mut swept: Option<String> = None;
+    for (real, stand_in) in &known.texts {
+        if real.len() < MIN_KNOWN_INSIDE_LEN || real.len() >= text.len() {
+            continue;
+        }
+        let current = swept.as_deref().unwrap_or(text);
+        if !current.contains(real.as_str()) {
+            continue;
+        }
+        // Only where the secret stands on its own, not inside a longer word.
+        let mut out = String::with_capacity(current.len());
+        let mut rest = current;
+        while let Some(at) = rest.find(real.as_str()) {
+            let (before, after) = rest.split_at(at);
+            let after = after.get(real.len()..).unwrap_or_default();
+            let alone = !before
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric)
+                && !after.chars().next().is_some_and(char::is_alphanumeric);
+            out.push_str(before);
+            out.push_str(if alone { stand_in } else { real });
+            rest = after;
+        }
+        out.push_str(rest);
+        if out != current {
+            swept = Some(out);
+        }
+    }
+    swept
+}
+
+impl RequestKey {
+    /// Replaces the secrets in `raw`, a value as it travelled, by what its typed form says:
+    /// `plain` and `masked` are that typed form serialized as it is and masked. A place where
+    /// the two differ is a secret. A part of `raw` the type has no place for is kept.
+    fn replace_raw(&self, raw: &mut Value, plain: &Value, masked: &Value) {
+        if plain == masked {
+            return;
+        }
+        match (raw, plain, masked) {
+            (Value::Object(raw), Value::Object(plain), Value::Object(masked)) => {
+                for (name, field) in raw.iter_mut() {
+                    if let (Some(plain), Some(masked)) = (plain.get(name), masked.get(name)) {
+                        self.replace_raw(field, plain, masked);
+                    }
+                }
+            }
+            (Value::Array(raw), Value::Array(plain), Value::Array(masked))
+                if raw.len() == plain.len() && raw.len() == masked.len() =>
+            {
+                for ((item, plain), masked) in raw.iter_mut().zip(plain).zip(masked) {
+                    self.replace_raw(item, plain, masked);
+                }
+            }
+            (raw, _, _) => self.secret(raw),
+        }
+    }
+}
+
+/// A request's payload as its handler read it, by type: which parts of the body are secret.
+/// The handler leaves it in the request's extensions for the middleware that records the
+/// request, which holds the body only as bytes.
+#[derive(Clone)]
+pub struct TypedRequest {
+    plain: Value,
+    masked: Value,
+}
+
+impl std::fmt::Debug for TypedRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TypedRequest(..)")
+    }
+}
+
+/// `payload` for the middleware that records the request. `None` while not recording.
+pub fn typed_request<T: Serialize>(payload: &T) -> Option<TypedRequest> {
+    if !is_recording() {
+        return None;
+    }
+    let typed = TypedRequest {
+        plain: serde_json::to_value(payload).ok()?,
+        masked: hyperswitch_masking::masked_serialize(payload).ok()?,
+    };
+    // The payload's secrets are met now, before the handler makes copies of them.
+    if let Some(key) = request_key() {
+        key.replace_raw(&mut typed.plain.clone(), &typed.plain, &typed.masked);
+    }
+    Some(typed)
+}
+
+impl TypedRequest {
+    /// `body`, a request's JSON body as it arrived, with its secrets replaced. `None` when the
+    /// body is not JSON or the request has no key; the caller then records no body.
+    pub fn stand_in_body(&self, body: &[u8]) -> Option<Vec<u8>> {
+        let key = request_key()?;
+        let mut raw: Value = serde_json::from_slice(body).ok()?;
+        key.replace_raw(&mut raw, &self.plain, &self.masked);
+        serde_json::to_vec(&raw).ok()
+    }
+}
+
+/// The body a recording holds for a response: the typed response with its secrets replaced.
+#[derive(Clone)]
+pub struct RecordedResponseBody(pub Vec<u8>);
+
+impl std::fmt::Debug for RecordedResponseBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RecordedResponseBody(..)")
+    }
+}
+
+/// The body a recording holds for the JSON response `body`. `None` while not recording.
+pub fn response_body<T: Serialize>(body: &T) -> Option<RecordedResponseBody> {
+    if !is_recording() {
+        return None;
+    }
+    let stood_in = request_key()
+        .ok_or(CaptureError::NoRequestKey)
+        .and_then(|key| {
+            let plain = serde_json::to_value(body).map_err(|_| CaptureError::Masked)?;
+            let masked =
+                hyperswitch_masking::masked_serialize(body).map_err(|_| CaptureError::Masked)?;
+            let mut raw = plain.clone();
+            key.replace_raw(&mut raw, &plain, &masked);
+            Ok(raw)
+        })
+        .unwrap_or_else(failed);
+    serde_json::to_vec(&stood_in).ok().map(RecordedResponseBody)
+}
+
+/// What the debug form of one bound value says about it.
+#[derive(Debug, PartialEq, Eq)]
+enum Bound {
+    /// No secret in it.
+    Plain,
+    /// The whole value is a secret.
+    Secret,
+    /// A structure with these fields secret.
+    Fields(Vec<String>),
+}
+
+/// The bound values of a statement as its debug form lists them (`.. -- binds: [a, b]`), in
+/// order. A secret prints as its mask there, which is how a bound value is known to be one:
+/// the statement itself carries only bytes. `None` when the list cannot be read.
+fn bound_values(debug_statement: &str) -> Option<Vec<Bound>> {
+    let (_, list) = debug_statement.rsplit_once(" -- binds: ")?;
+    let list = list.trim().strip_prefix('[')?.strip_suffix(']')?;
+    let mut bound = Vec::new();
+    let mut entry = String::new();
+    let (mut depth, mut quoted, mut escaped) = (0_usize, false, false);
+    // An entry's text outside its quoted strings: what a mask can appear in.
+    let mut unquoted = String::new();
+    for ch in list.chars() {
+        if quoted {
+            match ch {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+        } else {
+            match ch {
+                '"' => quoted = true,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth = depth.checked_sub(1)?,
+                ',' if depth == 0 => {
+                    bound.push(classify(&unquoted));
+                    entry.clear();
+                    unquoted.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            unquoted.push(ch);
+        }
+        entry.push(ch);
+    }
+    if quoted || depth != 0 {
+        return None;
+    }
+    if !entry.trim().is_empty() {
+        bound.push(classify(&unquoted));
+    }
+    Some(bound)
+}
+
+/// Reads one entry of the list, with its quoted strings already removed.
+fn classify(unquoted: &str) -> Bound {
+    if !unquoted.contains('*') {
+        return Bound::Plain;
+    }
+    let mut inner = unquoted.trim();
+    while let Some(wrapped) = inner
+        .strip_prefix("Some(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        inner = wrapped.trim();
+    }
+    if !inner.contains(['{', '(', '[']) {
+        return Bound::Secret;
+    }
+    // `field: <mask>` for each secret field of a structure.
+    let fields: Vec<String> = inner
+        .split([',', '{'])
+        .filter_map(|part| part.split_once(": "))
+        .filter(|(_, value)| {
+            let value = value.trim().trim_start_matches("Some(");
+            value.contains('*') && !value.contains(['{', '(', '['])
+        })
+        .map(|(name, _)| name.trim().to_owned())
+        .filter(|name| !name.is_empty() && name.chars().all(|ch| ch.is_alphanumeric() || ch == '_'))
+        .collect();
+    if fields.is_empty() {
+        Bound::Secret
+    } else {
+        Bound::Fields(fields)
+    }
+}
+
+impl RequestKey {
+    /// The stand-in for a bound value that is a secret. Bytes are written `\x` and hex there.
+    fn bound(&self, value: &mut Value) {
+        let hex = value
+            .as_str()
+            .and_then(|text| text.strip_prefix("\\x"))
+            .and_then(|hex| {
+                (0..hex.len())
+                    .step_by(2)
+                    .map(|at| {
+                        hex.get(at..at + 2)
+                            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                    })
+                    .collect::<Option<Vec<u8>>>()
+            });
+        match hex {
+            Some(bytes) => {
+                let replaced: String = self
+                    .bytes(&bytes)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                *value = Value::String(format!("\\x{replaced}"));
+            }
+            None => self.secret(value),
+        }
+    }
+
+    /// Replaces the values under `fields`, at any depth.
+    fn fields(&self, value: &mut Value, fields: &[String]) {
+        match value {
+            Value::Object(object) => {
+                for (name, field) in object.iter_mut() {
+                    if fields.contains(name) {
+                        self.secret(field);
+                    } else {
+                        self.fields(field, fields);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| self.fields(item, fields)),
+            _ => {}
+        }
+    }
+
+    fn binds(&self, debug_statement: &str, binds: &mut Value) -> Result<(), CaptureError> {
+        let Some(values) = binds.as_object_mut() else {
+            return Ok(());
+        };
+        let bound = bound_values(debug_statement).filter(|bound| bound.len() == values.len());
+        let Some(bound) = bound else {
+            return Err(CaptureError::Binds);
+        };
+        for (position, bound) in (1_usize..).zip(bound) {
+            let Some(value) = values.get_mut(&format!("${position}")) else {
+                return Err(CaptureError::Binds);
+            };
+            match bound {
+                Bound::Plain => {}
+                Bound::Secret => self.bound(value),
+                Bound::Fields(fields) => self.fields(value, &fields),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The bound values of a database statement as the recording holds them: `binds` (`$1`, `$2`,
+/// .. to each value) with every secret replaced. `debug_statement` is the statement's debug
+/// form, which says which are secret. While not recording, `binds` as they are. When the two do
+/// not line up, no bound value is written at all.
+pub fn stand_in_binds(debug_statement: &str, mut binds: Value) -> Value {
+    if !is_recording() {
+        return binds;
+    }
+    let done = request_key()
+        .ok_or(CaptureError::NoRequestKey)
+        .and_then(|key| key.binds(debug_statement, &mut binds));
+    match done {
+        Ok(()) => binds,
+        Err(error) => failed(error),
+    }
+}
+
+/// Reads a recorded value back. A value that does not read back is logged by its type and
+/// the reader's reason; on replay the value holds stand-ins only.
+fn rebuild<T: DeserializeOwned>(recorded: Value) -> Option<T> {
+    deja::canonical::from_value(recorded)
+        .map_err(|error| {
+            tracing::warn!(
+                value_type = std::any::type_name::<T>(),
+                %error,
+                "deja: a recorded value did not read back"
+            );
+        })
+        .ok()
+}
+
+/// A replay codec for a value that serializes: recorded with every secret replaced, read back
+/// as serialized.
+#[derive(Debug)]
+pub struct Codec<T>(PhantomData<fn() -> T>);
+
+impl<T: Serialize + DeserializeOwned> deja::codec::ReplayCodec for Codec<T> {
+    type Value = T;
+
+    fn capture(value: &T) -> (Value, bool) {
+        (capture(value), false)
+    }
+
+    fn reconstruct(recorded: Value) -> Option<T> {
+        rebuild(recorded)
+    }
+}
+
+/// [`Codec`] for a `Result`: the same envelope as `deja::codec::ResultCodec`, with the secrets
+/// of the `Ok` value replaced.
+#[derive(Debug)]
+pub struct ResultCodec<T, E>(PhantomData<fn() -> (T, E)>);
+
+impl<T, E> deja::codec::ReplayCodec for ResultCodec<T, E>
+where
+    T: Serialize + DeserializeOwned,
+    E: Serialize + DeserializeOwned + error_stack::Context,
+{
+    type Value = Result<T, error_stack::Report<E>>;
+
+    fn capture(value: &Self::Value) -> (Value, bool) {
+        let (mut envelope, is_error) = deja::codec::ResultCodec::<T, E>::capture(value);
+        if let (Ok(inner), true, Some(recorded)) =
+            (value, is_recording(), envelope.get_mut("value"))
+        {
+            if let Err(error) = stand_in_place(inner, recorded) {
+                *recorded = failed(error);
+            }
+        }
+        (envelope, is_error)
+    }
+
+    fn reconstruct(recorded: Value) -> Option<Self::Value> {
+        deja::codec::ResultCodec::<T, E>::reconstruct(recorded)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use hyperswitch_masking::{Secret, StrongSecret};
+    use serde_json::json;
+
+    use super::*;
+
+    fn key() -> RequestKey {
+        RequestKey::random().expect("key")
+    }
+
+    #[derive(Serialize)]
+    struct Inner {
+        token: Secret<String>,
+        note: String,
+    }
+
+    #[derive(Serialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum Method {
+        Card {
+            number: StrongSecret<String>,
+            network: String,
+        },
+    }
+
+    #[derive(Serialize)]
+    struct Payment {
+        id: String,
+        amount: i64,
+        email: Secret<String>,
+        cvc: Secret<u16>,
+        key: Secret<Vec<u8>>,
+        metadata: Secret<Value>,
+        absent: Option<Secret<String>>,
+        #[serde(flatten)]
+        inner: Inner,
+        method: Method,
+        tags: Vec<Secret<String>>,
+    }
+
+    fn payment() -> Payment {
+        Payment {
+            id: "pay_123".into(),
+            amount: 6540,
+            email: Secret::new("Jane.Carter@Example.com".into()),
+            cvc: Secret::new(737),
+            key: Secret::new(vec![7; 32]),
+            metadata: Secret::new(
+                serde_json::json!({ "name": "Jane Carter", "vip": true, "age": 41 }),
+            ),
+            absent: None,
+            inner: Inner {
+                token: Secret::new("tok_9Kf2LmQx7T".into()),
+                note: "plain note".into(),
+            },
+            method: Method::Card {
+                number: StrongSecret::new("4000056655665556".into()),
+                network: "Visa".into(),
+            },
+            tags: vec![
+                Secret::new("alpha-0001".into()),
+                Secret::new("alpha-0002".into()),
+            ],
+        }
+    }
+
+    fn stood_in(key: &RequestKey, value: &Payment) -> Value {
+        let mut recorded = serde_json::to_value(value).expect("serializes");
+        stand_in_with(key, value, &mut recorded).expect("stand-ins");
+        recorded
+    }
+
+    #[test]
+    fn only_what_the_type_marks_secret_is_replaced() {
+        let (key, real) = (key(), payment());
+        let plain = serde_json::to_value(&real).unwrap();
+        let recorded = stood_in(&key, &real);
+
+        // Not secret: as it was.
+        for path in [
+            "/id",
+            "/amount",
+            "/note",
+            "/absent",
+            "/method/type",
+            "/method/network",
+        ] {
+            assert_eq!(recorded.pointer(path), plain.pointer(path), "{path}");
+        }
+        // Secret: replaced, including inside a flattened struct, a tagged enum and a list.
+        for path in [
+            "/email",
+            "/cvc",
+            "/key",
+            "/token",
+            "/method/number",
+            "/tags/0",
+            "/tags/1",
+        ] {
+            assert_ne!(recorded.pointer(path), plain.pointer(path), "{path}");
+        }
+        // Secret JSON keeps its keys and its booleans; its text and numbers are replaced.
+        assert_eq!(recorded.pointer("/metadata/vip"), Some(&Value::Bool(true)));
+        assert_ne!(
+            recorded.pointer("/metadata/name"),
+            plain.pointer("/metadata/name")
+        );
+        assert_ne!(
+            recorded.pointer("/metadata/age"),
+            plain.pointer("/metadata/age")
+        );
+        assert!(!recorded.to_string().contains("Carter"));
+        assert!(!recorded.to_string().contains("4000056655665556"));
+    }
+
+    #[test]
+    fn a_stand_in_keeps_the_shape_of_the_value() {
+        let recorded = stood_in(&key(), &payment());
+        let email = recorded.pointer("/email").and_then(Value::as_str).unwrap();
+        let shape = |text: &str| -> String {
+            text.chars()
+                .map(|ch| match ch {
+                    c if c.is_ascii_digit() => '9',
+                    c if c.is_ascii_uppercase() => 'A',
+                    c if c.is_ascii_lowercase() => 'a',
+                    c => c,
+                })
+                .collect()
+        };
+        assert_eq!(shape(email), shape("Jane.Carter@Example.com"));
+        assert!(recorded.pointer("/cvc").is_some_and(Value::is_u64));
+        let key_bytes = recorded.pointer("/key").and_then(Value::as_array).unwrap();
+        assert_eq!(key_bytes.len(), 32);
+    }
+
+    #[test]
+    fn the_same_value_gets_the_same_stand_in_within_a_request_and_not_across() {
+        let (first, second) = (key(), key());
+        assert_eq!(
+            first.text("jane.carter@example.com"),
+            first.text("jane.carter@example.com")
+        );
+        assert_ne!(
+            first.text("jane.carter@example.com"),
+            second.text("jane.carter@example.com")
+        );
+        // Short values too.
+        assert_eq!(first.text("737"), first.text("737"));
+    }
+
+    #[test]
+    fn different_values_never_share_a_stand_in() {
+        let key = key();
+        // Long enough for FF1: every 6-digit value in a sample.
+        let long: HashSet<String> = (0..2_000)
+            .map(|n| key.text(&format!("{:06}", n * 499)))
+            .collect();
+        assert_eq!(long.len(), 2_000);
+        // Too short for FF1: every 3-digit value, which uses up the whole space.
+        let short: HashSet<String> = (0..1_000).map(|n| key.text(&format!("{n:03}"))).collect();
+        assert_eq!(short.len(), 1_000);
+        // And every 2-letter value.
+        let letters: HashSet<String> = (0..26_u8)
+            .flat_map(|a| {
+                (0..26_u8).map(move |b| format!("{}{}", char::from(b'a' + a), char::from(b'a' + b)))
+            })
+            .map(|pair| key.text(&pair))
+            .collect();
+        assert_eq!(letters.len(), 676);
+    }
+
+    #[test]
+    fn the_swap_finds_a_secret_inside_text_and_inside_a_row_image() {
+        let key = key();
+        let stand_in = key.learn_text("jane.doe@example.com");
+        let hex = |text: &str| -> String { text.bytes().map(|b| format!("{b:02x}")).collect() };
+        let mut recorded = json!({
+            "url": "https://example.com/customers?email=jane.doe@example.com",
+            "row": [{ "name": "email", "bytes": hex("jane.doe@example.com") }],
+            "document": hex("\u{1}{\"email\":\"jane.doe@example.com\"}"),
+            "other": "jane.doe@example.community",
+        });
+        key.sweep(&mut recorded);
+        assert_eq!(
+            recorded,
+            json!({
+                "url": format!("https://example.com/customers?email={stand_in}"),
+                "row": [{ "name": "email", "bytes": hex(&stand_in) }],
+                "document": hex(&format!("\u{1}{{\"email\":\"{stand_in}\"}}")),
+                "other": "jane.doe@example.community",
+            })
+        );
+    }
+
+    #[test]
+    fn a_card_stand_in_fails_the_luhn_check() {
+        let key = key();
+        for card in [
+            "4000056655665556",
+            "4242424242424242",
+            "378282246310005",
+            "5555555555554444",
+        ] {
+            let stand_in = key.text(card);
+            assert_eq!(stand_in.len(), card.len());
+            assert!(stand_in.bytes().all(|b| b.is_ascii_digit()));
+            assert!(!passes_luhn(&stand_in), "{card} -> {stand_in}");
+            assert_ne!(stand_in, card);
+            // What hyperswitch stores and shows of a card is the same for its stand-in.
+            assert_eq!(stand_in.get(..6), card.get(..6));
+            assert_eq!(
+                stand_in.get(stand_in.len() - 4..),
+                card.get(card.len() - 4..)
+            );
+        }
+    }
+
+    #[test]
+    fn long_runs_are_replaced_in_blocks() {
+        let key = key();
+        let long: String = (0..600)
+            .map(|n| char::from(b'a' + u8::try_from(n % 26).unwrap()))
+            .collect();
+        let stand_in = key.text(&long);
+        assert_eq!(stand_in.len(), 600);
+        assert!(stand_in.bytes().all(|b| b.is_ascii_lowercase()));
+        assert_ne!(stand_in, long);
+        let lens = |len: usize| -> Vec<usize> {
+            blocks(&vec![0; len], 5).iter().map(|b| b.len()).collect()
+        };
+        assert_eq!(lens(600), [256, 256, 88]);
+        assert_eq!(lens(259), [259]);
+    }
+
+    #[test]
+    fn every_masking_strategy_this_crate_can_see_masks_its_value() {
+        // A secret whose mask equalled its value would not be found. The only such value is
+        // the mask text itself.
+        for text in ["", "a", "jane@example.com"] {
+            let secret: Secret<String> = Secret::new(text.to_owned());
+            let masked = hyperswitch_masking::masked_serialize(&secret).unwrap();
+            assert_ne!(masked, Value::String(text.to_owned()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_recorder_s_own_form_is_handled() {
+        #[derive(Serialize)]
+        struct Row {
+            // The recorder writes a set sorted, and `Some(None)` with a marker.
+            tags: HashSet<String>,
+            cleared: Option<Option<String>>,
+            secret_cleared: Option<Option<Secret<String>>>,
+            names: HashSet<Secret<String>>,
+            note: String,
+        }
+        let row = Row {
+            tags: (0..40).map(|n| format!("tag-{n}")).collect(),
+            cleared: Some(None),
+            secret_cleared: Some(Some(Secret::new("jane carter".into()))),
+            names: ["jane carter", "john smith"]
+                .into_iter()
+                .map(|name| Secret::new(name.to_owned()))
+                .collect(),
+            note: "plain".into(),
+        };
+        let plain = deja::canonical::to_value_or_null(&row);
+        let recorded = capture_with(&key(), &row).expect("captures");
+        for path in ["/tags", "/cleared", "/note"] {
+            assert_eq!(recorded.pointer(path), plain.pointer(path), "{path}");
+        }
+        for path in ["/secret_cleared", "/names/0", "/names/1"] {
+            assert_ne!(recorded.pointer(path), plain.pointer(path), "{path}");
+        }
+        assert!(!recorded.to_string().contains("carter"));
+    }
+
+    #[test]
+    fn json_text_and_base64_text_keep_their_structure() {
+        use base64::Engine;
+        let key = key();
+        let json = key.text(r#"{"name":"Jane Carter","age":41,"vip":true}"#);
+        let parsed: Value = serde_json::from_str(&json).expect("still JSON");
+        assert_eq!(parsed.get("vip"), Some(&Value::Bool(true)));
+        assert_ne!(
+            parsed.get("name"),
+            Some(&Value::String("Jane Carter".into()))
+        );
+        assert!(parsed.get("age").is_some_and(Value::is_u64));
+
+        let engine = base64::engine::general_purpose::STANDARD;
+        let encoded = key.text(&engine.encode("Jane Carter"));
+        let decoded =
+            String::from_utf8(engine.decode(&encoded).expect("still base64")).expect("still text");
+        assert_eq!(decoded, key.text("Jane Carter"));
+        assert_eq!(
+            key.bytes(b"Jane Carter"),
+            key.text("Jane Carter").into_bytes()
+        );
+    }
+
+    #[test]
+    fn a_key_lasts_until_its_last_guard() {
+        let held = |id: &str| KEYS.read().unwrap().contains_key(id);
+        let first = begin("req_guard_test").expect("guard");
+        let second = begin("req_guard_test").expect("guard");
+        drop(first);
+        assert!(held("req_guard_test"));
+        drop(second);
+        assert!(!held("req_guard_test"));
+    }
+
+    #[test]
+    fn a_bound_value_is_secret_when_its_debug_form_is_a_mask() {
+        let statement = r#"INSERT INTO "t" ("a", "b") VALUES ($1, $2) -- binds: ["cus_1, (x)", *** alloc::string::String ***, Some(*****@example.com), None, 42, Address { city: Some(*** alloc::string::String ***), country: Some(US) }, Succeeded, "a\"*\"b"]"#;
+        assert_eq!(
+            bound_values(statement),
+            Some(vec![
+                Bound::Plain,
+                Bound::Secret,
+                Bound::Secret,
+                Bound::Plain,
+                Bound::Plain,
+                Bound::Fields(vec!["city".into()]),
+                Bound::Plain,
+                Bound::Plain,
+            ])
+        );
+        assert_eq!(bound_values("SELECT 1 -- binds: []"), Some(vec![]));
+        assert_eq!(bound_values("SELECT 1"), None);
+    }
+
+    #[test]
+    fn secret_bound_values_are_replaced_and_the_rest_kept() {
+        let key = key();
+        let statement = r#"UPDATE "t" SET .. -- binds: ["cus_1", *** alloc::string::String ***, *** Encrypted data of length 11 bytes ***, Address { city: Some(*** alloc::string::String ***), country: Some(US) }]"#;
+        let real = serde_json::json!({
+            "$1": "cus_1",
+            "$2": "Jane Carter",
+            "$3": "\\x4a616e6520436172746572",
+            "$4": { "city": "London", "country": "US" },
+        });
+        let mut binds = real.clone();
+        key.binds(statement, &mut binds).expect("lines up");
+        assert_eq!(binds.get("$1"), real.get("$1"));
+        assert_eq!(
+            binds.get("$2"),
+            Some(&Value::String(key.text("Jane Carter")))
+        );
+        // The same bytes get the same stand-in as a bound value and in a row.
+        let bytes: String = key
+            .bytes(b"Jane Carter")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(binds.get("$3"), Some(&Value::String(format!("\\x{bytes}"))));
+        assert_eq!(binds.pointer("/$4/country"), real.pointer("/$4/country"));
+        assert_ne!(binds.pointer("/$4/city"), real.pointer("/$4/city"));
+
+        // A list that does not line up replaces nothing and says so.
+        let mut short = real.clone();
+        assert_eq!(
+            key.binds(r#"x -- binds: ["cus_1"]"#, &mut short),
+            Err(CaptureError::Binds)
+        );
+    }
+
+    #[test]
+    fn a_body_as_it_arrived_is_replaced_where_its_type_says() {
+        let key = key();
+        let typed = payment();
+        let plain = serde_json::to_value(&typed).unwrap();
+        let masked = hyperswitch_masking::masked_serialize(&typed).unwrap();
+        // As it arrived: one field the type has no place for, and fewer fields than the type.
+        let arrived = serde_json::json!({
+            "id": "pay_123",
+            "email": "Jane.Carter@Example.com",
+            "unknown_to_the_type": "kept",
+            "metadata": { "name": "Jane Carter", "vip": true, "age": 41 },
+            "method": { "type": "card", "number": "4000056655665556", "network": "Visa" },
+        });
+        let mut raw = arrived.clone();
+        key.replace_raw(&mut raw, &plain, &masked);
+        for path in [
+            "/id",
+            "/unknown_to_the_type",
+            "/method/type",
+            "/method/network",
+            "/metadata/vip",
+        ] {
+            assert_eq!(raw.pointer(path), arrived.pointer(path), "{path}");
+        }
+        for path in ["/email", "/metadata/name", "/method/number"] {
+            assert_ne!(raw.pointer(path), arrived.pointer(path), "{path}");
+        }
+        // The same value gets the same stand-in as in the typed form.
+        assert_eq!(
+            raw.pointer("/email"),
+            stood_in(&key, &typed).pointer("/email")
+        );
+    }
+
+    #[test]
+    fn a_copy_of_a_secret_the_request_has_met_is_replaced() {
+        let key = key();
+        // Met by type, and met by being opened.
+        stood_in(&key, &payment());
+        key.learn(&String::from("Deja Saved Card"));
+        // A word inside a secret document is not a secret wherever else it appears.
+        key.secret(&mut serde_json::json!({ "currency": "USDOLLAR", "kind": ["cardtype"] }));
+        key.learn(&serde_json::json!({ "currency": "USDOLLAR" }));
+        let mut value = serde_json::json!({
+            "payment_method_data": { "card": { "card_holder_name": "Jane.Carter@Example.com", "card_network": "Visa" } },
+            "note": "sent to Jane.Carter@Example.com today",
+            "inside_a_word": "xJane.Carter@Example.comx",
+            "nick": "Deja Saved Card",
+            "short": "737",
+            "currency": "USDOLLAR",
+            "kind": "cardtype",
+            "bytes": "Jane.Carter@Example.com".bytes().collect::<Vec<u8>>(),
+        });
+        let before = value.clone();
+        key.sweep(&mut value);
+        let email = key.text("Jane.Carter@Example.com");
+        assert_eq!(
+            value.pointer("/payment_method_data/card/card_holder_name"),
+            Some(&Value::String(email.clone()))
+        );
+        assert_eq!(
+            value.pointer("/payment_method_data/card/card_network"),
+            before.pointer("/payment_method_data/card/card_network")
+        );
+        assert_eq!(
+            value.get("note"),
+            Some(&Value::String(format!("sent to {email} today")))
+        );
+        assert_eq!(value.get("inside_a_word"), before.get("inside_a_word"));
+        assert_eq!(
+            value.get("nick"),
+            Some(&Value::String(key.text("Deja Saved Card")))
+        );
+        assert_eq!(value.get("short"), before.get("short"));
+        assert_eq!(value.get("currency"), before.get("currency"));
+        assert_eq!(value.get("kind"), before.get("kind"));
+        let bytes: Vec<u8> = value
+            .get("bytes")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|b| b.as_u64())
+            .map(|b| b as u8)
+            .collect();
+        assert_eq!(bytes, email.into_bytes());
+    }
+
+    #[test]
+    fn an_ip_address_stays_an_ip_address() {
+        let key = key();
+        for address in ["127.0.0.1", "203.0.113.77", "2001:db8::1"] {
+            let stand_in = key.text(address);
+            assert!(
+                stand_in.parse::<std::net::IpAddr>().is_ok(),
+                "{address} -> {stand_in}"
+            );
+            assert_ne!(stand_in, address);
+            assert_eq!(stand_in, key.text(address));
+        }
+    }
+
+    #[test]
+    fn with_no_request_key_nothing_real_is_written() {
+        // No request is being recorded on this thread.
+        let mut recorded = serde_json::to_value(payment()).unwrap();
+        assert_eq!(
+            stand_in_place(&payment(), &mut recorded),
+            Err(CaptureError::NoRequestKey)
+        );
+        assert!(failed(CaptureError::NoRequestKey)
+            .get(CAPTURE_FAILED)
+            .is_some());
+    }
+}

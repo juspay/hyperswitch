@@ -6,7 +6,7 @@ use std::str::FromStr;
 use base64::Engine;
 use error_stack::ResultExt;
 use http::Method;
-use hyperswitch_masking::{PeekInterface, StrongSecret};
+use hyperswitch_masking::StrongSecret;
 use once_cell::sync::OnceCell;
 use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue},
@@ -20,6 +20,7 @@ use crate::{
     consts::{BASE64_ENGINE, TENANT_HEADER},
     date_time, errors,
     external_service::ExternalServiceCall,
+    secret::PeekSecret,
     types::keymanager::{
         BatchDecryptDataRequest, DataKeyCreateResponse, DecryptDataRequest,
         EncryptionCreateRequest, EncryptionTransferRequest, GetKeymanagerTenant, KeyManagerState,
@@ -70,9 +71,9 @@ fn get_api_encryption_client(
             let cert = state.cert.clone();
             let ca = state.ca.clone();
 
-            let identity = reqwest::Identity::from_pem(cert.peek().as_ref())
+            let identity = reqwest::Identity::from_pem(cert.peek_secret().as_ref())
                 .change_context(errors::KeyManagerClientError::ClientConstructionFailed)?;
-            let ca_cert = reqwest::Certificate::from_pem(ca.peek().as_ref())
+            let ca_cert = reqwest::Certificate::from_pem(ca.peek_secret().as_ref())
                 .change_context(errors::KeyManagerClientError::ClientConstructionFailed)?;
 
             client = client
@@ -197,7 +198,7 @@ where
         operation = "call_encryption_service",
         replay = Substitute,
         effect = Http,
-        codec = deja::codec::ResultCodec::<R, errors::KeyManagerClientError>,
+        codec = router_env::deja_stand_in::ResultCodec::<R, errors::KeyManagerClientError>,
         // Identity is the request body via `ConvertRaw::wire_image`, not a
         // masked `Debug` — a masked capture collapses every encrypt/decrypt of
         // one merchant into a single args_hash.
@@ -309,7 +310,12 @@ pub trait ConvertRaw {
 
 /// `to_value` at a capture site; a serialization failure names itself so it
 /// cannot collide with other failures.
-fn capture_json<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Value {
+///
+/// deja: a recording holds the request with every secret replaced by its stand-in.
+fn capture_json<T: serde::Serialize>(value: &T) -> serde_json::Value {
+    #[cfg(feature = "deja")]
+    return router_env::deja_stand_in::capture(value);
+    #[cfg(not(feature = "deja"))]
     serde_json::to_value(value).unwrap_or_else(|error| {
         serde_json::json!({
             "capture_failed": error.to_string(),
@@ -346,7 +352,7 @@ impl TransientDecryptDataRequest {
     fn to_wire(&self) -> DecryptDataRequest {
         DecryptDataRequest {
             identifier: self.identifier.clone(),
-            data: StrongSecret::new(encrypted_payload_text(self.data.peek())),
+            data: StrongSecret::new(encrypted_payload_text(self.data.peek_secret())),
         }
     }
 }
@@ -373,7 +379,7 @@ impl TransientBatchDecryptDataRequest {
                 .map(|(key, value)| {
                     (
                         key.to_owned(),
-                        StrongSecret::new(encrypted_payload_text(value.peek())),
+                        StrongSecret::new(encrypted_payload_text(value.peek_secret())),
                     )
                 })
                 .collect(),

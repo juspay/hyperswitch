@@ -101,6 +101,10 @@ pub(crate) mod boundary {
             .is_some_and(|hook| hook.process_mode().is_record())
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "router_env cannot depend on common_utils; the secret only keeps captured request data out of logs"
+    )]
     pub(super) fn record_id_generation(
         method_name: &'static str,
         caller: &'static Location<'static>,
@@ -138,6 +142,10 @@ pub(crate) mod boundary {
     /// replay miss (the scored divergence; the caller then generates live too).
     /// The recorded result shape mirrors `record_id_generation`'s `response`:
     /// `{"generated_value": "<id>"}`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "router_env cannot depend on common_utils; the secret only keeps captured request data out of logs"
+    )]
     pub(super) fn replay_id_generation(
         method_name: &'static str,
         caller: &'static Location<'static>,
@@ -176,9 +184,15 @@ pub(crate) mod boundary {
         content_type: Option<String>,
         content_length: Option<u64>,
         request_body: Secret<serde_json::Value>,
+        /// The body as it arrived, kept until the handler has said which parts are secret.
+        raw_body: Option<Secret<Bytes>>,
     }
 
     impl IncomingHttpRecord {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "router_env cannot depend on common_utils; the secret only keeps captured request data out of logs"
+        )]
         fn args(&self) -> serde_json::Value {
             json!({
                 "method": self.method.as_str(),
@@ -213,9 +227,11 @@ pub(crate) mod boundary {
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<u64>().ok());
 
+        let mut raw_body = None;
         let request_body = match request.extract::<Bytes>().await {
             Ok(bytes) => {
                 let body = body_json(&bytes);
+                raw_body = Some(Secret::new(bytes.clone()));
                 request.set_payload(Payload::from(bytes));
                 body
             }
@@ -235,6 +251,7 @@ pub(crate) mod boundary {
             content_type,
             content_length,
             request_body: Secret::new(request_body),
+            raw_body,
         };
         (request, record)
     }
@@ -262,6 +279,26 @@ pub(crate) mod boundary {
         finalizer: Option<deja::LazyEventFinalizer>,
         expected_body_bytes: Option<u64>,
         captured_body_bytes: u64,
+        /// The body the recording holds in place of the one sent: the typed response with its
+        /// secrets replaced.
+        recorded_as: Option<Vec<u8>>,
+    }
+
+    impl<B> RecordingBody<B> {
+        fn recorded_as(mut self, body: Option<Vec<u8>>) -> Self {
+            self.recorded_as = body;
+            self
+        }
+
+        /// Writes the event, with the body the recording holds for it.
+        fn finalize(&mut self) {
+            if let Some(mut finalizer) = self.finalizer.take() {
+                if let Some(body) = self.recorded_as.take() {
+                    finalizer.capture_chunk(&body);
+                }
+                let _ = finalizer.finalize();
+            }
+        }
     }
 
     impl<B> fmt::Debug for RecordingBody<B> {
@@ -286,6 +323,7 @@ pub(crate) mod boundary {
                         finalizer: None,
                         expected_body_bytes: Some(0),
                         captured_body_bytes: 0,
+                        recorded_as: None,
                     };
                 }
                 BodySize::Sized(bytes) => Some(bytes),
@@ -297,6 +335,7 @@ pub(crate) mod boundary {
                 finalizer: Some(finalizer),
                 expected_body_bytes,
                 captured_body_bytes: 0,
+                recorded_as: None,
             }
         }
 
@@ -306,6 +345,7 @@ pub(crate) mod boundary {
                 finalizer: None,
                 expected_body_bytes: None,
                 captured_body_bytes: 0,
+                recorded_as: None,
             }
         }
 
@@ -340,13 +380,11 @@ pub(crate) mod boundary {
                     // Emit the finalizer sentinel (a timing marker for the
                     // divergence scorer). No joining: detached work runs freely
                     // and is judged via lineage + canonicalization.
-                    if let Some(finalizer) = this.finalizer.take() {
-                        let _ = finalizer.finalize();
-                    }
+                    this.finalize();
                     Poll::Ready(None)
                 }
                 Poll::Ready(Some(Ok(chunk))) => {
-                    if let Some(finalizer) = this.finalizer.as_mut() {
+                    if let (Some(finalizer), None) = (this.finalizer.as_mut(), &this.recorded_as) {
                         finalizer.capture_chunk(&chunk);
                     }
                     this.captured_body_bytes = this
@@ -356,9 +394,7 @@ pub(crate) mod boundary {
                         .expected_body_bytes
                         .is_some_and(|expected| this.captured_body_bytes >= expected)
                     {
-                        if let Some(finalizer) = this.finalizer.take() {
-                            let _ = finalizer.finalize();
-                        }
+                        this.finalize();
                     }
                     Poll::Ready(Some(Ok(chunk)))
                 }
@@ -438,6 +474,50 @@ pub(crate) mod boundary {
 
             match result {
                 Ok(response) => {
+                    // What the handler knows by type: which parts of the request are secret,
+                    // and the response with its secrets replaced. A recording holds those.
+                    let (typed_request, recorded_response) = {
+                        use actix_web::HttpMessage as _;
+                        let extensions = response.request().extensions();
+                        (
+                            extensions
+                                .get::<crate::deja_stand_in::TypedRequest>()
+                                .cloned(),
+                            extensions
+                                .get::<crate::deja_stand_in::RecordedResponseBody>()
+                                .cloned(),
+                        )
+                    };
+                    let this = &mut *self;
+                    if let (Some(typed), Some(record), Some(event)) =
+                        (typed_request, this.record.as_ref(), this.event.as_mut())
+                    {
+                        #[allow(
+                            clippy::disallowed_methods,
+                            reason = "`router_env` cannot depend on `common_utils`; the secret only keeps the captured body out of logs"
+                        )]
+                        let body = record
+                            .raw_body
+                            .as_ref()
+                            .map(|body| body.peek())
+                            .filter(|body| !body.is_empty())
+                            .map(|raw| typed.stand_in_body(raw).map(Bytes::from));
+                        if let (Some(body), Some(args)) = (body, event.args.as_object_mut()) {
+                            match body {
+                                Some(body) => {
+                                    args.insert("content_length".to_owned(), json!(body.len()));
+                                    args.insert("request_body".to_owned(), body_json(&body));
+                                }
+                                None => {
+                                    args.insert(
+                                        "request_body".to_owned(),
+                                        json!({ "captured": false, "error": crate::deja_stand_in::CAPTURE_FAILED }),
+                                    );
+                                }
+                            }
+                        }
+                    }
+
                     let partial = if let Some(record) = self.record.take() {
                         partial_result_json(&record, &response)
                     } else {
@@ -458,6 +538,7 @@ pub(crate) mod boundary {
                     let mapped = response.map_body(|_head, body| {
                         if let Some(finalizer) = finalizer {
                             RecordingBody::new(body, finalizer)
+                                .recorded_as(recorded_response.map(|body| body.0))
                         } else {
                             RecordingBody::passthrough(body)
                         }
@@ -477,6 +558,10 @@ pub(crate) mod boundary {
         }
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "router_env cannot depend on common_utils; the secret only keeps captured request data out of logs"
+    )]
     fn partial_result_json<B>(
         record: &IncomingHttpRecord,
         response: &ServiceResponse<B>,
@@ -490,6 +575,10 @@ pub(crate) mod boundary {
         })
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "router_env cannot depend on common_utils; the secret only keeps captured request data out of logs"
+    )]
     fn error_result_json(record: &IncomingHttpRecord, error: &ActixError) -> serde_json::Value {
         let status = error.as_response_error().status_code();
         json!({
@@ -1068,6 +1157,8 @@ where
                 // request future (any of which would otherwise skip a trailing clear
                 // and leak the RECORD_DECISIONS entry).
                 let mut _decision_guard: Option<RecordingDecisionGuard> = None;
+                // The key this request's secrets are replaced under, kept while it is handled.
+                let mut _key_guard: Option<crate::deja_stand_in::KeyGuard> = None;
                 let should_record_http_incoming = if boundary::process_is_record_mode() {
                     let decision = match recording_sampler {
                         Some(sampler) => sampler.should_record(request_facts.clone()).await,
@@ -1088,6 +1179,9 @@ where
                     };
                     deja::set_recording_decision(request_id.to_string(), decision);
                     _decision_guard = Some(RecordingDecisionGuard(request_id.to_string()));
+                    if decision {
+                        _key_guard = crate::deja_stand_in::begin(request_id.as_str());
+                    }
                     decision
                 } else {
                     false

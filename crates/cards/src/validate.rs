@@ -1,8 +1,8 @@
 use std::{collections::HashMap, fmt, ops::Deref, str::FromStr, sync::LazyLock};
 
-use common_utils::errors::ValidationError;
+use common_utils::{errors::ValidationError, secret::PeekSecret};
 use error_stack::report;
-use hyperswitch_masking::{PeekInterface, Strategy, StrongSecret, WithType};
+use hyperswitch_masking::{Strategy, StrongSecret, WithType};
 use regex::Regex;
 #[cfg(not(target_arch = "wasm32"))]
 use router_env::{logger, which as router_env_which, Env};
@@ -92,7 +92,7 @@ impl<'de> Deserialize<'de> for CardBin {
 
 impl CardNumber {
     fn get_bin_prefix(&self, len: usize) -> String {
-        self.0.peek().chars().take(len).collect::<String>()
+        self.0.peek_secret().chars().take(len).collect::<String>()
     }
 
     /// Card BIN of [`MAX_OFFER_CARD_BIN_LENGTH`] digits. Takes no length, so no caller can widen
@@ -115,11 +115,11 @@ impl CardNumber {
             .collect()
     }
     pub fn get_card_no(&self) -> String {
-        self.0.peek().chars().collect::<String>()
+        self.0.peek_secret().chars().collect::<String>()
     }
     pub fn get_last4(&self) -> String {
         self.0
-            .peek()
+            .peek_secret()
             .chars()
             .rev()
             .take(4)
@@ -189,18 +189,18 @@ impl CardNumber {
 
 impl NetworkToken {
     pub fn get_card_isin(&self) -> String {
-        self.0.peek().chars().take(6).collect::<String>()
+        self.0.peek_secret().chars().take(6).collect::<String>()
     }
 
     pub fn get_extended_card_bin(&self) -> String {
-        self.0.peek().chars().take(8).collect::<String>()
+        self.0.peek_secret().chars().take(8).collect::<String>()
     }
     pub fn get_card_no(&self) -> String {
-        self.0.peek().chars().collect::<String>()
+        self.0.peek_secret().chars().collect::<String>()
     }
     pub fn get_last4(&self) -> String {
         self.0
-            .peek()
+            .peek_secret()
             .chars()
             .rev()
             .take(4)
@@ -231,6 +231,10 @@ impl FromStr for CardNumber {
         let card_number = card_number.split_whitespace().collect::<String>();
 
         let is_card_valid = sanitize_card_number(&card_number)?;
+        // deja: a recording holds a card number's stand-in, which fails the Luhn check on
+        // purpose. The real number passed it when the request was recorded.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        let is_card_valid = is_card_valid || router_env::deja_stand_in::is_replaying();
 
         if valid_test_cards.contains(&card_number.as_str()) || is_card_valid {
             Ok(Self(StrongSecret::new(card_number)))
@@ -260,6 +264,10 @@ impl FromStr for NetworkToken {
         let network_token = network_token.split_whitespace().collect::<String>();
 
         let is_network_token_valid = sanitize_card_number(&network_token)?;
+        // deja: as for a card number above.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        let is_network_token_valid =
+            is_network_token_valid || router_env::deja_stand_in::is_replaying();
 
         if valid_test_network_tokens.contains(&network_token.as_str()) || is_network_token_valid {
             Ok(Self(StrongSecret::new(network_token)))

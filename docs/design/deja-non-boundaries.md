@@ -19,6 +19,13 @@ to keep off disk.
 
 ## `crypto_operation` — `hyperswitch_domain_models::type_encryption`
 
+> **Superseded where recordings hold stand-ins.** The reasoning below assumes a recording
+> holds the real ciphertext and plaintext, so re-running the real cryptography reproduces
+> them. Once secrets are recorded as stand-ins it does not: a stand-in ciphertext does not
+> decrypt. `crypto_operation` is then recorded as one call and answered from the recording
+> on replay. The key is not captured, and the plaintext and ciphertext that are recorded are
+> stand-ins. The text below describes the design before that.
+
 Not a boundary. `crypto_operation` is pure computation over inputs that are all already
 deterministic on replay, so it reproduces byte-identically when re-run live. Instrumenting
 it would only record non-`serde` metadata that cannot be substituted, forcing a dishonest

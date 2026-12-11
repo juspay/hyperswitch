@@ -8,9 +8,10 @@ use argon2::{
 use common_utils::{
     crypto::{self, GenerateDigest},
     errors::CustomResult,
+    secret::{ExposeSecret, PeekSecret},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rand::{seq::SliceRandom, Rng};
 use redis_interface::RedisKey;
 
@@ -67,19 +68,36 @@ fn generate_password_hash_inner(password: Secret<String>) -> CustomResult<String
 
     let argon2 = Argon2::default();
     let password_hash = argon2
-        .hash_password(password.expose().as_bytes(), &salt)
+        .hash_password(password.expose_secret().as_bytes(), &salt)
         .change_context(UserErrors::InternalServerError)?;
     Ok(password_hash.to_string())
 }
 
+// deja: a recording holds the password and its hash as stand-ins, and Argon2 cannot verify
+// one stand-in against another. Replay is given the answer the real values gave. A check the
+// recording has no answer for says the password is wrong.
+#[cfg_attr(
+    feature = "deja",
+    deja::instrument(
+        component = "router::user::password",
+        operation = "is_correct_password",
+        codec = deja::codec::ResultCodec::<bool, UserErrors>,
+        args = serde_json::json!({
+            "candidate": router_env::deja_stand_in::capture(candidate),
+            "password": router_env::deja_stand_in::capture(password),
+        }),
+        on_miss = Ok(false),
+    )
+)]
 pub fn is_correct_password(
     candidate: &Secret<String>,
     password: &Secret<String>,
 ) -> CustomResult<bool, UserErrors> {
-    let password = password.peek();
+    let password = password.peek_secret();
     let parsed_hash =
         PasswordHash::new(password).change_context(UserErrors::InternalServerError)?;
-    let result = Argon2::default().verify_password(candidate.peek().as_bytes(), &parsed_hash);
+    let result =
+        Argon2::default().verify_password(candidate.peek_secret().as_bytes(), &parsed_hash);
     match result {
         Ok(_) => Ok(true),
         Err(argon2Err::Password) => Ok(false),
@@ -143,7 +161,7 @@ fn get_temp_password_inner() -> String {
 
 fn get_email_key(prefix: &str, email: &domain::UserEmail) -> UserResult<RedisKey> {
     let email_hash = crypto::Sha256
-        .generate_digest(email.clone().get_secret().expose().as_bytes())
+        .generate_digest(email.clone().get_secret().expose_secret().as_bytes())
         .change_context(UserErrors::InternalServerError)?;
     Ok(format!("{prefix}{}", hex::encode(email_hash)).into())
 }

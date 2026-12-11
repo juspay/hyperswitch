@@ -7,6 +7,7 @@ use common_utils::{
     errors::{CustomResult, ParsingError, ValidationError},
     ext_traits::{OptionExt, ValueExt},
     pii,
+    secret::ExposeSecret,
 };
 use diesel_models::business_profile::{
     AuthenticationConnectorDetails, BusinessPaymentLinkConfig, BusinessPayoutLinkConfig,
@@ -16,7 +17,7 @@ use diesel_models::business_profile::{
 #[cfg(feature = "v2")]
 use diesel_models::business_profile::{RevenueRecoveryAlgorithmData, RevenueRecoveryConfig};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{
@@ -33,7 +34,7 @@ pub struct Profile {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -225,7 +226,7 @@ pub struct ProfileSetter {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -370,7 +371,7 @@ pub struct ProfileDbBuilder {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -545,7 +546,7 @@ pub struct ProfileGeneralUpdate {
     pub profile_name: Option<String>,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: Option<bool>,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: Option<bool>,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -651,7 +652,7 @@ pub struct Profile {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -721,7 +722,7 @@ pub struct ProfileSetter {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -857,7 +858,7 @@ pub struct ProfileDbBuilder {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -1000,7 +1001,7 @@ impl Profile {
                 outgoing_webhook_custom_http_headers
                     .clone()
                     .into_inner()
-                    .expose()
+                    .expose_secret()
                     .parse_value::<HashMap<String, Secret<String>>>(
                         "HashMap<String, Secret<String>>",
                     )
@@ -1068,7 +1069,7 @@ impl Profile {
             .clone()
             .and_then(|details| details.webhook_url)
             .get_required_value("webhook_details.webhook_url")
-            .map(ExposeInterface::expose)
+            .map(ExposeSecret::expose_secret)
     }
 
     #[cfg(feature = "v2")]
@@ -1322,7 +1323,7 @@ pub struct ProfileGeneralUpdate {
     pub profile_name: Option<String>,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: Option<bool>,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: Option<bool>,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,

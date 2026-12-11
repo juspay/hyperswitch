@@ -1,9 +1,9 @@
 pub mod validate;
 use std::ops::Deref;
 
-use common_utils::{date_time, errors};
+use common_utils::{date_time, errors, secret::PeekSecret};
 use error_stack::report;
-use hyperswitch_masking::{PeekInterface, StrongSecret};
+use hyperswitch_masking::StrongSecret;
 use serde::{de, Deserialize, Serialize};
 use time::{Date, Duration, PrimitiveDateTime, Time};
 
@@ -42,14 +42,19 @@ pub struct CardExpirationMonth(StrongSecret<u8>);
 
 impl CardExpirationMonth {
     pub fn two_digits(&self) -> String {
-        format!("{:02}", self.peek())
+        format!("{:02}", self.peek_secret())
     }
 }
 
 impl TryFrom<u8> for CardExpirationMonth {
     type Error = error_stack::Report<errors::ValidationError>;
     fn try_from(month: u8) -> Result<Self, Self::Error> {
-        if (1..=12).contains(&month) {
+        // deja: a recording holds the month's stand-in, which is two digits but not a month.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        let stand_in = router_env::deja_stand_in::is_replaying();
+        #[cfg(not(all(feature = "deja", not(target_arch = "wasm32"))))]
+        let stand_in = false;
+        if (1..=12).contains(&month) || stand_in {
             Ok(Self(StrongSecret::new(month)))
         } else {
             Err(report!(errors::ValidationError::InvalidValue {
@@ -74,11 +79,11 @@ pub struct CardExpirationYear(StrongSecret<u16>);
 
 impl CardExpirationYear {
     pub fn four_digits(&self) -> String {
-        self.peek().to_string()
+        self.peek_secret().to_string()
     }
 
     pub fn two_digits(&self) -> String {
-        let year = self.peek() % 100;
+        let year = self.peek_secret() % 100;
         year.to_string()
     }
 }
@@ -92,7 +97,12 @@ impl TryFrom<u16> for CardExpirationYear {
             })
         })?;
 
-        if year >= curr_year {
+        // deja: as for the month above.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        let stand_in = router_env::deja_stand_in::is_replaying();
+        #[cfg(not(all(feature = "deja", not(target_arch = "wasm32"))))]
+        let stand_in = false;
+        if year >= curr_year || stand_in {
             Ok(Self(StrongSecret::<u16>::new(year)))
         } else {
             Err(report!(errors::ValidationError::InvalidValue {
@@ -120,15 +130,21 @@ pub struct CardExpiration {
 
 impl CardExpiration {
     pub fn is_expired(&self) -> Result<bool, error_stack::Report<errors::ValidationError>> {
+        // deja: a recorded expiry is a stand-in, not a date. The real one was not expired when
+        // the request was recorded.
+        #[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+        if router_env::deja_stand_in::is_replaying() {
+            return Ok(false);
+        }
         let current_datetime_utc = date_time::now();
 
-        let expiration_month = time::Month::try_from(*self.month.peek()).map_err(|_| {
+        let expiration_month = time::Month::try_from(*self.month.peek_secret()).map_err(|_| {
             report!(errors::ValidationError::InvalidValue {
                 message: "invalid month".to_string()
             })
         })?;
 
-        let expiration_year = *self.year.peek();
+        let expiration_year = *self.year.peek_secret();
 
         let expiration_day = expiration_month.length(i32::from(expiration_year));
 
