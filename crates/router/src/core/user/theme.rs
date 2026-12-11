@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use api_models::user::theme as theme_api;
 use common_enums::EntityType;
 use common_utils::{
@@ -473,16 +475,38 @@ pub async fn upload_file_to_user_theme_storage(
 pub async fn list_all_themes_in_lineage(
     state: SessionState,
     user: UserFromToken,
-    entity_type: EntityType,
+    entity_type: Option<EntityType>,
 ) -> UserResponse<Vec<theme_api::GetThemeResponse>> {
-    let lineage =
-        theme_utils::get_theme_lineage_from_user_token(&user, &state, &entity_type).await?;
+    let entity_type = entity_type.unwrap_or(EntityType::Tenant);
 
-    let db_themes = state
+    let user_entity_type = user
+        .get_role_info_from_db(&state)
+        .await
+        .attach_printable("Invalid role_id in JWT")?
+        .get_entity_type();
+
+    let user_lineage =
+        theme_utils::get_theme_lineage_from_user_token(&user, &state, &user_entity_type).await?;
+
+    let at_and_above_themes = state
         .store
-        .list_themes_at_and_under_lineage(lineage)
+        .list_themes_at_and_above_lineage(user_lineage.clone())
         .await
         .change_context(UserErrors::InternalServerError)?;
+
+    let at_and_under_themes = state
+        .store
+        .list_themes_at_and_under_lineage(user_lineage)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
+    let db_themes = at_and_above_themes
+        .into_iter()
+        .chain(at_and_under_themes)
+        .filter(|theme| theme.entity_type <= entity_type)
+        .map(|theme| (theme.theme_id.clone(), theme))
+        .collect::<HashMap<_, _>>()
+        .into_values();
 
     let mut themes = Vec::new();
     for theme in db_themes {
