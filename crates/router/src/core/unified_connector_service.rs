@@ -3215,43 +3215,50 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                 hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
                     apple_pay,
                 ) => payments_grpc::wallet_proxy_details::Wallet::ApplePay(
-                    payments_grpc::WalletProxyNetworkTokenDetails {
+                    payments_grpc::WalletProxyApplePayDetails {
                         application_primary_account_number: Some(
                             apple_pay.application_primary_account_number.expose().into(),
                         ),
-                        expiry_month: Some(apple_pay.application_expiration_month.expose().into()),
-                        expiry_year: Some(apple_pay.application_expiration_year.expose().into()),
-                        cryptogram: Some(apple_pay.online_payment_cryptogram.expose().into()),
-                        eci: apple_pay.eci_indicator.map(|eci| eci.expose().into()),
-                        card_network: card_network(apple_pay.card_network),
-                        last4: apple_pay.last4,
-                        transaction_identifier: apple_pay.transaction_identifier,
+                        application_expiration_month: Some(
+                            apple_pay.application_expiration_month.expose().into(),
+                        ),
+                        application_expiration_year: Some(
+                            apple_pay.application_expiration_year.expose().into(),
+                        ),
+                        online_payment_cryptogram: Some(
+                            apple_pay.online_payment_cryptogram.expose().into(),
+                        ),
+                        eci_indicator: apple_pay
+                            .eci_indicator
+                            .map(|eci_indicator| eci_indicator.expose().into()),
                         device_manufacturer_identifier: apple_pay
                             .device_manufacturer_identifier
                             .map(|device_manufacturer_identifier| {
                                 device_manufacturer_identifier.expose().into()
                             }),
-                        auth_method: None,
+                        transaction_identifier: apple_pay.transaction_identifier,
+                        card_network: card_network(apple_pay.card_network),
+                        last4: apple_pay.last4,
                     },
                 ),
                 hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
                     google_pay,
                 ) => payments_grpc::wallet_proxy_details::Wallet::GooglePay(
-                    payments_grpc::WalletProxyNetworkTokenDetails {
+                    payments_grpc::WalletProxyGooglePayDetails {
                         application_primary_account_number: Some(
                             google_pay.application_primary_account_number.expose().into(),
                         ),
-                        expiry_month: Some(google_pay.card_exp_month.expose().into()),
-                        expiry_year: Some(google_pay.card_exp_year.expose().into()),
+                        card_exp_month: Some(google_pay.card_exp_month.expose().into()),
+                        card_exp_year: Some(google_pay.card_exp_year.expose().into()),
                         cryptogram: Some(google_pay.cryptogram.expose().into()),
-                        eci: google_pay.eci_indicator.map(|eci| eci.expose().into()),
-                        card_network: card_network(google_pay.card_network),
-                        last4: google_pay.last4,
-                        transaction_identifier: None,
-                        device_manufacturer_identifier: None,
+                        eci_indicator: google_pay
+                            .eci_indicator
+                            .map(|eci_indicator| eci_indicator.expose().into()),
                         auth_method: google_pay
                             .auth_method
                             .map(|auth_method| auth_method.expose().into()),
+                        card_network: card_network(google_pay.card_network),
+                        last4: google_pay.last4,
                     },
                 ),
             };
