@@ -170,6 +170,68 @@ pub struct PayoutData {
     pub source_bank_data: Option<api_models::payouts::BankTransfer>,
     pub attempts: Option<Vec<storage::PayoutAttempt>>,
     pub fraud_check: Option<storage::FraudCheck>,
+    /// Card testing guard counter keys, set when the guard allows the payout
+    #[cfg(feature = "v1")]
+    pub card_testing_guard_data:
+        Option<domain_models::card_testing_guard_data::PayoutCardTestingGuardData>,
+}
+
+#[cfg(feature = "v1")]
+impl PayoutData {
+    /// Clears an earlier attempt's counter keys so a blocked payout isn't counted
+    fn reset_card_testing_guard_data(&mut self) {
+        self.card_testing_guard_data = None;
+    }
+
+    /// Runs the card testing guard on card payouts, allowing all others
+    async fn run_card_testing_guard(
+        &mut self,
+        state: &SessionState,
+        platform: &domain::Platform,
+        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    ) -> RouterResult<guards::PayoutGuardOutcome> {
+        match self.payouts.payout_type {
+            Some(common_enums::PayoutType::Card) => {
+                let card_testing_guard =
+                    guards::card_testing::CardTestingGuard::new(state, platform, dimensions).await;
+                guards::run_guard(card_testing_guard, state, platform, self, dimensions).await
+            }
+            _ => Ok(guards::PayoutGuardOutcome::Allow),
+        }
+    }
+
+    /// Increments the card testing guard counters if the payout failed or is ineligible
+    #[instrument(skip_all)]
+    async fn record_card_testing_failure(&self, state: &SessionState) {
+        let card_testing_guard_data = self
+            .card_testing_guard_data
+            .as_ref()
+            .filter(|_| self.payout_attempt.status.is_card_testing_failure());
+
+        if let Some(card_testing_guard_data) = card_testing_guard_data {
+            let cache_keys = [
+                card_testing_guard_data.card_blocking_cache_key.as_deref(),
+                card_testing_guard_data
+                    .customer_id_blocking_cache_key
+                    .as_deref(),
+            ];
+
+            for cache_key in cache_keys.into_iter().flatten() {
+                if let Err(error) = services::card_testing_guard::increment_blocked_count_in_cache(
+                    state,
+                    cache_key,
+                    card_testing_guard_data.card_testing_guard_expiry.into(),
+                )
+                .await
+                {
+                    logger::error!(
+                        ?error,
+                        "Failed to increment a payout card testing guard counter"
+                    );
+                }
+            }
+        }
+    }
 }
 
 impl PayoutData {
@@ -652,7 +714,7 @@ pub async fn payouts_core(
     .await?;
 
     // Call connector steps
-    Box::pin(make_connector_decision(
+    let connector_decision_result = Box::pin(make_connector_decision(
         state,
         platform,
         header_payload,
@@ -660,7 +722,12 @@ pub async fn payouts_core(
         payout_data,
         dimensions,
     ))
-    .await
+    .await;
+
+    // Counted once per submission, after retries, even if the connector flow erred
+    payout_data.record_card_testing_failure(state).await;
+
+    connector_decision_result
 }
 
 #[cfg(feature = "v2")]
@@ -3887,6 +3954,7 @@ pub async fn payout_create_db_entries(
         source_bank_data: req.source_bank_data.clone(),
         attempts: None,
         fraud_check: None,
+        card_testing_guard_data: None,
     })
 }
 
@@ -4308,6 +4376,7 @@ pub(crate) async fn make_payout_data(
         source_bank_data,
         attempts,
         fraud_check,
+        card_testing_guard_data: None,
     })
 }
 
