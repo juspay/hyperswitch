@@ -1,17 +1,18 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::observability::alert_rules::{AlertRuleCreateRequest, AlertRuleUpdateRequest};
+use common_enums::PermissionGroup;
 use router_env::instrument;
 
 use super::AppState;
 use crate::{
     core,
-    services::{api, auth::InternalApiKeyAuth},
+    services::{api, auth::HyperswitchJwtAuth},
 };
 
 #[instrument(skip_all)]
 pub async fn list_alert_rules(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
+        HyperswitchJwtAuth(PermissionGroup::AlertsView),
         &http_req,
         state,
         |state, _auth| async move { core::alert_rules::list_alert_rules(state).await },
@@ -26,7 +27,7 @@ pub async fn get_alert_rule_by_id(
     id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
+        HyperswitchJwtAuth(PermissionGroup::AlertsView),
         &http_req,
         state,
         |state, _auth| async move {
@@ -43,7 +44,7 @@ pub async fn create_alert_rule(
     payload: web::Json<AlertRuleCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
+        HyperswitchJwtAuth(PermissionGroup::AlertsManage),
         &http_req,
         state,
         |state, _auth| async move {
@@ -61,7 +62,7 @@ pub async fn update_alert_rule(
     payload: web::Json<AlertRuleUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
+        HyperswitchJwtAuth(PermissionGroup::AlertsManage),
         &http_req,
         state,
         |state, _auth| async move {

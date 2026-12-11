@@ -44,9 +44,37 @@ pub struct Settings<S: SecretState> {
     pub database: SecretStateContainer<Database, S>,
     pub auth: SecretStateContainer<AuthSettings, S>,
     pub proxy: Proxy,
+    pub router: Router,
     pub chat: SecretStateContainer<ChatSettings, S>,
     pub metrics: SecretStateContainer<MetricsSettings, S>,
     pub secrets_management: SecretsManagementConfig,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(default)]
+pub struct Router {
+    pub base_url: url::Url,
+}
+
+impl Default for Router {
+    fn default() -> Self {
+        Self {
+            #[allow(clippy::expect_used)]
+            base_url: url::Url::parse("http://localhost:8080")
+                .expect("Failed to parse default router base URL"),
+        }
+    }
+}
+
+impl Router {
+    pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
+        if !matches!(self.base_url.scheme(), "http" | "https") {
+            return Err(errors::ConfigurationError::ConfigParsingError(
+                "router base_url must be an http or https URL".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -349,6 +377,7 @@ impl Settings<SecuredSecret> {
         self.server.validate()?;
         self.database.get_inner().validate()?;
         self.auth.get_inner().validate()?;
+        self.router.validate()?;
         self.chat.get_inner().validate()?;
         self.metrics.get_inner().validate()?;
         self.secrets_management
