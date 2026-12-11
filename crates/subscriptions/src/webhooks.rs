@@ -30,7 +30,7 @@ pub async fn incoming_webhook_flow(
     connector_enum: &connector_integration_interface::ConnectorEnum,
     request_details: &hyperswitch_interfaces::webhooks::IncomingWebhookRequestDetails<'_>,
     event_type: api_models::webhooks::IncomingWebhookEvent,
-    merchant_connector_account: merchant_connector_account::MerchantConnectorAccount,
+    merchant_connector_account: &merchant_connector_account::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let billing_connector_mca_id = merchant_connector_account.merchant_connector_id.clone();
     // Only process invoice_generated events for MIT payments

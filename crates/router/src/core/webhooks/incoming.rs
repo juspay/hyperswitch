@@ -425,40 +425,6 @@ async fn incoming_webhooks_core(
         }) => {
             let source_verified = network_verification.resolve_source_verified(source_verified);
 
-            // The request authenticated with a candidate webhook token, and
-            // source verification proves the connector itself sent it — the
-            // adoption proof the two-phase rotation handoff waits for, so the
-            // candidate is promoted to the active token here. Possession of
-            // the token alone (e.g. the merchant probing the new URL) never
-            // promotes. Best-effort: a failure must not affect webhook
-            // processing, and the candidate keeps authenticating until a
-            // later source-verified webhook promotes it.
-            if source_verified {
-                if let Some(candidate) = pending_candidate_token.as_ref() {
-                    let store = admin::McaWebhookTokenStore {
-                        state: &state,
-                        key_store: platform.get_processor().get_key_store(),
-                    };
-                    match common_utils::closed_loop_token::promote_candidate_token_set(
-                        &store,
-                        (*processed_mca).clone(),
-                        candidate.peek(),
-                    )
-                    .await
-                    {
-                        Ok(Some(_)) => {
-                            logger::info!("Promoted candidate webhook token to active")
-                        }
-                        Ok(None) => logger::info!(
-                            "Candidate webhook token no longer present; promotion skipped"
-                        ),
-                        Err(error) => {
-                            logger::error!(?error, "Failed to promote candidate webhook token")
-                        }
-                    }
-                }
-            }
-
             // Reconstruct request_details with the decoded body when available
             // (Direct and UAS paths), so downstream connector methods that parse
             // request_details.body (get_dispute_details, get_webhook_mandate_details,
@@ -480,7 +446,7 @@ async fn incoming_webhooks_core(
                 None => &request_details,
             };
 
-            let effect = match Box::pin(process_webhook_business_logic(
+            let business_outcome = Box::pin(process_webhook_business_logic(
                 &state,
                 req_state,
                 &platform,
@@ -492,11 +458,57 @@ async fn incoming_webhooks_core(
                 request_for_biz,
                 is_relay_webhook,
                 reference,
-                *processed_mca,
+                &processed_mca,
                 *webhook_resource_data,
             ))
-            .await
-            {
+            .await;
+
+            // The request authenticated with a candidate webhook token; the
+            // candidate is promoted to the active token — completing the
+            // two-phase rotation handoff — on either adoption proof:
+            // - source verification resolved true: the connector provably
+            //   produced the request (signature, mTLS, or source IP).
+            // - source verification failed, but the business logic still
+            //   completed against a real object: with the content untrusted,
+            //   the flow is forced to sync with the connector (e.g. PSync)
+            //   instead of consuming the payload, so success proves the
+            //   webhook referenced a live transaction at the connector —
+            //   evidence only a closed-loop party could produce.
+            // Possession of the token alone (e.g. the merchant probing the
+            // new URL with a dummy body) never promotes. Best-effort: a
+            // failure must not affect webhook processing, and the candidate
+            // keeps authenticating until a later webhook promotes it.
+            if let Some(candidate) = pending_candidate_token.as_ref() {
+                let adopted_via_connector_sync = matches!(
+                    &business_outcome,
+                    Ok(effect) if !matches!(effect, WebhookResponseTracker::NoEffect)
+                );
+                if source_verified || adopted_via_connector_sync {
+                    let store = admin::McaWebhookTokenStore {
+                        state: &state,
+                        key_store: platform.get_processor().get_key_store(),
+                    };
+                    match common_utils::closed_loop_token::promote_candidate_token_set(
+                        &store,
+                        *processed_mca,
+                        candidate.peek(),
+                    )
+                    .await
+                    {
+                        Ok(Some(_)) => {
+                            logger::info!(source_verified, "Promoted candidate webhook token")
+                        }
+                        Ok(None) => logger::info!(
+                            "Candidate webhook token no longer present; promotion skipped"
+                        ),
+                        Err(error) => {
+                            logger::error!(?error, "Failed to promote candidate webhook token")
+                        }
+                    }
+                }
+            }
+
+            let effect = match business_outcome {
                 Ok(effect) => effect,
                 Err(error) => match handle_incoming_webhook_error(
                     error,
@@ -605,7 +617,7 @@ async fn process_webhook_business_logic(
     request_details: &IncomingWebhookRequestDetails<'_>,
     is_relay_webhook: bool,
     object_reference_id: api::ObjectReferenceId,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     webhook_resource_data: Option<WebhookResourceData>,
 ) -> errors::RouterResult<WebhookResponseTracker> {
     let object_ref_id = object_reference_id;
@@ -633,7 +645,7 @@ async fn process_webhook_business_logic(
         unverified_rate_limit::check_unverified_webhook_rate_limit(
             state,
             platform,
-            &merchant_connector_account,
+            merchant_connector_account,
         )
         .await?;
     }
@@ -680,7 +692,7 @@ async fn process_webhook_business_logic(
             );
 
             let _response = connector
-                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details))
+                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details.clone()))
                     .switch()
                     .attach_printable(
                         "Failed while early return in case of not supported event type in relay webhooks",
@@ -2111,7 +2123,7 @@ async fn external_authentication_incoming_webhook_flow(
     connector: &ConnectorEnum,
     object_ref_id: api::ObjectReferenceId,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     if source_verified {
@@ -2227,7 +2239,7 @@ async fn update_authentication_and_resume_payment(
     authentication_update: hyperswitch_domain_models::authentication::AuthenticationUpdate,
     authentication: hyperswitch_domain_models::authentication::Authentication,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     // Store the authentication value before publishing the successful authentication state.
@@ -2269,6 +2281,7 @@ async fn update_authentication_and_resume_payment(
             helper_utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
                 merchant_connector_account
                     .metadata
+                    .clone()
                     .map(|metadata| metadata.expose()),
             );
         // Merchant doesn't have pull mechanism enabled and if it's challenge flow, we have to authorize whenever we receive a ARes webhook
@@ -2497,7 +2510,7 @@ async fn mandates_incoming_webhook_flow(
     webhook_details: api::IncomingWebhookDetails,
     source_verified: bool,
     event_type: webhooks::IncomingWebhookEvent,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     match event_type {
         webhooks::IncomingWebhookEvent::MandateActionRequired => {
@@ -2558,7 +2571,7 @@ async fn update_connector_managed_mandate_by_connector_txn_id(
     state: SessionState,
     platform: domain::Platform,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     connector_transaction_id: String,
     event_type: webhooks::IncomingWebhookEvent,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
