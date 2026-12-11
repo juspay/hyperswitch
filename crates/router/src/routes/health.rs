@@ -1,5 +1,8 @@
 use actix_web::{web, HttpRequest};
-use api_models::health_check::RouterHealthCheckResponse;
+use api_models::health_check::{RouterHealthCheckResponse, UcsHealthCheckResponse};
+use external_services::grpc_client::unified_connector_service::dependency_health::{
+    DependencyStatus, OtelExportStatus,
+};
 use router_env::{instrument, logger, Flow};
 
 use super::app;
@@ -165,6 +168,9 @@ async fn deep_health_check_func(
 
     logger::debug!("Unified Connector Service health check end");
 
+    let unified_connector_service =
+        check_ucs_dependencies(&state, unified_connector_service_status.into()).await;
+
     let response = RouterHealthCheckResponse {
         database: db_status.into(),
         redis: redis_status.into(),
@@ -178,8 +184,67 @@ async fn deep_health_check_func(
         grpc_health_check,
         #[cfg(feature = "dynamic_routing")]
         decision_engine: decision_engine_health_check.into(),
-        unified_connector_service: unified_connector_service_status.into(),
+        unified_connector_service,
     };
 
     Ok(api::ApplicationResponse::Json(response))
+}
+
+async fn check_ucs_dependencies(
+    state: &app::SessionState,
+    serving: Option<bool>,
+) -> Option<UcsHealthCheckResponse> {
+    let serving = serving?;
+    let client = state
+        .grpc_client
+        .unified_connector_service_client
+        .as_ref()?;
+    let report = match client.check_dependencies().await {
+        Ok(report) => {
+            logger::debug!(
+                ucs_dependency_health = ?report,
+                "Unified Connector Service dependency health"
+            );
+            Some(report)
+        }
+        Err(status) => {
+            logger::debug!(
+                grpc_code = ?status.code(),
+                "Unified Connector Service dependency health unavailable"
+            );
+            None
+        }
+    };
+
+    Some(UcsHealthCheckResponse {
+        serving,
+        kafka: report
+            .as_ref()
+            .and_then(|report| probe_healthy(report.kafka_events)),
+        proxy_egress: report
+            .as_ref()
+            .and_then(|report| probe_healthy(report.proxy_egress)),
+        otel_metrics: report
+            .as_ref()
+            .and_then(|report| report.otel_metrics.as_ref())
+            .and_then(
+                |metrics| match OtelExportStatus::try_from(metrics.status).ok()? {
+                    OtelExportStatus::Succeeded => Some(true),
+                    OtelExportStatus::ExporterUnavailable
+                    | OtelExportStatus::Failed
+                    | OtelExportStatus::TimedOut => Some(false),
+                    OtelExportStatus::Unspecified
+                    | OtelExportStatus::NotConfigured
+                    | OtelExportStatus::NotObserved => None,
+                },
+            ),
+    })
+}
+
+fn probe_healthy(status: i32) -> Option<bool> {
+    match DependencyStatus::try_from(status).ok()? {
+        DependencyStatus::Healthy => Some(true),
+        DependencyStatus::Unhealthy => Some(false),
+        DependencyStatus::Unspecified | DependencyStatus::NotConfigured => None,
+    }
 }
