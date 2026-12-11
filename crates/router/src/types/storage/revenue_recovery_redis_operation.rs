@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use api_models::revenue_recovery_data_backfill::{self, AccountUpdateHistoryRecord, RedisKeyType};
-use common_enums::enums::{AttemptStatus, CardNetwork, StandardisedCode};
+use common_enums::enums::CardNetwork;
 use common_utils::{date_time, errors::CustomResult, id_type};
 use error_stack::ResultExt;
-use hyperswitch_domain_models::{mandates, payments::payment_attempt::PaymentAttempt};
+use hyperswitch_domain_models::mandates;
+pub use hyperswitch_domain_models::revenue_recovery::payment_processor_token::LastTransactionDetails;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use redis_interface::{DelReply, SetnxReply};
 use router_env::{instrument, logger, tracing};
@@ -97,73 +98,6 @@ where
         })
         .ok()
         .flatten())
-}
-
-/// A merchant-initiated transaction of a card
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LastTransactionDetails {
-    /// When it was made
-    pub transaction_at: PrimitiveDateTime,
-    /// Whether it was charged
-    pub is_success: bool,
-    /// Its failure's standardised error code: none for a charge, or when GSM has no mapping for the
-    /// failure
-    pub standardised_error_code: Option<StandardisedCode>,
-}
-
-impl LastTransactionDetails {
-    /// A charge made at `charged_at`
-    pub fn charged(charged_at: PrimitiveDateTime) -> Self {
-        Self {
-            transaction_at: charged_at,
-            is_success: true,
-            standardised_error_code: None,
-        }
-    }
-
-    /// A failure made at `failed_at`, with its standardised error code
-    pub fn failed(
-        standardised_error_code: Option<StandardisedCode>,
-        failed_at: PrimitiveDateTime,
-    ) -> Self {
-        Self {
-            transaction_at: failed_at,
-            is_success: false,
-            standardised_error_code,
-        }
-    }
-
-    /// The failure of `attempt`, a failed attempt
-    pub fn for_failed_attempt(attempt: &PaymentAttempt) -> Self {
-        Self::failed(
-            attempt
-                .error
-                .as_ref()
-                .and_then(|error| error.standardised_code),
-            attempt.created_at,
-        )
-    }
-
-    /// The transaction a recorded attempt made at `attempted_at` leaves on its card: a charge for a
-    /// charge or partial charge, a failure for a terminal failure, and for any other status a
-    /// failure only when an error code was reported, none otherwise.
-    pub fn for_recorded_attempt(
-        attempt_status: AttemptStatus,
-        attempted_at: PrimitiveDateTime,
-        standardised_error_code: Option<StandardisedCode>,
-        is_reported_with_error_code: bool,
-    ) -> Option<Self> {
-        match attempt_status {
-            AttemptStatus::Charged | AttemptStatus::PartialCharged => {
-                Some(Self::charged(attempted_at))
-            }
-            status if status.is_payment_terminal_failure() => {
-                Some(Self::failed(standardised_error_code, attempted_at))
-            }
-            _ => is_reported_with_error_code
-                .then(|| Self::failed(standardised_error_code, attempted_at)),
-        }
-    }
 }
 
 impl From<&PaymentProcessorTokenDetails> for api_models::payments::AdditionalCardInfo {
