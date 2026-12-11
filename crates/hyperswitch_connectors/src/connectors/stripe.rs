@@ -86,7 +86,9 @@ use self::transformers as stripe;
 use crate::utils::{PayoutsData as OtherPayoutsData, RouterData as OtherRouterData};
 use crate::{
     connectors::stripe::transformers::get_stripe_compatible_connect_account_header,
-    constants::headers::{AUTHORIZATION, CONTENT_TYPE, STRIPE_COMPATIBLE_CONNECT_ACCOUNT},
+    constants::headers::{
+        AUTHORIZATION, CONTENT_TYPE, IDEMPOTENCY_KEY, STRIPE_COMPATIBLE_CONNECT_ACCOUNT,
+    },
     types::{
         AcceptDisputeRouterData, ResponseRouterData, RetrieveFileRouterData,
         SubmitEvidenceRouterData, UploadFileRouterData,
@@ -112,6 +114,20 @@ impl Stripe {
     }
 }
 
+/// Builds the `Idempotency-Key` header for a request that changes state at Stripe.
+///
+/// A new key is generated each time a request is built, and it travels with that request.
+/// When the HTTP client re-sends the same request after the connection closed before the
+/// response arrived, the copy carries the same key, so Stripe returns the result of the
+/// first attempt instead of charging, refunding or paying out a second time. A request
+/// that Hyperswitch builds again gets a new key, so deliberate retries are unaffected.
+fn idempotency_key_header() -> (String, Maskable<String>) {
+    (
+        IDEMPOTENCY_KEY.to_string(),
+        common_utils::generate_uuid_v4().to_string().into(),
+    )
+}
+
 impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Stripe
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
@@ -127,6 +143,7 @@ where
         )];
         let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 }
@@ -303,6 +320,7 @@ impl ConnectorIntegration<CreateConnectorCustomer, ConnectorCustomerData, Paymen
         }
         let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -478,6 +496,7 @@ impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, Pay
         }
         let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -652,6 +671,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         }
 
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -1073,6 +1093,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
             )];
             header.append(&mut customer_account_header);
         }
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -1519,6 +1540,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for St
         }
 
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -1684,6 +1706,7 @@ impl ConnectorIntegration<SetupMandate, SetupMandateRequestData, PaymentsRespons
             );
         }
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -1868,6 +1891,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Stripe 
                 }
             }
         }
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -2517,6 +2541,7 @@ impl ConnectorIntegration<Accept, AcceptDisputeRequestData, AcceptDisputeRespons
             AcceptDisputeType::get_content_type(self).to_string().into(),
         )];
         headers.append(&mut self.get_auth_header(&req.connector_auth_type)?);
+        headers.push(idempotency_key_header());
         Ok(headers)
     }
 
@@ -2599,6 +2624,7 @@ impl ConnectorIntegration<Evidence, SubmitEvidenceRequestData, SubmitEvidenceRes
         )];
         let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
         header.append(&mut api_key);
+        header.push(idempotency_key_header());
         Ok(header)
     }
 
@@ -3948,5 +3974,25 @@ impl ConnectorSpecifications for Stripe {
             ) => Some(api::SingleUseTokenSupport::NotSupported),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod idempotency_key_tests {
+    use super::{idempotency_key_header, IDEMPOTENCY_KEY};
+
+    #[test]
+    fn each_built_request_gets_a_new_idempotency_key() {
+        let (first_name, first_value) = idempotency_key_header();
+        let (second_name, second_value) = idempotency_key_header();
+
+        assert_eq!(first_name, IDEMPOTENCY_KEY);
+        assert_eq!(second_name, IDEMPOTENCY_KEY);
+
+        let first_value = first_value.into_inner();
+        let second_value = second_value.into_inner();
+        assert!(uuid::Uuid::parse_str(&first_value).is_ok());
+        assert!(uuid::Uuid::parse_str(&second_value).is_ok());
+        assert_ne!(first_value, second_value);
     }
 }
