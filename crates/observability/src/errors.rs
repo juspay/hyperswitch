@@ -44,6 +44,8 @@ pub enum ObservabilityAppError {
     InternalServerError,
     #[error("API key not provided or invalid")]
     Unauthorized,
+    #[error("The user's role does not allow this API")]
+    Forbidden,
     #[error("Unrecognized request URL")]
     InvalidRequestUrl,
     #[error("The HTTP method is not applicable for this API")]
@@ -58,6 +60,9 @@ impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
             }
             ObservabilityAppError::Unauthorized => {
                 Self::Unauthorized(ApiError::new("IR", 1, error.to_string(), None))
+            }
+            ObservabilityAppError::Forbidden => {
+                Self::ForbiddenCommonResource(ApiError::new("IR", 4, error.to_string(), None))
             }
             ObservabilityAppError::InvalidRequestUrl => {
                 Self::NotFound(ApiError::new("IR", 2, error.to_string(), None))

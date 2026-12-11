@@ -126,6 +126,7 @@ pub async fn fetch_raw_secrets(
         database,
         auth,
         proxy: conf.proxy,
+        router: conf.router,
         chat,
         metrics,
         secrets_management: conf.secrets_management,

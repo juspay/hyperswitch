@@ -31,6 +31,9 @@ internal_api_key = "observability_dev_key"
 [secrets_management]
 secrets_manager = "no_encryption"
 
+[router]
+base_url = "http://localhost:8080"
+
 [proxy]
 bypass_proxy_hosts = "localhost"
 
