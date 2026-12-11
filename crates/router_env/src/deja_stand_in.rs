@@ -17,7 +17,9 @@
 use std::{
     collections::{HashMap, HashSet},
     marker::PhantomData,
-    sync::{Arc, LazyLock, Mutex, RwLock},
+    sync::{
+        Arc, LazyLock, LockResult, MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard,
+    },
 };
 
 use aes::Aes256;
@@ -25,6 +27,34 @@ use fpe::ff1::{BinaryNumeralString, FlexibleNumeralString, FF1};
 use rand::{Rng, RngCore};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
+
+/// A lock that never reports poison; skipping it would write a value as it is.
+#[derive(Default)]
+struct Mutex<T>(std::sync::Mutex<T>);
+
+impl<T> Mutex<T> {
+    fn new(value: T) -> Self {
+        Self(std::sync::Mutex::new(value))
+    }
+
+    fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+        Ok(self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// As [`Mutex`], for a lock with many readers.
+#[derive(Default)]
+struct RwLock<T>(std::sync::RwLock<T>);
+
+impl<T> RwLock<T> {
+    fn read(&self) -> LockResult<RwLockReadGuard<'_, T>> {
+        Ok(self.0.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>> {
+        Ok(self.0.write().unwrap_or_else(PoisonError::into_inner))
+    }
+}
 
 /// The most digits or letters replaced in one FF1 call. FF1 over them takes time that grows
 /// with the square of their count, so longer runs go block by block.
@@ -2344,6 +2374,25 @@ mod tests {
         other_request.sweep(&mut row);
         assert!(row.as_str().expect("text").starts_with("ord_1042_"));
         assert_ne!(row, json!("ord_1042_Tq9mZk4Lw2"));
+    }
+
+    #[test]
+    fn a_lock_whose_holder_panicked_still_stands_in() {
+        let key = Arc::new(key());
+        let stand_in = key.learn_text("jane.doe@example.com");
+        let poisoner = Arc::clone(&key);
+        let _ = std::thread::spawn(move || {
+            let _known = poisoner.known.lock();
+            panic!("poison the lock");
+        })
+        .join();
+        assert!(key.known.0.is_poisoned());
+        let mut value = serde_json::json!({ "note": "sent to jane.doe@example.com today" });
+        key.sweep(&mut value);
+        assert_eq!(
+            value.get("note"),
+            Some(&Value::String(format!("sent to {stand_in} today")))
+        );
     }
 
     #[test]
