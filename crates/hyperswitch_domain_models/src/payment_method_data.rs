@@ -865,27 +865,65 @@ pub struct VaultToken {
     pub card_holder_name: Option<Secret<String>>,
 }
 
-/// Apple Pay / Google Pay held in an external vault. The DPAN, expiry, cryptogram and ECI are
-/// vault tokens (the retrieval token for the Hyperswitch vault, a per-field alias for a proxy
-/// vault) that the vault fills into the processor request.
+/// Apple Pay / Google Pay held in an external vault. The token fields are vault tokens (the
+/// retrieval token for the Hyperswitch vault, a per-field alias for a proxy vault) that the vault
+/// fills into the processor request.
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
-pub struct ExternalVaultWallet {
-    pub wallet_type: common_types::payments::TokenSource,
+pub enum ExternalVaultWallet {
+    ApplePay(ExternalVaultApplePay),
+    GooglePay(ExternalVaultGooglePay),
+}
+
+impl ExternalVaultWallet {
+    /// Every vault token on the wallet, the DPAN first; optional tokens are `None` when omitted.
+    pub fn vault_tokens(&self) -> [Option<&Secret<String>>; 6] {
+        match self {
+            Self::ApplePay(apple_pay) => [
+                Some(&apple_pay.application_primary_account_number),
+                Some(&apple_pay.application_expiration_month),
+                Some(&apple_pay.application_expiration_year),
+                Some(&apple_pay.online_payment_cryptogram),
+                apple_pay.eci_indicator.as_ref(),
+                apple_pay.device_manufacturer_identifier.as_ref(),
+            ],
+            Self::GooglePay(google_pay) => [
+                Some(&google_pay.application_primary_account_number),
+                Some(&google_pay.card_exp_month),
+                Some(&google_pay.card_exp_year),
+                Some(&google_pay.cryptogram),
+                google_pay.eci_indicator.as_ref(),
+                google_pay.auth_method.as_ref(),
+            ],
+        }
+    }
+}
+
+/// Apple Pay held in an external vault.
+#[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct ExternalVaultApplePay {
     pub application_primary_account_number: Secret<String>,
-    pub expiry_month: Secret<String>,
-    pub expiry_year: Secret<String>,
-    pub cryptogram: Secret<String>,
-    pub eci: Option<Secret<String>>,
-    /// Apple Pay device manufacturer identifier as a vault token; `None` when omitted and for
-    /// Google Pay
+    pub application_expiration_month: Secret<String>,
+    pub application_expiration_year: Secret<String>,
+    pub online_payment_cryptogram: Secret<String>,
+    pub eci_indicator: Option<Secret<String>>,
     pub device_manufacturer_identifier: Option<Secret<String>>,
+    /// The Apple Pay transaction identifier, sent to processors that screen on it
+    pub transaction_identifier: Option<String>,
     pub card_network: Option<common_enums::CardNetwork>,
     pub last4: Option<String>,
-    /// The Apple Pay transaction identifier, sent to processors that screen on it; `None` for
-    /// Google Pay
-    pub transaction_identifier: Option<String>,
-    /// Google Pay authentication method as a vault token; `None` when omitted and for Apple Pay
+}
+
+/// Google Pay held in an external vault.
+#[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct ExternalVaultGooglePay {
+    pub application_primary_account_number: Secret<String>,
+    pub card_exp_month: Secret<String>,
+    pub card_exp_year: Secret<String>,
+    pub cryptogram: Secret<String>,
+    pub eci_indicator: Option<Secret<String>>,
     pub auth_method: Option<Secret<String>>,
+    pub card_network: Option<common_enums::CardNetwork>,
+    pub last4: Option<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize, Default)]

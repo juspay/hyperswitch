@@ -78,17 +78,11 @@ pub(crate) fn validate_proxy_wallet_vault_tokens(
                     api_models::enums::VaultConnectors::HyperswitchVault
                 )
             });
-        let token = wallet.application_primary_account_number.peek();
-        let is_single_token = [
-            &wallet.expiry_month,
-            &wallet.expiry_year,
-            &wallet.cryptogram,
-        ]
-        .into_iter()
-        .chain(wallet.eci.as_ref())
-        .chain(wallet.device_manufacturer_identifier.as_ref())
-        .chain(wallet.auth_method.as_ref())
-        .all(|field_token| field_token.peek() == token);
+        let [dpan, other_tokens @ ..] = wallet.vault_tokens();
+        let is_single_token = other_tokens
+            .into_iter()
+            .flatten()
+            .all(|field_token| Some(field_token.peek()) == dpan.map(PeekInterface::peek));
         utils::when(is_hyperswitch_vault && !is_single_token, || {
             Err(errors::ApiErrorResponse::InvalidRequestData {
                 message: "vault_wallet fields must all carry the same payment_method_token for the Hyperswitch vault".into(),
@@ -202,37 +196,39 @@ pub(crate) fn build_external_vault_payment_method_data(
             let external_vault_wallet = match wallet.as_ref() {
                 api_models::payments::ProxyWalletData::ApplePay(apple_pay) => {
                     let payment_data = apple_pay.payment_data.clone();
-                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet {
-                        wallet_type: common_types::payments::TokenSource::ApplePay,
-                        application_primary_account_number: payment_data
-                            .application_primary_account_number,
-                        expiry_month: payment_data.application_expiration_month,
-                        expiry_year: payment_data.application_expiration_year,
-                        cryptogram: payment_data.payment_data.online_payment_cryptogram,
-                        eci: payment_data.payment_data.eci_indicator,
-                        device_manufacturer_identifier: payment_data.device_manufacturer_identifier,
-                        card_network,
-                        last4: wallet_info.last4,
-                        transaction_identifier: apple_pay.transaction_identifier.clone(),
-                        auth_method: None,
-                    }
+                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
+                        hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay {
+                            application_primary_account_number: payment_data
+                                .application_primary_account_number,
+                            application_expiration_month: payment_data.application_expiration_month,
+                            application_expiration_year: payment_data.application_expiration_year,
+                            online_payment_cryptogram: payment_data
+                                .payment_data
+                                .online_payment_cryptogram,
+                            eci_indicator: payment_data.payment_data.eci_indicator,
+                            device_manufacturer_identifier: payment_data
+                                .device_manufacturer_identifier,
+                            transaction_identifier: apple_pay.transaction_identifier.clone(),
+                            card_network,
+                            last4: wallet_info.last4,
+                        },
+                    )
                 }
                 api_models::payments::ProxyWalletData::GooglePay(google_pay) => {
                     let tokenization_data = google_pay.tokenization_data.clone();
-                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet {
-                        wallet_type: common_types::payments::TokenSource::GooglePay,
-                        application_primary_account_number: tokenization_data
-                            .application_primary_account_number,
-                        expiry_month: tokenization_data.card_exp_month,
-                        expiry_year: tokenization_data.card_exp_year,
-                        cryptogram: tokenization_data.cryptogram,
-                        eci: tokenization_data.eci_indicator,
-                        device_manufacturer_identifier: None,
-                        card_network,
-                        last4: wallet_info.last4,
-                        transaction_identifier: None,
-                        auth_method: tokenization_data.auth_method,
-                    }
+                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
+                        hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay {
+                            application_primary_account_number: tokenization_data
+                                .application_primary_account_number,
+                            card_exp_month: tokenization_data.card_exp_month,
+                            card_exp_year: tokenization_data.card_exp_year,
+                            cryptogram: tokenization_data.cryptogram,
+                            eci_indicator: tokenization_data.eci_indicator,
+                            auth_method: tokenization_data.auth_method,
+                            card_network,
+                            last4: wallet_info.last4,
+                        },
+                    )
                 }
             };
             Some(

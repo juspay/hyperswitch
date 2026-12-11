@@ -3201,41 +3201,59 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
             ))
             .into())
         }
-        // A vault-held wallet: the DPAN, expiry, cryptogram and ECI are vault tokens the vault
-        // fills into the connector request.
+        // A vault-held wallet: the token fields are vault tokens the vault fills into the
+        // connector request.
         hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
             wallet,
         ) => {
-            let wallet = *wallet;
-            let network_token = payments_grpc::WalletProxyNetworkTokenDetails {
-                application_primary_account_number: Some(
-                    wallet.application_primary_account_number.expose().into(),
-                ),
-                expiry_month: Some(wallet.expiry_month.expose().into()),
-                expiry_year: Some(wallet.expiry_year.expose().into()),
-                cryptogram: Some(wallet.cryptogram.expose().into()),
-                eci: wallet.eci.map(|eci| eci.expose().into()),
-                card_network: wallet
-                    .card_network
-                    .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into()),
-                last4: wallet.last4,
-                transaction_identifier: wallet.transaction_identifier,
-                device_manufacturer_identifier: wallet
-                    .device_manufacturer_identifier
-                    .map(|device_manufacturer_identifier| {
-                        device_manufacturer_identifier.expose().into()
-                    }),
-                auth_method: wallet
-                    .auth_method
-                    .map(|auth_method| auth_method.expose().into()),
+            let card_network = |card_network: Option<common_enums::CardNetwork>| {
+                card_network.map(|card_network| {
+                    payments_grpc::CardNetwork::foreign_from(card_network).into()
+                })
             };
-            let wallet_proxy = match wallet.wallet_type {
-                common_types::payments::TokenSource::ApplePay => {
-                    payments_grpc::wallet_proxy_details::Wallet::ApplePay(network_token)
-                }
-                common_types::payments::TokenSource::GooglePay => {
-                    payments_grpc::wallet_proxy_details::Wallet::GooglePay(network_token)
-                }
+            let wallet_proxy = match *wallet {
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
+                    apple_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::ApplePay(
+                    payments_grpc::WalletProxyNetworkTokenDetails {
+                        application_primary_account_number: Some(
+                            apple_pay.application_primary_account_number.expose().into(),
+                        ),
+                        expiry_month: Some(apple_pay.application_expiration_month.expose().into()),
+                        expiry_year: Some(apple_pay.application_expiration_year.expose().into()),
+                        cryptogram: Some(apple_pay.online_payment_cryptogram.expose().into()),
+                        eci: apple_pay.eci_indicator.map(|eci| eci.expose().into()),
+                        card_network: card_network(apple_pay.card_network),
+                        last4: apple_pay.last4,
+                        transaction_identifier: apple_pay.transaction_identifier,
+                        device_manufacturer_identifier: apple_pay
+                            .device_manufacturer_identifier
+                            .map(|device_manufacturer_identifier| {
+                                device_manufacturer_identifier.expose().into()
+                            }),
+                        auth_method: None,
+                    },
+                ),
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
+                    google_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::GooglePay(
+                    payments_grpc::WalletProxyNetworkTokenDetails {
+                        application_primary_account_number: Some(
+                            google_pay.application_primary_account_number.expose().into(),
+                        ),
+                        expiry_month: Some(google_pay.card_exp_month.expose().into()),
+                        expiry_year: Some(google_pay.card_exp_year.expose().into()),
+                        cryptogram: Some(google_pay.cryptogram.expose().into()),
+                        eci: google_pay.eci_indicator.map(|eci| eci.expose().into()),
+                        card_network: card_network(google_pay.card_network),
+                        last4: google_pay.last4,
+                        transaction_identifier: None,
+                        device_manufacturer_identifier: None,
+                        auth_method: google_pay
+                            .auth_method
+                            .map(|auth_method| auth_method.expose().into()),
+                    },
+                ),
             };
             Ok(payments_grpc::PaymentMethod {
                 payment_method: Some(PaymentMethod::WalletProxy(payments_grpc::WalletProxyDetails {
