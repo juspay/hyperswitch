@@ -71,6 +71,13 @@ struct NextRetryInputs<'a> {
     hard_decline_count: u16,
 }
 
+impl NextRetryInputs<'_> {
+    /// The number of the retry the merchant is told to make, not of those already made.
+    fn next_retry_number(&self) -> u16 {
+        self.retry_count.saturating_add(1)
+    }
+}
+
 /// What the limits of the profile say about the next retry of an invoice.
 #[derive(Clone, Copy, Debug, Default)]
 struct RetryLimitChecks {
@@ -333,7 +340,7 @@ async fn decide_next_retry(
             .await,
         ),
         Err(RetryLimitStop::NoRetry(reason)) => RecoveryRequestStep::Continue(
-            NextRetryDecision::not_scheduled(inputs.retry_count, reason),
+            NextRetryDecision::not_scheduled(inputs.next_retry_number(), reason),
         ),
         Err(RetryLimitStop::GraceWindowUnresolved) => {
             RecoveryRequestStep::Stop(RecoveryRequestOutcome::GraceWindowUnresolved)
@@ -368,7 +375,7 @@ async fn schedule_next_retry(
             assigned_ab_algorithm,
         }) => {
             let next_retry = get_next_retry(
-                inputs.retry_count,
+                inputs.next_retry_number(),
                 revenue_recovery_workflow::add_random_delay_to_schedule_time(state, retry_time),
                 &inputs.card_availability,
                 Duration::seconds(
@@ -388,7 +395,7 @@ async fn schedule_next_retry(
                 assigned_ab_algorithm,
             }
         }
-        Err(reason) => NextRetryDecision::not_scheduled(inputs.retry_count, reason),
+        Err(reason) => NextRetryDecision::not_scheduled(inputs.next_retry_number(), reason),
     }
 }
 
@@ -645,7 +652,7 @@ fn check_retry_limits(
 /// The next retry once its time is known, given where the card stands and when the grace window of
 /// the invoice closes.
 fn get_next_retry(
-    retry_count: u16,
+    next_retry_number: u16,
     retry_time: PrimitiveDateTime,
     card_availability: &CardAvailability,
     card_wait_buffer: Duration,
@@ -663,9 +670,12 @@ fn get_next_retry(
     };
 
     if schedule_time >= grace_window_end {
-        RecoveryNextRetry::not_scheduled(retry_count, RecoveryNoRetryReason::GracePeriodExpired)
+        RecoveryNextRetry::not_scheduled(
+            next_retry_number,
+            RecoveryNoRetryReason::GracePeriodExpired,
+        )
     } else {
-        RecoveryNextRetry::scheduled(retry_count, schedule_time)
+        RecoveryNextRetry::scheduled(next_retry_number, schedule_time)
     }
 }
 
