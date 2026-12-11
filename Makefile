@@ -121,3 +121,16 @@ precommit : fmt clippy test
 
 hack:
 	cargo hack check --workspace --each-feature --all-targets --exclude-features 'v2 payment_v2'
+
+# Run the maintenance-window routing tests in a Linux container (works on any host OS).
+# First run compiles the router crate and takes a while; cargo caches persist in docker volumes.
+# Usage:
+#	make test-routing
+
+test-routing:
+	docker build -q -t hyperswitch-rust-test -f docker/rust-test.Dockerfile docker
+	docker run --rm --mount type=bind,source="$(CURDIR)",target=/app \
+		-v hs-cargo-registry:/usr/local/cargo/registry \
+		-v hs-cargo-git:/usr/local/cargo/git \
+		-v hs-target:/app/target \
+		hyperswitch-rust-test cargo test -p router --lib --features email maintenance_window

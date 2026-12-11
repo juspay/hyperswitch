@@ -761,6 +761,7 @@ pub(crate) async fn fetch_raw_secrets(
         file_storage: conf.file_storage,
         tokenization: conf.tokenization,
         connector_customer: conf.connector_customer,
+        maintenance_windows: conf.maintenance_windows,
         #[cfg(feature = "dummy_connector")]
         dummy_connector: conf.dummy_connector,
         #[cfg(feature = "email")]
