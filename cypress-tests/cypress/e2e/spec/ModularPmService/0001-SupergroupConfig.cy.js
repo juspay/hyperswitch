@@ -941,6 +941,9 @@ describe("Supergroup - Superposition configuration and payments", () => {
   context("Worldpay XML - CVV validation with saved card", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
+      if (globalState.get("connectorId") === "worldpayxml") {
+        cy.createCustomerWithReferenceId(globalState);
+      }
     });
 
     beforeEach(function () {
@@ -958,6 +961,9 @@ describe("Supergroup - Superposition configuration and payments", () => {
   context("Worldpay XML - update payment intent amount", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
+      if (globalState.get("connectorId") === "worldpayxml") {
+        cy.createCustomerWithReferenceId(globalState);
+      }
     });
 
     beforeEach(function () {
@@ -1017,6 +1023,11 @@ describe("Supergroup - Superposition configuration and payments", () => {
   context("Worldpay XML - 3DS DDC flow", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
+      // Force a fresh customer for this context so the customer belongs
+      // to the current merchant — avoids "Customer does not exist" errors.
+      if (globalState.get("connectorId") === "worldpayxml") {
+        cy.createCustomerWithReferenceId(globalState);
+      }
     });
 
     beforeEach(function () {
