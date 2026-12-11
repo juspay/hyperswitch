@@ -1195,6 +1195,40 @@ impl DatabaseBackedConfig for IncomingWebhookMtlsVerificationEnabled {
 }
 
 config! {
+    superposition_key = ACKNOWLEDGE_UNRECOGNISED_REFUND_WEBHOOKS,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndConnector,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for AcknowledgeUnrecognisedRefundWebhooks {
+    const KEY: &'static str = "acknowledge_unrecognised_refund_webhooks";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        // Configured only in superposition, so there is no db fallback.
+        None
+    }
+}
+
+config! {
+    superposition_key = ACKNOWLEDGE_UNRECOGNISED_PAYMENT_WEBHOOKS,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndConnector,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for AcknowledgeUnrecognisedPaymentWebhooks {
+    const KEY: &'static str = "acknowledge_unrecognised_payment_webhooks";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        // Configured only in superposition, so there is no db fallback.
+        None
+    }
+}
+
+config! {
     superposition_key = UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED,
     output = bool,
     default = false,
