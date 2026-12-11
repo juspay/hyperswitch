@@ -463,6 +463,19 @@ pub enum ConnectorCustomerAction {
 
 /// The trait that provides specifications about the connector
 pub trait ConnectorSpecifications {
+    /// Whether the failed payment qualifies for native GSM retry.
+    fn should_do_gsm_retry(&self, _current_flow: &CurrentFlowInfo, _attempt_count: i16) -> bool {
+        false
+    }
+
+    /// Connector metadata to persist on the retry attempt before sending the request.
+    fn get_native_retry_attempt_metadata(
+        &self,
+        _request: &router_request_types::PaymentsAuthorizeRetryData,
+    ) -> Option<serde_json::Value> {
+        None
+    }
+
     /// Whether this connector consumes merchant-supplied multi-currency settlement details.
     fn is_multi_currency_processing_supported(&self) -> bool {
         false

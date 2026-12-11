@@ -5568,6 +5568,11 @@ pub fn get_attempt_type(
 ) -> RouterResult<AttemptType> {
     match payment_intent.status {
         enums::IntentStatus::Failed => {
+            if is_santander_pix_mit_collection(payment_intent, payment_attempt) {
+                return Err(report!(errors::ApiErrorResponse::PreconditionFailed {
+                    message: "Santander Pix Automático collections can only be retried through native GSM retry".to_owned(),
+                }));
+            }
             if matches!(is_manual_retry_enabled, Some(true)) {
                 // if it is false, don't go ahead with manual retry
                 fp_utils::when(
@@ -5691,6 +5696,28 @@ pub fn get_attempt_type(
         | enums::IntentStatus::RequiresPaymentMethod
         | enums::IntentStatus::RequiresConfirmation => Ok(AttemptType::SameOld),
     }
+}
+
+#[cfg(feature = "v1")]
+pub(crate) fn is_santander_pix_mit_collection(
+    intent: &PaymentIntent,
+    attempt: &PaymentAttempt,
+) -> bool {
+    (intent.off_session == Some(true)
+        // Older recurring charges stored their original due date on the attempt.
+        || attempt
+            .connector_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.get("pix_native_retry_due_date").is_some()))
+        && attempt.connector.as_deref() == Some("santander")
+        && attempt.get_connector_payment_id().is_some()
+        && matches!(
+            attempt.payment_method_type,
+            Some(
+                enums::PaymentMethodType::PixAutomaticoPush
+                    | enums::PaymentMethodType::PixAutomaticoQr
+            )
+        )
 }
 
 fn validate_manual_retry_cutoff(

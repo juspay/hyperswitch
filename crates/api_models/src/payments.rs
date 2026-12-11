@@ -13523,6 +13523,10 @@ pub struct PixAutomaticoMitData {
     #[schema(value_type = Option<String>, example = "2026-12-31")]
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
     pub mandate_execution_date: Option<PrimitiveDateTime>,
+    /// Dates Santander may use for native retry (retentativa), in retry order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(value_type = Vec<String>, example = json!(["2026-12-14", "2026-12-16", "2026-12-18"]))]
+    pub retry_dates: Vec<String>,
     /// Whether to automatically adjust the due date to the next business day if it falls on a non-business day.
     /// Maps to ajuste_dia_util in Santander API. Defaults to true if not provided.
     #[smithy(value_type = "Option<bool>")]

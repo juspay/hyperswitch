@@ -392,6 +392,8 @@ pub struct PixAutomaticoMitData {
     pub receiver_details: Option<SantanderPixAutomaticoReceiverDetails>,
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
     pub mandate_execution_date: Option<time::PrimitiveDateTime>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retry_dates: Vec<String>,
     pub auto_adjust_date: Option<bool>,
 }
 

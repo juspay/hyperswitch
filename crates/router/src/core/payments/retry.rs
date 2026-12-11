@@ -1,5 +1,8 @@
 use std::vec::IntoIter;
 
+#[cfg(all(feature = "v1", feature = "retry"))]
+pub(super) mod native;
+
 use common_utils::{ext_traits::Encode, types::MinorUnit};
 use diesel_models::enums as storage_enums;
 use error_stack::ResultExt;
@@ -31,7 +34,10 @@ use crate::{
 
 /// Sums the outbound-call time of two attempts, keeping whichever side is present.
 #[cfg(feature = "v1")]
-fn accumulate_external_latency(total: Option<u128>, attempt: Option<u128>) -> Option<u128> {
+pub(super) fn accumulate_external_latency(
+    total: Option<u128>,
+    attempt: Option<u128>,
+) -> Option<u128> {
     match (total, attempt) {
         (Some(total), Some(attempt)) => Some(total + attempt),
         (total, attempt) => total.or(attempt),

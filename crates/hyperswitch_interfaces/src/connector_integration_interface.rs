@@ -10,7 +10,7 @@ use hyperswitch_domain_models::{
     errors::api_error_response::ApiErrorResponse,
     router_data::{ConnectorAuthType, ErrorResponse, RouterData},
     router_data_v2::RouterDataV2,
-    router_request_types::CurrentFlowInfo,
+    router_request_types::{CurrentFlowInfo, PaymentsAuthorizeRetryData},
     router_response_types::{
         ConnectorInfo, RedirectCallback, RedirectForm, SupportedPaymentMethods,
     },
@@ -628,6 +628,23 @@ impl ConnectorValidation for ConnectorEnum {
     }
 }
 impl ConnectorSpecifications for ConnectorEnum {
+    fn should_do_gsm_retry(&self, current_flow: &CurrentFlowInfo, attempt_count: i16) -> bool {
+        match self {
+            Self::Old(connector) => connector.should_do_gsm_retry(current_flow, attempt_count),
+            Self::New(connector) => connector.should_do_gsm_retry(current_flow, attempt_count),
+        }
+    }
+
+    fn get_native_retry_attempt_metadata(
+        &self,
+        request: &PaymentsAuthorizeRetryData,
+    ) -> Option<serde_json::Value> {
+        match self {
+            Self::Old(connector) => connector.get_native_retry_attempt_metadata(request),
+            Self::New(connector) => connector.get_native_retry_attempt_metadata(request),
+        }
+    }
+
     fn is_webhook_ip_verification_required(&self) -> bool {
         match self {
             Self::Old(connector) => connector.is_webhook_ip_verification_required(),

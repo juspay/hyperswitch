@@ -244,6 +244,8 @@ impl PaymentAttemptBatchNew {
             currency: self.currency,
             save_to_locker: self.save_to_locker,
             connector: self.connector,
+            connector_transaction_id: None,
+            processor_transaction_data: None,
             account_information: None,
             error_message: self.error_message,
             offer_amount: self.offer_amount,

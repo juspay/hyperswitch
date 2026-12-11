@@ -2830,6 +2830,44 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
     {
         let storage_scheme = processor.get_storage_scheme();
         let key_store = processor.get_key_store();
+        #[cfg(feature = "retry")]
+        if core_utils::get_flow_name::<F>()? == "AuthorizeRetry" {
+            // The GSM path has already built the request against the original MCA. Activate the
+            // new attempt before sending the POST so webhooks and PSync can reconcile it.
+            let attempt_count = payment_data.payment_intent.attempt_count + 1;
+            let attempt = state
+                .store
+                .insert_payment_attempt(payment_data.payment_attempt, storage_scheme, key_store)
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to insert native retry attempt")?;
+            payment_data.payment_intent = state
+                .store
+                .update_payment_intent(
+                    payment_data.payment_intent,
+                    storage::PaymentIntentUpdate::StatusAndAttemptUpdate {
+                        status: storage_enums::IntentStatus::Processing,
+                        active_attempt_id: attempt.attempt_id.clone(),
+                        attempt_count,
+                        updated_by: storage_scheme.inner().to_string(),
+                    },
+                    key_store,
+                    storage_scheme,
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+            payment_data.payment_attempt = attempt;
+            req_state
+                .event_context
+                .event(AuditEvent::new(AuditEventType::PaymentConfirm {
+                    client_src: payment_data.payment_attempt.client_source.clone(),
+                    client_ver: payment_data.payment_attempt.client_version.clone(),
+                    frm_message: Box::new(None),
+                }))
+                .with(payment_data.to_event())
+                .emit();
+            return Ok((Box::new(self), payment_data));
+        }
         let payment_method = payment_data.payment_attempt.payment_method;
         let browser_info = payment_data.payment_attempt.browser_info.clone();
         let frm_message = payment_data.frm_message.clone();

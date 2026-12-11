@@ -232,8 +232,7 @@ pub trait Feature<F, T> {
     ) -> RouterResult<Self>
     where
         Self: Sized,
-        F: Clone,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>;
+        F: Clone;
 
     /// In case of payment methods like gifcard, some connectors might support balance check API
     /// This function can be overridden in those specific connectors to implement balance check flow
@@ -247,7 +246,6 @@ pub trait Feature<F, T> {
     where
         F: Clone,
         Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>,
     {
         Ok(types::BalanceCheckResult {
             balance_check_result: Ok(None),
@@ -265,8 +263,7 @@ pub trait Feature<F, T> {
     ) -> RouterResult<types::AddAccessTokenResult>
     where
         F: Clone,
-        Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>;
+        Self: Sized;
 
     async fn add_session_token<'a>(
         &mut self,
@@ -277,7 +274,6 @@ pub trait Feature<F, T> {
     where
         F: Clone,
         Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>,
     {
         Ok(())
     }
@@ -293,7 +289,6 @@ pub trait Feature<F, T> {
     where
         F: Clone,
         Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>,
     {
         Ok(types::PaymentMethodTokenResult {
             payment_method_token_result: Ok(None),
@@ -389,7 +384,6 @@ pub trait Feature<F, T> {
     where
         F: Clone,
         Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>,
     {
         Ok(None)
     }
@@ -413,7 +407,6 @@ pub trait Feature<F, T> {
     where
         F: Clone,
         Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>,
     {
         // By default, settlement split call is not required
         Ok((self, true))
@@ -429,7 +422,6 @@ pub trait Feature<F, T> {
     where
         F: Clone,
         Self: Sized,
-        dyn api::Connector: services::ConnectorIntegration<F, T, types::PaymentsResponseData>,
     {
         Ok(None)
     }

@@ -1345,6 +1345,7 @@ pub async fn construct_router_data_for_psync<'a>(
         amount: attempt.amount_details.get_net_amount(),
         integrity_object: None,
         mandate_id: None,
+        off_session: None,
         connector_transaction_id: match attempt.get_connector_payment_id() {
             Some(connector_txn_id) => {
                 types::ResponseId::ConnectorTransactionId(connector_txn_id.to_owned())
@@ -4618,6 +4619,11 @@ where
             .map(ToString::to_string);
 
         let manual_retry_allowed = match payment_data.get_is_manual_retry_enabled() {
+            Some(true)
+                if helpers::is_santander_pix_mit_collection(&payment_intent, &payment_attempt) =>
+            {
+                Some(false)
+            }
             Some(true) => helpers::is_manual_retry_allowed(
                 &payment_intent.status,
                 &payment_attempt.status,
@@ -6200,6 +6206,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
             amount,
             integrity_object: None,
             mandate_id: payment_data.mandate_id.clone(),
+            off_session: payment_data.payment_intent.off_session,
             connector_transaction_id: match payment_data.payment_attempt.get_connector_payment_id()
             {
                 Some(connector_txn_id) => {
@@ -6233,6 +6240,38 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
                 .and_then(|d| d.get_connector_mandate_id()),
             enable_partial_authorization: payment_data.payment_intent.enable_partial_authorization,
             is_overcapture_enabled: payment_data.payment_attempt.is_overcapture_enabled,
+        })
+    }
+}
+
+#[cfg(all(feature = "v1", feature = "retry"))]
+impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
+    for router_request_types::PaymentsAuthorizeRetryData
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
+        let payment_data = additional_data.payment_data;
+        let attempt_count = payment_data
+            .payment_intent
+            .attempt_count
+            .checked_add(1)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Native retry attempt count overflow")?;
+        let connector_transaction_id = payment_data
+            .payment_attempt
+            .get_connector_payment_id()
+            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+            .to_owned();
+        let feature_metadata = payment_data
+            .payment_intent
+            .get_optional_feature_metadata()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse feature metadata")?;
+        Ok(Self {
+            connector_transaction_id,
+            attempt_count,
+            feature_metadata,
         })
     }
 }

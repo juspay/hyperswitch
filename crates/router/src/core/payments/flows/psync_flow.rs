@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use common_enums;
 use hyperswitch_domain_models::payments as domain_payments;
+use hyperswitch_interfaces::api::CurrentFlowInfo;
 
 use super::{ConstructFlowSpecificData, Feature};
 use crate::{
@@ -115,6 +116,12 @@ impl ConstructFlowSpecificData<api::PSync, types::PaymentsSyncData, types::Payme
 impl Feature<api::PSync, types::PaymentsSyncData>
     for types::RouterData<api::PSync, types::PaymentsSyncData, types::PaymentsResponseData>
 {
+    fn current_flow_info(&self) -> Option<CurrentFlowInfo> {
+        Some(CurrentFlowInfo::Psync {
+            request_data: Box::new(self.request.clone()),
+        })
+    }
+
     async fn decide_flows<'a>(
         mut self,
         state: &SessionState,
@@ -199,16 +206,13 @@ impl Feature<api::PSync, types::PaymentsSyncData>
         creds_identifier: Option<&str>,
         gateway_context: &gateway::context::RouterGatewayContext,
     ) -> RouterResult<types::AddAccessTokenResult> {
-        let current_flow = Some(hyperswitch_interfaces::api::CurrentFlowInfo::Psync {
-            request_data: Box::new(self.request.clone()),
-        });
         Box::pin(access_token::add_access_token(
             state,
             connector,
             self,
             creds_identifier,
             gateway_context,
-            current_flow,
+            self.current_flow_info(),
         ))
         .await
     }

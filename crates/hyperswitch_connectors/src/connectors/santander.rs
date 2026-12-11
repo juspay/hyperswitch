@@ -27,8 +27,8 @@ use hyperswitch_domain_models::{
             ConnectorWebhookGenerateSecret, ConnectorWebhookRegister,
         },
         payments::{
-            Authorize, Capture, GenerateQr, PSync, PaymentMethodToken, PreAuthorizeVoid,
-            PushNotification, Session, SetupMandate, Void,
+            Authorize, AuthorizeRetry, Capture, GenerateQr, PSync, PaymentMethodToken,
+            PreAuthorizeVoid, PushNotification, Session, SetupMandate, Void,
         },
         refunds::{Execute, RSync},
         AuthorizeSessionToken, UpdatePostConfirm,
@@ -39,9 +39,10 @@ use hyperswitch_domain_models::{
         },
         AccessTokenRequestData, AuthorizeSessionTokenData, GenerateQrRequestData,
         MandateRevokeRequestData, PaymentMethodTokenizationData, PaymentsAuthorizeData,
-        PaymentsCancelData, PaymentsCaptureData, PaymentsPreAuthorizeCancelData,
-        PaymentsSessionData, PaymentsSyncData, PaymentsUpdatePostConfirmData,
-        PushNotificationRequestData, RefundsData, ResponseId, SetupMandateRequestData,
+        PaymentsAuthorizeRetryData, PaymentsCancelData, PaymentsCaptureData,
+        PaymentsPreAuthorizeCancelData, PaymentsSessionData, PaymentsSyncData,
+        PaymentsUpdatePostConfirmData, PushNotificationRequestData, RefundsData, ResponseId,
+        SetupMandateRequestData,
     },
     router_response_types::{
         merchant_connector_webhook_management::{
@@ -129,6 +130,7 @@ impl api::ConnectorAccessToken for Santander {}
 impl api::MandateSetup for Santander {}
 impl api::ConnectorMandateRevoke for Santander {}
 impl api::PaymentAuthorize for Santander {}
+impl api::PaymentAuthorizeRetry for Santander {}
 impl api::PaymentAuthorizeSessionToken for Santander {}
 impl api::PaymentSync for Santander {}
 impl api::PaymentCapture for Santander {}
@@ -1418,6 +1420,462 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
     }
 }
 
+type SantanderRetryRouterData =
+    RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>;
+
+fn pix_retry_dates(metadata: Option<&api_models::payments::FeatureMetadata>) -> &[String] {
+    match metadata.and_then(|metadata| metadata.pix_automatico_additional_details.as_ref()) {
+        Some(api_models::payments::PixAutomaticoAdditionalDetails::PixAutomaticoMit(mit)) => {
+            &mit.retry_dates
+        }
+        _ => &[],
+    }
+}
+
+fn pix_retry_settlement_date(
+    metadata: Option<&api_models::payments::FeatureMetadata>,
+    attempt_count: i16,
+) -> Option<time::Date> {
+    // The original charge is attempt 1. The three retries use attempts 2 through 4.
+    if !(2..=4).contains(&attempt_count) {
+        return None;
+    }
+    let retry_index = usize::try_from(attempt_count - 2).ok()?;
+    let date = pix_retry_dates(metadata).get(retry_index)?;
+    time::Date::parse(
+        date,
+        time::macros::format_description!("[year]-[month]-[day]"),
+    )
+    .ok()
+}
+
+struct CobrAttempt<'a> {
+    kind: &'a str,
+    date: Option<&'a str>,
+    status: &'a str,
+    rejection: Option<&'a responses::SantanderCobrAttemptRejection>,
+}
+
+fn reconcile_cobr_attempt(
+    request: &PaymentsSyncData,
+    response: &SantanderPaymentsSyncResponse,
+    status_code: u16,
+) -> Option<Result<enums::AttemptStatus, ErrorResponse>> {
+    let retry_date = request
+        .connector_meta
+        .as_ref()
+        .and_then(|metadata| metadata.get("pix_native_retry_date"))
+        .and_then(serde_json::Value::as_str);
+    if retry_date.is_none() && pix_retry_dates(request.feature_metadata.as_ref()).is_empty() {
+        return None;
+    }
+
+    let (txid, status, attempts) = match response {
+        SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(charge) => (
+            &charge.txid,
+            match charge.status {
+                responses::SantanderPixAutomaticoCobrStatus::Criada => "CRIADA",
+                responses::SantanderPixAutomaticoCobrStatus::Ativa => "ATIVA",
+                responses::SantanderPixAutomaticoCobrStatus::Concluida => "CONCLUIDA",
+                responses::SantanderPixAutomaticoCobrStatus::Expirada => "EXPIRADA",
+                responses::SantanderPixAutomaticoCobrStatus::Rejeitada => "REJEITADA",
+                responses::SantanderPixAutomaticoCobrStatus::Cancelada => "CANCELADA",
+            },
+            charge
+                .tentativas
+                .iter()
+                .flatten()
+                .map(|attempt| CobrAttempt {
+                    kind: &attempt.tipo,
+                    date: attempt.data_liquidacao.as_deref(),
+                    status: &attempt.status,
+                    rejection: attempt.rejeicao.as_ref(),
+                })
+                .collect::<Vec<_>>(),
+        ),
+        SantanderPaymentsSyncResponse::PixAutomaticoCobrWebhook(charge) => {
+            let charge = charge.cobsr.first()?;
+            (
+                &charge.txid,
+                match charge.status {
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Criada => "CRIADA",
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Ativa => "ATIVA",
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Concluida => "CONCLUIDA",
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Expirada => "EXPIRADA",
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Rejeitada => "REJEITADA",
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Cancelada => "CANCELADA",
+                    responses::SantanderPixAutomaticoCobrWebhookStatus::Unknown => return None,
+                },
+                charge
+                    .tentativas
+                    .iter()
+                    .flatten()
+                    .map(|attempt| CobrAttempt {
+                        kind: &attempt.tipo,
+                        date: attempt.data_liquidacao.as_deref(),
+                        status: &attempt.status,
+                        rejection: attempt.rejeicao.as_ref(),
+                    })
+                    .collect(),
+            )
+        }
+        _ => return None,
+    };
+    if matches!(status, "CONCLUIDA" | "CANCELADA") {
+        return None;
+    }
+
+    let expected_attempt = attempts.iter().rev().find(|attempt| match retry_date {
+        Some(date) => attempt.kind == "NTAG" && attempt.date == Some(date),
+        None => attempt.kind == "AGND",
+    });
+    let (failure_status, rejection) = match expected_attempt {
+        Some(attempt) if matches!(attempt.status, "REJEITADA" | "EXPIRADA" | "CANCELADA") => {
+            (attempt.status, attempt.rejection)
+        }
+        // Let a fresh, terminal charge response reconcile an attempt if history is omitted.
+        // Without a matching failure, that response cannot trigger another native retry.
+        None if retry_date.is_some()
+            && attempts.is_empty()
+            && matches!(status, "REJEITADA" | "EXPIRADA")
+            && matches!(
+                response,
+                SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(_)
+            ) =>
+        {
+            return None;
+        }
+        // Shared TXIDs can have several old failures. Wait for evidence about this retry.
+        _ if retry_date.is_some() => return Some(Ok(enums::AttemptStatus::Pending)),
+        None if matches!(status, "REJEITADA" | "EXPIRADA") => (status, None),
+        _ => return None,
+    };
+
+    Some(Err(ErrorResponse {
+        code: rejection
+            .map_or(failure_status, |reason| &reason.codigo)
+            .to_owned(),
+        message: rejection
+            .map_or(failure_status, |reason| &reason.descricao)
+            .to_owned(),
+        reason: rejection.map(|reason| reason.descricao.clone()),
+        status_code,
+        attempt_status: Some(enums::AttemptStatus::Failure),
+        connector_transaction_id: Some(txid.clone()),
+        ..ErrorResponse::default()
+    }))
+}
+
+#[cfg(test)]
+mod native_retry_tests {
+    use api_models::payments::{
+        FeatureMetadata, PixAutomaticoAdditionalDetails, PixAutomaticoMitData,
+    };
+
+    use super::*;
+
+    fn mit_retry_metadata(retry_dates: &[&str]) -> FeatureMetadata {
+        FeatureMetadata {
+            pix_automatico_additional_details: Some(
+                PixAutomaticoAdditionalDetails::PixAutomaticoMit(PixAutomaticoMitData {
+                    receiver_details: None,
+                    mandate_execution_date: None,
+                    retry_dates: retry_dates.iter().map(|date| (*date).to_owned()).collect(),
+                    auto_adjust_date: None,
+                }),
+            ),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn gsm_retry_requires_a_configured_date_for_the_attempt() {
+        let connector = Santander::new();
+        let psync = |payment_method_type, feature_metadata, off_session| CurrentFlowInfo::Psync {
+            request_data: Box::new(PaymentsSyncData {
+                payment_method_type: Some(payment_method_type),
+                feature_metadata,
+                off_session,
+                ..Default::default()
+            }),
+        };
+        let retry_dates = ["2026-12-16", "2027-01-15", "2027-02-20", "2027-03-18"];
+        let mit_metadata = mit_retry_metadata(&retry_dates);
+        for payment_method_type in [
+            enums::PaymentMethodType::PixAutomaticoPush,
+            enums::PaymentMethodType::PixAutomaticoQr,
+        ] {
+            let mit_sync = psync(payment_method_type, Some(mit_metadata.clone()), Some(true));
+            for attempt_count in 2..=4 {
+                assert!(connector.should_do_gsm_retry(&mit_sync, attempt_count));
+            }
+            assert!(!connector.should_do_gsm_retry(&mit_sync, 1));
+            assert!(!connector.should_do_gsm_retry(&mit_sync, 5));
+            let sync_without_metadata = psync(payment_method_type, None, Some(true));
+            assert!(!connector.should_do_gsm_retry(&sync_without_metadata, 2));
+            let sync_with_one_date = psync(
+                payment_method_type,
+                Some(mit_retry_metadata(&["2026-12-16"])),
+                Some(true),
+            );
+            assert!(!connector.should_do_gsm_retry(&sync_with_one_date, 3));
+            for off_session in [Some(false), None] {
+                let sync = psync(payment_method_type, Some(mit_metadata.clone()), off_session);
+                assert!(!connector.should_do_gsm_retry(&sync, 2));
+            }
+        }
+        let pix_qr_sync = psync(
+            enums::PaymentMethodType::PixQr,
+            Some(mit_metadata),
+            Some(true),
+        );
+        assert!(!connector.should_do_gsm_retry(&pix_qr_sync, 2));
+        assert!(!connector.should_do_gsm_retry(&CurrentFlowInfo::Execute, 2));
+    }
+
+    #[test]
+    fn native_retry_attempt_metadata_contains_the_requested_date() {
+        let connector = Santander::new();
+        let mut request = PaymentsAuthorizeRetryData {
+            connector_transaction_id: "abcdefghijklmnopqrstuvwxzy".to_owned(),
+            attempt_count: 2,
+            feature_metadata: Some(mit_retry_metadata(&[
+                "2026-12-16",
+                "2027-01-15",
+                "2027-02-20",
+            ])),
+        };
+        for (attempt_count, date) in [(2, "2026-12-16"), (3, "2027-01-15"), (4, "2027-02-20")] {
+            request.attempt_count = attempt_count;
+            assert_eq!(
+                connector.get_native_retry_attempt_metadata(&request),
+                Some(serde_json::json!({ "pix_native_retry_date": date })),
+            );
+        }
+    }
+
+    #[test]
+    fn original_webhook_failure_is_available_for_gsm_without_retry_metadata() {
+        let request = PaymentsSyncData {
+            feature_metadata: Some(mit_retry_metadata(&["2026-12-16"])),
+            ..Default::default()
+        };
+        let response = serde_json::from_value(serde_json::json!({
+            "cobsr": [{
+                "idRec": "recurrence",
+                "txid": "abcdefghijklmnopqrstuvwxzy",
+                "status": "ATIVA",
+                "tentativas": [{
+                    "tipo": "AGND",
+                    "status": "REJEITADA",
+                    "rejeicao": {"codigo": "AM02", "descricao": "Limite excedido"}
+                }]
+            }]
+        }))
+        .unwrap();
+
+        let error = reconcile_cobr_attempt(&request, &response, 200)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.code, "AM02");
+        assert!(error.connector_metadata.is_none());
+    }
+
+    #[test]
+    fn failure_for_an_older_attempt_does_not_fail_the_active_retry() {
+        let request = PaymentsSyncData {
+            connector_meta: Some(serde_json::json!({
+                "pix_native_retry_date": "2026-12-16"
+            })),
+            ..Default::default()
+        };
+        let mut body = serde_json::json!({
+            "cobsr": [{
+                "idRec": "recurrence",
+                "txid": "abcdefghijklmnopqrstuvwxzy",
+                "status": "ATIVA",
+                "tentativas": [{
+                    "dataLiquidacao": "2026-12-14",
+                    "tipo": "NTAG",
+                    "status": "EXPIRADA"
+                }]
+            }]
+        });
+        let response = serde_json::from_value(body.clone()).unwrap();
+        assert!(matches!(
+            reconcile_cobr_attempt(&request, &response, 200),
+            Some(Ok(enums::AttemptStatus::Pending))
+        ));
+
+        body["cobsr"][0]["tentativas"][0] = serde_json::json!({
+            "dataLiquidacao": "2026-12-16",
+            "tipo": "NTAG",
+            "status": "REJEITADA",
+            "rejeicao": {"codigo": "AM02", "descricao": "Limite excedido"}
+        });
+        let response = serde_json::from_value(body).unwrap();
+        let error = reconcile_cobr_attempt(&request, &response, 200)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.code, "AM02");
+        assert_eq!(error.message, "Limite excedido");
+        assert!(error.connector_metadata.is_none());
+    }
+
+    #[test]
+    fn terminal_charge_sync_without_attempt_history_uses_normal_status_mapping() {
+        let request = PaymentsSyncData {
+            connector_meta: Some(serde_json::json!({
+                "pix_native_retry_date": "2026-12-16"
+            })),
+            ..Default::default()
+        };
+        let charge = serde_json::from_value(serde_json::json!({
+            "idRec": "recurrence",
+            "txid": "abcdefghijklmnopqrstuvwxzy",
+            "status": "EXPIRADA",
+            "calendario": {
+                "dataDeVencimento": "2026-12-12",
+                "criacao": "2026-12-11"
+            },
+            "valor": {"original": "10.00"},
+            "ajusteDiaUtil": false,
+            "recebedor": {},
+            "politicaRetentativa": "PERMITE_3R_7D"
+        }))
+        .unwrap();
+        let response = SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(Box::new(charge));
+
+        assert!(reconcile_cobr_attempt(&request, &response, 200).is_none());
+    }
+}
+
+impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
+    for Santander
+{
+    fn build_request(
+        &self,
+        req: &SantanderRetryRouterData,
+        connectors: &Connectors,
+    ) -> CustomResult<Option<Request>, errors::ConnectorError> {
+        let txid = &req.request.connector_transaction_id;
+        if !(santander_constants::PIX_MIN_LEN_PAYMENT_ID
+            ..=santander_constants::PIX_MAX_LEN_PAYMENT_ID)
+            .contains(&txid.len())
+            || !txid.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        {
+            return Err(errors::ConnectorError::InvalidDataFormat {
+                field_name: "connector_transaction_id".into(),
+            }
+            .into());
+        }
+
+        let auth = SantanderAuthType::try_from(&req.connector_auth_type)?;
+        let settlement_date = pix_retry_settlement_date(
+            req.request.feature_metadata.as_ref(),
+            req.request.attempt_count,
+        )
+        .ok_or(errors::ConnectorError::InvalidDataFormat {
+            field_name: "feature_metadata.pix_automatico_additional_details.retry_dates".into(),
+        })?;
+        Ok(Some(
+            RequestBuilder::new()
+                .method(Method::Post)
+                .url(&format!(
+                    "{}api/v1/cobr/{txid}/retentativa/{settlement_date}",
+                    self.base_url(connectors),
+                ))
+                .add_certificate(Some(auth.client_id))
+                .add_certificate_key(Some(auth.client_secret))
+                .attach_default_headers()
+                .headers(self.build_headers(req, connectors)?)
+                .build(),
+        ))
+    }
+
+    fn handle_response(
+        &self,
+        data: &SantanderRetryRouterData,
+        event_builder: Option<&mut ConnectorEvent>,
+        res: Response,
+    ) -> CustomResult<SantanderRetryRouterData, errors::ConnectorError> {
+        let response: responses::SantanderPixAutomaticoCobrSyncResponse = res
+            .response
+            .parse_struct("Santander native retry response")
+            .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
+        event_builder.map(|event| event.set_response_body(&response));
+        if response.txid != data.request.connector_transaction_id {
+            return Err(errors::ConnectorError::ResponseHandlingFailed.into());
+        }
+
+        // Santander can adjust the settlement date to a business day. Remember the date it
+        // returned so later webhooks can identify this attempt using the shared TXID.
+        let mut result = data.clone();
+        let requested_date = pix_retry_settlement_date(
+            data.request.feature_metadata.as_ref(),
+            data.request.attempt_count,
+        )
+        .ok_or(errors::ConnectorError::ResponseHandlingFailed)?
+        .to_string();
+        if let Some(actual_date) = response
+            .tentativas
+            .iter()
+            .flatten()
+            .filter(|attempt| attempt.tipo == "NTAG")
+            .filter_map(|attempt| attempt.data_liquidacao.as_deref())
+            .filter(|date| *date >= requested_date.as_str())
+            .min()
+        {
+            if let Ok(PaymentsResponseData::TransactionResponse {
+                connector_metadata: Some(serde_json::Value::Object(metadata)),
+                ..
+            }) = &mut result.response
+            {
+                metadata.insert("pix_native_retry_date".to_owned(), actual_date.into());
+            }
+        }
+        result.status = enums::AttemptStatus::Pending;
+        Ok(result)
+    }
+
+    fn get_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut ConnectorEvent>,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        let status = res.status_code;
+        let mut error = self
+            .build_error_response(res, event_builder)
+            .unwrap_or_else(|error| {
+                router_env::logger::warn!(?error, "Failed to parse Santander native retry error");
+                ErrorResponse {
+                    code: status.to_string(),
+                    message: "Santander rejected or could not confirm the native retry".to_owned(),
+                    status_code: status,
+                    ..ErrorResponse::default()
+                }
+            });
+        error.attempt_status = Some(if matches!(status, 408 | 409 | 500..=599) {
+            enums::AttemptStatus::Pending
+        } else {
+            enums::AttemptStatus::Failure
+        });
+        Ok(error)
+    }
+
+    fn get_5xx_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut ConnectorEvent>,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        <Self as ConnectorIntegration<
+            AuthorizeRetry,
+            PaymentsAuthorizeRetryData,
+            PaymentsResponseData,
+        >>::get_error_response(self, res, event_builder)
+    }
+}
+
 impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Santander {
     fn get_headers(
         &self,
@@ -1444,7 +1902,12 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for San
         };
 
         // MIT recurring charge sync - use cobr endpoint
-        if req.request.connector_meta.is_none()
+        if (req.request.connector_meta.is_none()
+            || req.request.connector_meta.as_ref().is_some_and(|metadata| {
+                metadata.get("pix_native_retry_date").is_some()
+                    // Older original charges stored their due date in connector metadata.
+                    || metadata.get("pix_native_retry_due_date").is_some()
+            }))
             && matches!(
                 req.payment_method_type,
                 Some(enums::PaymentMethodType::PixAutomaticoPush)
@@ -1643,6 +2106,8 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for San
             .parse_struct("santander SantanderPaymentsSyncResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
 
+        let reconciled_attempt = reconcile_cobr_attempt(&data.request, &response, res.status_code);
+
         event_builder.map(|i| i.set_response_body(&response));
         router_env::logger::info!(connector_response=?response);
 
@@ -1684,6 +2149,15 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for San
             .change_context(errors::ConnectorError::ResponseHandlingFailed)
             .map(|mut router_data| {
                 router_data.request.integrity_object = Some(response_integrity_object);
+                if let Some(outcome) = reconciled_attempt {
+                    match outcome {
+                        Ok(status) => router_data.status = status,
+                        Err(error) => {
+                            router_data.status = enums::AttemptStatus::Failure;
+                            router_data.response = Err(error);
+                        }
+                    }
+                }
                 router_data
             })
     }
@@ -2417,7 +2891,16 @@ impl webhooks::IncomingWebhook for Santander {
                     }
                     responses::SantanderPixAutomaticoCobrWebhookStatus::Criada
                     | responses::SantanderPixAutomaticoCobrWebhookStatus::Ativa => {
-                        Ok(IncomingWebhookEvent::PaymentIntentProcessing)
+                        let mut attempts = entry.tentativas.iter().flatten();
+                        Ok(
+                            if attempts.next_back().is_some_and(|attempt| {
+                                matches!(attempt.status.as_str(), "REJEITADA" | "EXPIRADA")
+                            }) {
+                                IncomingWebhookEvent::PaymentIntentFailure
+                            } else {
+                                IncomingWebhookEvent::PaymentIntentProcessing
+                            },
+                        )
                     }
                     responses::SantanderPixAutomaticoCobrWebhookStatus::Rejeitada
                     | responses::SantanderPixAutomaticoCobrWebhookStatus::Expirada
@@ -2606,6 +3089,31 @@ static SANTANDER_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
 static SANTANDER_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 0] = [];
 
 impl ConnectorSpecifications for Santander {
+    fn should_do_gsm_retry(&self, current_flow: &CurrentFlowInfo, attempt_count: i16) -> bool {
+        let CurrentFlowInfo::Psync { request_data } = current_flow else {
+            return false;
+        };
+        request_data.off_session == Some(true)
+            && matches!(
+                request_data.payment_method_type,
+                Some(
+                    enums::PaymentMethodType::PixAutomaticoPush
+                        | enums::PaymentMethodType::PixAutomaticoQr
+                )
+            )
+            && pix_retry_settlement_date(request_data.feature_metadata.as_ref(), attempt_count)
+                .is_some()
+    }
+
+    fn get_native_retry_attempt_metadata(
+        &self,
+        request: &PaymentsAuthorizeRetryData,
+    ) -> Option<serde_json::Value> {
+        let date =
+            pix_retry_settlement_date(request.feature_metadata.as_ref(), request.attempt_count)?;
+        Some(serde_json::json!({ "pix_native_retry_date": date.to_string() }))
+    }
+
     fn is_webhook_mtls_required(&self) -> bool {
         matches!(router_env::env::which(), router_env::env::Env::Production)
     }

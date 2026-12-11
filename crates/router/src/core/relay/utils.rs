@@ -682,6 +682,7 @@ pub async fn construct_relay_payments_retrieve_router_data(
             sync_type:
                 hyperswitch_domain_models::router_request_types::SyncRequestType::SinglePaymentSync,
             mandate_id: None,
+            off_session: None,
             payment_method_type: None,
             payment_experience: None,
             amount: relay_capture_data.amount_to_capture,

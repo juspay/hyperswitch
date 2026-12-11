@@ -699,6 +699,7 @@ impl ApiModelToDieselModelConvertor<api_models::payments::PixAutomaticoAdditiona
                         diesel_models::types::SantanderPixAutomaticoReceiverDetails::convert_from,
                     ),
                     mandate_execution_date: mit.mandate_execution_date,
+                    retry_dates: mit.retry_dates,
                     auto_adjust_date: mit.auto_adjust_date,
                 })
             }
@@ -729,6 +730,7 @@ impl ApiModelToDieselModelConvertor<api_models::payments::PixAutomaticoAdditiona
                     api_models::payments::PixAutomaticoMitData {
                         receiver_details: mit.receiver_details.map(|r| r.convert_back()),
                         mandate_execution_date: mit.mandate_execution_date,
+                        retry_dates: mit.retry_dates,
                         auto_adjust_date: mit.auto_adjust_date,
                     },
                 )

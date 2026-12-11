@@ -750,7 +750,7 @@ pub async fn get_payment_intent_payment_attempt(
                     .await?;
             }
             api_models::payments::PaymentIdType::ConnectorTransactionId(ref id) => {
-                pa = db
+                let referenced_attempt = db
                     .find_payment_attempt_by_processor_merchant_id_connector_txn_id(
                         processor_merchant_id,
                         id,
@@ -760,13 +760,38 @@ pub async fn get_payment_intent_payment_attempt(
                     .await?;
                 pi = helpers::find_payment_intent(
                     db,
-                    &pa.payment_id,
+                    &referenced_attempt.payment_id,
                     processor_merchant_id,
                     key_store,
                     storage_scheme,
                     profile_id_from_auth_layer,
                 )
                 .await?;
+                // The reverse lookup can still point to the original attempt for shared TXIDs.
+                // Resolve to the active attempt only when it belongs to the same collection.
+                pa = if helpers::is_santander_pix_mit_collection(&pi, &referenced_attempt)
+                    && referenced_attempt.attempt_id != pi.active_attempt.get_id()
+                {
+                    let active = db
+                        .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
+                            &pi.payment_id,
+                            processor_merchant_id,
+                            &pi.active_attempt.get_id(),
+                            storage_scheme,
+                            key_store,
+                        )
+                        .await?;
+                    if active.merchant_connector_id == referenced_attempt.merchant_connector_id
+                        && active.connector == referenced_attempt.connector
+                        && active.get_connector_payment_id() == Some(id.as_str())
+                    {
+                        active
+                    } else {
+                        referenced_attempt
+                    }
+                } else {
+                    referenced_attempt
+                };
             }
             api_models::payments::PaymentIdType::PaymentAttemptId(ref id) => {
                 pa = db

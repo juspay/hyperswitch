@@ -549,6 +549,13 @@ pub struct SantanderCobrSyncTentativa {
     /// Status update history for this attempt
     #[serde(skip_serializing_if = "Option::is_none")]
     pub atualizacao: Option<Vec<SantanderCobrSyncStatusUpdate>>,
+    pub rejeicao: Option<SantanderCobrAttemptRejection>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SantanderCobrAttemptRejection {
+    pub codigo: String,
+    pub descricao: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -618,6 +625,7 @@ pub struct SantanderCobrWebhookAttempt {
     pub end_to_end_id: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub atualizacao: Option<Vec<SantanderCobrWebhookStatusUpdate>>,
+    pub rejeicao: Option<SantanderCobrAttemptRejection>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
