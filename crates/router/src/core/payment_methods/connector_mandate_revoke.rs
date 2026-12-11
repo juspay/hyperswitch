@@ -107,13 +107,12 @@ pub async fn revoke_connector_mandates(
         .attach_printable("failed to parse connector mandate details")?;
 
     let requested_merchant_connector_ids = req.merchant_connector_ids;
-    let merchant_connector_ids = if requested_merchant_connector_ids.is_empty() {
+    let merchant_connector_ids: Vec<_> = (if requested_merchant_connector_ids.is_empty() {
         let active_mca_ids = mandate_reference
             .payments
             .as_ref()
-            .map(|payments| {
-                payments
-                    .iter()
+            .map(|mcas| {
+                mcas.iter()
                     .filter_map(|(mca_id, mandate_record)| {
                         (mandate_record.connector_mandate_status
                             == Some(api_enums::ConnectorMandateStatus::Active)
@@ -125,23 +124,17 @@ pub async fn revoke_connector_mandates(
             .unwrap_or_default();
 
         match active_mca_ids.as_slice() {
-            [mca_id] => vec![mca_id.clone()],
-            [] => {
-                return Err(errors::ApiErrorResponse::InvalidRequestData {
-                    message: "no active connector mandate found on the payment method".to_string(),
-                }
-                .into())
-            }
-            _ => {
-                return Err(errors::ApiErrorResponse::InvalidRequestData {
-                    message: "merchant_connector_ids is required when the payment method has multiple active connector mandates".to_string(),
-                }
-                .into())
-            }
+            [mca_id] => Ok(vec![mca_id.clone()]),
+            [] => Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "no active connector mandate found on the payment method".to_string(),
+            }),
+            _ => Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "merchant_connector_ids is required when the payment method has multiple active connector mandates".to_string(),
+            }),
         }
     } else {
-        requested_merchant_connector_ids
-    };
+        Ok(requested_merchant_connector_ids)
+    })?;
 
     // Dedupe merchant_connector_ids, keeping the first occurrence (results follow request order)
     let mut seen = HashSet::new();
