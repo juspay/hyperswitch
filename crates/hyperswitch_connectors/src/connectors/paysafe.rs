@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -49,7 +50,7 @@ use hyperswitch_interfaces::{
     types::{self, Response, TokenizationType},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as paysafe;
 
 use crate::{
@@ -243,7 +244,11 @@ impl ConnectorCommon for Paysafe {
     {
         let auth = paysafe::PaysafeAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let auth_key = format!("{}:{}", auth.username.peek(), auth.password.peek());
+        let auth_key = format!(
+            "{}:{}",
+            auth.username.peek_secret(),
+            auth.password.peek_secret()
+        );
         let auth_header = format!("Basic {}", consts::BASE64_ENGINE.encode(auth_key));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

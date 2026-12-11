@@ -338,7 +338,7 @@ pub async fn filter_payout_methods(
     Vec<link_utils::EnabledPaymentMethod>,
     HashMap<(common_enums::PaymentMethod, common_enums::PaymentMethodType), Vec<String>>,
 )> {
-    use hyperswitch_masking::ExposeInterface;
+    use common_utils::secret::ExposeSecret;
 
     //Fetch all merchant connector accounts
     let all_mcas = state
@@ -373,7 +373,7 @@ pub async fn filter_payout_methods(
         };
         for payout_method in payout_methods.iter() {
             let parse_result = serde_json::from_value::<api_models::admin::PaymentMethodsEnabled>(
-                payout_method.clone().expose(),
+                payout_method.clone().expose_secret(),
             );
             if let Ok(payment_methods_enabled) = parse_result {
                 let payment_method = payment_methods_enabled.payment_method;

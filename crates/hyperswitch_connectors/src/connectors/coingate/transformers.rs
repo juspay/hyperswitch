@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use common_enums::{enums, Currency};
-use common_utils::{ext_traits::OptionExt, pii, request::Method, types::StringMajorUnit};
+use common_utils::{
+    ext_traits::OptionExt, pii, request::Method, secret::ExposeSecret, types::StringMajorUnit,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -12,7 +14,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, PaymentsSyncRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -235,7 +237,7 @@ impl<F> TryFrom<&CoingateRouterData<&RefundsRouterData<F>>> for CoingateRefundRe
                 field_name: "refund_connector_metadata".into(),
             })?
             .clone()
-            .expose();
+            .expose_secret();
 
         let address: Secret<String> = serde_json::from_value::<Secret<String>>(
             refund_metadata.get("address").cloned().ok_or_else(|| {

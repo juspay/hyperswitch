@@ -96,13 +96,14 @@ mod merchant_connector_account_cache_tests {
     #[cfg(feature = "v1")]
     use api_models::enums::CountryAlpha2;
     use common_utils::{
-        date_time, type_name,
+        date_time,
+        secret::PeekSecret,
+        type_name,
         types::keymanager::{Identifier, KeyManagerState},
     };
     use diesel_models::enums::ConnectorType;
     use error_stack::ResultExt;
     use hyperswitch_domain_models::master_key::MasterKeyInterface;
-    use hyperswitch_masking::PeekInterface;
     use storage_impl::{
         behaviour::Conversion,
         redis::{
@@ -209,7 +210,7 @@ mod merchant_connector_account_cache_tests {
                 type_name!(domain::MerchantConnectorAccount),
                 domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                 Identifier::Merchant(merchant_key.merchant_id.clone()),
-                merchant_key.key.get_inner().peek(),
+                merchant_key.key.get_inner().peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -241,7 +242,7 @@ mod merchant_connector_account_cache_tests {
                     type_name!(domain::MerchantConnectorAccount),
                     domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                     Identifier::Merchant(merchant_key.merchant_id.clone()),
-                    merchant_key.key.get_inner().peek(),
+                    merchant_key.key.get_inner().peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_operation())
@@ -391,7 +392,7 @@ mod merchant_connector_account_cache_tests {
                 type_name!(domain::MerchantConnectorAccount),
                 domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                 Identifier::Merchant(merchant_key.merchant_id.clone()),
-                merchant_key.key.get_inner().peek(),
+                merchant_key.key.get_inner().peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -415,7 +416,7 @@ mod merchant_connector_account_cache_tests {
                     type_name!(domain::MerchantConnectorAccount),
                     domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                     Identifier::Merchant(merchant_key.merchant_id.clone()),
-                    merchant_key.key.get_inner().peek(),
+                    merchant_key.key.get_inner().peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_operation())

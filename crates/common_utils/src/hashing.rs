@@ -1,5 +1,7 @@
-use hyperswitch_masking::{PeekInterface, Secret, Strategy};
+use hyperswitch_masking::{Secret, Strategy};
 use serde::{Deserialize, Serialize, Serializer};
+
+use crate::secret::PeekSecret;
 
 #[derive(Clone, PartialEq, Debug, Deserialize)]
 /// Represents a hashed string using blake3's hashing strategy.
@@ -10,7 +12,7 @@ impl<T: Strategy<String>> Serialize for HashedString<T> {
     where
         S: Serializer,
     {
-        let hashed_value = blake3::hash(self.0.peek().as_bytes()).to_hex();
+        let hashed_value = blake3::hash(self.0.peek_secret().as_bytes()).to_hex();
         hashed_value.serialize(serializer)
     }
 }

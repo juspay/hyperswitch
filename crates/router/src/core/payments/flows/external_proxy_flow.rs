@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use common_enums as enums;
-use common_utils::{id_type, ucs_types};
+use common_utils::{id_type, secret::ExposeSecret, ucs_types};
 use error_stack::ResultExt;
 use external_services::grpc_client;
 #[cfg(feature = "v2")]
@@ -10,7 +10,6 @@ use hyperswitch_domain_models::payments::PaymentConfirmData;
 use hyperswitch_domain_models::{
     errors::api_error_response::ApiErrorResponse, payments as domain_payments,
 };
-use hyperswitch_masking::ExposeInterface;
 use unified_connector_service_client::payments as payments_grpc;
 
 use super::{ConstructFlowSpecificData, Feature};
@@ -499,7 +498,7 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                 router_data.raw_connector_response = payment_authorize_response
                     .raw_connector_response
                     .clone()
-                    .map(|raw_connector_response| raw_connector_response.expose().into());
+                    .map(|raw_connector_response| raw_connector_response.expose_secret().into());
                 router_data.connector_http_status_code = Some(ucs_data.status_code);
 
                 Ok((router_data,(), payment_authorize_response))
@@ -632,7 +631,7 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                         router_data.raw_connector_response = recurring_payment_charge_response
                             .raw_connector_response
                             .clone()
-                            .map(|raw_connector_response| raw_connector_response.expose().into());
+                            .map(|raw_connector_response| raw_connector_response.expose_secret().into());
                         router_data.connector_http_status_code = Some(ucs_data.status_code);
 
                         ucs_data.connector_customer_id.map(|connector_customer_id| {
@@ -690,7 +689,7 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                 router_data.raw_connector_response = payment_authorize_response
                     .raw_connector_response
                     .clone()
-                    .map(|raw_connector_response| raw_connector_response.expose().into());
+                    .map(|raw_connector_response| raw_connector_response.expose_secret().into());
                 router_data.connector_http_status_code = Some(ucs_data.status_code);
 
                 Ok((router_data, (), payment_authorize_response))

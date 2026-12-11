@@ -1,12 +1,12 @@
 //! Trait implementations for aws kms client
 
-use common_utils::errors::CustomResult;
+use common_utils::{errors::CustomResult, secret::PeekSecret};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::{
     encryption_interface::{EncryptionError, EncryptionManagementInterface},
     secrets_interface::{SecretManagementInterface, SecretsManagementError},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::aws_kms::core::AwsKmsClient;
 
@@ -33,7 +33,7 @@ impl SecretManagementInterface for AwsKmsClient {
         &self,
         input: Secret<String>,
     ) -> CustomResult<Secret<String>, SecretsManagementError> {
-        self.decrypt(input.peek())
+        self.decrypt(input.peek_secret())
             .await
             .change_context(SecretsManagementError::FetchSecretFailed)
             .map(Into::into)

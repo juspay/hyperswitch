@@ -6,6 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -44,7 +45,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 use transformers as mollie;
 
@@ -114,7 +115,7 @@ impl ConnectorCommon for Mollie {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", auth.api_key.peek()).into_masked(),
+            format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
         )])
     }
 

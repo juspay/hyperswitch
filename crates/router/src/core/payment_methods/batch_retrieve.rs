@@ -4,9 +4,8 @@ use actix_multipart::form::{bytes::Bytes, text::Text, MultipartForm};
 use api_models::payment_methods::{
     PaymentMethodsBatchRecord, PaymentMethodsBatchRetrieveResponse, PaymentMethodsData,
 };
-use common_utils::{ext_traits::ValueExt, id_type};
+use common_utils::{ext_traits::ValueExt, id_type, secret::ExposeSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 use router_env::logger;
 
 use crate::{
@@ -106,7 +105,7 @@ pub async fn retrieve_payment_method_data(
                 let payment_method_data = if let Some(raw_payment_method_data) =
                     payment_method.payment_method_data.clone()
                 {
-                    let value = raw_payment_method_data.into_inner().expose();
+                    let value = raw_payment_method_data.into_inner().expose_secret();
                     match value.parse_value::<PaymentMethodsData>("PaymentMethodsData") {
                         Ok(data) => Some(data),
                         Err(err) => {

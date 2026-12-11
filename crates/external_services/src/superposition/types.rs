@@ -3,9 +3,9 @@
 use std::{collections::HashMap, sync::Arc};
 
 use aws_smithy_types::Document;
-use common_utils::{errors::CustomResult, fp_utils::when};
+use common_utils::{errors::CustomResult, fp_utils::when, secret::ExposeSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::SuperpositionClient;
 
@@ -164,7 +164,7 @@ impl SuperpositionClientConfig {
             ))
         })?;
 
-        when(self.token.clone().expose().is_empty(), || {
+        when(self.token.clone().expose_secret().is_empty(), || {
             Err(SuperpositionError::InvalidConfiguration(
                 "Superposition token cannot be empty".to_string(),
             ))

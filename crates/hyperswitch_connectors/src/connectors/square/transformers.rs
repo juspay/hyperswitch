@@ -1,5 +1,6 @@
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::enums;
+use common_utils::secret::{ExposeSecret, PeekSecret};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{BankDebitData, Card, PayLaterData, PaymentMethodData, WalletData},
@@ -10,7 +11,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -49,14 +50,14 @@ impl TryFrom<(&types::TokenizationRouterData, Card)> for SquareTokenRequest {
         let exp_year = Secret::new(
             card_data
                 .get_expiry_year_4_digit()
-                .peek()
+                .peek_secret()
                 .parse::<u16>()
                 .change_context(errors::ConnectorError::DateFormattingFailed)?,
         );
         let exp_month = Secret::new(
             card_data
                 .card_exp_month
-                .peek()
+                .peek_secret()
                 .parse::<u16>()
                 .change_context(errors::ConnectorError::DateFormattingFailed)?,
         );
@@ -225,9 +226,9 @@ impl<F, T> TryFrom<ResponseRouterData<F, SquareSessionResponse, T, PaymentsRespo
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             status: enums::AttemptStatus::Pending,
-            session_token: Some(item.response.session_id.clone().expose()),
+            session_token: Some(item.response.session_id.clone().expose_secret()),
             response: Ok(PaymentsResponseData::SessionTokenResponse {
-                session_token: item.response.session_id.expose(),
+                session_token: item.response.session_id.expose_secret(),
             }),
             ..item.data
         })
@@ -248,7 +249,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SquareTokenResponse, T, PaymentsRespons
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.card_nonce.expose(),
+                token: item.response.card_nonce.expose_secret(),
             }),
             ..item.data
         })

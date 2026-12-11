@@ -14,7 +14,9 @@ use common_utils::{
     crypto::Encryptable,
     id_type,
     new_type::MerchantName,
-    pii, type_name,
+    pii,
+    secret::{ExposeSecret, PeekSecret},
+    type_name,
     types::keymanager::{EncryptionTransferRequest, Identifier},
 };
 use diesel_models::{
@@ -25,7 +27,7 @@ use diesel_models::{
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::api::ApplicationResponse;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -58,7 +60,7 @@ pub struct UserName(Secret<String>);
 
 impl UserName {
     pub fn new(name: Secret<String>) -> UserResult<Self> {
-        let name = name.expose();
+        let name = name.expose_secret();
         let is_empty_or_whitespace = name.trim().is_empty();
         let is_too_long = name.graphemes(true).count() > consts::user::MAX_NAME_LENGTH;
 
@@ -83,7 +85,7 @@ impl TryFrom<pii::Email> for UserName {
     fn try_from(value: pii::Email) -> UserResult<Self> {
         Self::new(Secret::new(
             value
-                .peek()
+                .peek_secret()
                 .split_once('@')
                 .ok_or(UserErrors::InvalidEmailError)?
                 .0
@@ -108,7 +110,7 @@ impl UserEmail {
     pub fn new(email: Secret<String, pii::EmailStrategy>) -> UserResult<Self> {
         use validator::ValidateEmail;
 
-        let email_string = email.expose().to_lowercase();
+        let email_string = email.expose_secret().to_lowercase();
         let email =
             pii::Email::from_str(&email_string).change_context(UserErrors::EmailParsingError)?;
 
@@ -128,7 +130,7 @@ impl UserEmail {
     }
 
     pub fn from_pii_email(email: pii::Email) -> UserResult<Self> {
-        let email_string = email.expose().map(|inner| inner.to_lowercase());
+        let email_string = email.expose_secret().map(|inner| inner.to_lowercase());
         Self::new(email_string)
     }
 
@@ -146,7 +148,7 @@ impl UserEmail {
 
     pub fn extract_domain(&self) -> UserResult<&str> {
         let (_username, domain) = self
-            .peek()
+            .peek_secret()
             .split_once('@')
             .ok_or(UserErrors::InternalServerError)?;
 
@@ -175,7 +177,7 @@ pub struct UserPassword(Secret<String>);
 
 impl UserPassword {
     pub fn new(password: Secret<String>) -> UserResult<Self> {
-        let password = password.expose();
+        let password = password.expose_secret();
 
         let mut has_upper_case = false;
         let mut has_lower_case = false;
@@ -207,7 +209,7 @@ impl UserPassword {
     }
 
     pub fn new_password_without_validation(password: Secret<String>) -> UserResult<Self> {
-        let password = password.expose();
+        let password = password.expose_secret();
         if password.is_empty() {
             return Err(UserErrors::PasswordParsingError.into());
         }
@@ -327,7 +329,7 @@ impl From<user_api::PlatformAccountCreateRequest> for NewUserOrganization {
     fn from(value: user_api::PlatformAccountCreateRequest) -> Self {
         let new_organization = api_org::OrganizationNew::new(
             common_enums::OrganizationType::Platform,
-            Some(value.organization_name.expose()),
+            Some(value.organization_name.expose_secret()),
         );
         let db_organization = ForeignFrom::foreign_from(new_organization);
         Self(db_organization)
@@ -375,7 +377,7 @@ impl ForeignFrom<api_models::user::UserOrgMerchantCreateRequest>
         let mut org_new_db = Self::new(
             org_id,
             common_enums::OrganizationType::Standard,
-            Some(organization_name.expose()),
+            Some(organization_name.expose_secret()),
         );
         org_new_db.organization_details = organization_details;
         org_new_db.metadata = metadata;
@@ -781,7 +783,7 @@ impl TryFrom<user_api::PlatformAccountCreateRequest> for NewUserMerchant {
 
     fn try_from(value: user_api::PlatformAccountCreateRequest) -> UserResult<Self> {
         let merchant_id = utils::user::generate_env_specific_merchant_id(
-            value.organization_name.clone().expose(),
+            value.organization_name.clone().expose_secret(),
         )?;
 
         let new_organization = NewUserOrganization::from(value);
@@ -874,7 +876,7 @@ impl NewUser {
                 db.reactivate_user_by_user_id(
                     user_from_db.get_user_id(),
                     storage_user::ReactivateUserUpdate {
-                        new_name: Some(self.get_name().expose()),
+                        new_name: Some(self.get_name().expose_secret()),
                         new_password: hashed_password,
                         last_password_modified_at,
                     },
@@ -1356,7 +1358,7 @@ impl UserFromStorage {
                 type_name!(storage_user::User),
                 domain_types::CryptoOperation::DecryptOptional(self.0.totp_secret.clone()),
                 Identifier::User(user_key_store.user_id.clone()),
-                user_key_store.key.peek(),
+                user_key_store.key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_optionaloperation())

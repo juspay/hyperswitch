@@ -2,11 +2,12 @@ use base64::Engine;
 use common_utils::{
     errors::CustomResult,
     request::{Headers, Method, RequestContent},
+    secret::PeekSecret,
 };
 use hyperswitch_interfaces::micro_service::{
     MicroserviceClient, MicroserviceClientError, MicroserviceClientErrorKind,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::{IdReuse, RequestIdentifier};
 
 use super::types::{
@@ -32,7 +33,7 @@ impl OfferEngineClient {
     pub fn new(config: ResolvedOfferEngineConfig, trace_header_name: &str) -> Self {
         let auth_value = format!(
             "Basic {}",
-            BASE64_ENGINE.encode(format!("{}:", config.api_key.peek()))
+            BASE64_ENGINE.encode(format!("{}:", config.api_key.peek_secret()))
         );
         let mut parent_headers = Headers::new();
         parent_headers.insert(("Authorization".to_string(), auth_value.into_masked()));

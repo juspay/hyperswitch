@@ -17,6 +17,7 @@ use common_utils::{
     id_type,
     pii::{Email, SecretSerdeValue},
     request::{Method, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
 };
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
@@ -32,7 +33,6 @@ use hyperswitch_domain_models::{payment_method_data, sdk_auth::SdkAuthorization}
 use hyperswitch_interfaces::consts::USER_AGENT;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::Mask;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use josekit::jwe;
 #[cfg(feature = "v1")]
 use payment_methods::client::{
@@ -277,9 +277,9 @@ pub async fn get_decrypted_response_payload(
     jwe_body: encryption::JweBody,
     decryption_scheme: settings::DecryptionScheme,
 ) -> CustomResult<String, errors::VaultError> {
-    let public_key = jwekey.vault_encryption_key.peek().as_bytes();
+    let public_key = jwekey.vault_encryption_key.peek_secret().as_bytes();
 
-    let private_key = jwekey.vault_private_key.peek().as_bytes();
+    let private_key = jwekey.vault_private_key.peek_secret().as_bytes();
 
     let jwt = get_dotted_jwe(jwe_body);
     let alg = match decryption_scheme {
@@ -312,7 +312,7 @@ pub async fn get_decrypted_vault_response_payload(
     jwe_body: encryption::JweBody,
     decryption_scheme: settings::DecryptionScheme,
 ) -> CustomResult<String, errors::VaultError> {
-    let private_key = jwekey.vault_private_key.peek().as_bytes();
+    let private_key = jwekey.vault_private_key.peek_secret().as_bytes();
 
     let jwt = get_dotted_jwe(jwe_body);
     let alg = match decryption_scheme {
@@ -343,7 +343,7 @@ pub fn get_verified_vault_response_payload(
 ) -> CustomResult<String, errors::VaultError> {
     encryption::verify_sign(
         get_dotted_jws(jws_body),
-        jwekey.vault_encryption_key.peek().as_bytes(),
+        jwekey.vault_encryption_key.peek_secret().as_bytes(),
     )
     .change_context(errors::VaultError::SaveCardFailed)
     .attach_printable("JWS signature verification failed for vault response")
@@ -370,7 +370,7 @@ pub async fn create_jwe_body_for_vault(
         .encode_to_vec()
         .change_context(errors::VaultError::RequestEncodingFailed)?;
 
-    let public_key = jwekey.vault_encryption_key.peek().as_bytes();
+    let public_key = jwekey.vault_encryption_key.peek_secret().as_bytes();
 
     let jwe_encrypted =
         encryption::encrypt_jwe(&payload, public_key, EncryptionAlgorithm::A256GCM, None)
@@ -415,7 +415,7 @@ pub async fn mk_vault_req(
         .encode_to_vec()
         .change_context(errors::VaultError::SaveCardFailed)?;
 
-    let public_key = jwekey.vault_encryption_key.peek().as_bytes();
+    let public_key = jwekey.vault_encryption_key.peek_secret().as_bytes();
 
     let jwe_encrypted =
         encryption::encrypt_jwe(&payload, public_key, EncryptionAlgorithm::A256GCM, None)
@@ -456,7 +456,7 @@ where
         .encode_to_vec()
         .change_context(errors::VaultError::RequestEncodingFailed)?;
 
-    let private_key = jwekey.vault_private_key.peek().as_bytes();
+    let private_key = jwekey.vault_private_key.peek_secret().as_bytes();
     let jws =
         encryption::jws_sign_payload(&encoded_payload, &locker.locker_signing_key_id, private_key)
             .await
@@ -959,7 +959,7 @@ pub fn mk_card_value1(
     card_network: Option<CardNetwork>,
 ) -> CustomResult<String, errors::VaultError> {
     let value1 = api::TokenizedCardValue1 {
-        card_number: card_number.peek().clone(),
+        card_number: card_number.peek_secret().clone(),
         exp_year,
         exp_month,
         name_on_card,
@@ -1320,7 +1320,7 @@ impl transformers::ForeignFrom<api_models::payment_methods::ConnectorTokenDetail
         } = item;
 
         Self {
-            connector_token: token.expose().clone(),
+            connector_token: token.expose_secret().clone(),
             // TODO: check why do we need this field
             payment_method_subtype: None,
             original_payment_authorized_amount,
@@ -1415,7 +1415,7 @@ pub async fn call_modular_payment_method_update(
             .internal_merchant_id_profile_id_auth
             .outbound_api_key()
             .clone()
-            .expose()
+            .expose_secret()
             .to_string()
             .into_masked(),
     ));
@@ -1509,7 +1509,7 @@ impl DomainPaymentMethodWrapper {
                         (
                             token_detail.connector_id.clone(),
                             mandates::PaymentsMandateReferenceRecord {
-                                connector_mandate_id: token_detail.token.clone().expose(),
+                                connector_mandate_id: token_detail.token.clone().expose_secret(),
                                 payment_method_type: response.payment_method_type,
                                 original_payment_authorized_amount: token_detail
                                     .original_payment_authorized_amount
@@ -1633,7 +1633,7 @@ impl DomainPaymentMethodWrapper {
                         (
                             token_detail.connector_id.clone(),
                             mandates::PaymentsMandateReferenceRecord {
-                                connector_mandate_id: token_detail.token.clone().expose(),
+                                connector_mandate_id: token_detail.token.clone().expose_secret(),
                                 payment_method_type: None,
                                 original_payment_authorized_amount: token_detail
                                     .original_payment_authorized_amount
@@ -2179,7 +2179,11 @@ pub async fn retrieve_pm_modular_service_call(
     ));
     parent_headers.insert((
         headers::X_INTERNAL_API_KEY.to_string(),
-        internal_api_key.clone().expose().to_string().into_masked(),
+        internal_api_key
+            .clone()
+            .expose_secret()
+            .to_string()
+            .into_masked(),
     ));
     parent_headers.insert((
         headers::X_MERCHANT_ID.to_string(),
@@ -2375,11 +2379,11 @@ pub async fn get_permanent_pm_id_from_temporary_token(
             // `Authorization` header in the `api-key=<key>` format.
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("api-key={}", api_key.expose()).into_masked(),
+                format!("api-key={}", api_key.expose_secret()).into_masked(),
             ),
             (
                 headers::X_PROFILE_ID.to_string(),
-                vault_profile_id.expose().into_masked(),
+                vault_profile_id.expose_secret().into_masked(),
             ),
             (
                 headers::USER_AGENT.to_string(),
@@ -2453,7 +2457,11 @@ pub async fn list_customer_payment_methods_from_modular_service(
     ));
     parent_headers.insert((
         headers::X_INTERNAL_API_KEY.to_string(),
-        internal_api_key.clone().expose().to_string().into_masked(),
+        internal_api_key
+            .clone()
+            .expose_secret()
+            .to_string()
+            .into_masked(),
     ));
 
     let client = pm_client::PaymentMethodClient::new(
@@ -2510,7 +2518,11 @@ pub async fn create_pm_modular_service_call(
     ));
     parent_headers.insert((
         headers::X_INTERNAL_API_KEY.to_string(),
-        internal_api_key.clone().expose().to_string().into_masked(),
+        internal_api_key
+            .clone()
+            .expose_secret()
+            .to_string()
+            .into_masked(),
     ));
     parent_headers.insert((
         headers::X_MERCHANT_ID.to_string(),

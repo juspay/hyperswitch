@@ -9,12 +9,9 @@ use api_models::payments;
 use async_trait::async_trait;
 use base64::Engine;
 use common_enums::{MerchantAccountType, TokenPurpose};
-use common_utils::{date_time, fp_utils, id_type};
+use common_utils::{date_time, fp_utils, id_type, secret::PeekSecret};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::sdk_auth::SdkAuthorization;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::PeekInterface;
 use jsonwebtoken::{
     decode, errors::ErrorKind::ExpiredSignature, Algorithm, DecodingKey, Validation,
 };
@@ -595,7 +592,7 @@ where
         let (authenticated_entity, expected_secret) =
             P::get_credentials(state, &provided_identifier)?;
 
-        if provided_secret.peek() != expected_secret.peek() {
+        if provided_secret.peek_secret() != expected_secret.peek_secret() {
             return Err(errors::ApiErrorResponse::InvalidBasicAuth.into());
         }
 
@@ -635,7 +632,7 @@ where
             let config = state.conf();
             config.api_keys.get_inner().get_hash_key()?
         };
-        let hashed_api_key = api_key.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -741,7 +738,7 @@ where
             let config = state.conf();
             config.api_keys.get_inner().get_hash_key()?
         };
-        let hashed_api_key = api_key.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -988,7 +985,7 @@ where
 
         let api_key_plaintext = api_keys::PlaintextApiKey::from(api_key);
         let hash_key = state.conf().api_keys.get_inner().get_hash_key()?;
-        let hashed_api_key = api_key_plaintext.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key_plaintext.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -1074,7 +1071,7 @@ where
 
         let api_key_plaintext = api_keys::PlaintextApiKey::from(api_key);
         let hash_key = state.conf().api_keys.get_inner().get_hash_key()?;
-        let hashed_api_key = api_key_plaintext.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key_plaintext.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -1229,7 +1226,7 @@ where
             let config = state.conf();
             config.api_keys.get_inner().get_hash_key()?
         };
-        let hashed_api_key = api_key_plaintext.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key_plaintext.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -1767,7 +1764,7 @@ where
 
         let admin_api_key = &conf.secrets.get_inner().admin_api_key;
 
-        if request_admin_api_key != admin_api_key.peek() {
+        if request_admin_api_key != admin_api_key.peek_secret() {
             Err(report!(errors::ApiErrorResponse::Unauthorized)
                 .attach_printable("Admin Authentication Failure"))?;
         }
@@ -1977,7 +1974,7 @@ where
 
         let api_key = api_keys::PlaintextApiKey::from(request_api_key);
         let hash_key = conf.api_keys.get_inner().get_hash_key()?;
-        let hashed_api_key = api_key.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -2128,7 +2125,7 @@ where
 
         let api_key = api_keys::PlaintextApiKey::from(request_api_key);
         let hash_key = conf.api_keys.get_inner().get_hash_key()?;
-        let hashed_api_key = api_key.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -2540,7 +2537,7 @@ where
     ) -> RouterResult<(AuthenticationData, AuthenticationType)> {
         let (_username, api_key) = parse_basic_auth_credentials(request_headers)?;
 
-        let mut api_key = HeaderValue::from_str(api_key.peek())
+        let mut api_key = HeaderValue::from_str(api_key.peek_secret())
             .change_context(errors::ApiErrorResponse::InvalidBasicAuth)
             .attach_printable("API key in the Basic auth password is not a valid header value")?;
         // Keeps the key out of any debug rendering of the header map.
@@ -3007,7 +3004,7 @@ where
             let config = state.conf();
             config.api_keys.get_inner().get_hash_key()?
         };
-        let hashed_api_key = api_key.keyed_hash(hash_key.peek());
+        let hashed_api_key = api_key.keyed_hash(hash_key.peek_secret());
 
         let stored_api_key = state
             .store()
@@ -5798,7 +5795,7 @@ impl ClientSecretFetch for payments::PaymentsEligibilityCheckRequest {
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5807,7 +5804,7 @@ impl ClientSecretFetch for payments::PaymentsEligibilityRequest {
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5829,7 +5826,7 @@ impl ClientSecretFetch for payments::PaymentsPostSessionTokensRequest {
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5837,7 +5834,7 @@ impl ClientSecretFetch for payments::PaymentsDynamicTaxCalculationRequest {
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5845,7 +5842,7 @@ impl ClientSecretFetch for payments::PaymentsExternalAuthenticationRequest {
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5913,7 +5910,7 @@ impl ClientSecretFetch for api_models::authentication::AuthenticationEligibility
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5921,7 +5918,7 @@ impl ClientSecretFetch for api_models::authentication::AuthenticationAuthenticat
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5930,7 +5927,7 @@ impl ClientSecretFetch for api_models::authentication::AuthenticationEligibility
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5938,7 +5935,7 @@ impl ClientSecretFetch for api_models::authentication::AuthenticationSyncRequest
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5946,7 +5943,7 @@ impl ClientSecretFetch for api_models::authentication::AuthenticationSessionToke
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -5954,7 +5951,7 @@ impl ClientSecretFetch for api_models::superposition_sdk_config::SdkConfigReques
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek())
+            .map(|client_secret| client_secret.peek_secret())
     }
 }
 
@@ -6364,7 +6361,7 @@ where
     T: Serialize + serde::de::DeserializeOwned,
 {
     let conf = state.conf();
-    let secret = conf.secrets.get_inner().jwt_secret.peek().as_bytes();
+    let secret = conf.secrets.get_inner().jwt_secret.peek_secret().as_bytes();
 
     decode_jwt_verified::<T>(token, secret).map_err(|report| match report.current_context() {
         JwtDecodeOutcome::Expired => report!(errors::ApiErrorResponse::ExpiredJwtToken),

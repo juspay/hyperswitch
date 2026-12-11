@@ -2,7 +2,12 @@ use std::collections::HashMap;
 
 use api_models::admin::{AdditionalMerchantData, MerchantAccountData, MerchantRecipientData};
 use common_enums::enums;
-use common_utils::{id_type::MerchantId, request::Method, types::StringMajorUnit};
+use common_utils::{
+    id_type::MerchantId,
+    request::Method,
+    secret::{ExposeSecret, PeekSecret},
+    types::StringMajorUnit,
+};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, ErrorResponse, RouterData},
@@ -15,7 +20,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -184,7 +189,7 @@ impl TryFrom<&TokenioRouterData<&PaymentsAuthorizeRouterData>> for TokenioPaymen
                         name,
                         ..
                     }) => {
-                        if !iban.peek().is_empty() {
+                        if !iban.peek_secret().is_empty() {
                             (
                                 LocalInstrument::Elixir,
                                 Creditor::ElixirIban {
@@ -303,7 +308,7 @@ impl TryFrom<&ConnectorAuthType> for TokenioAuthType {
                 merchant_id: key1.to_owned(),
                 private_key: api_secret.to_owned(),
                 key_id: api_key.to_owned(),
-                key_algorithm: CryptoAlgorithm::try_from(key2.clone().expose().as_str())?,
+                key_algorithm: CryptoAlgorithm::try_from(key2.clone().expose_secret().as_str())?,
             }),
             _ => Err(errors::ConnectorError::FailedToObtainAuthType.into()),
         }

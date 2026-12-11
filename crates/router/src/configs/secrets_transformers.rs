@@ -1,10 +1,9 @@
-use common_utils::{errors::CustomResult, ext_traits::AsyncExt};
+use common_utils::{errors::CustomResult, ext_traits::AsyncExt, secret::PeekSecret};
 use hyperswitch_interfaces::secrets_interface::{
     secret_handler::SecretsHandler,
     secret_state::{RawSecret, SecretStateContainer, SecuredSecret},
     SecretManagementInterface, SecretsManagementError,
 };
-use hyperswitch_masking::PeekInterface;
 
 use crate::settings::{self, Settings};
 
@@ -712,7 +711,7 @@ pub(crate) async fn fetch_raw_secrets(
     #[allow(clippy::expect_used)]
     let open_router = {
         let mut open_router = conf.open_router;
-        if !open_router.admin_secret.peek().is_empty() {
+        if !open_router.admin_secret.peek_secret().is_empty() {
             open_router.admin_secret = secret_management_client
                 .get_secret(open_router.admin_secret)
                 .await

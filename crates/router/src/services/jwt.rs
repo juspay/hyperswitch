@@ -1,6 +1,5 @@
-use common_utils::errors::CustomResult;
+use common_utils::{errors::CustomResult, secret::PeekSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use jsonwebtoken::{encode, EncodingKey, Header};
 
 use crate::{configs::Settings, consts, core::errors::UserErrors};
@@ -51,7 +50,7 @@ where
     encode(
         &Header::default(),
         claims_data,
-        &EncodingKey::from_secret(jwt_secret.peek().as_bytes()),
+        &EncodingKey::from_secret(jwt_secret.peek_secret().as_bytes()),
     )
     .change_context(UserErrors::InternalServerError)
 }
@@ -70,7 +69,7 @@ where
             ..Header::default()
         },
         claims_data,
-        &EncodingKey::from_secret(jwt_secret.peek().as_bytes()),
+        &EncodingKey::from_secret(jwt_secret.peek_secret().as_bytes()),
     )
     .change_context(UserErrors::InternalServerError)
 }

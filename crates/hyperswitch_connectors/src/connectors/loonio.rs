@@ -6,6 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -48,7 +49,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use lazy_static::lazy_static;
 use transformers as loonio;
 
@@ -138,11 +139,11 @@ impl ConnectorCommon for Loonio {
         Ok(vec![
             (
                 headers::MERCHANTID.to_string(),
-                auth.merchant_id.expose().into_masked(),
+                auth.merchant_id.expose_secret().into_masked(),
             ),
             (
                 headers::MERCHANT_TOKEN.to_string(),
-                auth.merchant_token.expose().into_masked(),
+                auth.merchant_token.expose_secret().into_masked(),
             ),
         ])
     }

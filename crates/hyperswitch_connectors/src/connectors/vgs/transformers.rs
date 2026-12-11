@@ -1,5 +1,6 @@
 use common_utils::{
     ext_traits::{Encode, StringExt},
+    secret::{ExposeSecret, PeekSecret},
     types::StringMinorUnit,
 };
 use error_stack::ResultExt;
@@ -12,7 +13,7 @@ use hyperswitch_domain_models::{
     vault::{PaymentMethodCustomVaultingData, PaymentMethodVaultingData},
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::types::ResponseRouterData;
@@ -217,7 +218,7 @@ fn get_token_from_response(
     value: &str,
 ) -> Option<Secret<String>> {
     for token_data in response {
-        if token_data.value.peek() == value {
+        if token_data.value.peek_secret() == value {
             for alias in &token_data.aliases {
                 if matches!(alias.format.as_str(), VGS_FORMAT) {
                     return Some(Secret::new(alias.alias.clone()));
@@ -253,7 +254,10 @@ impl
                 let multi_tokens = MultiVaultIdType::NetworkToken {
                     tokenized_network_token: network_token_data.network_token.clone().and_then(
                         |network_token| {
-                            get_token_from_response(&item.response.data, network_token.peek())
+                            get_token_from_response(
+                                &item.response.data,
+                                network_token.peek_secret(),
+                            )
                         },
                     ),
                     tokenized_network_token_exp_year: network_token_data
@@ -262,7 +266,7 @@ impl
                         .and_then(|network_token_exp_year| {
                             get_token_from_response(
                                 &item.response.data,
-                                network_token_exp_year.peek(),
+                                network_token_exp_year.peek_secret(),
                             )
                         }),
                     tokenized_network_token_exp_month: network_token_data
@@ -271,12 +275,12 @@ impl
                         .and_then(|network_token_exp_month| {
                             get_token_from_response(
                                 &item.response.data,
-                                network_token_exp_month.peek(),
+                                network_token_exp_month.peek_secret(),
                             )
                         }),
                     tokenized_cryptogram: network_token_data.cryptogram.clone().and_then(
                         |cryptogram| {
-                            get_token_from_response(&item.response.data, cryptogram.peek())
+                            get_token_from_response(&item.response.data, cryptogram.peek_secret())
                         },
                     ),
                 };
@@ -289,10 +293,13 @@ impl
                             .network_token
                             .clone()
                             .and_then(|network_token| {
-                                get_token_from_response(&item.response.data, network_token.peek())
+                                get_token_from_response(
+                                    &item.response.data,
+                                    network_token.peek_secret(),
+                                )
                             })
                             .unwrap_or(Secret::new("default".to_string()))
-                            .expose(),
+                            .expose_secret(),
                     }),
                     ..item.data
                 })
@@ -302,21 +309,30 @@ impl
                     let multi_tokens = MultiVaultIdType::Card {
                         tokenized_card_number: card_data.card_number.clone().and_then(
                             |card_number| {
-                                get_token_from_response(&item.response.data, card_number.peek())
+                                get_token_from_response(
+                                    &item.response.data,
+                                    card_number.peek_secret(),
+                                )
                             },
                         ),
                         tokenized_card_expiry_month: card_data.card_exp_month.clone().and_then(
                             |card_exp_month| {
-                                get_token_from_response(&item.response.data, card_exp_month.peek())
+                                get_token_from_response(
+                                    &item.response.data,
+                                    card_exp_month.peek_secret(),
+                                )
                             },
                         ),
                         tokenized_card_expiry_year: card_data.card_exp_year.clone().and_then(
                             |card_exp_year| {
-                                get_token_from_response(&item.response.data, card_exp_year.peek())
+                                get_token_from_response(
+                                    &item.response.data,
+                                    card_exp_year.peek_secret(),
+                                )
                             },
                         ),
                         tokenized_card_cvc: card_data.card_cvc.clone().and_then(|card_cvc| {
-                            get_token_from_response(&item.response.data, card_cvc.peek())
+                            get_token_from_response(&item.response.data, card_cvc.peek_secret())
                         }),
                     };
 
@@ -328,10 +344,13 @@ impl
                                 .card_number
                                 .clone()
                                 .and_then(|card_number| {
-                                    get_token_from_response(&item.response.data, card_number.peek())
+                                    get_token_from_response(
+                                        &item.response.data,
+                                        card_number.peek_secret(),
+                                    )
                                 })
                                 .unwrap_or(Secret::new("default".to_string()))
-                                .expose(),
+                                .expose_secret(),
                         }),
                         ..item.data
                     })
@@ -402,7 +421,7 @@ impl
         let card_detail: api_models::payment_methods::CardDetail = token_response_item
             .value
             .clone()
-            .expose()
+            .expose_secret()
             .parse_struct("CardDetail")
             .change_context(errors::ConnectorError::ParsingFailed)?;
 

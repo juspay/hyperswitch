@@ -4,7 +4,11 @@ pub mod response;
 use base64::Engine;
 use common_enums::{enums, Currency, PaymentChannel};
 use common_utils::{
-    consts::BASE64_ENGINE, errors::CustomResult, pii::SecretSerdeValue, types::MinorUnit,
+    consts::BASE64_ENGINE,
+    errors::CustomResult,
+    pii::SecretSerdeValue,
+    secret::{ExposeSecret as _, PeekSecret},
+    types::MinorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -17,7 +21,7 @@ use hyperswitch_domain_models::{
     types::*,
 };
 use hyperswitch_interfaces::{api::*, errors::ConnectorError};
-use hyperswitch_masking::{ExposeInterface as _, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 pub use request::*;
 pub use response::*;
 use serde::{Deserialize, Serialize};
@@ -194,7 +198,7 @@ impl
                     currency: item.router_data.request.currency,
                 },
                 narrative: InstructionNarrative {
-                    line1: merchant_name.expose(),
+                    line1: merchant_name.expose_secret(),
                     ..Default::default()
                 },
                 payment_instrument: fetch_payment_instrument(
@@ -230,7 +234,7 @@ impl TryFrom<&ConnectorAuthType> for WorldpaymodularAuthType {
                 key1,
                 api_secret,
             } => {
-                let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
+                let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
                 let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
                 Ok(Self {
                     api_key: Secret::new(auth_header),

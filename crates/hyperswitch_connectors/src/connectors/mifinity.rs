@@ -6,6 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 use router_env::logger;
 use transformers::{self as mifinity, auth_headers};
@@ -139,7 +140,7 @@ impl ConnectorCommon for Mifinity {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::KEY.to_string(),
-            auth.key.expose().into_masked(),
+            auth.key.expose_secret().into_masked(),
         )])
     }
 

@@ -1,8 +1,10 @@
-use common_utils::{crypto::Encryptable, errors::CustomResult, ext_traits::ConfigExt, id_type};
+use common_utils::{
+    crypto::Encryptable, errors::CustomResult, ext_traits::ConfigExt, id_type, secret::PeekSecret,
+};
 pub use hyperswitch_domain_models::{
     connector_endpoints::Connectors, errors::api_error_response, merchant_connector_account,
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
 
@@ -155,7 +157,7 @@ impl InternalMerchantIdProfileIdAuthSettings {
         }
         let matches = |key: &Secret<String>| {
             !key.is_default_or_empty()
-                && bool::from(candidate.as_bytes().ct_eq(key.peek().as_bytes()))
+                && bool::from(candidate.as_bytes().ct_eq(key.peek_secret().as_bytes()))
         };
         matches(primary_key)
             || (self.key_rotation_enabled && self.internal_api_key.as_ref().is_some_and(matches))
@@ -194,8 +196,8 @@ impl MerchantConnectorAccountType {
 
     pub fn get_connector_account_details(&self) -> serde_json::Value {
         match self {
-            Self::DbVal(val) => val.connector_account_details.peek().to_owned(),
-            Self::CacheVal(val) => val.connector_account_details.peek().to_owned(),
+            Self::DbVal(val) => val.connector_account_details.peek_secret().to_owned(),
+            Self::CacheVal(val) => val.connector_account_details.peek_secret().to_owned(),
         }
     }
 

@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -47,7 +48,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use ring::{digest, hmac};
 use time::OffsetDateTime;
 use transformers as bankofamerica;
@@ -118,10 +119,10 @@ impl Bankofamerica {
         };
         let signature_string = format!(
             "host: {host}\ndate: {date}\n{request_target}{V_C_MERCHANT_ID}: {}",
-            merchant_account.peek()
+            merchant_account.peek_secret()
         );
         let key_value = consts::BASE64_ENGINE
-            .decode(api_secret.expose())
+            .decode(api_secret.expose_secret())
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "connector_account_details.api_secret",
             })?;
@@ -130,7 +131,7 @@ impl Bankofamerica {
             consts::BASE64_ENGINE.encode(hmac::sign(&key, signature_string.as_bytes()).as_ref());
         let signature_header = format!(
             r#"keyid="{}", algorithm="HmacSHA256", headers="{headers}", signature="{signature_value}""#,
-            api_key.peek()
+            api_key.peek_secret()
         );
 
         Ok(signature_header)
@@ -168,7 +169,7 @@ where
             .chars()
             .skip(base_url.len() - 1)
             .collect();
-        let sha256 = self.generate_digest(boa_req.get_inner_value().expose().as_bytes());
+        let sha256 = self.generate_digest(boa_req.get_inner_value().expose_secret().as_bytes());
         let signature = self.generate_signature(
             auth,
             host.to_string(),

@@ -5,6 +5,7 @@ use common_enums::enums;
 use common_utils::{
     ext_traits::OptionExt,
     pii,
+    secret::ExposeSecret,
     types::{MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -24,7 +25,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -260,7 +261,7 @@ impl TryFrom<&PaymePaySaleResponse> for PaymentsResponseData {
             redirection_data: Box::new(redirection_data),
             mandate_reference: Box::new(value.buyer_key.clone().map(|buyer_key| {
                 MandateReference {
-                    connector_mandate_id: Some(buyer_key.expose()),
+                    connector_mandate_id: Some(buyer_key.expose_secret()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,
@@ -646,11 +647,11 @@ impl<F>
 },
                             connector_reference_id: Some(item.response.payme_sale_id.to_owned()),
                             connector_sdk_public_key: Some(
-                                payme_auth_type.payme_public_key.expose(),
+                                payme_auth_type.payme_public_key.expose_secret(),
                             ),
                             connector_merchant_id: payme_auth_type
                                 .payme_merchant_id
-                                .map(|mid| mid.expose()),
+                                .map(|mid| mid.expose_secret()),
                         },
                     ))),
                     _ => None,
@@ -768,7 +769,10 @@ impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for Pay3dsRequest {
                 let buyer_email = item.request.get_email()?;
                 let buyer_name = item.get_billing_address()?.get_full_name()?;
 
-                let payload_data = item.request.get_redirect_response_payload()?.expose();
+                let payload_data = item
+                    .request
+                    .get_redirect_response_payload()?
+                    .expose_secret();
 
                 let jwt_data: PaymeRedirectResponseData = serde_json::from_value(payload_data)
                     .change_context(errors::ConnectorError::MissingConnectorRedirectionPayload {
@@ -1004,7 +1008,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, CaptureBuyerResponse, T, PaymentsRespon
         Ok(Self {
             payment_method_token: Some(PaymentMethodToken::Token(item.response.buyer_key.clone())),
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.buyer_key.expose(),
+                token: item.response.buyer_key.expose_secret(),
             }),
             ..item.data
         })

@@ -2,7 +2,9 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use common_enums::{CallConnectorAction, ExecutionPath};
-use common_utils::{errors::CustomResult, id_type, request::Request, ucs_types};
+use common_utils::{
+    errors::CustomResult, id_type, request::Request, secret::ExposeSecret, ucs_types,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData, router_data::RouterData, router_flow_types as domain,
@@ -18,7 +20,6 @@ use hyperswitch_interfaces::{
         transformers::UnifiedConnectorServiceError,
     },
 };
-use hyperswitch_masking::ExposeInterface as UcsMaskingExposeInterface;
 use unified_connector_service_client::payments as payments_grpc;
 
 use crate::{
@@ -128,10 +129,10 @@ where
                         Some(MinorUnit::new(capturable_money.minor_amount));
                 }
                 if return_raw_connector_response.unwrap_or(false) {
-                    router_data.raw_connector_response = payment_get_response
-                        .raw_connector_response
-                        .clone()
-                        .map(|raw_connector_response| raw_connector_response.expose().into());
+                    router_data.raw_connector_response =
+                        payment_get_response.raw_connector_response.clone().map(
+                            |raw_connector_response| raw_connector_response.expose_secret().into(),
+                        );
                 }
                 router_data.connector_http_status_code = Some(status_code);
                 router_data.sender_payment_instrument_id =
@@ -292,7 +293,7 @@ where
                         if return_raw_connector_response.unwrap_or(false) {
                             router_data.raw_connector_response =
                                 payment_get_response.raw_connector_response.clone().map(
-                                    |raw_connector_response| raw_connector_response.expose().into(),
+                                    |raw_connector_response| raw_connector_response.expose_secret().into(),
                                 );
                         }
                         router_data.connector_http_status_code = Some(status_code);

@@ -11,10 +11,15 @@ use api_models::{
 };
 use common_enums::{IntentStatus, RequestIncrementalAuthorization};
 #[cfg(feature = "payouts")]
+use common_utils::secret::ExposeSecret;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeSecretOption;
+#[cfg(feature = "payouts")]
 use common_utils::{crypto::Encryptable, pii::Email};
 use common_utils::{
     errors::CustomResult,
     ext_traits::{AsyncExt, Encode},
+    secret::PeekSecret,
     types::{
         keymanager::{Identifier, KeyManagerState},
         ConnectorTransactionIdTrait, MinorUnit,
@@ -39,11 +44,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 #[cfg(feature = "frm")]
 use hyperswitch_interfaces::configs::Connectors;
-#[cfg(feature = "payouts")]
-use hyperswitch_masking::ExposeInterface;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeOptionInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use maud::{html, PreEscaped};
 use redis_interface::errors::RedisError;
 use regex::Regex;
@@ -83,7 +84,7 @@ pub async fn get_merchant_fingerprint_secret(
     merchant_account: &domain::MerchantAccount,
 ) -> RouterResult<String> {
     match merchant_account.fingerprint_secret.as_ref() {
-        Some(secret) => Ok(secret.peek().clone()),
+        Some(secret) => Ok(secret.peek_secret().clone()),
         None => {
             router_env::logger::warn!(
                 merchant_id = ?merchant_account.get_id(),
@@ -285,46 +286,47 @@ pub(super) async fn construct_payout_router_data_common<F>(
         .and_then(|connector_customer_value| {
             connector_customer_value
                 .clone()
-                .expose()
+                .expose_secret()
                 .get(connector_label)
                 .cloned()
         })
         .and_then(|id| serde_json::from_value::<String>(id).ok());
 
-    let vendor_details: Option<PayoutVendorAccountDetails> = if let Some(sender_details) =
-        payout_data.payouts.get_optional_sender_details()
-    {
-        // Persisted sender input is normalized to the vendor type only at this
-        // domain boundary; the raw sender identity stays on the payout row.
-        Some(sender_details.clone().into())
-    } else {
-        match api_models::enums::PayoutConnectors::try_from(connector_name.to_owned()).map_err(
-            |err| report!(errors::ApiErrorResponse::InternalServerError).attach_printable(err),
-        )? {
-            api_models::enums::PayoutConnectors::Stripe => payout_data
-                .payouts
-                .metadata
-                .as_ref()
-                // Parse only metadata that carries vendor details; unrelated
-                // merchant metadata keeps the previous behavior and is treated
-                // as absent.
-                .filter(|metadata| {
-                    let value = metadata.peek();
-                    value.get("vendor_details").is_some()
-                        || value.get("individual_details").is_some()
-                })
-                .map(|metadata| {
-                    serde_json::from_value::<PayoutVendorAccountDetails>(metadata.peek().to_owned())
+    let vendor_details: Option<PayoutVendorAccountDetails> =
+        if let Some(sender_details) = payout_data.payouts.get_optional_sender_details() {
+            // Persisted sender input is normalized to the vendor type only at this
+            // domain boundary; the raw sender identity stays on the payout row.
+            Some(sender_details.clone().into())
+        } else {
+            match api_models::enums::PayoutConnectors::try_from(connector_name.to_owned()).map_err(
+                |err| report!(errors::ApiErrorResponse::InternalServerError).attach_printable(err),
+            )? {
+                api_models::enums::PayoutConnectors::Stripe => payout_data
+                    .payouts
+                    .metadata
+                    .as_ref()
+                    // Parse only metadata that carries vendor details; unrelated
+                    // merchant metadata keeps the previous behavior and is treated
+                    // as absent.
+                    .filter(|metadata| {
+                        let value = metadata.peek_secret();
+                        value.get("vendor_details").is_some()
+                            || value.get("individual_details").is_some()
+                    })
+                    .map(|metadata| {
+                        serde_json::from_value::<PayoutVendorAccountDetails>(
+                            metadata.peek_secret().to_owned(),
+                        )
                         .map_err(|error| {
                             report!(errors::ApiErrorResponse::InvalidRequestData {
                                 message: format!("Invalid payout metadata: {error}"),
                             })
                         })
-                })
-                .transpose()?,
-            _ => None,
-        }
-    };
+                    })
+                    .transpose()?,
+                _ => None,
+            }
+        };
 
     let webhook_url = helpers::create_webhook_url(
         &state.base_url,
@@ -587,7 +589,10 @@ pub async fn construct_refund_router_data<'a, F>(
             payment_amount: payment_amount.get_amount_as_i64(),
             minor_payment_amount: payment_amount,
             webhook_url,
-            connector_metadata: payment_attempt.connector_metadata.clone().expose_option(),
+            connector_metadata: payment_attempt
+                .connector_metadata
+                .clone()
+                .expose_secret_option(),
             reason: refund.refund_reason.clone(),
             connector_refund_id: connector_refund_id.clone(),
             browser_info,
@@ -2473,7 +2478,7 @@ pub fn get_html_redirect_response_after_ddc(
     return_url_with_query_params: Secret<String>,
     redirect_mode: &str, // "required" or "if_required"
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url_with_query_params = return_url_with_query_params.peek_secret();
     Ok(html! {
         head {
             title { "Redirect Form" }
@@ -2519,7 +2524,7 @@ pub fn get_html_redirect_response_after_ddc(
 pub fn get_html_redirect_response_popup(
     return_url_with_query_params: Secret<String>,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url_with_query_params = return_url_with_query_params.peek_secret();
     Ok(html! {
         head {
             title { "Redirect Form" }
@@ -2557,7 +2562,7 @@ pub fn get_html_redirect_response_for_external_authentication(
     payment_id: common_utils::id_type::PaymentId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url_with_query_params = return_url_with_query_params.peek_secret();
     // if intent_status is requires_customer_action then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match payment_response.status {
             IntentStatus::RequiresCustomerAction => {
@@ -2641,7 +2646,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
     authentication_id: common_utils::id_type::AuthenticationId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url_with_query_params = return_url_with_query_params.peek_secret();
     // if authentication_status is pending then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match authentication_response.status {
             common_enums::AuthenticationStatus::Pending => {
@@ -2980,7 +2985,7 @@ pub fn validate_bank_account_data(data: &types::MerchantAccountData) -> RouterRe
 }
 
 fn validate_iban(iban: &Secret<String>) -> RouterResult<()> {
-    let iban_str = iban.peek();
+    let iban_str = iban.peek_secret();
 
     if iban_str.len() > consts::IBAN_MAX_LENGTH || iban_str.len() < consts::IBAN_MIN_LENGTH {
         return Err(errors::ApiErrorResponse::InvalidRequestData {
@@ -2993,7 +2998,7 @@ fn validate_iban(iban: &Secret<String>) -> RouterResult<()> {
         .into());
     }
 
-    if iban.peek().len() > consts::IBAN_MAX_LENGTH {
+    if iban.peek_secret().len() > consts::IBAN_MAX_LENGTH {
         return Err(errors::ApiErrorResponse::InvalidRequestData {
             message: "IBAN length must be up to 34 characters".to_string(),
         }
@@ -3003,7 +3008,7 @@ fn validate_iban(iban: &Secret<String>) -> RouterResult<()> {
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("failed to create regex pattern")?;
 
-    let mut iban = iban.peek().to_string();
+    let mut iban = iban.peek_secret().to_string();
 
     if !pattern.is_match(iban.as_str()) {
         return Err(errors::ApiErrorResponse::InvalidRequestData {
@@ -3056,8 +3061,8 @@ fn validate_uk_account(
     account_number: &Secret<String>,
     sort_code: &Secret<String>,
 ) -> RouterResult<()> {
-    if account_number.peek().len() > consts::BACS_MAX_ACCOUNT_NUMBER_LENGTH
-        || sort_code.peek().len() != consts::BACS_SORT_CODE_LENGTH
+    if account_number.peek_secret().len() > consts::BACS_MAX_ACCOUNT_NUMBER_LENGTH
+        || sort_code.peek_secret().len() != consts::BACS_SORT_CODE_LENGTH
     {
         return Err(errors::ApiErrorResponse::InvalidRequestData {
             message: "Invalid BACS numbers".to_string(),
@@ -3069,7 +3074,7 @@ fn validate_uk_account(
 }
 
 fn validate_elixir_account(iban: &Secret<String>) -> RouterResult<()> {
-    let iban_str = iban.peek();
+    let iban_str = iban.peek_secret();
 
     // Validate IBAN first
     validate_iban(iban)?;
@@ -3094,7 +3099,7 @@ fn validate_elixir_account(iban: &Secret<String>) -> RouterResult<()> {
 }
 
 fn validate_bankgiro_number(number: &Secret<String>) -> RouterResult<()> {
-    let num_str = number.peek();
+    let num_str = number.peek_secret();
     let clean_number = num_str.replace("-", "").replace(" ", "");
 
     // Length validation
@@ -3122,7 +3127,7 @@ fn validate_bankgiro_number(number: &Secret<String>) -> RouterResult<()> {
 }
 
 fn validate_plusgiro_number(number: &Secret<String>) -> RouterResult<()> {
-    let num_str = number.peek();
+    let num_str = number.peek_secret();
     let clean_number = num_str.replace("-", "").replace(" ", "");
 
     // Length validation
@@ -3253,7 +3258,7 @@ pub async fn create_encrypted_data<T>(
 where
     T: std::fmt::Debug + serde::Serialize,
 {
-    let key = key_store.key.get_inner().peek();
+    let key = key_store.key.get_inner().peek_secret();
     let identifier = Identifier::Merchant(key_store.merchant_id.clone());
 
     let encoded_data = Encode::encode_to_value(&data)

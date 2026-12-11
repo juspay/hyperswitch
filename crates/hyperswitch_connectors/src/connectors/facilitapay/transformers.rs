@@ -5,6 +5,7 @@ use common_utils::{
     ext_traits::{BytesExt, Encode},
     new_type::MaskedBankAccount,
     pii,
+    secret::ExposeSecret,
     types::StringMajorUnit,
 };
 use error_stack::ResultExt;
@@ -21,7 +22,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_interfaces::{
     consts, errors, events::connector_api_logs::ConnectorEvent, types::Response,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use url::Url;
@@ -386,7 +387,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, FacilitapayCustomerResponse, T, Payment
         Ok(Self {
             response: Ok(PaymentsResponseData::ConnectorCustomerResponse(
                 ConnectorCustomerResponseData::new_with_customer_id(
-                    item.response.data.customer_id.expose(),
+                    item.response.data.customer_id.expose_secret(),
                 ),
             )),
             ..item.data

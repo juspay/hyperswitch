@@ -11,7 +11,12 @@ use api_models::{
 use base64::Engine;
 use common_enums::enums as storage_enums;
 use common_utils::{
-    consts, errors::CustomResult, pii::Email, request::Method, types::StringMajorUnit,
+    consts,
+    errors::CustomResult,
+    pii::Email,
+    request::Method,
+    secret::{ExposeSecret, PeekSecret},
+    types::StringMajorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -56,7 +61,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use url::Url;
@@ -1737,13 +1742,13 @@ impl
         let credentials = auth.get_credentials()?;
         let session_token = SessionToken::Paypal(Box::new(PaypalSessionTokenResponse {
             connector: "paypal".to_string(),
-            session_token: credentials.get_client_id().clone().expose(),
+            session_token: credentials.get_client_id().clone().expose_secret(),
             sdk_next_action: SdkNextAction {
                 next_action: NextActionCall::PostSessionTokens,
                 should_block_confirm: None,
             },
             client_token: None,
-            data_user_id_token: response.id_token.clone().map(|id| id.expose()),
+            data_user_id_token: response.id_token.clone().map(|id| id.expose_secret()),
             transaction_info: None,
             currency: Some(data.request.currency),
             intent: data.request.capture_method.map(PaypalCaptureMethod::from),
@@ -2092,8 +2097,8 @@ impl PaypalConnectorCredentials {
     pub fn generate_authorization_value(&self) -> String {
         let auth_id = format!(
             "{}:{}",
-            self.get_client_id().expose(),
-            self.get_client_secret().expose(),
+            self.get_client_id().expose_secret(),
+            self.get_client_secret().expose_secret(),
         );
         format!("Basic {}", consts::BASE64_ENGINE.encode(auth_id))
     }
@@ -2577,17 +2582,20 @@ impl PaypalSetTransactionContextRequest {
         push(STC_SENDER_ACCOUNT_ID, sender_account_id);
         push(
             STC_SENDER_FIRST_NAME,
-            sender_first_name.map(|name| name.peek().clone()),
+            sender_first_name.map(|name| name.peek_secret().clone()),
         );
         push(
             STC_SENDER_LAST_NAME,
-            sender_last_name.map(|name| name.peek().clone()),
+            sender_last_name.map(|name| name.peek_secret().clone()),
         );
         push(
             STC_SENDER_EMAIL,
-            sender_email.map(|email| email.peek().clone()),
+            sender_email.map(|email| email.peek_secret().clone()),
         );
-        push(STC_SENDER_PHONE, sender_phone.map(|phone| phone.expose()));
+        push(
+            STC_SENDER_PHONE,
+            sender_phone.map(|phone| phone.expose_secret()),
+        );
         push(
             STC_SENDER_COUNTRY_CODE,
             sender_country_code.map(|country| country.to_string()),
@@ -2809,7 +2817,7 @@ where
             sender_payment_instrument_id: item
                 .response
                 .payer
-                .and_then(|payer| payer.payer_id.map(|payer_id| payer_id.expose())),
+                .and_then(|payer| payer.payer_id.map(|payer_id| payer_id.expose_secret())),
             ..item.data
         })
     }
@@ -2938,7 +2946,7 @@ impl<F, T>
             sender_payment_instrument_id: item
                 .response
                 .payer
-                .and_then(|payer| payer.payer_id.map(|payer_id| payer_id.expose())),
+                .and_then(|payer| payer.payer_id.map(|payer_id| payer_id.expose_secret())),
             ..item.data
         })
     }
@@ -3210,7 +3218,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, PaypalPaymentsSyncResponse, T, Payments
             sender_payment_instrument_id: item
                 .response
                 .payer
-                .and_then(|payer| payer.payer_id.map(|payer_id| payer_id.expose())),
+                .and_then(|payer| payer.payer_id.map(|payer_id| payer_id.expose_secret())),
             ..item.data
         })
     }

@@ -4,6 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as hyperswitch_vault;
 
 use crate::{constants::headers, types::ResponseRouterData};
@@ -179,7 +180,7 @@ where
     {
         let auth = hyperswitch_vault::HyperswitchVaultAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let api_key = auth.api_key.expose();
+        let api_key = auth.api_key.expose_secret();
 
         let header = vec![
             (
@@ -192,7 +193,7 @@ where
             ),
             (
                 headers::X_PROFILE_ID.to_string(),
-                auth.profile_id.expose().into_masked(),
+                auth.profile_id.expose_secret().into_masked(),
             ),
             (
                 headers::USER_AGENT.to_string(),

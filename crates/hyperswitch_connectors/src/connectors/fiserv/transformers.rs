@@ -5,7 +5,8 @@ use api_models::payments::{
 use base64::Engine;
 use common_enums::{enums, Currency};
 use common_utils::{
-    consts::BASE64_ENGINE, ext_traits::ValueExt, pii, request::Method, types::FloatMajorUnit,
+    consts::BASE64_ENGINE, ext_traits::ValueExt, pii, request::Method, secret::ExposeSecret,
+    types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -17,7 +18,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{ser::Serializer, Deserialize, Serialize};
 
 use crate::{
@@ -353,18 +354,21 @@ pub fn parse_googlepay_token_safely(token_json_str: &str) -> FullyParsedGooglePa
             .intermediate_signing_key
             .signatures
             .into_iter()
-            .map(|s| s.expose().to_owned())
+            .map(|s| s.expose_secret().to_owned())
             .collect();
 
         if let Ok(key) = serde_json::from_str::<SignedKey>(
-            &raw_token.intermediate_signing_key.signed_key.expose(),
+            &raw_token
+                .intermediate_signing_key
+                .signed_key
+                .expose_secret(),
         ) {
             result.key_value = key.key_value;
             result.key_expiration = key.key_expiration;
         }
 
         if let Ok(message) =
-            serde_json::from_str::<SignedMessage>(&raw_token.signed_message.expose())
+            serde_json::from_str::<SignedMessage>(&raw_token.signed_message.expose_secret())
         {
             result.encrypted_message = message.encrypted_message;
             result.ephemeral_public_key = message.ephemeral_public_key;
@@ -395,7 +399,7 @@ impl TryFrom<&FiservRouterData<&types::PaymentsAuthorizeRouterData>> for FiservP
         };
         let metadata = item.router_data.get_connector_meta()?.clone();
         let session: FiservSessionObject = metadata
-            .expose()
+            .expose_secret()
             .parse_value("FiservSessionObject")
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "Merchant connector account metadata",
@@ -459,7 +463,7 @@ impl TryFrom<&FiservRouterData<&types::PaymentsAuthorizeRouterData>> for FiservP
                         ChargesPaymentRequest {
                             source: Source::GooglePay(GooglePayData {
                                 data: Secret::new(parsed.encrypted_message),
-                                signature: Secret::new(parsed.signature.expose().to_owned()),
+                                signature: Secret::new(parsed.signature.expose_secret().to_owned()),
                                 version: parsed.protocol_version,
                                 intermediate_signing_key: IntermediateSigningKey {
                                     signed_key: Secret::new(
@@ -764,7 +768,7 @@ impl TryFrom<&types::PaymentsCancelRouterData> for FiservCancelRequest {
         let auth: FiservAuthType = FiservAuthType::try_from(&item.connector_auth_type)?;
         let metadata = item.get_connector_meta()?.clone();
         let session: FiservSessionObject = metadata
-            .expose()
+            .expose_secret()
             .parse_value("FiservSessionObject")
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "Merchant connector account metadata",
@@ -1145,7 +1149,7 @@ impl TryFrom<&FiservRouterData<&types::PaymentsCaptureRouterData>> for FiservCap
             .clone()
             .ok_or(errors::ConnectorError::RequestEncodingFailed)?;
         let session: FiservSessionObject = metadata
-            .expose()
+            .expose_secret()
             .parse_value("FiservSessionObject")
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "Merchant connector account metadata",
@@ -1255,7 +1259,7 @@ impl<F> TryFrom<&FiservRouterData<&types::RefundsRouterData<F>>> for FiservRefun
             .clone()
             .ok_or(errors::ConnectorError::RequestEncodingFailed)?;
         let session: FiservSessionObject = metadata
-            .expose()
+            .expose_secret()
             .parse_value("FiservSessionObject")
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "Merchant connector account metadata",

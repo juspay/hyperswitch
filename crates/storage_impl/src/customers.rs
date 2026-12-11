@@ -1,4 +1,4 @@
-use common_utils::{id_type, pii};
+use common_utils::{id_type, pii, secret::PeekSecret};
 #[cfg(feature = "v2")]
 use diesel_models::customers;
 use diesel_models::errors::DatabaseError;
@@ -7,7 +7,6 @@ use futures::future::try_join_all;
 use hyperswitch_domain_models::{
     customer as domain, merchant_key_store::MerchantKeyStore, type_encryption::AsyncLift,
 };
-use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 use crate::{
@@ -100,7 +99,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
         .await?;
 
         maybe_result.map_or(Ok(None), |customer: domain::Customer| match customer.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(Some(customer)),
         })
     }
@@ -202,7 +203,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
         .await?;
 
         maybe_result.map_or(Ok(None), |customer: domain::Customer| match customer.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(Some(customer)),
         })
     }
@@ -350,7 +353,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
         .await?;
 
         match result.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(result),
         }
     }
@@ -397,7 +402,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
         .await?;
 
         match result.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(result),
         }
     }
@@ -787,7 +794,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
             // in the future, once #![feature(is_some_and)] is stable, we can make this more concise:
             // `if customer.name.is_some_and(|ref name| name == pii::REDACTED) ...`
             match customer.name {
-                Some(ref name) if name.peek() == pii::REDACTED => {
+                Some(ref name) if name.peek_secret() == pii::REDACTED => {
                     Err(StorageError::CustomerRedacted)?
                 }
                 _ => Ok(Some(customer)),
@@ -855,7 +862,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
             // in the future, once #![feature(is_some_and)] is stable, we can make this more concise:
             // `if customer.name.is_some_and(|ref name| name == pii::REDACTED) ...`
             match customer.name {
-                Some(ref name) if name.peek() == pii::REDACTED => {
+                Some(ref name) if name.peek_secret() == pii::REDACTED => {
                     Err(StorageError::CustomerRedacted)?
                 }
                 _ => Ok(Some(customer)),
@@ -958,7 +965,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
             )
             .await?;
         match customer.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(customer),
         }
     }
@@ -983,7 +992,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
             )
             .await?;
         match customer.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(customer),
         }
     }
@@ -1117,7 +1128,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
             )
             .await?;
         match customer.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(customer),
         }
     }
@@ -1139,7 +1152,9 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
             )
             .await?;
         match customer.name {
-            Some(ref name) if name.peek() == pii::REDACTED => Err(StorageError::CustomerRedacted)?,
+            Some(ref name) if name.peek_secret() == pii::REDACTED => {
+                Err(StorageError::CustomerRedacted)?
+            }
             _ => Ok(customer),
         }
     }
@@ -1549,7 +1564,7 @@ impl Conversion for domain::Customer {
                 }),
             ),
             keymanager::Identifier::Merchant(item.merchant_id.clone()),
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -1568,7 +1583,7 @@ impl Conversion for domain::Customer {
                     common_utils::type_name!(Self),
                     type_encryption::CryptoOperation::DecryptOptional(inner),
                     keymanager::Identifier::Merchant(item.merchant_id.clone()),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())
@@ -1798,7 +1813,7 @@ impl Conversion for domain::Customer {
                 }),
             ),
             keymanager::Identifier::Merchant(item.merchant_id.clone()),
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -1818,7 +1833,7 @@ impl Conversion for domain::Customer {
                     common_utils::type_name!(Self),
                     type_encryption::CryptoOperation::DecryptOptional(inner),
                     keymanager::Identifier::Merchant(item.merchant_id.clone()),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())
@@ -1836,7 +1851,7 @@ impl Conversion for domain::Customer {
                     common_utils::type_name!(Self),
                     type_encryption::CryptoOperation::DecryptOptional(inner),
                     keymanager::Identifier::Merchant(item.merchant_id.clone()),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())
@@ -1854,7 +1869,7 @@ impl Conversion for domain::Customer {
                     common_utils::type_name!(Self),
                     type_encryption::CryptoOperation::DecryptOptional(inner),
                     keymanager::Identifier::Merchant(item.merchant_id.clone()),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())

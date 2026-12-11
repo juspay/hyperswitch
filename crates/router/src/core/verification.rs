@@ -1,8 +1,7 @@
 pub mod utils;
 use api_models::verifications::{self, ApplepayMerchantResponse};
-use common_utils::{errors::CustomResult, request::RequestContent};
+use common_utils::{errors::CustomResult, request::RequestContent, secret::ExposeSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 
 use crate::{core::errors, headers, logger, routes::SessionState, services};
 
@@ -28,7 +27,7 @@ pub async fn verify_merchant_creds_for_applepay(
     let applepay_internal_merchant_identifier = applepay_merchant_configs
         .common_merchant_identifier
         .clone()
-        .expose();
+        .expose_secret();
     let cert_data = applepay_merchant_configs.merchant_cert.clone();
     let key_data = applepay_merchant_configs.merchant_cert_key.clone();
     let applepay_endpoint = &applepay_merchant_configs.applepay_endpoint;

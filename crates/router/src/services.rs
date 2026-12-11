@@ -19,12 +19,15 @@ pub mod openidconnect;
 
 use std::sync::Arc;
 
-use common_utils::types::{keymanager, TenantConfig};
+use common_utils::{
+    secret::ExposeSecret,
+    types::{keymanager, TenantConfig},
+};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::connector_integration_v2::{
     BoxedConnectorIntegrationV2, ConnectorIntegrationAnyV2, ConnectorIntegrationV2,
 };
-use hyperswitch_masking::{ExposeInterface, StrongSecret};
+use hyperswitch_masking::StrongSecret;
 #[cfg(feature = "kv_store")]
 use storage_impl::kv_router_store::KVRouterStore;
 use storage_impl::{
@@ -72,9 +75,16 @@ pub async fn get_store(
     let accounts_replica_config = replica_config.clone();
 
     #[allow(clippy::expect_used)]
-    let master_enc_key = hex::decode(config.secrets.get_inner().master_enc_key.clone().expose())
-        .map(StrongSecret::new)
-        .expect("Failed to decode master key from hex");
+    let master_enc_key = hex::decode(
+        config
+            .secrets
+            .get_inner()
+            .master_enc_key
+            .clone()
+            .expose_secret(),
+    )
+    .map(StrongSecret::new)
+    .expect("Failed to decode master key from hex");
 
     #[cfg(not(feature = "olap"))]
     let conf = (master_config.into(), accounts_config.into());

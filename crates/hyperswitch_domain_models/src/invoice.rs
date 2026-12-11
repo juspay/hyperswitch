@@ -2,12 +2,13 @@ use common_utils::{
     errors::{CustomResult, ValidationError},
     id_type::GenerateId,
     pii::SecretSerdeValue,
+    secret::PeekSecret,
     types::{
         keymanager::{Identifier, KeyManagerState},
         MinorUnit,
     },
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
 
 use crate::merchant_key_store::MerchantKeyStore;
@@ -279,7 +280,7 @@ impl From<InvoiceUpdateRequest> for InvoiceUpdate {
                 payment_method_id: update
                     .payment_method_id
                     .as_ref()
-                    .map(|id| id.peek())
+                    .map(|id| id.peek_secret())
                     .cloned(),
                 connector_invoice_id: update.connector_invoice_id,
                 modified_at: now,

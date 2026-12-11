@@ -2,12 +2,15 @@ pub mod transformers;
 
 use base64::Engine;
 use common_enums::enums;
+#[cfg(feature = "payouts")]
+use common_utils::secret::ExposeSecret;
 use common_utils::{
     consts,
     crypto::Encryptable,
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -52,9 +55,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-#[cfg(feature = "payouts")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 #[cfg(feature = "payouts")]
 use router_env::instrument;
@@ -151,8 +152,8 @@ impl ConnectorCommon for Gigadat {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let auth_key = format!(
             "{}:{}",
-            auth.access_token.peek(),
-            auth.security_token.peek()
+            auth.access_token.peek_secret(),
+            auth.security_token.peek_secret()
         );
         let auth_header = format!("Basic {}", consts::BASE64_ENGINE.encode(auth_key));
         Ok(vec![(
@@ -248,7 +249,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         Ok(format!(
             "{}api/payment-token/{}",
             self.base_url(connectors),
-            auth.campaign_id.peek()
+            auth.campaign_id.peek_secret()
         ))
     }
 
@@ -502,8 +503,8 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Gigadat
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let auth_key = format!(
             "{}:{}",
-            auth.access_token.peek(),
-            auth.security_token.peek()
+            auth.access_token.peek_secret(),
+            auth.security_token.peek_secret()
         );
         let auth_header = format!("Basic {}", consts::BASE64_ENGINE.encode(auth_key));
         Ok(vec![
@@ -666,7 +667,7 @@ impl ConnectorIntegration<PoQuote, PayoutsData, PayoutsResponseData> for Gigadat
         Ok(format!(
             "{}api/payment-token/{}",
             self.base_url(connectors),
-            auth.campaign_id.peek()
+            auth.campaign_id.peek_secret()
         ))
     }
 
@@ -752,7 +753,7 @@ impl ConnectorIntegration<PoCreate, PayoutsData, PayoutsResponseData> for Gigada
     ) -> CustomResult<String, errors::ConnectorError> {
         let transfer_id = req.get_quote_id()?;
 
-        let metadata = Some(req.get_connector_meta()?.clone().expose());
+        let metadata = Some(req.get_connector_meta()?.clone().expose_secret());
 
         let gigatad_meta: gigadat::GigadatPayoutMeta = to_payout_connector_meta(metadata.clone())?;
 
@@ -760,7 +761,7 @@ impl ConnectorIntegration<PoCreate, PayoutsData, PayoutsResponseData> for Gigada
             "{}webflow?transaction={}&token={}",
             self.base_url(connectors),
             transfer_id,
-            gigatad_meta.token.peek(),
+            gigatad_meta.token.peek_secret(),
         ))
     }
 
@@ -835,7 +836,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Gigad
             .request
             .payout_connector_metadata
             .clone()
-            .map(|secret| secret.peek().clone());
+            .map(|secret| secret.peek_secret().clone());
 
         let gigatad_meta: gigadat::GigadatPayoutMeta = to_payout_connector_meta(metadata.clone())?;
 
@@ -843,7 +844,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Gigad
             "{}webflow/deposit?transaction={}&token={}",
             self.base_url(connectors),
             transfer_id,
-            gigatad_meta.token.peek(),
+            gigatad_meta.token.peek_secret(),
         ))
     }
 

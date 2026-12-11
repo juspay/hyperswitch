@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -52,7 +53,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as truelayer;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -104,7 +105,7 @@ where
         let idempotency_key = common_utils::generate_uuid_v4().to_string();
         let truelayer_req = self
             .get_request_body(req, connectors)
-            .map(|req| req.get_inner_value().expose().clone())?;
+            .map(|req| req.get_inner_value().expose_secret().clone())?;
         let http_method = self.get_http_method();
 
         let mut headers = BTreeMap::new();
@@ -114,8 +115,8 @@ where
 
         let metadata = truelayer::TruelayerMetadata::try_from(&req.connector_meta_data)?;
 
-        let kid = metadata.kid.expose();
-        let private_key = metadata.private_key.expose();
+        let kid = metadata.kid.expose_secret();
+        let private_key = metadata.private_key.expose_secret();
 
         let path = "/v3/payouts";
 
@@ -136,7 +137,7 @@ where
         let header = vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.expose()).into_masked(),
+                format!("Bearer {}", access_token.token.expose_secret()).into_masked(),
             ),
             (TL_SIGNATURE.to_string(), tl_signature.into_masked()),
             (headers::IDEMPOTENCY_KEY.to_string(), idempotency_key.into()),
@@ -176,7 +177,7 @@ impl ConnectorCommon for Truelayer {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.client_id.expose().into_masked(),
+            auth.client_id.expose_secret().into_masked(),
         )])
     }
 
@@ -846,7 +847,7 @@ impl ConnectorIntegration<PoSync, PayoutsData, PayoutsResponseData> for Truelaye
         let header = vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.expose()).into_masked(),
+                format!("Bearer {}", access_token.token.expose_secret()).into_masked(),
             ),
             (
                 headers::CONTENT_TYPE.to_string(),

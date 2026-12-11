@@ -9,13 +9,13 @@ use common_enums::CallConnectorAction;
 use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     id_type,
+    secret::ExposeSecret,
     types::MinorUnit,
 };
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::payments::{
     split_payments, HeaderPayload, PaymentConfirmData, PaymentIntent,
 };
-use hyperswitch_masking::ExposeInterface;
 
 use super::errors::StorageErrorExt;
 use crate::{
@@ -167,7 +167,7 @@ async fn get_payment_method_amount_split(
                         message: "Unable to get unique key for payment method".to_string(),
                     })
                     .ok()?
-                    .expose(),
+                    .expose_secret(),
             };
 
             let pm_balance = balances

@@ -1,9 +1,9 @@
 use actix_web::{web, HttpRequest, HttpResponse};
+use common_utils::secret::PeekSecret;
 #[cfg(feature = "v1")]
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::sdk_auth::SdkAuthorization;
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, Flow};
 
 use super::app::AppState;
@@ -32,7 +32,7 @@ fn get_payment_id_from_headers_or_payload(
         let client_secret = json_payload
             .client_secret
             .as_ref()
-            .map(|cs| cs.peek())
+            .map(|cs| cs.peek_secret())
             .ok_or_else(|| {
                 error_stack::report!(errors::ApiErrorResponse::MissingRequiredField {
                     field_name: "client_secret".into(),

@@ -748,7 +748,7 @@ impl ConnectorCommon for {{project-name | downcase | pascal_case}} {
     fn get_auth_header(&self, auth_type:&ConnectorAuthType)-> CustomResult<Vec<(String,hyperswitch_masking::Maskable<String>)>,errors::ConnectorError> {
         let auth =  {{project-name | downcase}}::{{project-name | downcase | pascal_case}}AuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        Ok(vec![(headers::AUTHORIZATION.to_string(), auth.api_key.expose().into_masked())])
+        Ok(vec![(headers::AUTHORIZATION.to_string(), auth.api_key.expose_secret().into_masked())])
     }
 
     fn build_error_response(
@@ -813,7 +813,7 @@ fn id(&self) -> &'static str {
     ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError> {
         let auth = BillwerkAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key = BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek()));
+        let encoded_api_key = BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek_secret()));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             format!("Basic {encoded_api_key}").into_masked(),

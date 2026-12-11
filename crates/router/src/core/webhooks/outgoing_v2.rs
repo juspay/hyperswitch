@@ -110,7 +110,7 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
                         .map(hyperswitch_masking::Secret::new)?,
                 ),
                 keymanager::Identifier::Merchant(webhook_recipient.key_store.merchant_id.clone()),
-                hyperswitch_masking::PeekInterface::peek(
+                common_utils::secret::PeekSecret::peek_secret(
                     webhook_recipient.key_store.key.get_inner(),
                 ),
             )
@@ -333,7 +333,7 @@ async fn raise_webhooks_analytics_event(
         let webhook_response: Option<webhook_events::OutgoingWebhookResponseContent> =
             updated_event.response.and_then(|res| {
                 ext_traits::StringExt::parse_struct(
-                    hyperswitch_masking::PeekInterface::peek(res.get_inner()),
+                    common_utils::secret::PeekSecret::peek_secret(res.get_inner()),
                     "OutgoingWebhookResponseContent",
                 )
                 .map_err(|error| {
@@ -463,7 +463,7 @@ pub(crate) fn get_outgoing_webhook_request(
             .clone()
             .map(|headers| {
                 ext_traits::ValueExt::parse_value::<HashMap<String, String>>(
-                    hyperswitch_masking::ExposeInterface::expose(headers.into_inner()),
+                    common_utils::secret::ExposeSecret::expose_secret(headers.into_inner()),
                     "HashMap<String,String>",
                 )
                 .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
@@ -516,7 +516,7 @@ async fn build_and_send_request(
         .attach_default_headers()
         .headers(headers)
         .set_body(request::RequestContent::RawBytes(
-            hyperswitch_masking::ExposeInterface::expose(request_content.body).into_bytes(),
+            common_utils::secret::ExposeSecret::expose_secret(request_content.body).into_bytes(),
         ))
         .build();
 
@@ -603,7 +603,7 @@ async fn update_event_in_storage(
                         .map(hyperswitch_masking::Secret::new)?,
                 ),
                 keymanager::Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                hyperswitch_masking::PeekInterface::peek(merchant_key_store.key.get_inner()),
+                common_utils::secret::PeekSecret::peek_secret(merchant_key_store.key.get_inner()),
             )
             .await
             .and_then(|val| val.try_into_operation())

@@ -4,7 +4,12 @@ use api_models::payments::QrCodeInformation;
 use cards::CardNumber;
 use common_enums::{enums, Currency};
 use common_utils::{
-    errors::CustomResult, ext_traits::Encode, pii, request::Method, types::FloatMajorUnit,
+    errors::CustomResult,
+    ext_traits::Encode,
+    pii,
+    request::Method,
+    secret::{ExposeSecret, PeekSecret},
+    types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -24,7 +29,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -318,7 +323,7 @@ impl TryFrom<XenditRouterData<&PaymentsAuthorizeRouterData>> for CommonXenditPay
                             card_number: card_data.card_number.clone(),
                             expiry_month: card_data.card_exp_month.clone(),
                             expiry_year: card_data.get_expiry_year_4_digit(),
-                            cvv: if card_data.card_cvc.clone().expose().is_empty() {
+                            cvv: if card_data.card_cvc.clone().expose_secret().is_empty() {
                                 None
                             } else {
                                 Some(card_data.card_cvc.clone())
@@ -502,7 +507,7 @@ impl TryFrom<PaymentsResponseRouterData<XenditPaymentResponse>> for PaymentsAuth
                         connector_mandate_id: item
                             .response
                             .payment_method
-                            .map(|payment_method| payment_method.id.expose()),
+                            .map(|payment_method| payment_method.id.expose_secret()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -515,7 +520,7 @@ impl TryFrom<PaymentsResponseRouterData<XenditPaymentResponse>> for PaymentsAuth
                 connector_response_reference_id: item
                     .response
                     .reference_id
-                    .map(|reference_id| reference_id.expose())
+                    .map(|reference_id| reference_id.expose_secret())
                     .or(item.response.external_id.clone()),
                 incremental_authorization_allowed: None,
                 authentication_data: None,
@@ -583,7 +588,7 @@ impl TryFrom<PaymentsCaptureResponseRouterData<XenditCaptureResponse>>
                 network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: Some(
-                    item.response.reference_id.peek().to_string(),
+                    item.response.reference_id.peek_secret().to_string(),
                 ),
                 incremental_authorization_allowed: None,
                 authentication_data: None,

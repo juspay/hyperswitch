@@ -3,6 +3,7 @@ use common_enums::enums;
 use common_utils::{
     pii::Email,
     request::Method,
+    secret::ExposeSecret,
     types::{MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -19,7 +20,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -864,7 +865,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, MollieCardTokenResponse, T, PaymentsRes
             status: enums::AttemptStatus::Pending,
             payment_method_token: Some(PaymentMethodToken::Token(item.response.card_token.clone())),
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.card_token.expose(),
+                token: item.response.card_token.expose_secret(),
             }),
             ..item.data
         })
@@ -932,7 +933,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, MolliePaymentsResponse, T, PaymentsResp
             .mandate_id
             .as_ref()
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.clone().expose()),
+                connector_mandate_id: Some(id.clone().expose_secret()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: None,

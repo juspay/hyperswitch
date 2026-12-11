@@ -17,10 +17,10 @@ use common_utils::{
     errors,
     ext_traits::OptionExt,
     id_type, link_utils, pii,
+    secret::PeekSecret,
     types::{FloatMajorUnit, MinorUnit, Percentage, Surcharge},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use rust_decimal::{
     prelude::{FromPrimitive, ToPrimitive},
     Decimal,
@@ -964,7 +964,7 @@ impl BankDebitDetail {
     pub fn get_masked_account_number(&self) -> String {
         match self {
             Self::Ach { account_number, .. } => account_number
-                .peek()
+                .peek_secret()
                 .chars()
                 .rev()
                 .take(4)
@@ -978,7 +978,7 @@ impl BankDebitDetail {
     pub fn get_masked_routing_number(&self) -> String {
         match self {
             Self::Ach { routing_number, .. } => routing_number
-                .peek()
+                .peek_secret()
                 .chars()
                 .rev()
                 .take(4)
@@ -4434,7 +4434,8 @@ impl PaymentMethodRecord {
     pub fn get_payment_method_data(&self) -> Option<PaymentMethodCreateData> {
         match (self.account_number.as_ref(), self.routing_number.as_ref()) {
             (Some(account_number), Some(routing_number))
-                if !account_number.peek().is_empty() && !routing_number.peek().is_empty() =>
+                if !account_number.peek_secret().is_empty()
+                    && !routing_number.peek_secret().is_empty() =>
             {
                 Some(PaymentMethodCreateData::BankDebit(BankDebitDetail::Ach {
                     account_number: account_number.clone(),
@@ -4713,7 +4714,7 @@ impl
                     (
                         mca_id.clone(),
                         PaymentsMandateReferenceRecord {
-                            connector_mandate_id: payment_instrument_id.peek().to_string(),
+                            connector_mandate_id: payment_instrument_id.peek_secret().to_string(),
                             payment_method_type: record.payment_method_type,
                             original_payment_authorized_amount: record.original_transaction_amount,
                             original_payment_authorized_currency: record

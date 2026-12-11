@@ -15,6 +15,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -72,7 +73,7 @@ use hyperswitch_interfaces::{
     types::{self, ConnectorWebhookRegisterType, RefreshTokenType, Response},
     webhooks,
 };
-use hyperswitch_masking::{Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Maskable, Secret};
 
 use crate::{
     connectors::santander::{
@@ -320,7 +321,7 @@ impl ConnectorIntegration<UpdatePostConfirm, PaymentsUpdatePostConfirmData, Paym
                         .ok_or(errors::ConnectorError::MissingRequiredField {
                             field_name: "workspace_id".into(),
                         })?
-                        .peek()
+                        .peek_secret()
                         .to_string();
                     Ok(format!("{base_url}collection_bill_management/{version}/workspaces/{workspace_id}/bank_slips"))
                 }
@@ -463,7 +464,7 @@ where
         let header = vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.peek()).into(),
+                format!("Bearer {}", access_token.token.peek_secret()).into(),
             ),
             (
                 headers::CONTENT_TYPE.to_string(),
@@ -471,7 +472,7 @@ where
             ),
             (
                 headers::X_APPLICATION_KEY.to_string(),
-                client_id.peek().to_owned().into(),
+                client_id.peek_secret().to_owned().into(),
             ),
         ];
 
@@ -1282,7 +1283,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
                         .ok_or(errors::ConnectorError::MissingRequiredField {
                             field_name: "workspace_id".into(),
                         })?
-                        .peek()
+                        .peek_secret()
                         .to_string();
 
                     Ok(format!(
@@ -1558,7 +1559,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for San
                             .ok_or(errors::ConnectorError::MissingRequiredField {
                                 field_name: "workspace_id".into(),
                             })?
-                            .peek()
+                            .peek_secret()
                             .to_string();
                         let version = santander_constants::SANTANDER_VERSION;
                         let voucher_data = req
@@ -1871,7 +1872,7 @@ impl ConnectorIntegration<PreAuthorizeVoid, PaymentsPreAuthorizeCancelData, Paym
                         .ok_or(errors::ConnectorError::MissingRequiredField {
                             field_name: "workspace_id".into(),
                         })?
-                        .peek()
+                        .peek_secret()
                         .to_string();
 
                     Ok(format!(
@@ -2256,7 +2257,7 @@ impl webhooks::IncomingWebhook for Santander {
             SantanderWebhookBody::PixQr(SantanderPixQrWebhookBody { pix }) => {
                 let txid = pix
                     .first()
-                    .map(|entry| entry.txid.peek().to_owned())
+                    .map(|entry| entry.txid.peek_secret().to_owned())
                     .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?;
                 Ok(ObjectReferenceId::PaymentId(
                     PaymentIdType::ConnectorTransactionId(txid),
@@ -2308,7 +2309,7 @@ impl webhooks::IncomingWebhook for Santander {
                     .first()
                     .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?;
 
-                if transformers::is_dummy_webhook(entry.id_rec.peek()) {
+                if transformers::is_dummy_webhook(entry.id_rec.peek_secret()) {
                     return Err(errors::ConnectorError::WebhookReferenceIdNotFound.into());
                 }
 
@@ -2347,7 +2348,7 @@ impl webhooks::IncomingWebhook for Santander {
                 // The presence of `endToEndId` inside the pix entries indicates the payment was received successfully.
                 let is_payment_successful = pix
                     .first()
-                    .is_some_and(|entry| !entry.end_to_end_id.peek().is_empty());
+                    .is_some_and(|entry| !entry.end_to_end_id.peek_secret().is_empty());
 
                 if is_payment_successful {
                     Ok(IncomingWebhookEvent::PaymentIntentSuccess)
@@ -2398,7 +2399,7 @@ impl webhooks::IncomingWebhook for Santander {
                     .first()
                     .ok_or(errors::ConnectorError::WebhookEventTypeNotFound)?;
 
-                if transformers::is_dummy_webhook(entry.id_rec.peek()) {
+                if transformers::is_dummy_webhook(entry.id_rec.peek_secret()) {
                     return Ok(IncomingWebhookEvent::EventNotSupported);
                 }
 
@@ -2408,7 +2409,7 @@ impl webhooks::IncomingWebhook for Santander {
                             .pix
                             .as_ref()
                             .and_then(|pix_list| pix_list.first())
-                            .is_some_and(|pix| !pix.end_to_end_id.peek().is_empty())
+                            .is_some_and(|pix| !pix.end_to_end_id.peek_secret().is_empty())
                         {
                             Ok(IncomingWebhookEvent::PaymentIntentSuccess)
                         } else {
@@ -2456,7 +2457,7 @@ impl webhooks::IncomingWebhook for Santander {
             SantanderWebhookBody::PixQr(SantanderPixQrWebhookBody { pix }) => {
                 let pix = pix
                     .first()
-                    .filter(|pix| !pix.end_to_end_id.peek().is_empty());
+                    .filter(|pix| !pix.end_to_end_id.peek_secret().is_empty());
 
                 pix.map(|pix| {
                     let amount = serde_json::Value::String(pix.valor.clone())
@@ -3003,13 +3004,13 @@ impl
                     .pix_qr
                     .ok_or(errors::ConnectorError::NoConnectorMetaData)?
                     .pix_key_value
-                    .peek()
+                    .peek_secret()
                     .to_owned(),
                 Some(enums::PaymentMethodType::PixAutomaticoQr) => santander_mca_metadata
                     .pix_automatico_qr
                     .ok_or(errors::ConnectorError::NoConnectorMetaData)?
                     .pix_key_value
-                    .peek()
+                    .peek_secret()
                     .to_owned(),
                 _ => {
                     return Err(errors::ConnectorError::NotSupported {

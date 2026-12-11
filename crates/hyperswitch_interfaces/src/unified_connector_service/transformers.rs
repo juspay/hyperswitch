@@ -2,7 +2,7 @@ use std::{borrow::Cow, str::FromStr};
 
 use common_enums::AttemptStatus;
 use common_types::primitive_wrappers::{ExtendedAuthorizationAppliedBool, OvercaptureEnabledBool};
-use common_utils::{errors::ErrorSwitch, request::Method, types::MinorUnit};
+use common_utils::{errors::ErrorSwitch, request::Method, secret::ExposeSecret, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     errors::api_error_response::{ApiErrorResponse, NotImplementedMessage},
@@ -12,7 +12,6 @@ use hyperswitch_domain_models::{
     },
     router_response_types::{PaymentsResponseData, RedirectForm},
 };
-use hyperswitch_masking::ExposeInterface;
 use prost::Message;
 
 use crate::{
@@ -588,7 +587,7 @@ impl ForeignTryFrom<(payments_grpc::PaymentServiceGetResponse, AttemptStatus)>
             let status = AttemptStatus::foreign_try_from((response.status(), prev_status))?;
 
             let connector_metadata = response.connector_feature_data.as_ref().and_then(|m| {
-                let raw = m.clone().expose();
+                let raw = m.clone().expose_secret();
                 match serde_json::from_str::<serde_json::Value>(&raw) {
                     Ok(v) => Some(v),
                     Err(err) => {
@@ -648,7 +647,7 @@ impl ForeignTryFrom<payments_grpc::MandateReferenceDetails>
         let mandate_metadata = value
             .mandate_metadata
             .map(|metadata| {
-                let raw = metadata.expose();
+                let raw = metadata.expose_secret();
                 serde_json::from_str::<serde_json::Value>(&raw)
                     .map(hyperswitch_masking::Secret::new)
                     .change_context(UnifiedConnectorServiceError::ResponseDeserializationFailed)
@@ -908,10 +907,10 @@ impl ForeignTryFrom<payments_grpc::AdditionalPaymentMethodConnectorResponse>
                     hyperswitch_domain_models::router_data::InteracCustomerInfo {
                         customer_info: proto_interac.customer_info.map(|info| {
                             common_types::payments::InteracCustomerInfoDetails {
-                                customer_name: info.customer_name.map(|secret| hyperswitch_masking::Secret::new(secret.expose())),
+                                customer_name: info.customer_name.map(|secret| hyperswitch_masking::Secret::new(secret.expose_secret())),
                                 customer_email: info.customer_email
                                     .and_then(|secret| {
-                                        common_utils::pii::Email::from_str(&secret.expose())
+                                        common_utils::pii::Email::from_str(&secret.expose_secret())
                                             .map_err(|e| {
                                                 router_env::logger::warn!(
                                                     email_parse_error=?e,
@@ -921,9 +920,9 @@ impl ForeignTryFrom<payments_grpc::AdditionalPaymentMethodConnectorResponse>
                                             })
                                             .ok()
                                     }),
-                                customer_phone_number: info.customer_phone_number.map(|secret| hyperswitch_masking::Secret::new(secret.expose())),
-                                customer_bank_id: info.customer_bank_id.map(|secret| hyperswitch_masking::Secret::new(secret.expose())),
-                                customer_bank_name: info.customer_bank_name.map(|secret| hyperswitch_masking::Secret::new(secret.expose())),
+                                customer_phone_number: info.customer_phone_number.map(|secret| hyperswitch_masking::Secret::new(secret.expose_secret())),
+                                customer_bank_id: info.customer_bank_id.map(|secret| hyperswitch_masking::Secret::new(secret.expose_secret())),
+                                customer_bank_name: info.customer_bank_name.map(|secret| hyperswitch_masking::Secret::new(secret.expose_secret())),
                             }
                         }),
                     }
@@ -977,18 +976,18 @@ impl ForeignTryFrom<payments_grpc::Ach>
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "account_number".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             routing_number: hyperswitch_masking::Secret::new(
                 ach.routing_number
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "routing_number".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             bank_account_holder_name: ach
                 .bank_account_holder_name
-                .map(|s| hyperswitch_masking::Secret::new(s.expose())),
+                .map(|s| hyperswitch_masking::Secret::new(s.expose_secret())),
             bank_name,
             bank_type,
             bank_holder_type,
@@ -1008,11 +1007,11 @@ impl ForeignTryFrom<payments_grpc::Sepa>
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "iban".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             bank_account_holder_name: sepa
                 .bank_account_holder_name
-                .map(|name| hyperswitch_masking::Secret::new(name.expose())),
+                .map(|name| hyperswitch_masking::Secret::new(name.expose_secret())),
         })
     }
 }
@@ -1029,18 +1028,18 @@ impl ForeignTryFrom<payments_grpc::Bacs>
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "account_number".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             sort_code: hyperswitch_masking::Secret::new(
                 bacs.sort_code
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "sort_code".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             bank_account_holder_name: bacs
                 .bank_account_holder_name
-                .map(|name| hyperswitch_masking::Secret::new(name.expose())),
+                .map(|name| hyperswitch_masking::Secret::new(name.expose_secret())),
         })
     }
 }
@@ -1057,18 +1056,18 @@ impl ForeignTryFrom<payments_grpc::Becs>
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "account_number".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             bsb_number: hyperswitch_masking::Secret::new(
                 becs.bsb_number
                     .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                         field_name: "bsb_number".into(),
                     })?
-                    .expose(),
+                    .expose_secret(),
             ),
             bank_account_holder_name: becs
                 .bank_account_holder_name
-                .map(|name| hyperswitch_masking::Secret::new(name.expose())),
+                .map(|name| hyperswitch_masking::Secret::new(name.expose_secret())),
         })
     }
 }
@@ -2096,7 +2095,7 @@ impl ForeignTryFrom<payments_grpc::RedirectForm> for RedirectForm {
                             .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                                 field_name: "public_key".into(),
                             })?
-                            .expose(),
+                            .expose_secret(),
                     ),
                     customer_vault_id: nmi.customer_vault_id,
                     order_id: nmi.order_id,
@@ -2110,7 +2109,7 @@ impl ForeignTryFrom<payments_grpc::RedirectForm> for RedirectForm {
                         .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                             field_name: "jwt".into(),
                         })?
-                        .expose(),
+                        .expose_secret(),
                 })
             }
             Some(payments_grpc::redirect_form::FormType::WorldpayxmlChallenge(challenge)) => {
@@ -2120,7 +2119,7 @@ impl ForeignTryFrom<payments_grpc::RedirectForm> for RedirectForm {
                         .ok_or(UnifiedConnectorServiceError::MissingRequiredField {
                             field_name: "jwt".into(),
                         })?
-                        .expose(),
+                        .expose_secret(),
                 })
             }
             Some(payments_grpc::redirect_form::FormType::QrData(_)) => Err(

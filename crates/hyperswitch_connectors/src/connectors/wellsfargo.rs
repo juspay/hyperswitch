@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -57,7 +58,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use ring::{digest, hmac};
 use time::OffsetDateTime;
 use transformers as wellsfargo;
@@ -119,10 +120,10 @@ impl Wellsfargo {
         };
         let signature_string = format!(
             "host: {host}\ndate: {date}\n{request_target}v-c-merchant-id: {}",
-            merchant_account.peek()
+            merchant_account.peek_secret()
         );
         let key_value = consts::BASE64_ENGINE
-            .decode(api_secret.expose())
+            .decode(api_secret.expose_secret())
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "connector_account_details.api_secret",
             })?;
@@ -131,7 +132,7 @@ impl Wellsfargo {
             consts::BASE64_ENGINE.encode(hmac::sign(&key, signature_string.as_bytes()).as_ref());
         let signature_header = format!(
             r#"keyid="{}", algorithm="HmacSHA256", headers="{headers}", signature="{signature_value}""#,
-            api_key.peek()
+            api_key.peek_secret()
         );
 
         Ok(signature_header)
@@ -314,7 +315,8 @@ where
             .chars()
             .skip(base_url.len() - 1)
             .collect();
-        let sha256 = self.generate_digest(wellsfargo_req.get_inner_value().expose().as_bytes());
+        let sha256 =
+            self.generate_digest(wellsfargo_req.get_inner_value().expose_secret().as_bytes());
         let http_method = self.get_http_method();
         let signature = self.generate_signature(
             auth,

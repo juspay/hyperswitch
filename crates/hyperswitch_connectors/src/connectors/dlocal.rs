@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -44,7 +45,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use lazy_static::lazy_static;
 use transformers as dlocal;
 
@@ -93,20 +94,20 @@ where
             .change_context(errors::ConnectorError::RequestEncodingFailed)?;
         let auth = dlocal::DlocalAuthType::try_from(&req.connector_auth_type)?;
 
-        let sign_req: String = if dlocal_req.get_inner_value().peek() == r#""{}""# {
-            format!("{}{}", auth.x_login.peek(), date)
+        let sign_req: String = if dlocal_req.get_inner_value().peek_secret() == r#""{}""# {
+            format!("{}{}", auth.x_login.peek_secret(), date)
         } else {
             format!(
                 "{}{}{}",
-                auth.x_login.peek(),
+                auth.x_login.peek_secret(),
                 date,
-                dlocal_req.get_inner_value().peek()
+                dlocal_req.get_inner_value().peek_secret()
             )
         };
 
         let authz = crypto::HmacSha256::sign_message(
             &crypto::HmacSha256,
-            auth.secret.peek().as_bytes(),
+            auth.secret.peek_secret().as_bytes(),
             sign_req.as_bytes(),
         )
         .change_context(errors::ConnectorError::RequestEncodingFailed)

@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as etisalat;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -136,15 +137,15 @@ impl ConnectorCommon for Etisalat {
         Ok(vec![
             (
                 "X-Etisalat-UserName".to_string(),
-                auth.user_name.expose().into_masked(),
+                auth.user_name.expose_secret().into_masked(),
             ),
             (
                 "X-Etisalat-Password".to_string(),
-                auth.password.expose().into_masked(),
+                auth.password.expose_secret().into_masked(),
             ),
             (
                 "X-Etisalat-Customer".to_string(),
-                auth.customer.expose().into_masked(),
+                auth.customer.expose_secret().into_masked(),
             ),
         ])
     }

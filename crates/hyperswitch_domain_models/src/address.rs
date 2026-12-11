@@ -1,4 +1,5 @@
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::secret::PeekSecret;
+use hyperswitch_masking::Secret;
 
 #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Address {
@@ -20,7 +21,7 @@ impl Address {
                 || [&details.line1, &details.state, &details.zip]
                     .into_iter()
                     .flatten()
-                    .any(|field| !field.peek().trim().is_empty())
+                    .any(|field| !field.peek_secret().trim().is_empty())
         })
     }
 
@@ -66,8 +67,8 @@ impl AddressDetails {
         match (self.first_name.as_ref(), self.last_name.as_ref()) {
             (Some(first_name), Some(last_name)) => Some(Secret::new(format!(
                 "{} {}",
-                first_name.peek(),
-                last_name.peek()
+                first_name.peek_secret(),
+                last_name.peek_secret()
             ))),
             (Some(name), None) | (None, Some(name)) => Some(name.to_owned()),
             _ => None,
@@ -80,7 +81,7 @@ impl AddressDetails {
             let (first_name, last_name) = if self
                 .first_name
                 .as_ref()
-                .is_some_and(|first_name| !first_name.peek().trim().is_empty())
+                .is_some_and(|first_name| !first_name.peek_secret().trim().is_empty())
             {
                 (self.first_name.clone(), self.last_name.clone())
             } else {

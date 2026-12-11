@@ -3,14 +3,13 @@ use common_enums::{
     ExecutionMode, ExecutionPath, PaymentMethodStatus, PayoutExecutionKind, PayoutStatus,
     PayoutType,
 };
-use common_utils::id_type;
+use common_utils::{id_type, secret::PeekSecret};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_methods::{PaymentMethod, PaymentMethodVaultSourceDetails, VaultPaymentMethodData},
     payments::HeaderPayload,
     payouts::proxy::{ExternalVaultPayoutCardData, ExternalVaultPayoutMethodData},
 };
-use hyperswitch_masking::PeekInterface;
 
 use super::{
     gateway::context::RouterGatewayContext,
@@ -530,7 +529,7 @@ impl ExternalVaultPayout<'_> {
                 .vault_payment_method_token_data
                 .get_required_value("external vault proxy card data")?;
         validate_payout_condition(
-            card.card_number.peek().is_empty(),
+            card.card_number.peek_secret().is_empty(),
             "External vault card token must not be empty",
         )?;
         let expiry_month = card
@@ -540,7 +539,7 @@ impl ExternalVaultPayout<'_> {
             .card_exp_year
             .get_required_value("external vault card expiry year")?;
         validate_payout_condition(
-            expiry_month.peek().is_empty() || expiry_year.peek().is_empty(),
+            expiry_month.peek_secret().is_empty() || expiry_year.peek_secret().is_empty(),
             "External vault card expiry must not be empty",
         )?;
         let trusted_card = saved_payment_method

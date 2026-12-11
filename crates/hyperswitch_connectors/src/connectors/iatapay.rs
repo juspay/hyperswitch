@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -44,7 +45,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 use transformers::{self as iatapay, IatapayPaymentsResponse};
 
@@ -107,7 +108,7 @@ where
 
         let auth_header = (
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", access_token.token.peek()).into_masked(),
+            format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
         );
         headers.push(auth_header);
         Ok(headers)
@@ -218,7 +219,11 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
             iatapay::IatapayAuthType::try_from(&req.connector_auth_type)
                 .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
 
-        let auth_id = format!("{}:{}", auth.client_id.peek(), auth.client_secret.peek());
+        let auth_id = format!(
+            "{}:{}",
+            auth.client_id.peek_secret(),
+            auth.client_secret.peek_secret()
+        );
         let auth_val: String = format!("Basic {}", BASE64_ENGINE.encode(auth_id));
 
         Ok(vec![
@@ -433,7 +438,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Iat
     ) -> CustomResult<String, errors::ConnectorError> {
         let auth: iatapay::IatapayAuthType =
             iatapay::IatapayAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_id = auth.merchant_id.peek();
+        let merchant_id = auth.merchant_id.peek_secret();
         Ok(format!(
             "{}/merchants/{merchant_id}/payments/{}",
             self.base_url(connectors),

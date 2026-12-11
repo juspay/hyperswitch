@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -47,7 +48,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as powertranz;
 
 use crate::{
@@ -137,11 +138,11 @@ impl ConnectorCommon for Powertranz {
         Ok(vec![
             (
                 POWER_TRANZ_ID.to_string(),
-                auth.power_tranz_id.expose().into_masked(),
+                auth.power_tranz_id.expose_secret().into_masked(),
             ),
             (
                 POWER_TRANZ_PASSWORD.to_string(),
-                auth.power_tranz_password.expose().into_masked(),
+                auth.power_tranz_password.expose_secret().into_masked(),
             ),
         ])
     }
@@ -322,7 +323,7 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
             .get_redirect_response_payload()?
             .parse_value("PowerTranz RedirectResponsePayload")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
-        let spi_token = format!(r#""{}""#, redirect_payload.spi_token.expose());
+        let spi_token = format!(r#""{}""#, redirect_payload.spi_token.expose_secret());
         Ok(RequestContent::Json(Box::new(spi_token)))
     }
 

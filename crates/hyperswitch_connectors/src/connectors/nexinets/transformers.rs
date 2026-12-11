@@ -1,7 +1,12 @@
 use base64::Engine;
 use cards::CardNumber;
 use common_enums::{enums, AttemptStatus};
-use common_utils::{consts, errors::CustomResult, request::Method};
+use common_utils::{
+    consts,
+    errors::CustomResult,
+    request::Method,
+    secret::{ExposeSecret, PeekSecret},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{
@@ -19,7 +24,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -229,7 +234,7 @@ impl TryFrom<&ConnectorAuthType> for NexinetsAuthType {
     fn try_from(auth_type: &ConnectorAuthType) -> Result<Self, Self::Error> {
         match auth_type {
             ConnectorAuthType::BodyKey { api_key, key1 } => {
-                let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
+                let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
                 let auth_header = format!("Basic {}", consts::BASE64_ENGINE.encode(auth_key));
                 Ok(Self {
                     api_key: Secret::new(auth_header),
@@ -373,7 +378,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, NexinetsPreAuthOrDebitResponse, T, Paym
             .payment_instrument
             .payment_instrument_id
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose()),
+                connector_mandate_id: Some(id.expose_secret()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: None,

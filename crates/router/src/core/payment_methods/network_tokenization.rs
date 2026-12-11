@@ -15,6 +15,7 @@ use common_utils::{
     id_type,
     metrics::utils::record_operation_time,
     request::RequestContent,
+    secret::{ExposeSecret, PeekSecret},
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "v2")]
@@ -22,7 +23,7 @@ use hyperswitch_domain_models::payment_method_data::{
     NetworkTokenDetails, NetworkTokenDetailsPaymentMethod,
 };
 use hyperswitch_interfaces::consts::USER_AGENT;
-use hyperswitch_masking::{ErasedMaskSerialize, ExposeInterface, Mask, PeekInterface, Secret};
+use hyperswitch_masking::{ErasedMaskSerialize, Mask, Secret};
 use josekit::jwe;
 
 use super::transformers::DeleteCardResp;
@@ -96,7 +97,7 @@ async fn call_network_token_service(
         headers::AUTHORIZATION,
         tokenization_service
             .token_service_api_key
-            .peek()
+            .peek_secret()
             .clone()
             .into_masked(),
     );
@@ -128,7 +129,7 @@ pub async fn mk_tokenization_req(
     (pm_types::CardNetworkTokenResponsePayload, Option<String>),
     errors::NetworkTokenizationError,
 > {
-    let enc_key = tokenization_service.public_key.peek().clone();
+    let enc_key = tokenization_service.public_key.peek_secret().clone();
 
     let key_id = tokenization_service.key_id.clone();
 
@@ -202,10 +203,10 @@ pub async fn mk_tokenization_req(
         .parse_struct("Card Network Tokenization Response")
         .change_context(errors::NetworkTokenizationError::ResponseDeserializationFailed)?;
 
-    let dec_key = tokenization_service.private_key.peek().clone();
+    let dec_key = tokenization_service.private_key.peek_secret().clone();
 
     let card_network_token_response = services::decrypt_jwe(
-        network_response.payload.peek(),
+        network_response.payload.peek_secret(),
         services::KeyIdCheck::SkipKeyIdCheck,
         dec_key,
         jwe::RSA_OAEP_256,
@@ -300,7 +301,7 @@ pub async fn generate_network_token(
     (pm_types::GenerateNetworkTokenResponsePayload, String),
     errors::NetworkTokenizationError,
 > {
-    let enc_key = tokenization_service.public_key.peek().clone();
+    let enc_key = tokenization_service.public_key.peek_secret().clone();
 
     let key_id = tokenization_service.key_id.clone();
 
@@ -375,10 +376,10 @@ pub async fn generate_network_token(
         .change_context(errors::NetworkTokenizationError::ResponseDeserializationFailed)?;
     logger::debug!("Network Token Response: {:?}", network_response);
 
-    let dec_key = tokenization_service.private_key.peek().clone();
+    let dec_key = tokenization_service.private_key.peek_secret().clone();
 
     let card_network_token_response = services::decrypt_jwe(
-        network_response.payload.peek(),
+        network_response.payload.peek_secret(),
         services::KeyIdCheck::SkipKeyIdCheck,
         dec_key,
         jwe::RSA_OAEP_256,
@@ -670,7 +671,7 @@ pub async fn get_token_from_tokenization_service(
     let token_decrypted = pm_data
         .network_token_payment_method_data
         .clone()
-        .map(|x| x.into_inner().expose())
+        .map(|x| x.into_inner().expose_secret())
         .and_then(|v| serde_json::from_value::<api_payment_methods::PaymentMethodsData>(v).ok())
         .and_then(|pmd| match pmd {
             api_payment_methods::PaymentMethodsData::Card(token) => {
@@ -792,7 +793,7 @@ pub async fn do_status_check_for_network_token(
     let network_token_data_decrypted = payment_method_info
         .network_token_payment_method_data
         .clone()
-        .map(|x| x.into_inner().expose())
+        .map(|x| x.into_inner().expose_secret())
         .and_then(|v| serde_json::from_value::<api_payment_methods::PaymentMethodsData>(v).ok())
         .and_then(|pmd| match pmd {
             api_payment_methods::PaymentMethodsData::Card(token) => {
@@ -1170,7 +1171,7 @@ pub async fn fetch_altid_and_cryptogram(
     order_data: ext_pm_types::AltIdOrderData,
     tokenization_service: &settings::NetworkTokenizationService,
 ) -> CustomResult<ext_pm_types::AltIdResponsePayload, errors::NetworkTokenizationError> {
-    let enc_key = tokenization_service.public_key.peek().clone();
+    let enc_key = tokenization_service.public_key.peek_secret().clone();
     let key_id = tokenization_service.key_id.clone();
 
     // JWE encrypt the card data
@@ -1241,9 +1242,9 @@ pub async fn fetch_altid_and_cryptogram(
 
     logger::info!("Alt-ID Response status: {:?}", altid_response_raw.status);
 
-    let dec_key = tokenization_service.private_key.peek().clone();
+    let dec_key = tokenization_service.private_key.peek_secret().clone();
     let decrypted_altid_details_json = services::decrypt_jwe(
-        altid_response_raw.payload.alt_id_details.peek(),
+        altid_response_raw.payload.alt_id_details.peek_secret(),
         services::KeyIdCheck::SkipKeyIdCheck,
         dec_key,
         jwe::RSA_OAEP_256,

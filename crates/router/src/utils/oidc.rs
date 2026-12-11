@@ -1,6 +1,5 @@
-use common_utils::ext_traits::StringExt;
+use common_utils::{ext_traits::StringExt, secret::PeekSecret};
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::PeekInterface;
 use url::Url;
 
 use crate::{
@@ -147,7 +146,7 @@ where
     encryption::jws_sign_payload(
         &payload_bytes,
         &signing_key.kid,
-        signing_key.private_key.peek().as_bytes(),
+        signing_key.private_key.peek_secret().as_bytes(),
     )
     .await
     .change_context(OidcErrors::ServerError)

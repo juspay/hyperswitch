@@ -7,10 +7,11 @@ use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, ByteSliceExt, ValueExt},
     id_type,
+    secret::ExposeSecret,
 };
 use error_stack::{report, ResultExt};
 use http::HeaderValue;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -105,7 +106,7 @@ impl NetworkTokenWebhookResponseExt for pm_types::PanMetadataUpdateBody {
         let decrypted_data = payment_method
             .payment_method_data
             .clone()
-            .map(|payment_method_data| payment_method_data.into_inner().expose())
+            .map(|payment_method_data| payment_method_data.into_inner().expose_secret())
             .and_then(|val| {
                 val.parse_value::<api::payment_methods::PaymentMethodsData>("PaymentMethodsData")
                     .map_err(|err| logger::error!(?err, "Failed to parse PaymentMethodsData"))
@@ -156,7 +157,7 @@ impl NetworkTokenWebhookResponseExt for pm_types::NetworkTokenMetaDataUpdateBody
         let decrypted_data = payment_method
             .network_token_payment_method_data
             .clone()
-            .map(|x| x.into_inner().expose())
+            .map(|x| x.into_inner().expose_secret())
             .and_then(|val| {
                 val.parse_value::<api::payment_methods::PaymentMethodsData>("PaymentMethodsData")
                     .map_err(|err| logger::error!(?err, "Failed to parse PaymentMethodsData"))
@@ -217,7 +218,7 @@ impl Authorization {
 
         let source_verified = match self.header {
             Some(authorization_header) => match authorization_header.to_str() {
-                Ok(header_value) => Ok(header_value == secret.expose()),
+                Ok(header_value) => Ok(header_value == secret.expose_secret()),
                 Err(err) => {
                     logger::error!(?err, "Failed to parse authorization header");
                     Err(errors::ApiErrorResponse::WebhookAuthenticationFailed)

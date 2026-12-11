@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{
         AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -75,7 +76,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 #[cfg(feature = "payouts")]
 use router_env::instrument;
 use transformers::{
@@ -144,7 +145,7 @@ impl Paypal {
             .map(|metadata_id| {
                 (
                     auth_headers::PAYPAL_CLIENT_METADATA_ID.to_string(),
-                    metadata_id.peek().clone().into_masked(),
+                    metadata_id.peek_secret().clone().into_masked(),
                 )
             })
     }
@@ -266,7 +267,7 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.peek()).into_masked(),
+                format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
             ),
             (
                 auth_headers::PREFER.to_string(),
@@ -311,8 +312,8 @@ fn construct_auth_assertion_header(
         .to_string();
     let merchant_credentials = format!(
         "{{\"iss\":\"{}\",\"payer_id\":\"{}\"}}",
-        client_id.clone().expose(),
-        payer_id.clone().expose()
+        client_id.clone().expose_secret(),
+        payer_id.clone().expose_secret()
     );
     let encoded_credentials = consts::BASE64_ENGINE
         .encode(merchant_credentials)

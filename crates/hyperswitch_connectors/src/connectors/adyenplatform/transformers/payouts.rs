@@ -1,10 +1,13 @@
 use api_models::{payouts, webhooks};
 use common_enums::enums;
-use common_utils::pii;
+use common_utils::{
+    pii,
+    secret::{ExposeSecret, PeekSecret},
+};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::types::{self, PayoutsRouterData};
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use super::{AdyenPlatformRouterData, Error};
@@ -275,7 +278,7 @@ impl<F> TryFrom<(&PayoutsRouterData<F>, &payouts::CardPayout)> for AdyenAccountH
             })?;
 
         let (first_name, last_name) = if let Some(card_holder_name) = &card.card_holder_name {
-            let exposed_name = card_holder_name.clone().expose();
+            let exposed_name = card_holder_name.clone().expose_secret();
             let name_parts: Vec<&str> = exposed_name.split_whitespace().collect();
             let first_name = name_parts
                 .first()
@@ -425,8 +428,8 @@ impl Name {
     fn get_full_name(&self) -> Secret<String> {
         Secret::new(format!(
             "{} {}",
-            self.first_name.peek(),
-            self.last_name.peek()
+            self.first_name.peek_secret(),
+            self.last_name.peek_secret()
         ))
     }
 }
@@ -441,26 +444,26 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for Name {
 
         let billing_first_name = router_data
             .get_optional_billing_first_name()
-            .map(|first_name| Secret::new(first_name.peek().trim().to_string()));
+            .map(|first_name| Secret::new(first_name.peek_secret().trim().to_string()));
         let billing_last_name = router_data
             .get_optional_billing_last_name()
-            .map(|last_name| Secret::new(last_name.peek().trim().to_string()));
+            .map(|last_name| Secret::new(last_name.peek_secret().trim().to_string()));
 
         let mut should_fallback = billing_first_name.is_none() || billing_last_name.is_none();
         //check for empty first name
         billing_first_name.clone().inspect(|first_name| {
-            should_fallback = first_name.peek().is_empty() || should_fallback;
+            should_fallback = first_name.peek_secret().is_empty() || should_fallback;
         });
         // check for empty last name
         billing_last_name.clone().inspect(|last_name| {
-            should_fallback = last_name.peek().is_empty() || should_fallback;
+            should_fallback = last_name.peek_secret().is_empty() || should_fallback;
         });
 
         // get first_name from the billing
         // if not present in billing, get from card_holder_name
         let first_name = if should_fallback {
             card_holder_name.clone().and_then(|full_name| {
-                let mut name_collection = full_name.peek().split_whitespace();
+                let mut name_collection = full_name.peek_secret().split_whitespace();
                 name_collection
                     .next()
                     .map(|first_name| Secret::new(first_name.to_string()))
@@ -473,7 +476,7 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for Name {
         // if not present in billing, get from card_holder_name
         let last_name = if should_fallback {
             card_holder_name.map(|full_name| {
-                let mut name_collection = full_name.peek().split_whitespace();
+                let mut name_collection = full_name.peek_secret().split_whitespace();
                 let _first_name = name_collection.next();
 
                 Secret::new(name_collection.collect::<Vec<_>>().join(" "))

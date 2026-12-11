@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ValueExt,
     request::Method,
+    secret::ExposeSecret,
     types::{MinorUnit, StringMinorUnit},
 };
 use error_stack::ResultExt;
@@ -33,7 +34,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts::NO_ERROR_CODE, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use strum::Display;
@@ -163,7 +164,11 @@ where
     };
 
     let street_val = match (opt_line1.clone(), opt_line2.clone()) {
-        (Some(l1), Some(l2)) => Some(Secret::new(format!("{}, {}", l1.expose(), l2.expose()))),
+        (Some(l1), Some(l2)) => Some(Secret::new(format!(
+            "{}, {}",
+            l1.expose_secret(),
+            l2.expose_secret()
+        ))),
         (Some(l1), None) => Some(l1),
         (None, Some(l2)) => Some(l2),
         (None, None) => None,
@@ -172,7 +177,7 @@ where
     if has_address_details_check {
         let name_val = opt_full_name;
         if let Some(ref val) = name_val {
-            let length = val.clone().expose().len();
+            let length = val.clone().expose_secret().len();
             if length > max_name_len {
                 return Err(error_stack::Report::from(
                     errors::ConnectorError::MaxFieldLengthViolated {
@@ -189,7 +194,7 @@ where
         }
 
         if let Some(ref val) = street_val {
-            let length = val.clone().expose().len();
+            let length = val.clone().expose_secret().len();
             if length > max_street_len {
                 return Err(error_stack::Report::from(
                     errors::ConnectorError::MaxFieldLengthViolated {
@@ -221,7 +226,7 @@ where
 
         let post_code_val = opt_zip;
         if let Some(ref val) = post_code_val {
-            let length = val.clone().expose().len();
+            let length = val.clone().expose_secret().len();
             if length > max_post_code_len {
                 return Err(error_stack::Report::from(
                     errors::ConnectorError::MaxFieldLengthViolated {
@@ -707,7 +712,7 @@ impl TryFrom<&PaymentsPostAuthenticateRouterData> for NexixpayRedirectRequest {
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.payload".into(),
             })?
-            .expose();
+            .expose_secret();
         let customer_details_encrypted: RedirectPayload =
             serde_json::from_value::<RedirectPayload>(redirect_payload.clone()).change_context(
                 errors::ConnectorError::MissingConnectorRedirectionPayload {
@@ -739,7 +744,7 @@ fn process_nexixpay_preprocessing_response(
         .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
             field_name: "request.redirect_response.payload".into(),
         })?
-        .expose()
+        .expose_secret()
         .parse_value("RedirectPayload")
         .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
 
@@ -825,7 +830,7 @@ impl TryFrom<&NexixpayRouterData<&PaymentsAuthorizeRouterData>> for NexixpayPaym
 
         let customer_info = CustomerInfo {
             card_holder_name: match item.router_data.get_billing_full_name()? {
-                name if name.clone().expose().len() <= MAX_CARD_HOLDER_LENGTH => name,
+                name if name.clone().expose_secret().len() <= MAX_CARD_HOLDER_LENGTH => name,
                 _ => {
                     return Err(error_stack::Report::from(
                         errors::ConnectorError::MaxFieldLengthViolated {
@@ -836,7 +841,7 @@ impl TryFrom<&NexixpayRouterData<&PaymentsAuthorizeRouterData>> for NexixpayPaym
                             received_length: item
                                 .router_data
                                 .get_billing_full_name()?
-                                .expose()
+                                .expose_secret()
                                 .len(),
                         },
                     ))
@@ -990,7 +995,7 @@ impl TryFrom<&NexixpayRouterData<&PaymentsPreAuthenticateRouterData>> for Nexixp
 
         let customer_info = CustomerInfo {
             card_holder_name: match item.router_data.get_billing_full_name()? {
-                name if name.clone().expose().len() <= MAX_CARD_HOLDER_LENGTH => name,
+                name if name.clone().expose_secret().len() <= MAX_CARD_HOLDER_LENGTH => name,
                 _ => {
                     return Err(error_stack::Report::from(
                         errors::ConnectorError::MaxFieldLengthViolated {
@@ -1001,7 +1006,7 @@ impl TryFrom<&NexixpayRouterData<&PaymentsPreAuthenticateRouterData>> for Nexixp
                             received_length: item
                                 .router_data
                                 .get_billing_full_name()?
-                                .expose()
+                                .expose_secret()
                                 .len(),
                         },
                     ))
@@ -1292,7 +1297,7 @@ impl TryFrom<PaymentsResponseRouterData<NexixpayPaymentsResponse>> for PaymentsA
                     three_d_s_auth_url: response_body
                         .three_d_s_auth_url
                         .clone()
-                        .expose()
+                        .expose_secret()
                         .to_string(),
                     three_ds_request: response_body.three_d_s_auth_request.clone(),
                     return_url: complete_authorize_url.clone(),
@@ -1454,7 +1459,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<NexixpayPaymentsResponse>
                     three_d_s_auth_url: response_body
                         .three_d_s_auth_url
                         .clone()
-                        .expose()
+                        .expose_secret()
                         .to_string(),
                     three_ds_request: response_body.three_d_s_auth_request.clone(),
                     return_url: complete_authorize_url,
@@ -2078,7 +2083,7 @@ impl
                 .response
                 .three_d_s_auth_url
                 .clone()
-                .expose()
+                .expose_secret()
                 .to_string(),
             three_ds_request: item.response.three_d_s_auth_request.clone(),
             return_url: complete_authorize_url.clone(),

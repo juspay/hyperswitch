@@ -1,5 +1,7 @@
 use common_enums::enums::{self, AttemptStatus};
-use common_utils::{ext_traits::Encode, pii, request::Method, types::StringMajorUnit};
+use common_utils::{
+    ext_traits::Encode, pii, request::Method, secret::ExposeSecret, types::StringMajorUnit,
+};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_method_data::{PaymentMethodData, WalletData},
@@ -16,7 +18,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -648,7 +650,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, NoonPaymentsResponse, T, PaymentsRespon
                 .result
                 .subscription
                 .map(|subscription_data| MandateReference {
-                    connector_mandate_id: Some(subscription_data.identifier.expose()),
+                    connector_mandate_id: Some(subscription_data.identifier.expose_secret()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,

@@ -4,8 +4,8 @@ use std::fmt::Debug;
 
 use api_models::{self, enums as api_enums};
 use common_enums::{CaptureMethod, PaymentMethod, PreFrmFailureMode};
+use common_utils::secret::{ExposeSecret, PeekSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use router_env::{logger, tracing::instrument};
 
 use self::{
@@ -314,7 +314,7 @@ pub async fn get_payout_frm_applicability(
             .into_iter()
             .map(|config| {
                 config
-                    .expose()
+                    .expose_secret()
                     .parse_value::<api_models::admin::FrmConfigs>("FrmConfigs")
                     .change_context(errors::ApiErrorResponse::InvalidDataFormat {
                         field_name: "frm_configs".into(),
@@ -597,7 +597,7 @@ where
                             let frm_configs_struct: Vec<api_models::admin::FrmConfigs> = frm_configs_value
                                 .into_iter()
                                 .map(|config| { config
-                                    .expose()
+                                    .expose_secret()
                                     .parse_value("FrmConfigs")
                                     .change_context(errors::ApiErrorResponse::InvalidDataFormat {
                                             field_name: "frm_configs".into(),
@@ -768,7 +768,7 @@ where
             order_details_value
                 .into_iter()
                 .map(|data| {
-                    data.peek()
+                    data.peek_secret()
                         .to_owned()
                         .parse_value("OrderDetailsWithAmount")
                         .attach_printable("unable to parse OrderDetailsWithAmount")

@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use common_utils::{
     pii::{Email, EmailStrategy},
+    secret::ExposeSecret,
     types::SemanticVersion,
 };
 use hyperswitch_domain_models::router_request_types::{
     authentication::MessageCategory, BrowserInformation,
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use unidecode::unidecode;
 
@@ -834,7 +835,7 @@ impl
             cardholder_name: billing_address.address.and_then(|address| {
                 address
                     .get_optional_full_name()
-                    .map(|name| Secret::new(unidecode(&name.expose())))
+                    .map(|name| Secret::new(unidecode(&name.expose_secret())))
             }),
             ship_addr_city: shipping_address
                 .as_ref()

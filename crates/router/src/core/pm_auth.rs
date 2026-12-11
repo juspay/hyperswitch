@@ -13,12 +13,13 @@ use common_utils::{
     crypto::{HmacSha256, SignMessage},
     ext_traits::{AsyncExt, ValueExt},
     generate_id,
+    secret::{ExposeSecret, PeekSecret},
     types::{self as util_types, AmountConvertor},
 };
 use error_stack::ResultExt;
 use helpers::PaymentAuthConnectorDataExt;
 use hyperswitch_domain_models::payments::PaymentIntent;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use pm_auth::{
     connector::plaid::transformers::PlaidAuthType,
     types::{
@@ -362,7 +363,7 @@ async fn store_bank_details_in_payment_methods(
             let bank_details_pm_data = pm
                 .payment_method_data
                 .clone()
-                .map(|x| x.into_inner().expose())
+                .map(|x| x.into_inner().expose_secret())
                 .map(|v| v.parse_value("PaymentMethodsData"))
                 .transpose()
                 .unwrap_or_else(|error| {
@@ -391,7 +392,7 @@ async fn store_bank_details_in_payment_methods(
         .get_inner()
         .pm_auth_key
         .clone()
-        .expose();
+        .expose_secret();
 
     let mut update_entries: Vec<(domain::PaymentMethod, storage::PaymentMethodUpdate)> = Vec::new();
     let mut new_entries: Vec<domain::PaymentMethod> = Vec::new();
@@ -402,8 +403,8 @@ async fn store_bank_details_in_payment_methods(
                 ach.account_number.clone(),
                 format!(
                     "{}-{}-{}",
-                    ach.account_number.peek(),
-                    ach.routing_number.peek(),
+                    ach.account_number.peek_secret(),
+                    ach.routing_number.peek_secret(),
                     PaymentMethodType::Ach,
                 ),
             ),
@@ -411,14 +412,14 @@ async fn store_bank_details_in_payment_methods(
                 bacs.account_number.clone(),
                 format!(
                     "{}-{}-{}",
-                    bacs.account_number.peek(),
-                    bacs.sort_code.peek(),
+                    bacs.account_number.peek_secret(),
+                    bacs.sort_code.peek_secret(),
                     PaymentMethodType::Bacs
                 ),
             ),
             pm_auth_types::PaymentMethodTypeDetails::Sepa(sepa) => (
                 sepa.iban.clone(),
-                format!("{}-{}", sepa.iban.expose(), PaymentMethodType::Sepa),
+                format!("{}-{}", sepa.iban.expose_secret(), PaymentMethodType::Sepa),
             ),
         };
 
@@ -431,7 +432,7 @@ async fn store_bank_details_in_payment_methods(
         let contains_account = hash_to_payment_method.get(&generated_hash);
         let mut pmd = payment_methods::PaymentMethodDataBankCreds {
             mask: account_number
-                .peek()
+                .peek_secret()
                 .chars()
                 .rev()
                 .take(4)

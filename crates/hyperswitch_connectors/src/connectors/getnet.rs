@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use ring::hmac;
 use transformers as getnet;
 
@@ -133,8 +134,11 @@ impl ConnectorCommon for Getnet {
     {
         let auth = getnet::GetnetAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key =
-            BASE64_ENGINE.encode(format!("{}:{}", auth.username.peek(), auth.password.peek()));
+        let encoded_api_key = BASE64_ENGINE.encode(format!(
+            "{}:{}",
+            auth.username.peek_secret(),
+            auth.password.peek_secret()
+        ));
 
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
@@ -321,7 +325,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Get
     ) -> CustomResult<String, errors::ConnectorError> {
         let auth = getnet::GetnetAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let merchant_id = auth.merchant_id.peek();
+        let merchant_id = auth.merchant_id.peek_secret();
 
         let endpoint = self.base_url(connectors);
         let transaction_id = req
@@ -653,7 +657,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Getnet {
     ) -> CustomResult<String, errors::ConnectorError> {
         let auth = getnet::GetnetAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let merchant_id = auth.merchant_id.peek();
+        let merchant_id = auth.merchant_id.peek_secret();
         let endpoint = self.base_url(connectors);
         let transaction_id = req.request.connector_transaction_id.clone();
 
@@ -724,7 +728,7 @@ impl webhooks::IncomingWebhook for Getnet {
     ) -> CustomResult<Vec<u8>, errors::ConnectorError> {
         let notif_item = getnet::get_webhook_response(request.body)
             .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-        let response_base64 = &notif_item.response_base64.peek().clone();
+        let response_base64 = &notif_item.response_base64.peek_secret().clone();
         BASE64_ENGINE
             .decode(response_base64)
             .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)
@@ -739,7 +743,7 @@ impl webhooks::IncomingWebhook for Getnet {
         let notif = getnet::get_webhook_response(request.body)
             .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
 
-        Ok(notif.response_base64.peek().clone().into_bytes())
+        Ok(notif.response_base64.peek_secret().clone().into_bytes())
     }
 
     fn get_webhook_object_reference_id(
@@ -807,7 +811,7 @@ impl webhooks::IncomingWebhook for Getnet {
             )
             .await?;
 
-        let signature = notif_item.response_signature_base64.peek().clone();
+        let signature = notif_item.response_signature_base64.peek_secret().clone();
 
         let message = self.get_webhook_source_verification_message(
             request,

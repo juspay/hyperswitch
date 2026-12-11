@@ -12,14 +12,13 @@ use common_utils::{
     ext_traits::{AsyncExt, ConfigExt},
     generate_id,
 };
-use common_utils::{errors::CustomResult, id_type};
+use common_utils::{errors::CustomResult, id_type, secret::PeekSecret};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     api::ApplicationResponse, errors::api_error_response as errors, platform,
 };
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::{ext_traits::OptionExt, payment_methods as domain_pm};
-use hyperswitch_masking::PeekInterface;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::Secret;
 #[cfg(feature = "v1")]
@@ -67,7 +66,7 @@ pub async fn migrate_payment_method(
     let card_details = &req.card.get_required_value("card")?;
 
     let card_number_validation_result =
-        cards::CardNumber::from_str(card_details.card_number.peek());
+        cards::CardNumber::from_str(card_details.card_number.peek_secret());
 
     let card_bin_details = populate_bin_details_for_masked_card(
         card_details,
@@ -304,7 +303,7 @@ pub async fn populate_bin_details_for_masked_card(
     let card_number = card_details.card_number.clone();
 
     let (card_isin, _last4_digits) = get_card_bin_and_last4_digits_for_masked_card(
-        card_number.peek(),
+        card_number.peek_secret(),
     )
     .change_context(errors::ApiErrorResponse::InvalidRequestData {
         message: "Invalid masked card number".to_string(),
@@ -344,10 +343,10 @@ impl
         ),
     ) -> Result<Self, Self::Error> {
         let (card_isin, last4_digits) =
-            get_card_bin_and_last4_digits_for_masked_card(card_details.card_number.peek())
+            get_card_bin_and_last4_digits_for_masked_card(card_details.card_number.peek_secret())
                 .change_context(errors::ApiErrorResponse::InvalidRequestData {
-                    message: "Invalid masked card number".to_string(),
-                })?;
+                message: "Invalid masked card number".to_string(),
+            })?;
         if let Some(card_bin_info) = card_info {
             Ok(Self {
                 scheme: card_details
@@ -435,10 +434,10 @@ impl
         ),
     ) -> Result<Self, Self::Error> {
         let (card_isin, last4_digits) =
-            get_card_bin_and_last4_digits_for_masked_card(card_details.card_number.peek())
+            get_card_bin_and_last4_digits_for_masked_card(card_details.card_number.peek_secret())
                 .change_context(errors::ApiErrorResponse::InvalidRequestData {
-                    message: "Invalid masked card number".to_string(),
-                })?;
+                message: "Invalid masked card number".to_string(),
+            })?;
         if let Some(card_bin_info) = card_info {
             Ok(Self {
                 last4_digits: Some(last4_digits.clone()),
@@ -699,8 +698,11 @@ pub async fn skip_locker_call_and_migrate_payment_method(
         .attach_printable("Unable to encrypt Payment method card details")?,
     );
 
-    let payment_method_metadata: Option<serde_json::Value> =
-        req.metadata.as_ref().map(|data| data.peek()).cloned();
+    let payment_method_metadata: Option<serde_json::Value> = req
+        .metadata
+        .as_ref()
+        .map(|data| data.peek_secret())
+        .cloned();
 
     let network_transaction_id = req.network_transaction_id.clone();
 

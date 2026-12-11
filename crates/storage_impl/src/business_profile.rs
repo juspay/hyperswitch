@@ -620,7 +620,8 @@ impl ProfileInterface for MockDb {
 }
 
 use common_utils::{
-    date_time, encryption::Encryption, errors::ValidationError, type_name, types::keymanager,
+    date_time, encryption::Encryption, errors::ValidationError, secret::PeekSecret, type_name,
+    types::keymanager,
 };
 #[cfg(feature = "v2")]
 use diesel_models::business_profile::RevenueRecoveryAlgorithmData;
@@ -628,7 +629,7 @@ use hyperswitch_domain_models::{
     // behaviour::Conversion,
     type_encryption::{crypto_operation, AsyncLift, CryptoOperation},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
@@ -1588,7 +1589,7 @@ impl Conversion for domain::Profile {
                     type_name!(Self::DstType),
                     CryptoOperation::DecryptOptional(inner),
                     key_manager_identifier.clone(),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|value| value.try_into_optionaloperation())
@@ -1612,7 +1613,7 @@ impl Conversion for domain::Profile {
                         type_name!(Self::DstType),
                         CryptoOperation::DecryptOptional(inner),
                         key_manager_identifier.clone(),
-                        key.peek(),
+                        key.peek_secret(),
                     )
                     .await
                     .and_then(|val| val.try_into_optionaloperation())
@@ -1627,7 +1628,7 @@ impl Conversion for domain::Profile {
                         type_name!(Self::DstType),
                         CryptoOperation::DecryptOptional(inner),
                         key_manager_identifier.clone(),
-                        key.peek(),
+                        key.peek_secret(),
                     )
                     .await
                     .and_then(|val| val.try_into_optionaloperation())
@@ -1642,7 +1643,7 @@ impl Conversion for domain::Profile {
                         type_name!(Self::DstType),
                         CryptoOperation::DecryptOptional(inner),
                         key_manager_identifier.clone(),
-                        key.peek(),
+                        key.peek_secret(),
                     )
                     .await
                     .and_then(|val| val.try_into_optionaloperation())
@@ -1657,7 +1658,7 @@ impl Conversion for domain::Profile {
                         type_name!(Self::DstType),
                         CryptoOperation::DecryptOptional(inner),
                         key_manager_identifier.clone(),
-                        key.peek(),
+                        key.peek_secret(),
                     )
                     .await
                     .and_then(|val| val.try_into_optionaloperation())
@@ -2783,7 +2784,7 @@ impl Conversion for domain::Profile {
                     type_name!(Self::DstType),
                     CryptoOperation::DecryptOptional(inner),
                     key_manager_identifier.clone(),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|value| value.try_into_optionaloperation())
@@ -2829,7 +2830,7 @@ impl Conversion for domain::Profile {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -2860,7 +2861,7 @@ impl Conversion for domain::Profile {
                             type_name!(Self::DstType),
                             CryptoOperation::DecryptOptional(Some(encrypted_value)),
                             key_manager_identifier.clone(),
-                            key.peek(),
+                            key.peek_secret(),
                         )
                         .await
                         .and_then(|val| val.try_into_optionaloperation())
@@ -2896,7 +2897,7 @@ impl Conversion for domain::Profile {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|value| value.try_into_optionaloperation())

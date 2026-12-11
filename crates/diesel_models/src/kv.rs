@@ -115,14 +115,14 @@ impl SerializableQuery {
     }
 
     fn to_collected_query(&self) -> CollectedQuery<RawBytesBindCollector<Pg>> {
-        use hyperswitch_masking::ExposeInterface;
+        use common_utils::secret::ExposeSecret;
 
         let mut bind_collector = RawBytesBindCollector::<Pg>::new();
         bind_collector.binds = self
             .binds
             .clone()
             .into_iter()
-            .map(|option| option.map(ExposeInterface::expose))
+            .map(|option| option.map(ExposeSecret::expose_secret))
             .collect();
         bind_collector.metadata = self.metadata.clone();
 

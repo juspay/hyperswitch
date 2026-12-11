@@ -4,12 +4,14 @@ use common_utils::{
     date_time,
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
-    id_type, pii, type_name,
+    id_type, pii,
+    secret::PeekSecret,
+    type_name,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
 use diesel_models::{address::AddressUpdateInternal, enums};
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret, SwitchStrategy};
+use hyperswitch_masking::{Secret, SwitchStrategy};
 use rustc_hash::FxHashMap;
 use time::PrimitiveDateTime;
 
@@ -218,7 +220,7 @@ impl behaviour::Conversion for Address {
                 },
             )),
             identifier.clone(),
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

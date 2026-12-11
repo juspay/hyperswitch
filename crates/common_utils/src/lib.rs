@@ -1,8 +1,9 @@
 #![warn(missing_docs, missing_debug_implementations)]
 #![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR" ), "/", "README.md"))]
 
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
+use crate::secret::{ExposeSecret, PeekSecret};
 #[cfg(feature = "deja")]
 use crate::synth_shape::Synthesize;
 
@@ -36,6 +37,7 @@ pub mod read_ledger;
 #[allow(missing_docs)] // Todo: add docs
 pub mod request;
 pub mod request_context;
+pub mod secret;
 #[cfg(feature = "signals")]
 pub mod signals;
 #[cfg(feature = "deja")]
@@ -792,7 +794,7 @@ pub trait DbConnectionParams {
         format!(
             "postgres://{}:{}@{}:{}/{}?application_name={}&options=-c%20search_path%3D{}&keepalives=1&keepalives_idle={}&keepalives_interval={}&keepalives_count={}&tcp_user_timeout={}",
             self.get_username(),
-            self.get_password().peek(),
+            self.get_password().peek_secret(),
             self.get_host(),
             self.get_port(),
             self.get_dbname(),
@@ -824,8 +826,8 @@ pub fn merge_json_values(
 ) -> Option<pii::SecretSerdeValue> {
     match first.clone().zip(second.clone()) {
         Some((first, second)) => {
-            let first_value = first.expose();
-            let second_value = second.expose();
+            let first_value = first.expose_secret();
+            let second_value = second.expose_secret();
 
             match (first_value, second_value) {
                 (

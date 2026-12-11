@@ -14,6 +14,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -49,7 +50,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as globalpayments_realex;
 
 use crate::{
@@ -136,7 +137,7 @@ impl ConnectorCommon for GlobalpaymentsRealex {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.shared_secret.expose().into_masked(),
+            auth.shared_secret.expose_secret().into_masked(),
         )])
     }
 
@@ -759,7 +760,7 @@ impl ConnectorSpecifications for GlobalpaymentsRealex {
                     .as_ref()
                     .and_then(|redirect_response| redirect_response.params.as_ref());
                 match redirection_params {
-                    Some(param) if !param.peek().is_empty() => true,
+                    Some(param) if !param.peek_secret().is_empty() => true,
                     Some(_) | None => false,
                 }
             }
@@ -789,7 +790,7 @@ impl ConnectorSpecifications for GlobalpaymentsRealex {
                     .as_ref()
                     .and_then(|redirect_response| redirect_response.params.as_ref());
                 match redirection_params {
-                    Some(param) if !param.peek().is_empty() => false,
+                    Some(param) if !param.peek_secret().is_empty() => false,
                     Some(_) | None => true,
                 }
             }

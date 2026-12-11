@@ -1,7 +1,11 @@
 use bytes::Bytes;
 use common_enums::enums;
 use common_utils::{
-    date_time::DateFormat, errors::CustomResult, ext_traits::ValueExt, types::MinorUnit,
+    date_time::DateFormat,
+    errors::CustomResult,
+    ext_traits::ValueExt,
+    secret::{ExposeSecret, PeekSecret},
+    types::MinorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -18,7 +22,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
@@ -723,11 +727,11 @@ impl<F> TryFrom<ResponseRouterData<F, PayboxResponse, PaymentsAuthorizeData, Pay
                             redirection_data: Box::new(None),
                             mandate_reference: Box::new(response.carrier_id.as_ref().map(
                                 |pm: &Secret<String>| MandateReference {
-                                    connector_mandate_id: Some(pm.clone().expose()),
+                                    connector_mandate_id: Some(pm.clone().expose_secret()),
                                     payment_method_id: None,
                                     mandate_metadata: None,
                                     connector_mandate_request_reference_id:
-                                        response.customer_id.map(|secret| secret.expose()),
+                                        response.customer_id.map(|secret| secret.expose_secret()),
                                 },
                             )),
                             connector_metadata: Some(serde_json::json!(PayboxMeta {
@@ -1014,12 +1018,12 @@ impl<F>
                     redirection_data: Box::new(None),
                     mandate_reference: Box::new(response.carrier_id.as_ref().map(|pm| {
                         MandateReference {
-                            connector_mandate_id: Some(pm.clone().expose()),
+                            connector_mandate_id: Some(pm.clone().expose_secret()),
                             payment_method_id: None,
                             mandate_metadata: None,
                             connector_mandate_request_reference_id: response
                                 .customer_id
-                                .map(|secret| secret.expose()),
+                                .map(|secret| secret.expose_secret()),
                         }
                     })),
                     connector_metadata: Some(serde_json::json!(PayboxMeta {
@@ -1076,7 +1080,7 @@ impl TryFrom<&PayboxRouterData<&types::PaymentsCompleteAuthorizeRouterData>> for
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.payload".into(),
             })?
-            .peek()
+            .peek_secret()
             .clone()
             .parse_value("RedirectionAuthResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
@@ -1245,10 +1249,10 @@ fn get_card_expiry_month_year_2_digit(
 ) -> Result<Secret<String>, errors::ConnectorError> {
     Ok(Secret::new(format!(
         "{}{}",
-        card_exp_month.peek(),
+        card_exp_month.peek_secret(),
         card_exp_year
-            .peek()
-            .get(card_exp_year.peek().len() - 2..)
+            .peek_secret()
+            .get(card_exp_year.peek_secret().len() - 2..)
             .ok_or(errors::ConnectorError::RequestEncodingFailed)?
     )))
 }

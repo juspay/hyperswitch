@@ -5,6 +5,8 @@ use api_models::webhooks::IncomingWebhookEvent;
 #[cfg(feature = "frm")]
 use base64::Engine;
 #[cfg(feature = "frm")]
+use common_utils::secret::PeekSecret;
+#[cfg(feature = "frm")]
 use common_utils::types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector};
 #[cfg(feature = "frm")]
 use common_utils::{
@@ -64,7 +66,7 @@ use hyperswitch_interfaces::{
 };
 use hyperswitch_masking::Maskable;
 #[cfg(feature = "frm")]
-use hyperswitch_masking::{Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 #[cfg(feature = "frm")]
 use ring::hmac;
 #[cfg(feature = "frm")]
@@ -136,7 +138,7 @@ impl ConnectorCommon for Signifyd {
             .change_context(ConnectorError::FailedToObtainAuthType)?;
         let auth_api_key = format!(
             "Basic {}",
-            consts::BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek()))
+            consts::BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek_secret()))
         );
 
         Ok(vec![(

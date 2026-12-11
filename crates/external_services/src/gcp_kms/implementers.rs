@@ -1,12 +1,12 @@
 //! Trait implementations for gcp kms client
 
-use common_utils::errors::CustomResult;
+use common_utils::{errors::CustomResult, secret::PeekSecret};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::{
     encryption_interface::{EncryptionError, EncryptionManagementInterface},
     secrets_interface::{SecretManagementInterface, SecretsManagementError},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::gcp_kms::core::GcpKmsClient;
 
@@ -33,7 +33,7 @@ impl SecretManagementInterface for GcpKmsClient {
         &self,
         input: Secret<String>,
     ) -> CustomResult<Secret<String>, SecretsManagementError> {
-        self.decrypt(input.peek())
+        self.decrypt(input.peek_secret())
             .await
             .change_context(SecretsManagementError::FetchSecretFailed)
             .map(Into::into)

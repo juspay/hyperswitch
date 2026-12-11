@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, OptionExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -90,7 +91,7 @@ use hyperswitch_interfaces::{
         IncomingWebhook, IncomingWebhookFlowError, IncomingWebhookRequestDetails, WebhookContext,
     },
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 use ring::hmac;
 use router_env::instrument;
 use transformers as adyen;
@@ -1907,7 +1908,7 @@ impl IncomingWebhook for Adyen {
         let notif_item = get_webhook_object_from_body(request.body)
             .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
 
-        let base64_signature = notif_item.additional_data.hmac_signature.expose();
+        let base64_signature = notif_item.additional_data.hmac_signature.expose_secret();
         Ok(base64_signature.as_bytes().to_vec())
     }
 
@@ -2144,7 +2145,7 @@ impl IncomingWebhook for Adyen {
         let expiry = notif
             .additional_data
             .expiry_date
-            .map(|date| transformers::CardExpiry::parse(&date.expose()))
+            .map(|date| transformers::CardExpiry::parse(&date.expose_secret()))
             .transpose()?
             .ok_or(errors::ConnectorError::ParsingFailed)?;
 
@@ -2164,12 +2165,12 @@ impl IncomingWebhook for Adyen {
                 last4_digits: notif
                     .additional_data
                     .card_summary
-                    .map(|last4| last4.expose().to_string()),
+                    .map(|last4| last4.expose_secret().to_string()),
                 card_network: adyen::from_payment_method_variant(
                     notif
                         .additional_data
                         .payment_method_variant
-                        .map(|network| network.expose()),
+                        .map(|network| network.expose_secret()),
                 ),
             }),
             wallet: None,
@@ -2493,7 +2494,7 @@ impl
     ) -> CustomResult<String, errors::ConnectorError> {
         let auth = adyen::AdyenAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let merchant_id = auth.merchant_account.expose();
+        let merchant_id = auth.merchant_account.expose_secret();
         let base_url = req.request.base_url.to_string();
         Ok(base_url
             .replace("{merchantId}", &merchant_id)
@@ -2596,7 +2597,7 @@ impl
         let endpoint = connectors.adyen.management_base_url.as_str();
         let auth = adyen::AdyenAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let merchant_id = auth.merchant_account.expose();
+        let merchant_id = auth.merchant_account.expose_secret();
         let webhook_id = &req.request.connector_webhook_id;
         Ok(format!(
             "{endpoint}v3/merchants/{merchant_id}/webhooks/{webhook_id}/generateHmac",

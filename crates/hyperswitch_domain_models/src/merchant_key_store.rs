@@ -2,11 +2,12 @@ use common_utils::{
     crypto::Encryptable,
     custom_serde, date_time,
     errors::{CustomResult, ValidationError},
+    secret::PeekSecret,
     type_name,
     types::keymanager::{self, KeyManagerState},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use crate::type_encryption::{crypto_operation, CryptoOperation};
@@ -54,7 +55,7 @@ impl super::behaviour::Conversion for MerchantKeyStore {
                 type_name!(Self::DstType),
                 decryption_operation,
                 identifier,
-                key.peek(),
+                key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_operation())

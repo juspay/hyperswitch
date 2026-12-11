@@ -1,10 +1,9 @@
 use async_trait::async_trait;
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, secret::ExposeSecret};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::payments::payment_intent;
 #[cfg(feature = "v1")]
 use hyperswitch_interfaces::api::gateway;
-use hyperswitch_masking::ExposeInterface;
 
 use super::{ConstructFlowSpecificData, FeatureFrm};
 use crate::{
@@ -85,7 +84,7 @@ impl ConstructFlowSpecificData<frm_api::Checkout, FraudCheckCheckoutData, FraudC
             .map(|customer_details_encrypted| {
                 customer_details_encrypted
                     .into_inner()
-                    .expose()
+                    .expose_secret()
                     .parse_value::<payment_intent::CustomerData>("CustomerData")
             })
             .transpose()

@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -51,7 +52,6 @@ use hyperswitch_interfaces::{
     errors::ConnectorError,
     types::{PayoutFulfillType, PayoutSyncType},
 };
-use hyperswitch_masking::ExposeInterface;
 use transformers as trustly;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -869,7 +869,7 @@ impl webhooks::IncomingWebhook for Trustly {
             request_body.method.as_str(),
             &request_body.params.uuid,
             &data,
-            &auth.private_key.expose(),
+            &auth.private_key.expose_secret(),
         )?;
 
         let response = trustly::TrustlyWebhookResponse {

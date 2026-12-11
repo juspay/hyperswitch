@@ -6,7 +6,9 @@ use common_utils::{
     crypto::Encryptable,
     errors::ReportSwitchExt,
     ext_traits::AsyncExt,
-    id_type, pii, type_name,
+    id_type, pii,
+    secret::{ExposeSecret, PeekSecret},
+    type_name,
     types::{
         keymanager::{Identifier, KeyManagerState, ToEncryptable},
         Description,
@@ -20,7 +22,7 @@ pub use hyperswitch_domain_models::customer::{
 use hyperswitch_domain_models::{
     payment_methods as payment_methods_domain, type_encryption::AsyncLift,
 };
-use hyperswitch_masking::{ExposeInterface, Secret, SwitchStrategy};
+use hyperswitch_masking::{Secret, SwitchStrategy};
 use payment_methods::controller::PaymentMethodsController;
 use router_env::instrument;
 
@@ -38,7 +40,6 @@ use crate::{
         payment_methods::{cards, network_tokenization},
     },
     db::StorageInterface,
-    pii::PeekInterface,
     routes::{metrics, SessionState},
     services,
     types::{
@@ -167,7 +168,7 @@ impl CustomerCreateBridge for customers::CustomerRequest {
         // Setting default billing address to Db
         let address = self.get_address();
         let merchant_id = provider.get_account().get_id();
-        let key = provider.get_key_store().key.get_inner().peek();
+        let key = provider.get_key_store().key.get_inner().peek_secret();
 
         let customer_billing_address_struct = AddressStructForDbEntry {
             address: address.as_ref(),
@@ -196,7 +197,7 @@ impl CustomerCreateBridge for customers::CustomerRequest {
                     common_utils::type_name!(domain::Customer),
                     CryptoOperation::EncryptOptional(encoded_inner),
                     Identifier::Merchant(merchant_id.clone()),
-                    provider.get_key_store().key.peek(),
+                    provider.get_key_store().key.peek_secret(),
                 )
                 .await
                 .change_context(errors::CustomersErrorResponse::InternalServerError)
@@ -222,7 +223,10 @@ impl CustomerCreateBridge for customers::CustomerRequest {
             CryptoOperation::BatchEncrypt(domain::FromRequestEncryptableCustomer::to_encryptable(
                 domain::FromRequestEncryptableCustomer {
                     name: self.name.clone(),
-                    email: self.email.clone().map(|a| a.expose().switch_strategy()),
+                    email: self
+                        .email
+                        .clone()
+                        .map(|a| a.expose_secret().switch_strategy()),
                     phone: self.phone.clone(),
                     tax_registration_id: self.tax_registration_id.clone(),
                 },
@@ -335,7 +339,7 @@ impl CustomerCreateBridge for customers::CustomerRequest {
             .attach_printable("Unable to encrypt default customer shipping address")?;
 
         let merchant_id = provider.get_account().get_id().clone();
-        let key = provider.get_key_store().key.get_inner().peek();
+        let key = provider.get_key_store().key.get_inner().peek_secret();
 
         let encrypted_data = types::crypto_operation(
             key_state,
@@ -344,7 +348,7 @@ impl CustomerCreateBridge for customers::CustomerRequest {
                 domain::FromRequestEncryptableCustomer::to_encryptable(
                     domain::FromRequestEncryptableCustomer {
                         name: Some(self.name.clone()),
-                        email: Some(self.email.clone().expose().switch_strategy()),
+                        email: Some(self.email.clone().expose_secret().switch_strategy()),
                         phone: self.phone.clone(),
                         tax_registration_id: self.tax_registration_id.clone(),
                     },
@@ -447,7 +451,7 @@ impl AddressStructForDbEntry<'_> {
                         self.merchant_id,
                         self.customer_id
                             .ok_or(errors::CustomersErrorResponse::InternalServerError)?, // should we raise error since in v1 appilcation is supposed to have this id or generate it at this point.
-                        self.key_store.key.get_inner().peek(),
+                        self.key_store.key.get_inner().peek_secret(),
                         self.storage_scheme,
                     )
                     .await
@@ -865,7 +869,7 @@ impl CustomerDeleteBridge for id_type::GlobalCustomerId {
             }
         };
 
-        let key = provider.get_key_store().key.get_inner().peek();
+        let key = provider.get_key_store().key.get_inner().peek_secret();
 
         let identifier = Identifier::Merchant(provider.get_key_store().merchant_id.clone());
         let redacted_encrypted_value: Encryptable<Secret<_>> = types::crypto_operation(
@@ -1078,7 +1082,7 @@ impl CustomerDeleteBridge for id_type::CustomerId {
             }
         };
 
-        let key = provider.get_key_store().key.get_inner().peek();
+        let key = provider.get_key_store().key.get_inner().peek_secret();
         let identifier = Identifier::Merchant(provider.get_key_store().merchant_id.clone());
         let redacted_encrypted_value: Encryptable<Secret<_>> = types::crypto_operation(
             key_manager_state,
@@ -1308,7 +1312,7 @@ impl AddressStructForDbUpdate<'_> {
                         .get_address_update(
                             self.state,
                             customer_address,
-                            self.key_store.key.get_inner().peek(),
+                            self.key_store.key.get_inner().peek_secret(),
                             self.merchant_account.storage_scheme,
                             self.merchant_account.get_id().clone(),
                         )
@@ -1336,7 +1340,7 @@ impl AddressStructForDbUpdate<'_> {
                             customer_address,
                             self.merchant_account.get_id(),
                             self.domain_customer.get_id(),
-                            self.key_store.key.get_inner().peek(),
+                            self.key_store.key.get_inner().peek_secret(),
                             self.merchant_account.storage_scheme,
                         )
                         .await
@@ -1450,7 +1454,7 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
             .update_address_if_sent(db)
             .await?;
 
-        let key = provider.get_key_store().key.get_inner().peek();
+        let key = provider.get_key_store().key.get_inner().peek_secret();
 
         let encrypted_data = types::crypto_operation(
             key_manager_state,
@@ -1461,7 +1465,7 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
                     email: self
                         .email
                         .as_ref()
-                        .map(|a| a.clone().expose().switch_strategy()),
+                        .map(|a| a.clone().expose_secret().switch_strategy()),
                     phone: self.phone.clone(),
                     tax_registration_id: self.tax_registration_id.clone(),
                 },
@@ -1603,7 +1607,7 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
             .change_context(errors::CustomersErrorResponse::InternalServerError)
             .attach_printable("Unable to encrypt default customer shipping address")?;
 
-        let key = provider.get_key_store().key.get_inner().peek();
+        let key = provider.get_key_store().key.get_inner().peek_secret();
 
         let encrypted_data = types::crypto_operation(
             key_manager_state,
@@ -1615,7 +1619,7 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
                         email: self
                             .email
                             .as_ref()
-                            .map(|a| a.clone().expose().switch_strategy()),
+                            .map(|a| a.clone().expose_secret().switch_strategy()),
                         phone: self.phone.clone(),
                         tax_registration_id: self.tax_registration_id.clone(),
                     },
@@ -1777,7 +1781,7 @@ async fn sync_connector_customer_for_migrated_customer(
     let mut connector_customer_map = existing_customer
         .connector_customer
         .as_ref()
-        .and_then(|connector_customer| connector_customer.peek().as_object().cloned())
+        .and_then(|connector_customer| connector_customer.peek_secret().as_object().cloned())
         .unwrap_or_default();
     for details in &connector_customer_details {
         connector_customer_map.insert(

@@ -14,6 +14,7 @@ use async_trait::async_trait;
 use common_enums::{AuthorizationStatus, ConnectorTokenStatus, TokenizationType};
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
+    secret::{ExposeSecret, PeekSecret},
     types::{keymanager::KeyManagerState, ConnectorTransactionId, MinorUnit},
 };
 use error_stack::{report, ResultExt};
@@ -28,7 +29,6 @@ use hyperswitch_domain_models::{
     mandates::{self, ConnectorMandateReferenceId, MandateActivation, MandateReferenceId},
     payments::payment_attempt::PaymentAttempt,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use router_derive;
 use router_env::{instrument, logger, tracing};
 use storage_impl::behaviour::Conversion;
@@ -332,7 +332,9 @@ where
                             .payment_attempt
                             .customer_acceptance
                             .clone()
-                            .map(|acceptance| acceptance.expose().parse_value("CustomerAcceptance"))
+                            .map(|acceptance| {
+                                acceptance.expose_secret().parse_value("CustomerAcceptance")
+                            })
                             .transpose()
                             .change_context(
                                 ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed,
@@ -3858,7 +3860,7 @@ pub(crate) async fn insert_deferred_payment_method(
             locker_id,
             provider.get_account().get_id(),
             None,
-            Some(customer_acceptance.expose()),
+            Some(customer_acceptance.expose_secret()),
             None,
             None,
             Some(common_enums::PaymentMethodStatus::Active),
@@ -4165,7 +4167,7 @@ pub(in crate::core::payments) fn upsert_profile_preference(
 ) -> Option<common_utils::pii::SecretSerdeValue> {
     const MAX_PROFILE_PREFERENCES: usize = 10;
 
-    let original = existing.map(PeekInterface::peek);
+    let original = existing.map(PeekSecret::peek_secret);
     let mut preferences = original
         .and_then(|value| value.as_object())
         .cloned()
@@ -4454,7 +4456,9 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::PaymentsAuthor
 
         let updated_metadata_info = updated_metadata_details
             .map(|data| {
-                serde_json::from_value::<mandates::UpdatedMandateDetails>(data.peek().clone())
+                serde_json::from_value::<mandates::UpdatedMandateDetails>(
+                    data.peek_secret().clone(),
+                )
             })
             .transpose()
             .inspect_err(|e| {
@@ -4587,7 +4591,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentStatusData<F>, types::PaymentsSyncDat
             .as_ref()
             .map(|existing_payment_method_data| {
                 let additional_payment_data_value =
-                    Some(existing_payment_method_data.clone().expose());
+                    Some(existing_payment_method_data.clone().expose_secret());
                 update_additional_payment_data_with_connector_response_pm_data(
                     additional_payment_data_value,
                     response_router_data.connector_response.as_ref().and_then(
@@ -5082,7 +5086,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRe
                             .payment_attempt
                             .customer_acceptance
                             .clone()
-                            .map(|acceptance| acceptance.expose()),
+                            .map(|acceptance| acceptance.expose_secret()),
                         acknowledgement_status: router_data
                             .status
                             .should_update_payment_method()
@@ -5462,7 +5466,7 @@ impl<F: Clone + Send + Sync>
                                     .customer_details
                                     .clone()
                                     .map(|details| {
-                                        let decrypted_value = details.into_inner().expose();
+                                        let decrypted_value = details.into_inner().expose_secret();
 
                                         decrypted_value.parse_value::<CustomerData>("CustomerData")
                                     })

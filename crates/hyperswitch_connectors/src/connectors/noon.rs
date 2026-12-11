@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{Report, ResultExt};
@@ -49,7 +50,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::logger;
 use transformers as noon;
 
@@ -139,7 +140,7 @@ fn get_auth_header(
 
     Ok(vec![(
         headers::AUTHORIZATION.to_string(),
-        format!("Key {}", encoded_api_key.peek()).into_masked(),
+        format!("Key {}", encoded_api_key.peek_secret()).into_masked(),
     )])
 }
 

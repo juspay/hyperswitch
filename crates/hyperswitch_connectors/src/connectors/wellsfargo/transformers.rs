@@ -3,6 +3,7 @@ use common_enums::{enums, FutureUsage};
 use common_types::payments::ApplePayPredecryptData;
 use common_utils::{
     consts, pii,
+    secret::{ExposeSecret, PeekSecret},
     types::{SemanticVersion, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -29,7 +30,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -866,7 +867,7 @@ fn get_phone_number(
                 phone
                     .country_code
                     .as_ref()
-                    .map(|cc| Secret::new(format!("{}{}", cc, number.peek())))
+                    .map(|cc| Secret::new(format!("{}{}", cc, number.peek_secret())))
             })
         })
 }
@@ -1811,7 +1812,7 @@ fn get_payment_response(
                     .map(|token_info| MandateReference {
                         connector_mandate_id: token_info
                             .payment_instrument
-                            .map(|payment_instrument| payment_instrument.id.expose()),
+                            .map(|payment_instrument| payment_instrument.id.expose_secret()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -1984,7 +1985,7 @@ impl
                 .map(|token_info| MandateReference {
                     connector_mandate_id: token_info
                         .payment_instrument
-                        .map(|payment_instrument| payment_instrument.id.expose()),
+                        .map(|payment_instrument| payment_instrument.id.expose_secret()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,
@@ -2422,7 +2423,7 @@ pub fn get_error_response(
                     .iter()
                     .map(|risk_info| {
                         risk_info.name.clone().map_or("".to_string(), |name| {
-                            format!(" , {}", name.clone().expose())
+                            format!(" , {}", name.clone().expose_secret())
                         })
                     })
                     .collect::<Vec<String>>()

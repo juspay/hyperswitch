@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use common_enums::connector_enums;
-use common_utils::{errors, id_type, ucs_types};
+use common_utils::{errors, id_type, secret::ExposeSecret, ucs_types};
 use error_stack::ResultExt;
 use external_services::grpc_client;
 use hyperswitch_connectors::constants as connector_consts;
@@ -15,7 +15,7 @@ use hyperswitch_interfaces::{
     api as api_interface, api::ConnectorSpecifications, consts as interface_consts,
     errors as interface_errors, unified_connector_service::transformers as ucs_transformers,
 };
-use hyperswitch_masking::{self, ExposeInterface, Secret};
+use hyperswitch_masking::{self, Secret};
 use unified_connector_service_client::payments as payments_grpc;
 
 use super::{ConstructFlowSpecificData, Feature};
@@ -685,14 +685,14 @@ fn transform_redirection_response_for_authenticate_flow(
             match connector {
                 connector_enums::Connector::Barclaycard => Ok(
                     router_response_types::RedirectForm::BarclaycardConsumerAuth {
-                        access_token: access_token.expose(),
-                        step_up_url: step_up_url.expose(),
+                        access_token: access_token.expose_secret(),
+                        step_up_url: step_up_url.expose_secret(),
                     },
                 ),
                 connector_enums::Connector::Cybersource => Ok(
                     router_response_types::RedirectForm::CybersourceConsumerAuth {
-                        access_token: access_token.expose(),
-                        step_up_url: step_up_url.expose(),
+                        access_token: access_token.expose_secret(),
+                        step_up_url: step_up_url.expose_secret(),
                     },
                 ),
                 _ => Ok(response_data),
@@ -865,7 +865,7 @@ pub async fn call_unified_connector_service_authenticate(
             router_data.raw_connector_response = payment_authenticate_response
                 .raw_connector_response
                 .clone()
-                .map(|raw_connector_response| raw_connector_response.expose().into());
+                .map(|raw_connector_response| raw_connector_response.expose_secret().into());
             router_data.connector_http_status_code = Some(status_code);
 
             Ok((router_data, (), payment_authenticate_response))
@@ -1017,7 +1017,7 @@ pub async fn call_unified_connector_service_authenticate_proxy(
             router_data.raw_connector_response = payment_authenticate_response
                 .raw_connector_response
                 .clone()
-                .map(|raw_connector_response| raw_connector_response.expose().into());
+                .map(|raw_connector_response| raw_connector_response.expose_secret().into());
             router_data.connector_http_status_code = Some(status_code);
 
             Ok((router_data, (), payment_authenticate_response))
@@ -1134,7 +1134,7 @@ pub async fn call_unified_connector_service_post_authenticate(
             router_data.raw_connector_response = payment_post_authenticate_response
                 .raw_connector_response
                 .clone()
-                .map(|raw_connector_response| raw_connector_response.expose().into());
+                .map(|raw_connector_response| raw_connector_response.expose_secret().into());
             router_data.connector_http_status_code = Some(status_code);
 
             Ok((router_data, (), payment_post_authenticate_response))
@@ -1273,7 +1273,7 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
             router_data.raw_connector_response = payment_post_authenticate_response
                 .raw_connector_response
                 .clone()
-                .map(|raw_connector_response| raw_connector_response.expose().into());
+                .map(|raw_connector_response| raw_connector_response.expose_secret().into());
             router_data.connector_http_status_code = Some(status_code);
 
             Ok((router_data, (), payment_post_authenticate_response))
@@ -1313,7 +1313,7 @@ impl<F>
             payment_amount: item.request.amount,
             multiple_capture_data: None,
             connector_meta: types::PaymentsResponseData::get_connector_metadata(&response)
-                .map(|secret| secret.expose()),
+                .map(|secret| secret.expose_secret()),
             connector_intent_metadata: item.request.connector_intent_metadata,
             payment_feature_metadata: item.request.feature_metadata,
             // Full automatic capture uses the original payment settlement values.

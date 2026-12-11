@@ -10,6 +10,7 @@ use common_utils::{
     errors::{CryptoError, CustomResult},
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -47,7 +48,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use ring::aead::{self, UnboundKey};
 use transformers as aci;
 
@@ -94,7 +95,7 @@ impl ConnectorCommon for Aci {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", auth.api_key.peek()).into_masked(),
+            format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
         )])
     }
 
@@ -411,7 +412,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Aci
                 .get_connector_transaction_id()
                 .change_context(errors::ConnectorError::MissingConnectorTransactionID)?,
             "?entityId=",
-            auth.entity_id.peek()
+            auth.entity_id.peek_secret()
         ))
     }
 

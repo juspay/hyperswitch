@@ -1,7 +1,6 @@
 use api_models::routing::{RoutableChoiceKind, RoutableConnectorChoice};
-use common_utils::{id_type, pii::SecretSerdeValue};
+use common_utils::{id_type, pii::SecretSerdeValue, secret::PeekSecret};
 use euclid::enums::RoutableConnectors;
-use hyperswitch_masking::PeekInterface;
 use serde_json::json;
 
 use super::super::HybridRoutingStage;
@@ -32,30 +31,30 @@ fn preference_updates_preserve_other_profiles_and_payment_method_types() {
         upsert_profile_preference(Some(&existing), "interac", "pro_one", "loonio:mca_new")
             .expect("changed account must update the preference");
     assert_eq!(
-        updated.peek(),
+        updated.peek_secret(),
         &json!({
             "interac": [{"pro_one": "loonio:mca_new"}, {"pro_two": "payper:mca_two"}],
             "ideal": [{"pro_one": "adyen:mca_three"}]
         })
     );
     assert_eq!(
-        preferred_connector_for_profile(updated.peek(), "interac", "pro_one").as_deref(),
+        preferred_connector_for_profile(updated.peek_secret(), "interac", "pro_one").as_deref(),
         Some("loonio:mca_new")
     );
     assert_eq!(
-        preferred_connector_for_profile(updated.peek(), "interac", "pro_two").as_deref(),
+        preferred_connector_for_profile(updated.peek_secret(), "interac", "pro_two").as_deref(),
         Some("payper:mca_two")
     );
     assert_eq!(
-        preferred_connector_for_profile(updated.peek(), "ideal", "pro_one").as_deref(),
+        preferred_connector_for_profile(updated.peek_secret(), "ideal", "pro_one").as_deref(),
         Some("adyen:mca_three")
     );
     assert_eq!(
-        preferred_connector_for_profile(updated.peek(), "interac", "pro_missing"),
+        preferred_connector_for_profile(updated.peek_secret(), "interac", "pro_missing"),
         None
     );
     assert_eq!(
-        preferred_connector_for_profile(updated.peek(), "card", "pro_one"),
+        preferred_connector_for_profile(updated.peek_secret(), "card", "pro_one"),
         None
     );
     assert_eq!(
@@ -77,7 +76,7 @@ fn preference_history_is_bounded_and_newest_profile_is_first() {
     }
     let value = value.expect("preferences were recorded");
     let preferences = value
-        .peek()
+        .peek_secret()
         .get("interac")
         .and_then(|entry| entry.as_array())
         .expect("profile list");
@@ -87,7 +86,7 @@ fn preference_history_is_bounded_and_newest_profile_is_first() {
         Some(&json!({"pro_10": "loonio:mca_one"}))
     );
     assert_eq!(
-        preferred_connector_for_profile(value.peek(), "interac", "pro_0"),
+        preferred_connector_for_profile(value.peek_secret(), "interac", "pro_0"),
         None
     );
 }
@@ -109,11 +108,11 @@ fn repeated_success_refreshes_profile_recency_before_eviction() {
         .expect("a new profile is recorded");
 
     assert_eq!(
-        preferred_connector_for_profile(value.peek(), "interac", "pro_0").as_deref(),
+        preferred_connector_for_profile(value.peek_secret(), "interac", "pro_0").as_deref(),
         Some("loonio:mca_one")
     );
     assert_eq!(
-        preferred_connector_for_profile(value.peek(), "interac", "pro_1"),
+        preferred_connector_for_profile(value.peek_secret(), "interac", "pro_1"),
         None
     );
 }
@@ -135,7 +134,7 @@ fn malformed_preferences_are_ignored_and_repaired_on_success() {
             upsert_profile_preference(Some(&existing), "interac", "pro_one", "loonio:mca_one")
                 .expect("replace invalid preference");
         assert_eq!(
-            preferred_connector_for_profile(updated.peek(), "interac", "pro_one").as_deref(),
+            preferred_connector_for_profile(updated.peek_secret(), "interac", "pro_one").as_deref(),
             Some("loonio:mca_one")
         );
     }
@@ -157,7 +156,7 @@ fn malformed_and_duplicate_profile_entries_are_canonicalized() {
             .expect("duplicates and malformed entries require canonicalization");
 
     assert_eq!(
-        updated.peek(),
+        updated.peek_secret(),
         &json!({
             "interac": [
                 {"pro_one": "loonio:mca_new"},

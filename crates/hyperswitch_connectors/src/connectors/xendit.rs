@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -50,7 +51,7 @@ use hyperswitch_interfaces::{
     types::{self, PaymentsAuthorizeType, PaymentsCaptureType, PaymentsSyncType, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use image::EncodableLayout;
 use transformers::{self as xendit, XenditEventType, XenditWebhookEvent};
 
@@ -136,7 +137,7 @@ impl ConnectorCommon for Xendit {
     {
         let auth = xendit::XenditAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key = BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek()));
+        let encoded_api_key = BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek_secret()));
 
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

@@ -2,9 +2,9 @@ use std::{collections::HashSet, fmt::Debug};
 
 use api_models::{enums as api_enums, open_router};
 use common_enums::enums;
-use common_utils::{errors::CustomResult, ext_traits::ValueExt, id_type};
+use common_utils::{errors::CustomResult, ext_traits::ValueExt, id_type, secret::PeekSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::{
     payments::{OperationSessionGetters, OperationSessionSetters},
@@ -530,7 +530,7 @@ where
             Some(Secret::new(
                 apple_pay_decrypt_data
                     .application_primary_account_number
-                    .peek()
+                    .peek_secret()
                     .chars()
                     .take(8)
                     .collect::<String>(),

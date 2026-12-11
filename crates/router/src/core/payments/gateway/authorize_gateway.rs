@@ -2,7 +2,9 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use common_enums::{CallConnectorAction, ExecutionPath};
-use common_utils::{errors::CustomResult, id_type, request::Request, ucs_types};
+use common_utils::{
+    errors::CustomResult, id_type, request::Request, secret::ExposeSecret, ucs_types,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::RouterData, router_flow_types as domain,
@@ -13,7 +15,6 @@ use hyperswitch_interfaces::{
     connector_integration_interface::{BoxedConnectorIntegrationInterface, RouterDataConversion},
     errors::ConnectorError,
 };
-use hyperswitch_masking::ExposeInterface as UcsMaskingExposeInterface;
 use unified_connector_service_client::payments as payments_grpc;
 
 use crate::{
@@ -196,7 +197,9 @@ where
                         router_data.raw_connector_response = recurring_payment_charge_response
                             .raw_connector_response
                             .clone()
-                            .map(|raw_connector_response| raw_connector_response.expose().into());
+                            .map(|raw_connector_response| {
+                                raw_connector_response.expose_secret().into()
+                            });
                     }
                     router_data.connector_http_status_code = Some(ucs_data.status_code);
 
@@ -288,7 +291,9 @@ where
                         router_data.raw_connector_response = payment_authorize_response
                             .raw_connector_response
                             .clone()
-                            .map(|raw_connector_response| raw_connector_response.expose().into());
+                            .map(|raw_connector_response| {
+                                raw_connector_response.expose_secret().into()
+                            });
                     }
                     router_data.connector_http_status_code = Some(ucs_data.status_code);
 

@@ -12,6 +12,7 @@ use common_utils::{
     ext_traits::{ByteSliceExt, Encode, OptionExt as _},
     pii::{self, Email},
     request::{Method, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -42,7 +43,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors::ConnectorError};
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::PrimitiveDateTime;
@@ -1740,7 +1741,7 @@ fn get_bank_debit_data(
         } => {
             let bacs_data = BankDebitData::Bacs {
                 account_number: account_number.to_owned(),
-                sort_code: Secret::new(sort_code.clone().expose().replace('-', "")),
+                sort_code: Secret::new(sort_code.clone().expose_secret().replace('-', "")),
             };
             (Some(StripePaymentMethodType::Bacs), Some(bacs_data))
         }
@@ -2677,7 +2678,7 @@ impl TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)> for PaymentIntentRequest
         let (transfer_account_id, charge_type, mandate_on_behalf_of) = if let Some(secret_value) =
             mandate_metadata.as_ref().and_then(|s| s.as_ref())
         {
-            let json_value = secret_value.clone().expose();
+            let json_value = secret_value.clone().expose_secret();
 
             let parsed: Result<StripeSplitPaymentRequest, _> = serde_json::from_value(json_value);
 
@@ -3508,7 +3509,7 @@ pub fn get_stripe_compatible_connect_account_header(
             _ => None,
         })
         .and_then(|secret_value| {
-            let json_value = secret_value.clone().expose();
+            let json_value = secret_value.clone().expose_secret();
             match serde_json::from_value::<StripeSplitPaymentRequest>(json_value.clone()) {
                 Ok(val) => Some(val),
                 Err(err) => {
@@ -4134,8 +4135,8 @@ where
             // Implemented Save and re-use payment information for recurring charges
             // For more info: https://docs.stripe.com/recurring-payments#accept-recurring-payments
             // For backward compatibility payment_method_id & connector_mandate_id is being populated with the same value
-            let connector_mandate_id = Some(payment_method_id.clone().expose());
-            let payment_method_id = Some(payment_method_id.expose());
+            let connector_mandate_id = Some(payment_method_id.clone().expose_secret());
+            let payment_method_id = Some(payment_method_id.expose_secret());
 
             let mandate_metadata: Option<Secret<Value>> =
                 match item.data.request.get_split_payment_data() {
@@ -4406,7 +4407,7 @@ pub fn get_connector_metadata(
                     bank_transfer_instructions: payments::BankTransferInstructions::Multibanco(
                         Box::new(payments::MultibancoTransferInstructions {
                             reference: response.clone().reference,
-                            entity: response.clone().entity.expose(),
+                            entity: response.clone().entity.expose_secret(),
                         }),
                     ),
                     receiver: None,
@@ -4428,12 +4429,12 @@ pub fn get_payment_method_id(
         Some(StripeChargeEnum::ChargeObject(charge)) => match charge.payment_method_details {
             Some(StripePaymentMethodDetailsResponse::Bancontact { bancontact }) => bancontact
                 .attached_payment_method
-                .map(|attached_payment_method| attached_payment_method.expose())
-                .unwrap_or(payment_method_id_from_intent_root.expose()),
+                .map(|attached_payment_method| attached_payment_method.expose_secret())
+                .unwrap_or(payment_method_id_from_intent_root.expose_secret()),
             Some(StripePaymentMethodDetailsResponse::Ideal { ideal }) => ideal
                 .attached_payment_method
-                .map(|attached_payment_method| attached_payment_method.expose())
-                .unwrap_or(payment_method_id_from_intent_root.expose()),
+                .map(|attached_payment_method| attached_payment_method.expose_secret())
+                .unwrap_or(payment_method_id_from_intent_root.expose_secret()),
             Some(StripePaymentMethodDetailsResponse::Blik)
             | Some(StripePaymentMethodDetailsResponse::Eps)
             | Some(StripePaymentMethodDetailsResponse::Fpx)
@@ -4455,9 +4456,11 @@ pub fn get_payment_method_id(
             | Some(StripePaymentMethodDetailsResponse::Cashapp { .. })
             | Some(StripePaymentMethodDetailsResponse::RevolutPay)
             | Some(StripePaymentMethodDetailsResponse::Unknown)
-            | None => payment_method_id_from_intent_root.expose(),
+            | None => payment_method_id_from_intent_root.expose_secret(),
         },
-        Some(StripeChargeEnum::ChargeId(_)) | None => payment_method_id_from_intent_root.expose(),
+        Some(StripeChargeEnum::ChargeId(_)) | None => {
+            payment_method_id_from_intent_root.expose_secret()
+        }
     }
 }
 
@@ -4674,7 +4677,7 @@ pub fn stripe_opt_latest_attempt_to_opt_string(
                 StripePaymentMethodOptions::Card {
                     network_transaction_id,
                     ..
-                } => network_transaction_id.map(|network_id| network_id.expose()),
+                } => network_transaction_id.map(|network_id| network_id.expose_secret()),
                 _ => None,
             }),
         _ => None,
@@ -5193,7 +5196,7 @@ impl TryFrom<&PaymentsUpdateMetadataRouterData> for UpdateMetadataRequest {
 
 fn format_metadata_for_request(merchant_metadata: Secret<Value>) -> HashMap<String, String> {
     let mut formatted_metadata = HashMap::new();
-    if let Value::Object(metadata_map) = merchant_metadata.expose() {
+    if let Value::Object(metadata_map) = merchant_metadata.expose_secret() {
         for (key, value) in metadata_map {
             formatted_metadata.insert(format!("metadata[{key}]"), value.to_string());
         }
@@ -5508,7 +5511,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, StripeTokenResponse, T, PaymentsRespons
     fn try_from(
         item: ResponseRouterData<F, StripeTokenResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
-        let token = item.response.id.clone().expose();
+        let token = item.response.id.clone().expose_secret();
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse { token }),
             ..item.data
@@ -6131,7 +6134,7 @@ fn get_transaction_metadata(
     let mut meta_data = HashMap::from([("metadata[order_id]".to_string(), order_id)]);
     if let Some(metadata) = merchant_metadata {
         let hashmap: HashMap<String, Value> =
-            serde_json::from_str(&metadata.peek().to_string()).unwrap_or(HashMap::new());
+            serde_json::from_str(&metadata.peek_secret().to_string()).unwrap_or(HashMap::new());
 
         for (key, value) in hashmap {
             let metadata_value = match value {

@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -43,7 +44,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as checkbook;
 
 use crate::{constants::headers, types::ResponseRouterData};
@@ -126,8 +127,8 @@ impl ConnectorCommon for Checkbook {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let auth_key = format!(
             "{}:{}",
-            auth.publishable_key.expose(),
-            auth.secret_key.expose()
+            auth.publishable_key.expose_secret(),
+            auth.secret_key.expose_secret()
         );
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

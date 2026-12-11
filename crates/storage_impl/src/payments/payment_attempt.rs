@@ -1999,6 +1999,7 @@ use common_utils::ext_traits::ValueExt;
 use common_utils::pii;
 use common_utils::{
     errors::ValidationError,
+    secret::PeekSecret,
     types::{keymanager, keymanager::ToEncryptable, ConnectorTransactionIdTrait, CreatedBy},
 };
 #[cfg(feature = "v2")]
@@ -2011,7 +2012,7 @@ use hyperswitch_domain_models::{
     payments::payment_attempt::EncryptedPaymentAttempt,
     type_encryption::{crypto_operation, CryptoOperation},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v2")]
 use crate::behaviour::ForeignFrom;
@@ -2158,7 +2159,7 @@ impl Conversion for PaymentAttempt {
                     },
                 )),
                 key_manager_identifier,
-                key.peek(),
+                key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;
@@ -2606,7 +2607,7 @@ impl Conversion for PaymentAttempt {
                     },
                 )),
                 key_manager_identifier,
-                key.peek(),
+                key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;

@@ -12,6 +12,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt as _, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -77,7 +78,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask as _, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask as _, Maskable};
 use router_env::instrument;
 use stripe::auth_headers;
 
@@ -154,7 +155,7 @@ impl ConnectorCommon for Stripe {
         Ok(vec![
             (
                 AUTHORIZATION.to_string(),
-                format!("Bearer {}", auth.api_key.peek()).into_masked(),
+                format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
             ),
             (
                 auth_headers::STRIPE_API_VERSION.to_string(),

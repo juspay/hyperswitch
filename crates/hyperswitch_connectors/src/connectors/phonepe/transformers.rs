@@ -1,5 +1,5 @@
 use common_enums::enums;
-use common_utils::types::StringMinorUnit;
+use common_utils::{secret::PeekSecret, types::StringMinorUnit};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, RouterData},
@@ -9,7 +9,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::types::{RefundsResponseRouterData, ResponseRouterData};
@@ -80,7 +80,7 @@ impl TryFrom<&ConnectorAuthType> for PhonepeAuthType {
             } => Ok(Self {
                 merchant_id: api_key.clone(),
                 salt_key: key1.clone(),
-                key_index: api_secret.peek().clone(), // Use api_secret for key index
+                key_index: api_secret.peek_secret().clone(), // Use api_secret for key index
             }),
             _ => Err(errors::ConnectorError::FailedToObtainAuthType.into()),
         }

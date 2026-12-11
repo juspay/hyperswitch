@@ -1,5 +1,5 @@
 use common_enums::IntentStatus;
-use hyperswitch_masking::PeekInterface;
+use common_utils::secret::PeekSecret;
 
 use crate::{
     core::revenue_recovery::types::RevenueRecoveryPaymentIntentStatus,
@@ -93,11 +93,11 @@ impl ForeignFrom<&api_models::payments::RecoveryPaymentsCreate>
                 |payment_method_data| {
                     payment_method_data
                         .primary_processor_payment_method_token
-                        .peek()
+                        .peek_secret()
                         .to_string()
                 },
             ),
-            connector_customer_id: data.connector_customer_id.peek().to_string(),
+            connector_customer_id: data.connector_customer_id.peek_secret().to_string(),
             // Only the billing connector webhooks look up an account through this reference.
             connector_account_reference_id: String::new(),
             transaction_created_at: Some(data.transaction_created_at),

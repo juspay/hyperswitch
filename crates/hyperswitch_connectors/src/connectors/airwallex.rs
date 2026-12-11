@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{
         AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -53,7 +54,7 @@ use hyperswitch_interfaces::{
     types::{self, ConnectorCustomerType, CreateOrderType, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::logger;
 use transformers as airwallex;
 
@@ -110,7 +111,7 @@ where
 
         let auth_header = (
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", access_token.token.peek()).into_masked(),
+            format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
         );
 
         headers.push(auth_header);

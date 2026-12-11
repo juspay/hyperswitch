@@ -3,7 +3,9 @@ pub mod transformers;
 use std::sync::LazyLock;
 
 use common_enums::enums;
-use common_utils::{crypto, errors::CustomResult, ext_traits::ByteSliceExt, request::Request};
+use common_utils::{
+    crypto, errors::CustomResult, ext_traits::ByteSliceExt, request::Request, secret::PeekSecret,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::{AccessToken, ConnectorAuthType, RouterData},
@@ -39,7 +41,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as absa_sanlam;
 
 use crate::{constants::headers, types::ResponseRouterData, utils::get_header_key_value};
@@ -113,11 +115,11 @@ impl ConnectorCommon for AbsaSanlam {
         Ok(vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                auth.api_key.peek().to_owned().into_masked(),
+                auth.api_key.peek_secret().to_owned().into_masked(),
             ),
             (
                 headers::MERCHANT_ID.to_string(),
-                auth.merchant_id.peek().to_owned().into(),
+                auth.merchant_id.peek_secret().to_owned().into(),
             ),
         ])
     }

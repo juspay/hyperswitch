@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -47,7 +48,7 @@ use hyperswitch_interfaces::{
         IncomingWebhook, IncomingWebhookFlowError, IncomingWebhookRequestDetails, WebhookContext,
     },
 };
-use hyperswitch_masking::{Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use transformers::{self as zen, ZenPaymentStatus, ZenWebhookTxnType};
 
 use crate::{constants::headers, types::ResponseRouterData};
@@ -124,7 +125,7 @@ impl ConnectorCommon for Zen {
         let auth = zen::ZenAuthType::try_from(auth_type)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", auth.api_key.peek()).into_masked(),
+            format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
         )])
     }
 

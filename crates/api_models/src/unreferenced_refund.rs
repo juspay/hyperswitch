@@ -1,6 +1,6 @@
 use cards::CardNumber;
-use common_utils::{fp_utils, types::MinorUnit};
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{fp_utils, secret::PeekSecret, types::MinorUnit};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -82,7 +82,7 @@ pub struct RecipientCardData {
 
 impl RecipientCardData {
     pub fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let year = self.card_exp_year.peek();
+        let year = self.card_exp_year.peek_secret();
         let full_year = if year.len() == 2 {
             format!("20{year}")
         } else {

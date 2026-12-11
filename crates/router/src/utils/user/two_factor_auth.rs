@@ -1,6 +1,8 @@
-use common_utils::pii;
+use common_utils::{
+    pii,
+    secret::{ExposeSecret, PeekSecret},
+};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use totp_rs::{Algorithm, TOTP};
 
 use crate::{
@@ -15,7 +17,7 @@ pub fn generate_default_totp(
     issuer: String,
 ) -> UserResult<TOTP> {
     let secret = secret
-        .map(|sec| totp_rs::Secret::Encoded(sec.expose()))
+        .map(|sec| totp_rs::Secret::Encoded(sec.expose_secret()))
         .unwrap_or_else(totp_rs::Secret::generate_secret)
         .to_bytes()
         .change_context(UserErrors::InternalServerError)?;
@@ -27,7 +29,7 @@ pub fn generate_default_totp(
         consts::user::TOTP_VALIDITY_DURATION_IN_SECONDS,
         secret,
         Some(issuer),
-        email.expose().expose(),
+        email.expose_secret().expose_secret(),
     )
     .change_context(UserErrors::InternalServerError)
 }
@@ -72,7 +74,7 @@ pub async fn insert_totp_secret_in_redis(
     redis_conn
         .set_key_with_expiry(
             &get_totp_secret_key(user_id).into(),
-            secret.peek(),
+            secret.peek_secret(),
             consts::user::REDIS_TOTP_SECRET_TTL_IN_SECS,
         )
         .await

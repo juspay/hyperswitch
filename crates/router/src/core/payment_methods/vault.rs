@@ -5,12 +5,15 @@ use common_enums::{BankNames, PaymentMethodType};
 use common_utils::encryption::Encryption;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::AsyncExt;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeSecret;
 use common_utils::{
     crypto::{DecodeMessage, EncodeMessage, GcmAes256},
     ext_traits::{BytesExt, Encode},
     generate_id_with_default_len, id_type,
     pii::Email,
     request,
+    secret::PeekSecret,
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "v2")]
@@ -20,9 +23,6 @@ use hyperswitch_domain_models::router_flow_types::{
 use hyperswitch_domain_models::{
     router_data_v2::flow_common_types::VaultConnectorFlowData, types::VaultRouterData,
 };
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::PeekInterface;
 #[cfg(feature = "v2")]
 use payment_methods::controller::DeleteCardResp;
 use router_env::instrument;
@@ -95,10 +95,13 @@ impl Vaultable for domain::Card {
         _customer_id: Option<id_type::CustomerId>,
     ) -> CustomResult<String, errors::VaultError> {
         let value1 = domain::TokenizedCardValue1 {
-            card_number: self.card_number.peek().clone(),
-            exp_year: self.card_exp_year.peek().clone(),
-            exp_month: self.card_exp_month.peek().clone(),
-            nickname: self.nick_name.as_ref().map(|name| name.peek().clone()),
+            card_number: self.card_number.peek_secret().clone(),
+            exp_year: self.card_exp_year.peek_secret().clone(),
+            exp_month: self.card_exp_month.peek_secret().clone(),
+            nickname: self
+                .nick_name
+                .as_ref()
+                .map(|name| name.peek_secret().clone()),
             card_last_four: None,
             card_token: None,
             card_holder_name: self.card_holder_name.clone(),
@@ -116,7 +119,7 @@ impl Vaultable for domain::Card {
         customer_id: Option<id_type::CustomerId>,
     ) -> CustomResult<String, errors::VaultError> {
         let value2 = domain::TokenizedCardValue2 {
-            card_security_code: Some(self.card_cvc.peek().clone()),
+            card_security_code: Some(self.card_cvc.peek_secret().clone()),
             card_fingerprint: None,
             external_id: None,
             customer_id,
@@ -501,10 +504,13 @@ impl Vaultable for api::CardPayout {
         _customer_id: Option<id_type::CustomerId>,
     ) -> CustomResult<String, errors::VaultError> {
         let value1 = api::TokenizedCardValue1 {
-            card_number: self.card_number.peek().clone(),
-            exp_year: self.expiry_year.peek().clone(),
-            exp_month: self.expiry_month.peek().clone(),
-            name_on_card: self.card_holder_name.clone().map(|n| n.peek().to_string()),
+            card_number: self.card_number.peek_secret().clone(),
+            exp_year: self.expiry_year.peek_secret().clone(),
+            exp_month: self.expiry_month.peek_secret().clone(),
+            name_on_card: self
+                .card_holder_name
+                .clone()
+                .map(|n| n.peek_secret().to_string()),
             nickname: None,
             card_last_four: None,
             card_token: None,
@@ -2205,7 +2211,7 @@ async fn create_tokenize(
             .change_context(errors::ApiErrorResponse::InternalServerError)?;
 
         let encrypted_payload = GcmAes256
-            .encode_message(encryption_key.peek().as_ref(), payload.as_bytes())
+            .encode_message(encryption_key.peek_secret().as_ref(), payload.as_bytes())
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to encode redis temp locker data")?;
 
@@ -2271,7 +2277,7 @@ pub async fn get_tokenized_data(
             Ok(resp) => {
                 let decrypted_payload = GcmAes256
                     .decode_message(
-                        encryption_key.peek().as_ref(),
+                        encryption_key.peek_secret().as_ref(),
                         hyperswitch_masking::Secret::new(resp.into()),
                     )
                     .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -2365,7 +2371,7 @@ async fn create_vault_request<R: pm_types::VaultingInterface>(
     write_mode: Option<pm_types::VaultQueryParam>,
     additional_headers: Option<HashMap<String, String>>,
 ) -> CustomResult<request::Request, errors::VaultError> {
-    let private_key = jwekey.vault_private_key.peek().as_bytes();
+    let private_key = jwekey.vault_private_key.peek_secret().as_bytes();
 
     let jws = services::encryption::jws_sign_payload(
         &payload,
@@ -2563,7 +2569,7 @@ pub fn spawn_fingerprint_task(
     tokio::spawn(
         async move {
             data.as_ref()
-                .async_map(|data| get_fingerprint_id_from_vault(&state, data, key.expose()))
+                .async_map(|data| get_fingerprint_id_from_vault(&state, data, key.expose_secret()))
                 .await
                 .transpose()
                 .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -2661,7 +2667,7 @@ pub async fn get_fingerprints_for_payment_method(
                     get_fingerprint_id_from_vault(state, data, customer_id.clone())
                 }),
                 merchant_request.async_map(|(data, key)| {
-                    get_fingerprint_id_from_vault(state, data, key.expose())
+                    get_fingerprint_id_from_vault(state, data, key.expose_secret())
                 }),
             );
 
@@ -3161,7 +3167,7 @@ where
     .into();
     let key = format!(
         "pm_token_{}_hyperswitch_{}_cryptogram",
-        payment_reference.peek(),
+        payment_reference.peek_secret(),
         T::WALLET_TYPE,
     );
     connection

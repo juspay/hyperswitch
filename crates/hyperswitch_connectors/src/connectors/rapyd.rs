@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, Encode, StringExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{
         AmountConvertor, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -48,7 +49,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use ring::hmac;
 use router_env::logger;
 use transformers as rapyd;
@@ -88,10 +89,10 @@ impl Rapyd {
         } = auth;
         let to_sign = format!(
             "{http_method}{url_path}{salt}{timestamp}{}{}{body}",
-            access_key.peek(),
-            secret_key.peek()
+            access_key.peek_secret(),
+            secret_key.peek_secret()
         );
-        let key = hmac::Key::new(hmac::HMAC_SHA256, secret_key.peek().as_bytes());
+        let key = hmac::Key::new(hmac::HMAC_SHA256, secret_key.peek_secret().as_bytes());
         let tag = hmac::sign(&key, to_sign.as_bytes());
         let hmac_sign = hex::encode(tag);
         let signature_value = BASE64_ENGINE_URL_SAFE.encode(hmac_sign);
@@ -229,7 +230,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
 
         let auth: rapyd::RapydAuthType = rapyd::RapydAuthType::try_from(&req.connector_auth_type)?;
         let body = types::PaymentsAuthorizeType::get_request_body(self, req, connectors)?;
-        let req_body = body.get_inner_value().expose();
+        let req_body = body.get_inner_value().expose_secret();
         let signature =
             self.generate_signature(&auth, "post", "/v1/payments", &req_body, timestamp, &salt)?;
         let headers = vec![
@@ -537,7 +538,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
             req.request.connector_transaction_id
         );
         let body = types::PaymentsCaptureType::get_request_body(self, req, connectors)?;
-        let req_body = body.get_inner_value().expose();
+        let req_body = body.get_inner_value().expose_secret();
         let signature =
             self.generate_signature(&auth, "post", &url_path, &req_body, timestamp, &salt)?;
         let headers = vec![
@@ -666,7 +667,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Rapyd {
         let salt = common_utils::generate_random_alphanumeric_string(12);
 
         let body = types::RefundExecuteType::get_request_body(self, req, connectors)?;
-        let req_body = body.get_inner_value().expose();
+        let req_body = body.get_inner_value().expose_secret();
         let auth: rapyd::RapydAuthType = rapyd::RapydAuthType::try_from(&req.connector_auth_type)?;
         let signature =
             self.generate_signature(&auth, "post", "/v1/refunds", &req_body, timestamp, &salt)?;
@@ -788,8 +789,8 @@ impl IncomingWebhook for Rapyd {
             .attach_printable("Could not convert body to UTF-8")?;
         let to_sign = format!(
             "{url_path}{salt}{timestamp}{}{}{body_string}",
-            access_key.peek(),
-            secret_key.peek()
+            access_key.peek_secret(),
+            secret_key.peek_secret()
         );
 
         Ok(to_sign.into_bytes())
@@ -829,7 +830,7 @@ impl IncomingWebhook for Rapyd {
             .parse_struct("RapydAuthType")
             .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
         let secret_key = auth.secret_key;
-        let key = hmac::Key::new(hmac::HMAC_SHA256, secret_key.peek().as_bytes());
+        let key = hmac::Key::new(hmac::HMAC_SHA256, secret_key.peek_secret().as_bytes());
         let tag = hmac::sign(&key, &message);
         let hmac_sign = hex::encode(tag);
         Ok(hmac_sign.as_bytes().eq(&signature))

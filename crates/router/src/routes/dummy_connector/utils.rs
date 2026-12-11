@@ -1,8 +1,7 @@
 use std::fmt::Debug;
 
-use common_utils::ext_traits::AsyncExt;
+use common_utils::{ext_traits::AsyncExt, secret::PeekSecret};
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::PeekInterface;
 use maud::html;
 use tokio::time as tokio;
 
@@ -268,7 +267,7 @@ impl types::DummyConnectorUpiCollect {
     pub fn get_flow_from_upi_collect(
         self,
     ) -> types::DummyConnectorResult<types::DummyConnectorUpiFlow> {
-        let vpa_id = self.vpa_id.peek();
+        let vpa_id = self.vpa_id.peek_secret();
         match vpa_id.as_str() {
             consts::DUMMY_CONNECTOR_UPI_FAILURE_VPA_ID => Ok(types::DummyConnectorUpiFlow {
                 status: types::DummyConnectorStatus::Failed,
@@ -296,7 +295,7 @@ impl types::DummyConnectorCard {
         self,
         connector: DummyConnectors,
     ) -> types::DummyConnectorResult<types::DummyConnectorCardFlow> {
-        let card_number = self.number.peek();
+        let card_number = self.number.peek_secret();
         match card_number.as_str() {
             "4111111111111111" | "4242424242424242" | "5555555555554444" | "38000000000006"
             | "378282246310005" | "6011111111111117" => {

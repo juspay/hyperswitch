@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -54,7 +55,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as gotyme_sanlam;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -133,7 +134,7 @@ impl ConnectorCommon for GotymeSanlam {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::X_API_KEY.to_string(),
-            auth.api_key.peek().to_owned().into_masked(),
+            auth.api_key.peek_secret().to_owned().into_masked(),
         )])
     }
 

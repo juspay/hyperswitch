@@ -3,10 +3,11 @@ use common_utils::{
     custom_serde, date_time,
     errors::{CustomResult, ValidationError},
     id_type,
+    secret::PeekSecret,
     types::keymanager::{self, KeyManagerState},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use crate::type_encryption::{crypto_operation, CryptoOperation};
@@ -84,7 +85,7 @@ impl super::behaviour::Conversion for HierarchicalResource {
             common_utils::type_name!(Self::DstType),
             CryptoOperation::DecryptOptional(item.encrypted_data),
             identifier,
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_optionaloperation())

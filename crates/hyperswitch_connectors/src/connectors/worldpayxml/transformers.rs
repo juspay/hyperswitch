@@ -6,7 +6,10 @@ use common_enums::enums;
 use common_types::payments::GpayTokenizationData;
 #[cfg(feature = "payouts")]
 use common_utils::pii;
-use common_utils::types::StringMinorUnit;
+use common_utils::{
+    secret::{ExposeSecret, PeekSecret},
+    types::StringMinorUnit,
+};
 use error_stack::ResultExt;
 use http::HeaderMap;
 #[cfg(feature = "payouts")]
@@ -40,7 +43,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, disputes::DisputePayload, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use josekit;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -725,7 +728,7 @@ struct WorldpayxmlDate {
 
 impl From<Secret<time::Date>> for BirthDate {
     fn from(date_of_birth: Secret<time::Date>) -> Self {
-        let date = date_of_birth.expose();
+        let date = date_of_birth.expose_secret();
         Self {
             date: WorldpayxmlDate {
                 day_of_month: Secret::new(date.day().to_string()),
@@ -1498,7 +1501,7 @@ impl
 // characters and to match the name exactly as printed on the card. Accented
 // characters are transliterated to their closest ASCII equivalent.
 fn normalize_cardholder_name(name: Secret<String>) -> Secret<String> {
-    Secret::new(unidecode::unidecode(&name.expose()))
+    Secret::new(unidecode::unidecode(&name.expose_secret()))
 }
 
 fn get_address_details(data: &Address) -> Option<WorldpayxmlPayinAddress> {
@@ -1680,8 +1683,8 @@ fn get_worldpayxml_account_reference(
                 "01",
                 Secret::new(format!(
                     "{}+{}",
-                    account_number.peek(),
-                    routing_number.peek()
+                    account_number.peek_secret(),
+                    routing_number.peek_secret()
                 )),
             ),
             RecipientBankAccount::Bic {
@@ -1689,7 +1692,11 @@ fn get_worldpayxml_account_reference(
                 bic,
             } => (
                 "06",
-                Secret::new(format!("{}+{}", account_number.peek(), bic.peek())),
+                Secret::new(format!(
+                    "{}+{}",
+                    account_number.peek_secret(),
+                    bic.peek_secret()
+                )),
             ),
             RecipientBankAccount::AccountNumber { account_number } => {
                 ("03", account_number.clone())
@@ -1702,7 +1709,10 @@ fn get_worldpayxml_account_reference(
             }
         },
         RecipientAccount::Card { card_number } => ("03", Secret::new(card_number.get_card_no())),
-        RecipientAccount::Email { email } => ("04", Secret::new(email.clone().expose().expose())),
+        RecipientAccount::Email { email } => (
+            "04",
+            Secret::new(email.clone().expose_secret().expose_secret()),
+        ),
         RecipientAccount::Phone { phone_number } => ("05", phone_number.clone()),
         RecipientAccount::Wallet { wallet_id } => ("07", wallet_id.clone()),
         RecipientAccount::SocialNetwork { social_network_id } => ("08", social_network_id.clone()),
@@ -1819,7 +1829,7 @@ fn build_worldpayxml_recipient_party(
 fn get_worldpayxml_company_full_name(
     company_name: &Secret<String>,
 ) -> Result<FullName, error_stack::Report<errors::ConnectorError>> {
-    let words: Vec<&str> = company_name.peek().split_whitespace().collect();
+    let words: Vec<&str> = company_name.peek_secret().split_whitespace().collect();
     match words.as_slice() {
         [] => Err(connector_utils::missing_field_err(
             "sender_details.company_name",
@@ -3078,7 +3088,8 @@ impl TryFrom<WorldpayxmlRouterData<&PaymentsCompleteAuthorizeRouterData>> for Pa
         let submit: Option<Submit> = if redirect_response
             .clone()
             .and_then(|response| {
-                serde_json::from_value::<WorldpayxmlRedirectionResponse>(response.expose()).ok()
+                serde_json::from_value::<WorldpayxmlRedirectionResponse>(response.expose_secret())
+                    .ok()
             })
             .is_some()
         {
@@ -3118,7 +3129,7 @@ impl TryFrom<WorldpayxmlRouterData<&PaymentsCompleteAuthorizeRouterData>> for Pa
             })
         } else {
             let response = redirect_response.and_then(|response| {
-                serde_json::from_value::<DDCRedirectResponse>(response.expose()).ok()
+                serde_json::from_value::<DDCRedirectResponse>(response.expose_secret()).ok()
             });
 
             let session_id = response.and_then(|response| response.session_id);
@@ -4385,7 +4396,7 @@ fn get_mandate_reference(
     scheme_response: Option<&SchemeResponse>,
 ) -> MandateReference {
     MandateReference {
-        connector_mandate_id: Some(token.token_details.payment_token_i_d.expose()),
+        connector_mandate_id: Some(token.token_details.payment_token_i_d.expose_secret()),
         payment_method_id: None,
         mandate_metadata: None,
         connector_mandate_request_reference_id: scheme_response
@@ -4404,7 +4415,7 @@ fn get_connector_response_data(
         .authorisation_id
         .as_ref()
         .and_then(|authorisation_id| authorisation_id.id.clone())
-        .map(|id| id.expose())?;
+        .map(|id| id.expose_secret())?;
 
     let issuer_name = payment_data.issuer_name.clone();
     // Worldpay can return "N/A" here instead of an ISO alpha-2 code; parse leniently.

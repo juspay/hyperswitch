@@ -4,9 +4,10 @@ use common_utils::{
     errors::{ParsingError, ValidationError},
     ext_traits::{Encode, ValueExt},
     id_type, pii,
+    secret::PeekSecret,
     types::Description,
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use smithy::SmithyModel;
 use utoipa::ToSchema;
@@ -508,7 +509,7 @@ impl CustomerDocumentDetails {
             .as_ref()
             .map(|pii_value| {
                 pii_value
-                    .peek()
+                    .peek_secret()
                     .clone()
                     .parse_value::<Self>("CustomerDocumentDetails")
             })
@@ -519,6 +520,7 @@ impl CustomerDocumentDetails {
     }
 
     pub fn validate(&self) -> common_utils::errors::CustomResult<(), ValidationError> {
-        self.document_type.validate(self.document_number.peek())
+        self.document_type
+            .validate(self.document_number.peek_secret())
     }
 }

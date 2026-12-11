@@ -5,6 +5,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     crypto::encrypt_rsa_oaep_sha256,
     request::{Method, Request, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -13,7 +14,7 @@ use hyperswitch_interfaces::{
     errors::ConnectorError,
     relay::{ConnectorRelayIntegration, UnreferencedRefundResponse, UnreferencedRefundRouterData},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 use ring::hmac;
 use serde::{Deserialize, Serialize};
 
@@ -56,14 +57,14 @@ impl FiservcommercehubAuthType {
     ) -> String {
         let raw = format!(
             "{}{}{}{}",
-            self.api_key.peek(),
+            self.api_key.peek_secret(),
             client_request_id,
             timestamp_str,
             payload
         );
         let key = hmac::Key::new(
             hmac::HMAC_SHA256,
-            self.api_secret.clone().expose().as_bytes(),
+            self.api_secret.clone().expose_secret().as_bytes(),
         );
         BASE64_ENGINE.encode(hmac::sign(&key, raw.as_bytes()).as_ref())
     }
@@ -292,7 +293,7 @@ impl Fiservcommercehub {
             ),
             (
                 "Api-Key".to_string(),
-                auth.api_key.peek().to_string().into_masked(),
+                auth.api_key.peek_secret().to_string().into_masked(),
             ),
             ("Timestamp".to_string(), timestamp_str.into()),
             ("Client-Request-Id".to_string(), client_request_id.into()),
@@ -326,10 +327,13 @@ impl Fiservcommercehub {
             .change_context(ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to decode Base64 RSA public key")?;
 
-        let card_data = card.card_number.peek().to_string();
-        let name_on_card = card.card_holder_name.as_ref().map(|n| n.peek().to_string());
-        let expiration_month = card.card_exp_month.peek().to_string();
-        let expiration_year = card.get_expiry_year_4_digit().peek().to_string();
+        let card_data = card.card_number.peek_secret().to_string();
+        let name_on_card = card
+            .card_holder_name
+            .as_ref()
+            .map(|n| n.peek_secret().to_string());
+        let expiration_month = card.card_exp_month.peek_secret().to_string();
+        let expiration_year = card.get_expiry_year_4_digit().peek_secret().to_string();
 
         let plain_block = format!(
             "{}{}{}{}",
@@ -401,7 +405,7 @@ impl ConnectorRelayIntegration for Fiservcommercehub {
         let access_token = router_data
             .access_token
             .as_ref()
-            .map(|t| t.token.peek().as_str())
+            .map(|t| t.token.peek_secret().as_str())
             .ok_or(ConnectorError::MissingRequiredField {
                 field_name: "access_token".into(),
             })

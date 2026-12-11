@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -43,7 +44,6 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::PeekInterface;
 use transformers as itaubank;
 
 use crate::{
@@ -103,7 +103,7 @@ where
         let header = vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.peek()).into(),
+                format!("Bearer {}", access_token.token.peek_secret()).into(),
             ),
             (
                 headers::ACCEPT.to_string(),

@@ -6,8 +6,13 @@ pub mod models {
         ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
         ProxyTransformInstruction, ProxyTransformation,
     };
-    use common_utils::{fp_utils::when, pii::SecretSerdeValue, request::ConnectorContentType};
-    use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+    use common_utils::{
+        fp_utils::when,
+        pii::SecretSerdeValue,
+        request::ConnectorContentType,
+        secret::{ExposeSecret, PeekSecret},
+    };
+    use hyperswitch_masking::Secret;
     use router_env::logger;
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
@@ -214,7 +219,7 @@ pub mod models {
                 .iter()
                 .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"))
                 .all(|(_, value)| {
-                    ConnectorContentType::parse(value.peek())
+                    ConnectorContentType::parse(value.peek_secret())
                         .as_ref()
                         .and_then(ConnectorContentType::kind)
                         .is_some()
@@ -226,7 +231,7 @@ pub mod models {
             })?;
 
             // Extract the single token from card_number field in specific_token_data
-            let vault_data = token_data.specific_token_data.clone().expose();
+            let vault_data = token_data.specific_token_data.clone().expose_secret();
             let token = vault_data
                 .as_object()
                 .and_then(|obj| obj.get("card_number"))

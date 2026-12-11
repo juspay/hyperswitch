@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     types::{self, RefreshTokenType, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 use requests::{
     FacilitapayAuthRequest, FacilitapayCustomerRequest, FacilitapayPaymentsRequest,
@@ -120,7 +121,7 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.clone().peek()).into_masked(),
+                format!("Bearer {}", access_token.token.clone().peek_secret()).into_masked(),
             ),
         ];
 
@@ -837,8 +838,8 @@ impl webhooks::IncomingWebhook for Facilitapay {
             .map_err(|_| errors::ConnectorError::WebhookSourceVerificationFailed)?;
 
         // FacilitaPay uses a simple 4-digit secret for verification
-        Ok(webhook_body.notification.secret.peek()
-            == connector_webhook_secrets.merchant_secret.peek())
+        Ok(webhook_body.notification.secret.peek_secret()
+            == connector_webhook_secrets.merchant_secret.peek_secret())
     }
 
     fn get_webhook_object_reference_id(

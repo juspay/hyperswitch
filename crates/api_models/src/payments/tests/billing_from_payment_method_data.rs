@@ -1,5 +1,5 @@
 use common_enums::CountryAlpha2;
-use hyperswitch_masking::ExposeOptionInterface;
+use common_utils::secret::ExposeSecretOption;
 
 use super::super::*;
 
@@ -125,7 +125,11 @@ fn test_card_payment_method_data() {
     let billing_address = billing_address.unwrap();
 
     assert_eq!(
-        billing_address.address.unwrap().first_name.expose_option(),
+        billing_address
+            .address
+            .unwrap()
+            .first_name
+            .expose_secret_option(),
         Some(TEST_FIRST_NAME_SINGLE.into())
     );
 }
@@ -150,12 +154,12 @@ fn test_card_payment_method_data_full_name() {
     let billing_address = billing_details.address.unwrap();
 
     assert_eq!(
-        billing_address.first_name.expose_option(),
+        billing_address.first_name.expose_secret_option(),
         Some(TEST_FIRST_NAME.into())
     );
 
     assert_eq!(
-        billing_address.last_name.expose_option(),
+        billing_address.last_name.expose_secret_option(),
         Some(TEST_LAST_NAME.into())
     );
 }

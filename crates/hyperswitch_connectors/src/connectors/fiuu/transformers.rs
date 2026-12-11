@@ -10,6 +10,7 @@ use common_utils::{
     ext_traits::Encode,
     pii::Email,
     request::Method,
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{Report, ResultExt};
@@ -31,7 +32,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use strum::Display;
 use url::Url;
@@ -284,14 +285,14 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuMandateReque
         let mandate_request = format!(
             "{}|{}||{}|{}|{}|{}|{}|{}|||{}",
             record_type,
-            merchant_id.peek(),
-            token.peek(),
+            merchant_id.peek_secret(),
+            token.peek_secret(),
             order_id,
             currency,
             amount.get_amount_as_string(),
-            billing_name.peek(),
-            email.peek(),
-            check_sum.peek()
+            billing_name.peek_secret(),
+            email.peek_secret(),
+            check_sum.peek_secret()
         );
         Ok(Self {
             mandate_request: mandate_request.into(),
@@ -305,12 +306,12 @@ pub fn calculate_check_sum(
     let formatted_string = format!(
         "{}{}{}{}{}{}{}",
         req.record_type,
-        req.merchant_id.peek(),
-        req.token.peek(),
+        req.merchant_id.peek_secret(),
+        req.token.peek_secret(),
         req.order_id,
         req.currency,
         req.amount.get_amount_as_string(),
-        req.verify_key.peek()
+        req.verify_key.peek_secret()
     );
     Ok(Secret::new(hex::encode(
         crypto::Md5
@@ -458,11 +459,11 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuPaymentReque
     type Error = Report<errors::ConnectorError>;
     fn try_from(item: &FiuuRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
         let auth = FiuuAuthType::try_from(&item.router_data.connector_auth_type)?;
-        let merchant_id = auth.merchant_id.peek().to_string();
+        let merchant_id = auth.merchant_id.peek_secret().to_string();
         let txn_currency = item.router_data.request.currency;
         let txn_amount = item.amount.clone();
         let reference_no = item.router_data.connector_request_reference_id.clone();
-        let verify_key = auth.verify_key.peek().to_string();
+        let verify_key = auth.verify_key.peek_secret().to_string();
         let signature = calculate_signature(format!(
             "{}{merchant_id}{reference_no}{verify_key}",
             txn_amount.get_amount_as_string()
@@ -989,7 +990,7 @@ impl TryFrom<PaymentsResponseRouterData<FiuuPaymentsResponse>> for PaymentsAutho
                         let mandate_reference =
                             non_threeds_data.extra_parameters.as_ref().and_then(|ep| {
                                 ep.token.as_ref().map(|token| MandateReference {
-                                    connector_mandate_id: Some(token.clone().expose()),
+                                    connector_mandate_id: Some(token.clone().expose_secret()),
                                     payment_method_id: None,
                                     mandate_metadata: None,
                                     connector_mandate_request_reference_id: None,
@@ -1142,11 +1143,11 @@ impl TryFrom<&FiuuRouterData<&RefundsRouterData<Execute>>> for FiuuRefundRequest
     type Error = Report<errors::ConnectorError>;
     fn try_from(item: &FiuuRouterData<&RefundsRouterData<Execute>>) -> Result<Self, Self::Error> {
         let auth: FiuuAuthType = FiuuAuthType::try_from(&item.router_data.connector_auth_type)?;
-        let merchant_id = auth.merchant_id.peek().to_string();
+        let merchant_id = auth.merchant_id.peek_secret().to_string();
         let txn_amount = item.amount.clone();
         let reference_no = item.router_data.connector_request_reference_id.clone();
         let txn_id = item.router_data.request.connector_transaction_id.clone();
-        let secret_key = auth.secret_key.peek().to_string();
+        let secret_key = auth.secret_key.peek_secret().to_string();
         Ok(Self {
             refund_type: RefundType::Partial,
             merchant_id: auth.merchant_id,
@@ -1328,8 +1329,8 @@ impl TryFrom<&PaymentsSyncRouterData> for FiuuPaymentSyncRequest {
             .connector_transaction_id
             .get_connector_transaction_id()
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)?;
-        let merchant_id = auth.merchant_id.peek().to_string();
-        let verify_key = auth.verify_key.peek().to_string();
+        let merchant_id = auth.merchant_id.peek_secret().to_string();
+        let verify_key = auth.verify_key.peek_secret().to_string();
         let amount = StringMajorUnitForConnector
             .convert(item.request.amount, item.request.currency)
             .change_context(errors::ConnectorError::AmountConversionFailed)?;
@@ -1450,7 +1451,7 @@ impl TryFrom<PaymentsSyncResponseRouterData<FiuuPaymentResponse>> for PaymentsSy
                     network_txn_id: response
                         .scheme_transaction_id
                         .as_ref()
-                        .map(|id| id.clone().expose()),
+                        .map(|id| id.clone().expose_secret()),
                     network_txn_link_id: None,
                     connector_response_reference_id: None,
                     incremental_authorization_allowed: None,
@@ -1475,11 +1476,11 @@ impl TryFrom<PaymentsSyncResponseRouterData<FiuuPaymentResponse>> for PaymentsSy
                 })?;
                 let txn_id = response.tran_id;
                 let mandate_reference = response.extra_parameters.as_ref().and_then(|extra_p| {
-                    let mandate_token: Result<ExtraParameters, _> = serde_json::from_str(&extra_p.clone().expose());
+                    let mandate_token: Result<ExtraParameters, _> = serde_json::from_str(&extra_p.clone().expose_secret());
                     match mandate_token {
                         Ok(token) => {
                             token.token.as_ref().map(|token| MandateReference {
-                                connector_mandate_id: Some(token.clone().expose()),
+                                connector_mandate_id: Some(token.clone().expose_secret()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id:None
@@ -1633,10 +1634,10 @@ impl TryFrom<&FiuuRouterData<&PaymentsCaptureRouterData>> for PaymentCaptureRequ
     type Error = Report<errors::ConnectorError>;
     fn try_from(item: &FiuuRouterData<&PaymentsCaptureRouterData>) -> Result<Self, Self::Error> {
         let auth = FiuuAuthType::try_from(&item.router_data.connector_auth_type)?;
-        let merchant_id = auth.merchant_id.peek().to_string();
+        let merchant_id = auth.merchant_id.peek_secret().to_string();
         let amount = item.amount.clone();
         let txn_id = item.router_data.request.connector_transaction_id.clone();
-        let verify_key = auth.verify_key.peek().to_string();
+        let verify_key = auth.verify_key.peek_secret().to_string();
         let signature = calculate_signature(format!(
             "{txn_id}{}{merchant_id}{verify_key}",
             amount.get_amount_as_string()
@@ -1764,8 +1765,8 @@ impl TryFrom<&PaymentsCancelRouterData> for FiuuPaymentCancelRequest {
     fn try_from(item: &PaymentsCancelRouterData) -> Result<Self, Self::Error> {
         let auth = FiuuAuthType::try_from(&item.connector_auth_type)?;
         let txn_id = item.request.connector_transaction_id.clone();
-        let merchant_id = auth.merchant_id.peek().to_string();
-        let verify_key = auth.verify_key.peek().to_string();
+        let merchant_id = auth.merchant_id.peek_secret().to_string();
+        let verify_key = auth.verify_key.peek_secret().to_string();
         Ok(Self {
             txn_id: txn_id.clone(),
             domain: merchant_id.clone(),
@@ -1880,8 +1881,8 @@ impl TryFrom<&RefundSyncRouterData> for FiuuRefundSyncRequest {
         let auth = FiuuAuthType::try_from(&item.connector_auth_type)?;
         let (txn_id, merchant_id, verify_key) = (
             item.request.connector_transaction_id.clone(),
-            auth.merchant_id.peek().to_string(),
-            auth.verify_key.peek().to_string(),
+            auth.merchant_id.peek_secret().to_string(),
+            auth.verify_key.peek_secret().to_string(),
         );
         let signature = calculate_signature(format!("{txn_id}{merchant_id}{verify_key}"))?;
         Ok(Self {
@@ -2003,7 +2004,7 @@ pub fn get_qr_metadata(
     response: &DuitNowQrCodeResponse,
 ) -> CustomResult<Option<serde_json::Value>, errors::ConnectorError> {
     let image_data = QrImage::new_colored_from_data(
-        response.txn_data.request_data.qr_data.peek().clone(),
+        response.txn_data.request_data.qr_data.peek_secret().clone(),
         constants::DUIT_NOW_BRAND_COLOR,
     )
     .change_context(errors::ConnectorError::ResponseHandlingFailed)?;

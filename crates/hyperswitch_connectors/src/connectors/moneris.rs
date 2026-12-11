@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{self, RefreshTokenType, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as moneris;
 
 use crate::{
@@ -106,7 +107,7 @@ where
             ),
             (
                 moneris::auth_headers::X_MERCHANT_ID.to_string(),
-                auth.merchant_id.expose().into_masked(),
+                auth.merchant_id.expose_secret().into_masked(),
             ),
         ];
         let access_token = req
@@ -115,7 +116,7 @@ where
             .ok_or(errors::ConnectorError::FailedToObtainAuthType)?;
         let auth_header = (
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", access_token.token.peek()).into_masked(),
+            format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
         );
         header.push(auth_header);
         Ok(header)
@@ -148,7 +149,7 @@ impl ConnectorCommon for Moneris {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.client_id.expose().into_masked(),
+            auth.client_id.expose_secret().into_masked(),
         )])
     }
 

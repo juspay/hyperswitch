@@ -7,10 +7,11 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     pii,
+    secret::PeekSecret,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
@@ -270,7 +271,7 @@ impl behaviour::Conversion for Authentication {
                 },
             )),
             key_manager_identifier.clone(),
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -293,7 +294,7 @@ impl behaviour::Conversion for Authentication {
                     common_utils::type_name!(Self),
                     CryptoOperation::DecryptOptional(inner),
                     key_manager_identifier.clone(),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())

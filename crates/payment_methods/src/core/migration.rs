@@ -1,11 +1,10 @@
 use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
-use common_utils::id_type;
+use common_utils::{id_type, secret::PeekSecret};
 use csv::Reader;
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::{api, platform};
-use hyperswitch_masking::PeekInterface;
 use rdkafka::message::ToBytes;
 use router_env::instrument;
 
@@ -220,7 +219,7 @@ pub fn validate_card_expiry(
     card_exp_year: &hyperswitch_masking::Secret<String>,
 ) -> errors::CustomResult<(), errors::ApiErrorResponse> {
     let exp_month = card_exp_month
-        .peek()
+        .peek_secret()
         .to_string()
         .parse::<u8>()
         .change_context(errors::ApiErrorResponse::InvalidDataValue {
@@ -232,7 +231,7 @@ pub fn validate_card_expiry(
         },
     )?;
 
-    let year_str = card_exp_year.peek().to_string();
+    let year_str = card_exp_year.peek_secret().to_string();
 
     validate_card_exp_year(year_str).change_context(
         errors::ApiErrorResponse::PreconditionFailed {

@@ -7,6 +7,7 @@ use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{PaymentsAuthorizeType, PaymentsSyncType, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as bitpay;
 
 use self::bitpay::BitpayWebhookDetails;
@@ -301,7 +302,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Bit
             "{}/invoices/{}?token={}",
             self.base_url(connectors),
             connector_id,
-            auth.api_key.peek(),
+            auth.api_key.peek_secret(),
         ))
     }
 

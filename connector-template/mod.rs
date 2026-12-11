@@ -1,11 +1,12 @@
 pub mod transformers;
 
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 
 use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
     request::{Method, Request, RequestBuilder, RequestContent},
 };
@@ -130,7 +131,7 @@ impl ConnectorCommon for {{project-name | downcase | pascal_case}} {
     fn get_auth_header(&self, auth_type:&ConnectorAuthType)-> CustomResult<Vec<(String,hyperswitch_masking::Maskable<String>)>,errors::ConnectorError> {
         let auth =  {{project-name | downcase}}::{{project-name | downcase | pascal_case}}AuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        Ok(vec![(headers::AUTHORIZATION.to_string(), auth.api_key.expose().into_masked())])
+        Ok(vec![(headers::AUTHORIZATION.to_string(), auth.api_key.expose_secret().into_masked())])
     }
 
     fn build_error_response(

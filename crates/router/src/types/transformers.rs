@@ -14,12 +14,13 @@ use common_utils::{
     fp_utils::when,
     new_type::CardIssuerName,
     pii,
+    secret::{ExposeSecret, PeekSecret},
     types::ConnectorTransactionIdTrait,
 };
 use diesel_models::enums as storage_enums;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{mandates, payments::payment_intent::CustomerData};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::domain;
 #[cfg(feature = "olap")]
@@ -1035,7 +1036,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
             Some(secret_val) => {
                 let val = secret_val
                     .into_iter()
-                    .map(|secret| secret.expose())
+                    .map(|secret| secret.expose_secret())
                     .collect();
                 serde_json::Value::Array(val)
                     .parse_value("PaymentMethods")
@@ -1049,7 +1050,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 let configs_for_frm : Vec<api_models::admin::FrmConfigs> = frm_value
                     .iter()
                     .map(|config| { config
-                        .peek()
+                        .peek_secret()
                         .clone()
                         .parse_value("FrmConfigs")
                         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
@@ -1110,7 +1111,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccountWithoutEncrypted>
             Some(secret_val) => {
                 let val = secret_val
                     .into_iter()
-                    .map(|secret| secret.expose())
+                    .map(|secret| secret.expose_secret())
                     .collect();
                 serde_json::Value::Array(val)
                     .parse_value("PaymentMethods")
@@ -1124,7 +1125,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccountWithoutEncrypted>
                 let configs_for_frm : Vec<api_models::admin::FrmConfigs> = frm_value
                     .iter()
                     .map(|config| { config
-                        .peek()
+                        .peek_secret()
                         .clone()
                         .parse_value("FrmConfigs")
                         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
@@ -1183,7 +1184,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
             Some(secret_val) => {
                 let val = secret_val
                     .into_iter()
-                    .map(|secret| secret.expose())
+                    .map(|secret| secret.expose_secret())
                     .collect();
                 serde_json::Value::Array(val)
                     .parse_value("PaymentMethods")
@@ -1196,7 +1197,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 let configs_for_frm : Vec<api_models::admin::FrmConfigs> = frm_value
                     .iter()
                     .map(|config| { config
-                        .peek()
+                        .peek_secret()
                         .clone()
                         .parse_value("FrmConfigs")
                         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
@@ -1298,7 +1299,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 .connector_webhook_details
                 .map(|webhook_details| {
                     serde_json::Value::parse_value(
-                        webhook_details.expose(),
+                        webhook_details.expose_secret(),
                         "MerchantConnectorWebhookDetails",
                     )
                     .attach_printable("Unable to deserialize connector_webhook_details")
@@ -1314,7 +1315,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 .map(|data| {
                     let data = data.into_inner();
                     serde_json::Value::parse_value::<router_types::AdditionalMerchantData>(
-                        data.expose(),
+                        data.expose_secret(),
                         "AdditionalMerchantData",
                     )
                     .attach_printable("Unable to deserialize additional_merchant_data")
@@ -1326,7 +1327,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 .connector_wallets_details
                 .map(|data| {
                     data.into_inner()
-                        .expose()
+                        .expose_secret()
                         .parse_value::<api_models::admin::ConnectorWalletDetails>(
                             "ConnectorWalletDetails",
                         )
@@ -1352,7 +1353,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccountWithoutEncrypted>
             Some(secret_val) => {
                 let val = secret_val
                     .into_iter()
-                    .map(|secret| secret.expose())
+                    .map(|secret| secret.expose_secret())
                     .collect();
                 serde_json::Value::Array(val)
                     .parse_value("PaymentMethods")
@@ -1383,7 +1384,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 let configs_for_frm : Vec<api_models::admin::FrmConfigs> = frm_value
                     .iter()
                     .map(|config| { config
-                        .peek()
+                        .peek_secret()
                         .clone()
                         .parse_value("FrmConfigs")
                         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
@@ -1432,7 +1433,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 .connector_webhook_details
                 .map(|webhook_details| {
                     serde_json::Value::parse_value(
-                        webhook_details.expose(),
+                        webhook_details.expose_secret(),
                         "MerchantConnectorWebhookDetails",
                     )
                     .attach_printable("Unable to deserialize connector_webhook_details")
@@ -1448,7 +1449,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 .map(|data| {
                     let data = data.into_inner();
                     serde_json::Value::parse_value::<router_types::AdditionalMerchantData>(
-                        data.expose(),
+                        data.expose_secret(),
                         "AdditionalMerchantData",
                     )
                     .attach_printable("Unable to deserialize additional_merchant_data")
@@ -1460,7 +1461,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 .connector_wallets_details
                 .map(|data| {
                     data.into_inner()
-                        .expose()
+                        .expose_secret()
                         .parse_value::<api_models::admin::ConnectorWalletDetails>(
                             "ConnectorWalletDetails",
                         )
@@ -1889,7 +1890,7 @@ impl
             .map(|customer_details| {
                 customer_details
                     .into_inner()
-                    .peek()
+                    .peek_secret()
                     .clone()
                     .parse_value::<CustomerData>("CustomerData")
                     .change_context(errors::ApiErrorResponse::InvalidDataValue {
@@ -2349,7 +2350,7 @@ impl
             .request
             .get_required_value("request")
             .change_context(errors::ApiErrorResponse::InternalServerError)?
-            .peek()
+            .peek_secret()
             .parse_struct("OutgoingWebhookRequestContent")
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse webhook event request information")?;
@@ -2357,7 +2358,7 @@ impl
             .response
             .get_required_value("response")
             .change_context(errors::ApiErrorResponse::InternalServerError)?
-            .peek()
+            .peek_secret()
             .parse_struct("OutgoingWebhookResponseContent")
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse webhook event response information")?;

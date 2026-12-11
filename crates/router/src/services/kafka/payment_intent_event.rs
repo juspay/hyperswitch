@@ -6,7 +6,8 @@ use ::common_types::{
 #[cfg(feature = "v2")]
 use common_enums::{self, RequestIncrementalAuthorization};
 use common_utils::{
-    crypto::Encryptable, hashing::HashedString, id_type, pii, types as common_types,
+    crypto::Encryptable, hashing::HashedString, id_type, pii, secret::PeekSecret,
+    types as common_types,
 };
 use diesel_models::enums as storage_enums;
 #[cfg(feature = "v2")]
@@ -16,7 +17,7 @@ use diesel_models::{types::OrderDetailsWithAmount, TaxDetails};
 use hyperswitch_domain_models::payments::PaymentIntent;
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::{address, routing};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde_json::Value;
 use time::OffsetDateTime;
 
@@ -193,11 +194,11 @@ impl<'a> KafkaPaymentIntentEvent<'a> {
             customer_email: intent
                 .customer_details
                 .as_ref()
-                .and_then(|value| value.get_inner().peek().as_object())
+                .and_then(|value| value.get_inner().peek_secret().as_object())
                 .and_then(|obj| obj.get("email"))
                 .and_then(|email| email.as_str())
                 .map(|email| HashedString::from(Secret::new(email.to_string()))),
-            feature_metadata: intent.feature_metadata.as_ref().map(|s| s.peek()),
+            feature_metadata: intent.feature_metadata.as_ref().map(|s| s.peek_secret()),
             merchant_order_reference_id: intent.merchant_order_reference_id.as_ref(),
             organization_id: &intent.organization_id,
             processor_merchant_id: &intent.processor_merchant_id,

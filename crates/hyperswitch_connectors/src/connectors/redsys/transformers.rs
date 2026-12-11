@@ -6,6 +6,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     crypto::{EncodeMessage, SignMessage},
     ext_traits::{Encode, ValueExt},
+    secret::{ExposeSecret, PeekSecret},
     types::{SemanticVersion, StringMinorUnit},
 };
 use error_stack::ResultExt;
@@ -27,7 +28,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -234,7 +235,7 @@ impl EmvThreedsData {
     }
 
     fn get_state_code(state: Secret<String>) -> Result<Secret<String>, Error> {
-        let state = connector_utils::normalize_string(state.expose())
+        let state = connector_utils::normalize_string(state.expose_secret())
             .change_context(errors::ConnectorError::RequestEncodingFailed)?;
         let addr_state_value = if state.len() > 3 {
             let addr_state = match state.as_str() {
@@ -398,8 +399,8 @@ impl TryFrom<&Option<PaymentMethodData>> for RedsysCardData {
     fn try_from(payment_method_data: &Option<PaymentMethodData>) -> Result<Self, Self::Error> {
         match payment_method_data {
             Some(PaymentMethodData::Card(card)) => {
-                let year = card.get_card_expiry_year_2_digit()?.expose();
-                let month = card.get_card_expiry_month_2_digit()?.expose();
+                let year = card.get_card_expiry_year_2_digit()?.expose_secret();
+                let month = card.get_card_expiry_month_2_digit()?.expose_secret();
                 let expiry_date = Secret::new(format!("{year}{month}"));
                 Ok(Self {
                     card_number: card.card_number.clone(),
@@ -739,8 +740,9 @@ fn handle_redsys_response(
 > {
     match response.clone() {
         RedsysResponse::RedsysResponse(response) => {
-            let response_data: RedsysPaymentsResponse =
-                to_connector_response_data(&response.ds_merchant_parameters.clone().expose())?;
+            let response_data: RedsysPaymentsResponse = to_connector_response_data(
+                &response.ds_merchant_parameters.clone().expose_secret(),
+            )?;
             router_env::logger::info!(connector_response=?response_data);
             handle_success_response(&response_data, webhook_url)
         }
@@ -1051,7 +1053,7 @@ where
         let (request_data, auth) = data;
         let merchant_parameters = request_data.get_merchant_parameters()?;
         let ds_merchant_parameters = BASE64_ENGINE.encode(&merchant_parameters);
-        let sha256_pwd = auth.sha256_pwd.clone().expose();
+        let sha256_pwd = auth.sha256_pwd.clone().expose_secret();
         let ds_merchant_order = request_data.get_order_id();
         let signature = get_signature(&ds_merchant_order, &ds_merchant_parameters, &sha256_pwd)?;
         Ok(Self {
@@ -1290,7 +1292,10 @@ impl<F> TryFrom<ResponseRouterData<F, RedsysResponse, PaymentsAuthorizeData, Pay
                     _ => None,
                 };
                 let response_data: RedsysPaymentsResponse = to_connector_response_data(
-                    &transaction_response.ds_merchant_parameters.clone().expose(),
+                    &transaction_response
+                        .ds_merchant_parameters
+                        .clone()
+                        .expose_secret(),
                 )?;
                 router_env::logger::info!(connector_authorize_response=?response_data);
                 get_payments_response(
@@ -1345,7 +1350,10 @@ impl<F>
                 );
 
                 let response_data: RedsysPaymentsResponse = to_connector_response_data(
-                    &transaction_response.ds_merchant_parameters.clone().expose(),
+                    &transaction_response
+                        .ds_merchant_parameters
+                        .clone()
+                        .expose_secret(),
                 )?;
 
                 router_env::logger::info!(connector_authorize_response=?response_data);
@@ -1550,7 +1558,10 @@ impl<F> TryFrom<ResponseRouterData<F, RedsysResponse, CompleteAuthorizeData, Pay
         let (response, status) = match item.response.clone() {
             RedsysResponse::RedsysResponse(transaction_response) => {
                 let response_data: RedsysPaymentsResponse = to_connector_response_data(
-                    &transaction_response.ds_merchant_parameters.clone().expose(),
+                    &transaction_response
+                        .ds_merchant_parameters
+                        .clone()
+                        .expose_secret(),
                 )?;
                 router_env::logger::info!(connector_complete_authorize_response=?response_data);
 
@@ -1652,7 +1663,7 @@ impl TryFrom<PaymentsCaptureResponseRouterData<RedsysResponse>> for PaymentsCapt
                     &redsys_transaction_response
                         .ds_merchant_parameters
                         .clone()
-                        .expose(),
+                        .expose_secret(),
                 )?;
                 router_env::logger::info!(connector_capture_response=?response_data);
                 let status = get_redsys_attempt_status(
@@ -1765,7 +1776,7 @@ impl TryFrom<PaymentsCancelResponseRouterData<RedsysResponse>> for PaymentsCance
                     &redsys_transaction_response
                         .ds_merchant_parameters
                         .clone()
-                        .expose(),
+                        .expose_secret(),
                 )?;
                 router_env::logger::info!(connector_cancel_response=?response_data);
 
@@ -1862,7 +1873,10 @@ impl TryFrom<RefundsResponseRouterData<Execute, RedsysResponse>> for RefundsRout
         let response = match item.response {
             RedsysResponse::RedsysResponse(redsys_transaction) => {
                 let response_data: RedsysOperationsResponse = to_connector_response_data(
-                    &redsys_transaction.ds_merchant_parameters.clone().expose(),
+                    &redsys_transaction
+                        .ds_merchant_parameters
+                        .clone()
+                        .expose_secret(),
                 )?;
                 router_env::logger::info!(connector_refund_response=?response_data);
 
@@ -2092,7 +2106,7 @@ fn construct_sync_request(
     let version_data = quick_xml::se::to_string(&version)
         .change_context(errors::ConnectorError::RequestEncodingFailed)?;
 
-    let signature = get_signature(&order_id, &version_data, auth.sha256_pwd.peek())?;
+    let signature = get_signature(&order_id, &version_data, auth.sha256_pwd.peek_secret())?;
 
     let messages = Messages {
         version,

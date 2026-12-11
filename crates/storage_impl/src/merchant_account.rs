@@ -1,7 +1,7 @@
 #[cfg(feature = "olap")]
 use std::collections::HashMap;
 
-use common_utils::ext_traits::AsyncExt;
+use common_utils::{ext_traits::AsyncExt, secret::PeekSecret};
 use diesel_models::merchant_account as storage;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -9,7 +9,6 @@ use hyperswitch_domain_models::{
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
 };
-use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 #[cfg(feature = "accounts_cache")]
@@ -314,7 +313,7 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
         let key_store = self
             .get_merchant_key_store_by_merchant_id(
                 merchant_account.get_id(),
-                &self.master_key().peek().to_vec().into(),
+                &self.master_key().peek_secret().to_vec().into(),
             )
             .await?;
         let domain_merchant_account = merchant_account
@@ -343,7 +342,7 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
                 .await
                 .map_err(|error| report!(StorageError::from(error)))?;
 
-        let db_master_key = self.master_key().peek().to_vec().into();
+        let db_master_key = self.master_key().peek_secret().to_vec().into();
         let merchant_key_stores =
             try_join_all(encrypted_merchant_accounts.iter().map(|merchant_account| {
                 self.get_merchant_key_store_by_merchant_id(
@@ -422,7 +421,7 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
                 .await
                 .map_err(|error| report!(StorageError::from(error)))?;
 
-        let db_master_key = self.master_key().peek().to_vec().into();
+        let db_master_key = self.master_key().peek_secret().to_vec().into();
 
         let merchant_key_stores = self
             .list_multiple_key_stores(
@@ -1331,7 +1330,7 @@ impl Conversion for domain::MerchantAccount {
                     type_name!(Self::DstType),
                     CryptoOperation::DecryptOptional(inner),
                     key_manager_identifier.clone(),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|value| value.try_into_optionaloperation())
@@ -1358,7 +1357,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1372,7 +1371,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1399,7 +1398,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|value| value.try_into_optionaloperation())
@@ -1519,7 +1518,7 @@ impl Conversion for domain::MerchantAccount {
                     type_name!(Self::DstType),
                     CryptoOperation::DecryptOptional(inner),
                     key_manager_identifier.clone(),
-                    key.peek(),
+                    key.peek_secret(),
                 )
                 .await
                 .and_then(|value| value.try_into_optionaloperation())
@@ -1550,7 +1549,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1564,7 +1563,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1602,7 +1601,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1617,7 +1616,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1632,7 +1631,7 @@ impl Conversion for domain::MerchantAccount {
                                 type_name!(Self::DstType),
                                 CryptoOperation::DecryptOptional(inner),
                                 key_manager_identifier.clone(),
-                                key.peek(),
+                                key.peek_secret(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())

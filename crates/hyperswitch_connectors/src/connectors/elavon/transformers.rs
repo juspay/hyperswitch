@@ -1,6 +1,6 @@
 use cards::CardNumber;
 use common_enums::{enums, Currency};
-use common_utils::{pii::Email, types::StringMajorUnit};
+use common_utils::{pii::Email, secret::ExposeSecret, types::StringMajorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -14,7 +14,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts::NO_ERROR_CODE, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -314,7 +314,7 @@ impl TryFrom<PaymentsResponseRouterData<ElavonPaymentsResponse>> for PaymentsAut
                             connector_mandate_id: response
                                 .ssl_token
                                 .as_ref()
-                                .map(|secret| secret.clone().expose()),
+                                .map(|secret| secret.clone().expose_secret()),
                             payment_method_id: None,
                             mandate_metadata: None,
                             connector_mandate_request_reference_id: None,

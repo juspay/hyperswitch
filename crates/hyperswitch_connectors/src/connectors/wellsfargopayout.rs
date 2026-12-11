@@ -5,6 +5,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -41,7 +42,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask as _, Maskable};
+use hyperswitch_masking::{Mask as _, Maskable};
 
 use self::transformers as wellsfargopayout;
 use crate::{constants::headers, types::ResponseRouterData, utils::convert_amount};
@@ -126,7 +127,7 @@ impl ConnectorCommon for Wellsfargopayout {
             .change_context(ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.expose().into_masked(),
+            auth.api_key.expose_secret().into_masked(),
         )])
     }
 

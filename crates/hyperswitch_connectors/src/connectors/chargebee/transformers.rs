@@ -8,6 +8,7 @@ use common_utils::{
     ext_traits::ByteSliceExt,
     id_type::{CustomerId, InvoiceId, SubscriptionId},
     pii::{self, Email},
+    secret::ExposeSecret,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -35,7 +36,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -1505,7 +1506,7 @@ convert_connector_response_to_domain_response!(
                     customer_response
                         .name
                         .as_ref()
-                        .map(|name| name.clone().expose()),
+                        .map(|name| name.clone().expose_secret()),
                     customer_response.email.clone(),
                     customer_response.billing_address.clone(),
                 ),

@@ -1,6 +1,6 @@
 use api_models::payments::OpenBankingSessionToken;
 use common_enums::{AttemptStatus, Currency};
-use common_utils::types::FloatMajorUnit;
+use common_utils::{secret::PeekSecret, types::FloatMajorUnit};
 use hyperswitch_domain_models::{
     payment_method_data::{OpenBankingData, PaymentMethodData},
     router_data::{ConnectorAuthType, ErrorResponse, RouterData},
@@ -9,7 +9,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, PaymentsSyncRouterData},
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -127,7 +127,7 @@ impl TryFrom<&PlaidRouterData<&PaymentsAuthorizeRouterData>> for PlaidPaymentsRe
 
                     let recipient_id = match recipient_type {
                         api_models::admin::MerchantRecipientData::ConnectorRecipientId(id) => {
-                            Ok(id.peek().to_string())
+                            Ok(id.peek_secret().to_string())
                         }
                         _ => Err(ConnectorError::MissingRequiredField {
                             field_name: "ConnectorRecipientId".into(),

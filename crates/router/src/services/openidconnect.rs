@@ -1,11 +1,12 @@
 use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
+    secret::ExposeSecret,
     transformers::ForeignTryFrom,
 };
 use error_stack::ResultExt;
 use external_services::http_client::client;
 use futures::TryFutureExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use oidc::TokenResponse;
 use openidconnect::{self as oidc, core as oidc_core};
 use redis_interface::RedisConnectionWithContext;
@@ -32,7 +33,7 @@ pub async fn get_authorization_url(
         get_oidc_core_client(discovery_document, client_id, None, redirect_url)?
             .authorize_url(
                 oidc_core::CoreAuthenticationFlow::AuthorizationCode,
-                || oidc::CsrfToken::new(redirect_state.expose()),
+                || oidc::CsrfToken::new(redirect_state.expose_secret()),
                 oidc::Nonce::new_random,
             )
             .add_scope(oidc::Scope::new("email".to_string()))
@@ -71,14 +72,16 @@ pub async fn get_user_email_from_oidc_provider(
     client
         .authorize_url(
             oidc_core::CoreAuthenticationFlow::AuthorizationCode,
-            || oidc::CsrfToken::new(redirect_state.expose()),
+            || oidc::CsrfToken::new(redirect_state.expose_secret()),
             || nonce_clone,
         )
         .add_scope(oidc::Scope::new("email".to_string()));
 
     // Send request to OpenId provider with authorization code
     let token_response = client
-        .exchange_code(oidc::AuthorizationCode::new(authorization_code.expose()))
+        .exchange_code(oidc::AuthorizationCode::new(
+            authorization_code.expose_secret(),
+        ))
         .request_async(|req| {
             get_oidc_reqwest_client(state, req)
                 .inspect_err(|error| logger::error!(?error, "OpenID Connect HTTP request failed"))
@@ -128,8 +131,8 @@ async fn get_discovery_document(
     base_url: Secret<String>,
     state: &SessionState,
 ) -> UserResult<oidc_core::CoreProviderMetadata> {
-    let issuer_url =
-        oidc::IssuerUrl::new(base_url.expose()).change_context(UserErrors::InternalServerError)?;
+    let issuer_url = oidc::IssuerUrl::new(base_url.expose_secret())
+        .change_context(UserErrors::InternalServerError)?;
     oidc_core::CoreProviderMetadata::discover_async(issuer_url, |req| {
         get_oidc_reqwest_client(state, req)
             .inspect_err(|error| logger::error!(?error, "OpenID Connect HTTP request failed"))
@@ -146,8 +149,8 @@ fn get_oidc_core_client(
     client_secret: Option<Secret<String>>,
     redirect_url: String,
 ) -> UserResult<oidc_core::CoreClient> {
-    let client_id = oidc::ClientId::new(client_id.expose());
-    let client_secret = client_secret.map(|secret| oidc::ClientSecret::new(secret.expose()));
+    let client_id = oidc::ClientId::new(client_id.expose_secret());
+    let client_secret = client_secret.map(|secret| oidc::ClientSecret::new(secret.expose_secret()));
     let redirect_url = oidc::RedirectUrl::new(redirect_url)
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Error creating redirect URL type")?;
@@ -163,7 +166,7 @@ async fn get_nonce_from_redis(
     redirect_state: &Secret<String>,
 ) -> UserResult<oidc::Nonce> {
     let redis_connection = get_redis_connection_for_global_tenant(state)?;
-    let redirect_state = redirect_state.clone().expose();
+    let redirect_state = redirect_state.clone().expose_secret();
     let key = get_oidc_redis_key(&redirect_state);
     redis_connection
         .get_key::<Option<String>>(&key.into())

@@ -7,7 +7,9 @@ use common_enums::UserAuthType;
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
-    id_type, type_name,
+    id_type,
+    secret::ExposeSecret,
+    type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
 use diesel_models::organization::{self, OrganizationBridge};
@@ -15,7 +17,7 @@ use error_stack::ResultExt;
 use external_services::superposition::{Config, SuperpositionClient};
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount as DomainMerchantConnectorAccount;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use redis_interface::RedisConnectionWithContext;
 use router_env::{env, instrument, logger, tracing::Instrument};
 
@@ -248,7 +250,7 @@ pub async fn decrypt_oidc_private_config(
             .get_inner()
             .encryption_key
             .clone()
-            .expose(),
+            .expose_secret(),
     )
     .change_context(UserErrors::InternalServerError)
     .attach_printable("Failed to decode DEK")?;
@@ -268,7 +270,7 @@ pub async fn decrypt_oidc_private_config(
         .ok_or(UserErrors::InternalServerError)
         .attach_printable("Private config not found")?
         .into_inner()
-        .expose();
+        .expose_secret();
 
     serde_json::from_value::<user_api::OpenIdConnectPrivateConfig>(private_config)
         .change_context(UserErrors::InternalServerError)
@@ -287,7 +289,7 @@ pub async fn set_sso_id_in_redis(
     sso_id: String,
 ) -> UserResult<()> {
     let connection = get_redis_connection_for_global_tenant(state)?;
-    let key = get_oidc_key(&oidc_state.expose());
+    let key = get_oidc_key(&oidc_state.expose_secret());
     connection
         .set_key_with_expiry(&key.into(), sso_id, REDIS_SSO_TTL)
         .await
@@ -300,7 +302,7 @@ pub async fn get_sso_id_from_redis(
     oidc_state: Secret<String>,
 ) -> UserResult<String> {
     let connection = get_redis_connection_for_global_tenant(state)?;
-    let key = get_oidc_key(&oidc_state.expose());
+    let key = get_oidc_key(&oidc_state.expose_secret());
     connection
         .get_key::<Option<String>>(&key.into())
         .await
@@ -331,9 +333,9 @@ pub fn create_merchant_account_request_for_org(
     org: organization::Organization,
     product_type: common_enums::MerchantProductType,
 ) -> UserResult<api_models::admin::MerchantAccountCreate> {
-    let merchant_id = generate_env_specific_merchant_id(req.merchant_name.clone().expose())?;
+    let merchant_id = generate_env_specific_merchant_id(req.merchant_name.clone().expose_secret())?;
 
-    let company_name = domain::UserCompanyName::new(req.merchant_name.expose())?;
+    let company_name = domain::UserCompanyName::new(req.merchant_name.expose_secret())?;
     Ok(api_models::admin::MerchantAccountCreate {
         merchant_id,
         metadata: None,

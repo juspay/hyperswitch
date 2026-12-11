@@ -4,11 +4,12 @@ use cards::CardNumber;
 use common_utils::{
     crypto::Encryptable,
     id_type,
+    secret::ExposeSecret,
     transformers::{ForeignFrom, ForeignTryFrom},
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::router_request_types as domain_request_types;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{
@@ -427,7 +428,7 @@ where
                     card_brand: Some(network_token.card_brand.to_string()),
                     card_isin: Some(network_token.token_isin.clone()),
                     name_on_card: card_holder_name,
-                    nick_name: nick_name.map(|nick_name| nick_name.expose()),
+                    nick_name: nick_name.map(|nick_name| nick_name.expose_secret()),
                 },
                 requestor_card_reference: None,
                 ttl: self.state.conf.locker.ttl_for_storage_in_secs,

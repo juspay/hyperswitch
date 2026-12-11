@@ -7,12 +7,13 @@ use common_utils::{
     ext_traits::OptionExt,
     generate_customer_id_of_default_length, id_type,
     pii::Email,
+    secret::{ExposeSecret, PeekSecret},
     type_name,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, SwitchStrategy};
+use hyperswitch_masking::SwitchStrategy;
 use router_env::logger;
 
 use super::{
@@ -428,13 +429,13 @@ impl CardNetworkTokenizeExecutor<'_, domain::TokenizeCardRequest> {
                         .customer
                         .email
                         .clone()
-                        .map(|email| email.expose().switch_strategy()),
+                        .map(|email| email.expose_secret().switch_strategy()),
                     phone: self.customer.phone.clone(),
                     tax_registration_id: self.customer.tax_registration_id.clone(),
                 },
             )),
             Identifier::Merchant(self.merchant_account.get_id().clone()),
-            self.key_store.key.get_inner().peek(),
+            self.key_store.key.get_inner().peek_secret(),
         )
         .await
         .inspect_err(|err| logger::info!("Error encrypting customer: {:?}", err))
@@ -540,7 +541,7 @@ impl CardNetworkTokenizeExecutor<'_, domain::TokenizeCardRequest> {
                     nick_name: card
                         .nick_name
                         .as_ref()
-                        .map(|nick_name| nick_name.clone().expose()),
+                        .map(|nick_name| nick_name.clone().expose_secret()),
                     card_brand: None,
                 },
                 requestor_card_reference: None,

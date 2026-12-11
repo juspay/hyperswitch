@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as prophetpay;
 
 use crate::{constants::headers, types::ResponseRouterData};
@@ -117,7 +118,11 @@ impl ConnectorCommon for Prophetpay {
         let auth = prophetpay::ProphetpayAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
 
-        let auth_val = format!("{}:{}", auth.user_name.peek(), auth.password.peek());
+        let auth_val = format!(
+            "{}:{}",
+            auth.user_name.peek_secret(),
+            auth.password.peek_secret()
+        );
         let basic_token = format!("Basic {}", BASE64_ENGINE.encode(auth_val));
 
         Ok(vec![(

@@ -8,12 +8,12 @@ use api_models::{
 use common_enums::enums;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::{OptionExt, StringExt};
+use common_utils::secret::ExposeSecret;
 #[cfg(feature = "v2")]
 use error_stack::ResultExt;
 use euclid::frontend::dir;
 use hyperswitch_constraint_graph as cgraph;
 use hyperswitch_domain_models::platform::ProviderMerchantId;
-use hyperswitch_masking::ExposeInterface;
 use kgraph_utils::{error::KgraphError, transformers::IntoDirValue};
 #[cfg(feature = "v1")]
 use router_env::logger;
@@ -44,7 +44,7 @@ pub fn make_pm_graph(
 ) -> Result<(), KgraphError> {
     for payment_method in payment_methods.iter() {
         let pm_enabled =
-            serde_json::from_value::<PaymentMethodsEnabled>(payment_method.clone().expose());
+            serde_json::from_value::<PaymentMethodsEnabled>(payment_method.clone().expose_secret());
         if let Ok(payment_methods_enabled) = pm_enabled {
             compile_pm_graph(
                 builder,

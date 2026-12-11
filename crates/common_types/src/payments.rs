@@ -8,7 +8,11 @@ use common_enums::enums;
 #[cfg(feature = "diesel")]
 use common_utils::impl_to_sql_from_sql_json;
 use common_utils::{
-    consts, date_time, errors, events, ext_traits::OptionExt, pii, types::MinorUnit,
+    consts, date_time, errors, events,
+    ext_traits::OptionExt,
+    pii,
+    secret::{ExposeSecret, PeekSecret},
+    types::MinorUnit,
 };
 #[cfg(feature = "diesel")]
 use diesel::{
@@ -20,7 +24,7 @@ use euclid::frontend::{
     ast::Program,
     dir::{DirKeyKind, EuclidDirFilter},
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rust_decimal::{
     prelude::{FromPrimitive, ToPrimitive},
     Decimal, MathematicalOps,
@@ -335,9 +339,11 @@ impl_to_sql_from_sql_json!(CustomerAcceptance);
 impl CustomerAcceptance {
     /// Get the IP address
     pub fn get_ip_address(&self) -> Option<String> {
-        self.online
-            .as_ref()
-            .and_then(|data| data.ip_address.as_ref().map(|ip| ip.peek().to_owned()))
+        self.online.as_ref().and_then(|data| {
+            data.ip_address
+                .as_ref()
+                .map(|ip| ip.peek_secret().to_owned())
+        })
     }
 
     /// Get the User Agent
@@ -759,7 +765,7 @@ impl GPayPredecryptData {
 
     /// Get the four-digit expiration year from the Google Pay pre-decrypt data
     pub fn get_four_digit_expiry_year(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let mut year = self.card_exp_year.peek().clone();
+        let mut year = self.card_exp_year.peek_secret().clone();
 
         // If it's a 2-digit year, convert to 4-digit
         if year.len() == 2 {
@@ -778,7 +784,7 @@ impl GPayPredecryptData {
     /// Get the 2-digit expiration year from the Google Pay pre-decrypt data
     pub fn get_two_digit_expiry_year(&self) -> Result<Secret<String>, errors::ValidationError> {
         let binding = self.card_exp_year.clone();
-        let year = binding.peek();
+        let year = binding.peek_secret();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ValidationError::InvalidValue {
@@ -789,14 +795,14 @@ impl GPayPredecryptData {
     }
     /// Get the expiry date in MMYY format from the Google Pay pre-decrypt data
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let year = self.get_two_digit_expiry_year()?.expose();
-        let month = self.get_expiry_month()?.clone().expose();
+        let year = self.get_two_digit_expiry_year()?.expose_secret();
+        let month = self.get_expiry_month()?.clone().expose_secret();
         Ok(Secret::new(format!("{month}{year}")))
     }
 
     /// Get the expiration month from the Google Pay pre-decrypt data
     pub fn get_expiry_month(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let month_str = self.card_exp_month.peek();
+        let month_str = self.card_exp_month.peek_secret();
         let month = month_str
             .parse::<u8>()
             .map_err(|_| errors::ValidationError::InvalidValue {
@@ -931,7 +937,7 @@ impl ApplePayPredecryptData {
     /// Get the four-digit expiration year from the Apple Pay pre-decrypt data
     pub fn get_two_digit_expiry_year(&self) -> Result<Secret<String>, errors::ValidationError> {
         let binding = self.application_expiration_year.clone();
-        let year = binding.peek();
+        let year = binding.peek_secret();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ValidationError::InvalidValue {
@@ -943,7 +949,7 @@ impl ApplePayPredecryptData {
 
     /// Get the four-digit expiration year from the Apple Pay pre-decrypt data
     pub fn get_four_digit_expiry_year(&self) -> Secret<String> {
-        let mut year = self.application_expiration_year.peek().clone();
+        let mut year = self.application_expiration_year.peek_secret().clone();
         if year.len() == 2 {
             year = format!("20{year}");
         }
@@ -952,7 +958,7 @@ impl ApplePayPredecryptData {
 
     /// Get the expiration month from the Apple Pay pre-decrypt data
     pub fn get_expiry_month(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let month_str = self.application_expiration_month.peek();
+        let month_str = self.application_expiration_month.peek_secret();
         let month = month_str
             .parse::<u8>()
             .map_err(|_| errors::ValidationError::InvalidValue {
@@ -971,7 +977,7 @@ impl ApplePayPredecryptData {
     /// Get the two-digit expiration month from the Apple Pay pre-decrypt data
     /// Returns the month with zero-padding if it's a single digit (e.g., "1" -> "01")
     pub fn get_two_digit_expiry_month(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let month_str = self.application_expiration_month.peek();
+        let month_str = self.application_expiration_month.peek_secret();
         let month = month_str
             .parse::<u8>()
             .map_err(|_| errors::ValidationError::InvalidValue {
@@ -989,15 +995,15 @@ impl ApplePayPredecryptData {
 
     /// Get the expiry date in MMYY format from the Apple Pay pre-decrypt data
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let year = self.get_two_digit_expiry_year()?.expose();
-        let month = self.get_expiry_month()?.expose();
+        let year = self.get_two_digit_expiry_year()?.expose_secret();
+        let month = self.get_expiry_month()?.expose_secret();
         Ok(Secret::new(format!("{month}{year}")))
     }
 
     /// Get the expiry date in YYMM format from the Apple Pay pre-decrypt data
     pub fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ValidationError> {
-        let year = self.get_two_digit_expiry_year()?.expose();
-        let month = self.get_expiry_month()?.expose();
+        let year = self.get_two_digit_expiry_year()?.expose_secret();
+        let month = self.get_expiry_month()?.expose_secret();
         Ok(Secret::new(format!("{year}{month}")))
     }
 }

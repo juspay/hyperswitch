@@ -9,7 +9,10 @@ use api_models::{
     payments::{ExtendedCardInfo, GetAddressFromPaymentMethodData},
 };
 use async_trait::async_trait;
-use common_utils::ext_traits::{AsyncExt, Encode, ValueExt};
+use common_utils::{
+    ext_traits::{AsyncExt, Encode, ValueExt},
+    secret::{ExposeSecret, PeekSecret},
+};
 use diesel_models::payment_attempt::ConnectorMandateReferenceId as DieselConnectorMandateReferenceId;
 use error_stack::{report, ResultExt};
 use futures::FutureExt;
@@ -20,7 +23,6 @@ use hyperswitch_domain_models::{
     payments::{self as domain_payments, payment_intent::PaymentIntentUpdateFields},
     router_request_types::unified_authentication_service,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use router_derive::PaymentOperation;
 use router_env::{instrument, logger, tracing};
 use tracing_futures::Instrument;
@@ -452,7 +454,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .clone()
             .map(|customer_acceptance| {
                 customer_acceptance
-                    .expose()
+                    .expose_secret()
                     .parse_value("CustomerAcceptance")
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Failed while deserializing customer_acceptance")
@@ -646,7 +648,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     pm.payment_method
                         .payment_method_billing_address
                         .clone()
-                        .map(|decrypted_data| decrypted_data.into_inner().expose())
+                        .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
                         .and_then(|decrypted_value| {
                             decrypted_value
                                 .parse_value("payment method billing address")
@@ -788,7 +790,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             let card_detail_from_locker: Option<api::CardDetailFromLocker> = pm
                 .payment_method_data
                 .clone()
-                .map(|x| x.into_inner().expose())
+                .map(|x| x.into_inner().expose_secret())
                 .and_then(|v| {
                     v.parse_value("PaymentMethodsData")
                         .map_err(|err| {
@@ -906,7 +908,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .and_then(|pm| {
                 pm.payment_method_billing_address
                     .clone()
-                    .map(|decrypted_data| decrypted_data.into_inner().expose())
+                    .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
                     .and_then(|decrypted_value| {
                         decrypted_value
                             .parse_value::<hyperswitch_domain_models::address::Address>(
@@ -2248,7 +2250,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .map(|customer_details_encrypted| {
                     customer_details_encrypted
                         .into_inner()
-                        .expose()
+                        .expose_secret()
                         .parse_value::<hyperswitch_domain_models::payments::payment_intent::CustomerData>("CustomerData")
                 })
                 .transpose()
@@ -2465,7 +2467,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                     utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
                         three_ds_connector_account
                             .get_metadata()
-                            .map(|metadata| metadata.expose()),
+                            .map(|metadata| metadata.expose_secret()),
                     );
 
                 let sync_response = if !payment_data.payment_attempt.status.is_terminal_status() && is_pull_mechanism_enabled {
@@ -2610,7 +2612,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             business_profile.extended_card_info_config.clone(),
         ) {
             let merchant_config = merchant_config
-                    .expose()
+                    .expose_secret()
                     .parse_value::<ExtendedCardInfoConfig>("ExtendedCardInfoConfig")
                     .map_err(|err| logger::error!(parse_err=?err,"Error while parsing ExtendedCardInfoConfig"));
 
@@ -2623,7 +2625,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             };
 
             let encrypted_payload =
-                    services::encrypt_jwe(&card_data, merchant_config.public_key.peek(), services::EncryptionAlgorithm::A256GCM, None)
+                    services::encrypt_jwe(&card_data, merchant_config.public_key.peek_secret(), services::EncryptionAlgorithm::A256GCM, None)
                         .await
                         .map_err(|err| {
                             logger::error!(jwe_encryption_err=?err,"Error while JWE encrypting extended card info")
@@ -2735,7 +2737,7 @@ impl PaymentConfirm {
                 )?;
                 let resolved_cvc = vault::retrieve_cvc_from_payment_token(
                     state,
-                    card_cvc_token.peek(),
+                    card_cvc_token.peek_secret(),
                     platform.get_provider().get_key_store(),
                     vault::CvcReadMode::ReadAndDelete,
                 )

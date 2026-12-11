@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use common_enums::{connector_enums::Connector, ConnectorType};
-use common_utils::{consts as common_utils_consts, errors::CustomResult, types::Url};
+use common_utils::{
+    consts as common_utils_consts, errors::CustomResult, secret::PeekSecret, types::Url,
+};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::unified_connector_service::transformers::UnifiedConnectorServiceError;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use tokio::time::Duration;
 use tonic::{
@@ -1945,19 +1947,19 @@ fn build_grpc_headers_internal(
     if let Some(api_key) = meta.api_key {
         metadata.append(
             consts::UCS_HEADER_API_KEY,
-            parse("api_key", api_key.peek())?,
+            parse("api_key", api_key.peek_secret())?,
         );
     }
     if let Some(key1) = meta.key1 {
-        metadata.append(consts::UCS_HEADER_KEY1, parse("key1", key1.peek())?);
+        metadata.append(consts::UCS_HEADER_KEY1, parse("key1", key1.peek_secret())?);
     }
     if let Some(key2) = meta.key2 {
-        metadata.append(consts::UCS_HEADER_KEY2, parse("key2", key2.peek())?);
+        metadata.append(consts::UCS_HEADER_KEY2, parse("key2", key2.peek_secret())?);
     }
     if let Some(api_secret) = meta.api_secret {
         metadata.append(
             consts::UCS_HEADER_API_SECRET,
-            parse("api_secret", api_secret.peek())?,
+            parse("api_secret", api_secret.peek_secret())?,
         );
     }
     if let Some(auth_key_map) = meta.auth_key_map {
@@ -1975,13 +1977,16 @@ fn build_grpc_headers_internal(
     if let Some(connector_config) = meta.connector_config {
         metadata.append(
             consts::UCS_HEADER_CONNECTOR_CONFIG,
-            parse("connector_config", connector_config.peek())?,
+            parse("connector_config", connector_config.peek_secret())?,
         );
     }
 
     metadata.append(
         common_utils_consts::X_MERCHANT_ID,
-        parse(common_utils_consts::X_MERCHANT_ID, meta.merchant_id.peek())?,
+        parse(
+            common_utils_consts::X_MERCHANT_ID,
+            meta.merchant_id.peek_secret(),
+        )?,
     );
 
     if let Some(external_vault_proxy_metadata) = external_vault_proxy_metadata {

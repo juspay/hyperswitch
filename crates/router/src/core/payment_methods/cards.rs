@@ -39,6 +39,7 @@ use common_utils::{
     ext_traits::{AsyncExt, BytesExt, Encode, StringExt, ValueExt},
     generate_id, id_type,
     request::Request,
+    secret::{ExposeSecret, ExposeSecretOption, PeekSecret},
     type_name,
     types::{
         keymanager::{Identifier, KeyManagerState},
@@ -102,7 +103,6 @@ use crate::{
         utils as core_utils,
     },
     db, logger,
-    pii::{ExposeInterface, ExposeOptionInterface, PeekInterface},
     routes::{self, metrics, payment_methods::ParentPaymentMethodToken},
     services,
     types::{
@@ -361,7 +361,7 @@ impl PaymentMethodsController for PmCards<'_> {
                         key_store,
                         self.provider.get_account().get_id(),
                         customer_id,
-                        resp.metadata.clone().map(|val| val.expose()),
+                        resp.metadata.clone().map(|val| val.expose_secret()),
                         None,
                         locker_id,
                         None,
@@ -643,7 +643,7 @@ impl PaymentMethodsController for PmCards<'_> {
         ),
         errors::VaultError,
     > {
-        let key = key_store.key.get_inner().peek();
+        let key = key_store.key.get_inner().peek_secret();
         let payout_method_data = api::PayoutMethodData::Bank(bank.clone());
         let key_manager_state: KeyManagerState = self.state.into();
         let enc_data = async {
@@ -678,7 +678,7 @@ impl PaymentMethodsController for PmCards<'_> {
         .map(Encryption::from)
         .map(|e| e.into_inner())
         .map_or(Err(errors::VaultError::SavePaymentMethodFailed), |e| {
-            Ok(hex::encode(e.peek()))
+            Ok(hex::encode(e.peek_secret()))
         })?;
 
         let payload =
@@ -712,7 +712,7 @@ impl PaymentMethodsController for PmCards<'_> {
         ),
         errors::VaultError,
     > {
-        let key = key_store.key.get_inner().peek();
+        let key = key_store.key.get_inner().peek_secret();
         let payout_method_data = api::PayoutMethodData::BankTransfer(bank.clone());
         let key_manager_state: KeyManagerState = self.state.into();
         let enc_data = async {
@@ -747,7 +747,7 @@ impl PaymentMethodsController for PmCards<'_> {
         .map(Encryption::from)
         .map(|e| e.into_inner())
         .map_or(Err(errors::VaultError::SavePaymentMethodFailed), |e| {
-            Ok(hex::encode(e.peek()))
+            Ok(hex::encode(e.peek_secret()))
         })?;
 
         let payload =
@@ -1193,7 +1193,7 @@ impl PaymentMethodsController for PmCards<'_> {
                 card_exp_year: card.card_exp_year.to_owned(),
                 card_brand: card.card_network.as_ref().map(ToString::to_string),
                 card_isin: None,
-                nick_name: card.nick_name.as_ref().map(Secret::peek).cloned(),
+                nick_name: card.nick_name.as_ref().map(Secret::peek_secret).cloned(),
             },
             ttl: self.state.conf.locker.ttl_for_storage_in_secs,
         });
@@ -1217,7 +1217,7 @@ impl PaymentMethodsController for PmCards<'_> {
         let card_decrypted = pm
             .payment_method_data
             .clone()
-            .map(|x| x.into_inner().expose())
+            .map(|x| x.into_inner().expose_secret())
             .and_then(|v| serde_json::from_value::<PaymentMethodsData>(v).ok())
             .and_then(|pmd| match pmd {
                 PaymentMethodsData::Card(crd) => Some(api::CardDetailFromLocker::from(crd)),
@@ -1243,7 +1243,7 @@ impl PaymentMethodsController for PmCards<'_> {
         let card_decrypted = pm
             .payment_method_data
             .clone()
-            .map(|x| x.into_inner().expose())
+            .map(|x| x.into_inner().expose_secret())
             .and_then(|v| serde_json::from_value::<PaymentMethodsData>(v).ok())
             .and_then(|pmd| match pmd {
                 PaymentMethodsData::Card(crd) => Some(api::CardDetailFromLocker::from(crd)),
@@ -2111,7 +2111,7 @@ impl PaymentMethodsController for PmCards<'_> {
                 }
             },
             None => {
-                let pm_metadata = resp.metadata.as_ref().map(|data| data.peek());
+                let pm_metadata = resp.metadata.as_ref().map(|data| data.peek_secret());
 
                 let locker_id = if resp.payment_method == Some(api_enums::PaymentMethod::Card)
                     || resp.payment_method == Some(api_enums::PaymentMethod::BankTransfer)
@@ -3151,7 +3151,7 @@ fn deserialize_saved_payment_method_data(
         .map(|data| {
             data.get_inner()
                 .clone()
-                .expose()
+                .expose_secret()
                 .parse_value::<PaymentMethodsData>("PaymentMethodsData")
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed to deserialize saved payment method data")
@@ -3242,7 +3242,7 @@ pub async fn prepare_saved_wallet_data_from_connector_response(
                         .as_ref()
                         .map(|data| {
                             data.get_inner()
-                                .peek()
+                                .peek_secret()
                                 .clone()
                                 .parse_value::<domain::PaymentMethodsData>("PaymentMethodsData")
                         })
@@ -3424,13 +3424,14 @@ pub async fn prepare_bank_redirect_payment_method_update(
             let locker_id = vault_resp.payment_method_id.clone();
             let locker_fingerprint_id = vault_resp.locker_fingerprint_id.clone();
 
-            let masked_iban =
-                iban.map(|iban| common_utils::new_type::mask_sensitive_field(iban.peek(), 4));
+            let masked_iban = iban
+                .map(|iban| common_utils::new_type::mask_sensitive_field(iban.peek_secret(), 4));
             let masked_account_number = account_number.map(|account_number| {
-                common_utils::new_type::mask_sensitive_field(account_number.peek(), 4)
+                common_utils::new_type::mask_sensitive_field(account_number.peek_secret(), 4)
             });
-            let masked_sort_code = sort_code
-                .map(|sort_code| common_utils::new_type::mask_sensitive_field(sort_code.peek(), 4));
+            let masked_sort_code = sort_code.map(|sort_code| {
+                common_utils::new_type::mask_sensitive_field(sort_code.peek_secret(), 4)
+            });
 
             let updated_pmd = domain::PaymentMethodsData::BankRedirect(
                 domain::BankRedirectDetailsPaymentMethod::OpenBanking {
@@ -3458,7 +3459,7 @@ pub async fn prepare_bank_redirect_payment_method_update(
                 .zip(additional_details)
                 .map(|(mca_id, details)| {
                     Secret::new(serde_json::json!({
-                        mca_id.get_string_repr(): details.expose()
+                        mca_id.get_string_repr(): details.expose_secret()
                     }))
                 });
 
@@ -3512,7 +3513,8 @@ pub async fn prepare_bank_redirect_payment_method_update(
 
             let updated_pmd = domain::PaymentMethodsData::BankRedirect(
                 domain::BankRedirectDetailsPaymentMethod::Trustly {
-                    bank_last_digits: bank_last_digits.map(|digits| digits.peek().to_owned()),
+                    bank_last_digits: bank_last_digits
+                        .map(|digits| digits.peek_secret().to_owned()),
                     account_holder_name,
                     bank_name,
                 },
@@ -3534,7 +3536,7 @@ pub async fn prepare_bank_redirect_payment_method_update(
                 .zip(additional_details)
                 .map(|(mca_id, details)| {
                     Secret::new(serde_json::json!({
-                        mca_id.get_string_repr(): details.expose()
+                        mca_id.get_string_repr(): details.expose_secret()
                     }))
                 });
 
@@ -3580,38 +3582,38 @@ pub fn validate_payment_method_update(
     // - Or else return false
     card_updation_obj
         .card_exp_month
-        .map(|exp_month| exp_month.expose())
+        .map(|exp_month| exp_month.expose_secret())
         .is_some_and(|new_exp_month| {
             existing_card_data
                 .expiry_month
-                .map(|exp_month| exp_month.expose())
+                .map(|exp_month| exp_month.expose_secret())
                 != Some(new_exp_month)
         })
         || card_updation_obj
             .card_exp_year
-            .map(|exp_year| exp_year.expose())
+            .map(|exp_year| exp_year.expose_secret())
             .is_some_and(|new_exp_year| {
                 existing_card_data
                     .expiry_year
-                    .map(|exp_year| exp_year.expose())
+                    .map(|exp_year| exp_year.expose_secret())
                     != Some(new_exp_year)
             })
         || card_updation_obj
             .card_holder_name
-            .map(|name| name.expose())
+            .map(|name| name.expose_secret())
             .is_some_and(|new_card_holder_name| {
                 existing_card_data
                     .card_holder_name
-                    .map(|name| name.expose())
+                    .map(|name| name.expose_secret())
                     != Some(new_card_holder_name)
             })
         || card_updation_obj
             .nick_name
-            .map(|nick_name| nick_name.expose())
+            .map(|nick_name| nick_name.expose_secret())
             .is_some_and(|new_nick_name| {
                 existing_card_data
                     .nick_name
-                    .map(|nick_name| nick_name.expose())
+                    .map(|nick_name| nick_name.expose_secret())
                     != Some(new_nick_name)
             })
 }
@@ -3683,7 +3685,7 @@ pub async fn decode_and_decrypt_locker_data(
     key_store: &domain::MerchantKeyStore,
     enc_card_data: String,
 ) -> errors::CustomResult<Secret<String>, errors::VaultError> {
-    let key = key_store.key.get_inner().peek();
+    let key = key_store.key.get_inner().peek_secret();
     let decoded_bytes = hex::decode(&enc_card_data)
         .change_context(errors::VaultError::ResponseDeserializationFailed)
         .attach_printable("Failed to decode hex string into bytes")?;
@@ -3753,7 +3755,8 @@ pub async fn get_encrypted_data_from_vault<'a>(
             .attach_printable(
                 "Failed to retrieve field - enc_card_data from RetrieveCardRespPayload",
             )?;
-        decode_and_decrypt_locker_data(state, key_store, enc_card_data.peek().to_string()).await?
+        decode_and_decrypt_locker_data(state, key_store, enc_card_data.peek_secret().to_string())
+            .await?
     } else {
         mock_get_payment_method(state, key_store, payment_method_reference)
             .await?
@@ -4223,10 +4226,14 @@ pub async fn mock_call_to_locker_hs(
     locker_mock_up = match payload {
         payment_methods::StoreLockerReq::LockerCard(store_card_req) => storage::LockerMockUpNew {
             merchant_id: store_card_req.merchant_id.to_owned(),
-            card_number: store_card_req.card.card_number.peek().to_string(),
-            card_exp_year: store_card_req.card.card_exp_year.peek().to_string(),
-            card_exp_month: store_card_req.card.card_exp_month.peek().to_string(),
-            name_on_card: store_card_req.card.name_on_card.to_owned().expose_option(),
+            card_number: store_card_req.card.card_number.peek_secret().to_string(),
+            card_exp_year: store_card_req.card.card_exp_year.peek_secret().to_string(),
+            card_exp_month: store_card_req.card.card_exp_month.peek_secret().to_string(),
+            name_on_card: store_card_req
+                .card
+                .name_on_card
+                .to_owned()
+                .expose_secret_option(),
             nickname: store_card_req.card.nick_name.to_owned(),
             ..locker_mock_up
         },
@@ -4980,9 +4987,11 @@ pub async fn build_merchant_enabled_pms_context(
                     .pm_auth_config
                     .as_ref()
                     .map(|config| {
-                        serde_json::from_value::<PaymentMethodAuthConfig>(config.clone().expose())
-                            .change_context(errors::StorageError::DeserializationFailed)
-                            .attach_printable("Failed to deserialize Payment Method Auth config")
+                        serde_json::from_value::<PaymentMethodAuthConfig>(
+                            config.clone().expose_secret(),
+                        )
+                        .change_context(errors::StorageError::DeserializationFailed)
+                        .attach_printable("Failed to deserialize Payment Method Auth config")
                     })
                     .transpose()
                     .unwrap_or_else(|error| {
@@ -5812,7 +5821,7 @@ pub async fn list_payment_methods(
                     .get_account()
                     .merchant_name
                     .as_ref()
-                    .map(|n| n.clone().into_inner().peek().clone()),
+                    .map(|n| n.clone().into_inner().peek_secret().clone()),
                 mandate_payment: payment_attempt
                     .as_ref()
                     .and_then(|pa| pa.mandate_details.as_ref())
@@ -6080,7 +6089,7 @@ pub async fn filter_payment_methods(
 ) -> errors::CustomResult<(), errors::ApiErrorResponse> {
     for payment_method in payment_methods.iter() {
         let parse_result = serde_json::from_value::<PaymentMethodsEnabled>(
-            payment_method.clone().expose().clone(),
+            payment_method.clone().expose_secret().clone(),
         );
         if let Ok(payment_methods_enabled) = parse_result {
             let payment_method = payment_methods_enabled.payment_method;
@@ -6502,7 +6511,7 @@ fn get_saved_wallet_details_for_client(
         .as_ref()
         .map(|data| {
             data.get_inner()
-                .peek()
+                .peek_secret()
                 .clone()
                 .parse_value::<domain::PaymentMethodsData>("PaymentMethodsData")
         })
@@ -6688,7 +6697,7 @@ pub async fn list_customer_payment_method(
         let payment_method_billing = pm
             .payment_method_billing_address
             .clone()
-            .map(|decrypted_data| decrypted_data.into_inner().expose())
+            .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
             .map(|decrypted_value| decrypted_value.parse_value("payment method billing address"))
             .transpose()
             .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -7012,7 +7021,7 @@ pub fn is_eligible_for_saved_flow(
     let mca_id_str = match pm
         .connector_payment_method_details
         .as_ref()
-        .and_then(|v| v.peek().as_object())
+        .and_then(|v| v.peek_secret().as_object())
         .and_then(|obj| obj.keys().next())
         .map(|k| k.to_owned())
     {
@@ -7104,7 +7113,7 @@ pub async fn decrypt_generic_data<T>(
 where
     T: serde::de::DeserializeOwned,
 {
-    let key = key_store.key.get_inner().peek();
+    let key = key_store.key.get_inner().peek_secret();
     let identifier = Identifier::Merchant(key_store.merchant_id.clone());
     let decrypted_data = common_utils::metrics::utils::record_operation_time(
         domain::types::crypto_operation::<serde_json::Value, hyperswitch_masking::WithType>(
@@ -7124,7 +7133,7 @@ where
     .attach_printable("unable to decrypt data")?;
 
     decrypted_data
-        .map(|decrypted_data| decrypted_data.into_inner().expose())
+        .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
         .map(|decrypted_value| decrypted_value.parse_value("generic_data"))
         .transpose()
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -7179,7 +7188,7 @@ pub async fn get_masked_bank_details(
     let payment_method_data = pm
         .payment_method_data
         .clone()
-        .map(|x| x.into_inner().expose())
+        .map(|x| x.into_inner().expose_secret())
         .map(
             |v| -> Result<
                 domain::PaymentMethodsData,
@@ -7214,7 +7223,7 @@ pub async fn get_masked_bank_details(
                 let mask = masked_account_number
                     .map(|number| number.to_owned())
                     .or_else(|| masked_iban.map(|iban| iban.to_owned()));
-                let account_holder_name = account_holder_name.map(|name| name.expose());
+                let account_holder_name = account_holder_name.map(|name| name.expose_secret());
                 let bank_name = bank_name.map(|name| name.to_display_name());
 
                 Ok(mask.map(|mask| MaskedBankDetails {
@@ -7230,7 +7239,7 @@ pub async fn get_masked_bank_details(
                     bank_name,
                 },
             ) => {
-                let account_holder_name = account_holder_name.map(|name| name.expose());
+                let account_holder_name = account_holder_name.map(|name| name.expose_secret());
                 let bank_name = bank_name.map(|name| name.to_display_name());
 
                 Ok(bank_last_digits.map(|mask| MaskedBankDetails {
@@ -7287,7 +7296,7 @@ pub async fn get_pm_list_context_for_bank_debit(
     let payment_method_data = pm
         .payment_method_data
         .clone()
-        .map(|x| x.into_inner().expose())
+        .map(|x| x.into_inner().expose_secret())
         .map(
             |v| -> Result<
                 domain::PaymentMethodsData,
@@ -7395,7 +7404,7 @@ pub async fn get_pm_list_context_for_bank_redirect(
     let payment_method_data = pm
         .payment_method_data
         .clone()
-        .map(|x| x.into_inner().expose())
+        .map(|x| x.into_inner().expose_secret())
         .map(
             |v| -> Result<
                 domain::PaymentMethodsData,
@@ -7480,7 +7489,7 @@ pub async fn get_bank_from_vault(
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Error getting payment method from locker")?;
     let pm_parsed: api::PayoutMethodData = payment_method
-        .peek()
+        .peek_secret()
         .to_string()
         .parse_struct("PayoutMethodData")
         .change_context(errors::ApiErrorResponse::InternalServerError)?;
@@ -7693,17 +7702,17 @@ impl TempLockerCardSupport {
         let card_exp_month = card
             .expiry_month
             .clone()
-            .expose_option()
+            .expose_secret_option()
             .get_required_value("expiry_month")?;
         let card_exp_year = card
             .expiry_year
             .clone()
-            .expose_option()
+            .expose_secret_option()
             .get_required_value("expiry_year")?;
         let card_holder_name = card
             .card_holder_name
             .clone()
-            .expose_option()
+            .expose_secret_option()
             .unwrap_or_default();
         let card_network = card.card_network.clone();
         let value1 = payment_methods::mk_card_value1(
@@ -7773,7 +7782,7 @@ pub async fn create_encrypted_data<T>(
 where
     T: std::fmt::Debug + serde::Serialize,
 {
-    let key = key_store.key.get_inner().peek();
+    let key = key_store.key.get_inner().peek_secret();
     let identifier = Identifier::Merchant(key_store.merchant_id.clone());
 
     let encoded_data = Encode::encode_to_value(&data)

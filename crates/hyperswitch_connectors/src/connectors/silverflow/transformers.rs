@@ -1,5 +1,8 @@
 use common_enums::enums;
-use common_utils::types::MinorUnit;
+use common_utils::{
+    secret::{ExposeSecret, PeekSecret},
+    types::MinorUnit,
+};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, RouterData},
@@ -12,7 +15,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, PaymentsCaptureRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -124,7 +127,7 @@ impl TryFrom<&SilverflowRouterData<&PaymentsAuthorizeRouterData>> for Silverflow
 
                 Ok(Self {
                     merchant_acceptor_resolver: MerchantAcceptorResolver {
-                        merchant_acceptor_key: auth.merchant_acceptor_key.expose(),
+                        merchant_acceptor_key: auth.merchant_acceptor_key.expose_secret(),
                     },
                     card,
                     amount: Amount {
@@ -661,14 +664,14 @@ impl TryFrom<&PaymentsAuthorizeRouterData> for SilverflowTokenizationRequest {
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(req_card) => {
                 let card_data = SilverflowCardData {
-                    number: req_card.card_number.peek().to_string(),
+                    number: req_card.card_number.peek_secret().to_string(),
                     expiry_month: req_card.card_exp_month.clone(),
                     expiry_year: req_card.card_exp_year.clone(),
-                    cvc: req_card.card_cvc.clone().expose(),
+                    cvc: req_card.card_cvc.clone().expose_secret(),
                     holder_name: req_card
                         .get_cardholder_name()
                         .unwrap_or(Secret::new("".to_string()))
-                        .expose(),
+                        .expose_secret(),
                 };
 
                 Ok(Self {
@@ -705,14 +708,14 @@ impl
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(req_card) => {
                 let card_data = SilverflowCardData {
-                    number: req_card.card_number.peek().to_string(),
+                    number: req_card.card_number.peek_secret().to_string(),
                     expiry_month: req_card.card_exp_month.clone(),
                     expiry_year: req_card.card_exp_year.clone(),
-                    cvc: req_card.card_cvc.clone().expose(),
+                    cvc: req_card.card_cvc.clone().expose_secret(),
                     holder_name: req_card
                         .get_cardholder_name()
                         .unwrap_or(Secret::new("".to_string()))
-                        .expose(),
+                        .expose_secret(),
                 };
 
                 Ok(Self {

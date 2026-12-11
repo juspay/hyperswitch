@@ -1,6 +1,6 @@
 use common_enums::{enums, MerchantCategoryCode, RoutingRegion};
 use common_types::payments::MerchantCountryCode;
-use common_utils::{ext_traits::OptionExt as _, types::FloatMajorUnit};
+use common_utils::{ext_traits::OptionExt as _, secret::ExposeSecret, types::FloatMajorUnit};
 use hyperswitch_domain_models::{
     payments::payment_intent::CustomerData,
     router_data::{ConnectorAuthType, RouterData},
@@ -18,7 +18,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -242,7 +242,7 @@ impl From<CustomerData> for CustomerDetails {
             last_name: None,
             email: customer
                 .email
-                .map(|email| Secret::new(email.expose().expose())),
+                .map(|email| Secret::new(email.expose_secret().expose_secret())),
             phone_number: customer.phone,
             customer_id: None,
             customer_type: None,

@@ -230,7 +230,7 @@ pub struct KafkaPaymentAttempt<'a> {
 #[cfg(feature = "v2")]
 impl<'a> KafkaPaymentAttempt<'a> {
     pub fn from_storage(attempt: &'a PaymentAttempt) -> Self {
-        use hyperswitch_masking::PeekInterface;
+        use common_utils::secret::PeekSecret;
         let PaymentAttempt {
             payment_id,
             merchant_id,
@@ -323,10 +323,14 @@ impl<'a> KafkaPaymentAttempt<'a> {
             amount_to_capture: amount_details.get_amount_to_capture(),
             browser_info: browser_info.as_ref(),
             error_code: error.as_ref().map(|error_details| &error_details.code),
-            connector_metadata: connector_metadata.as_ref().map(|v| v.peek().to_string()),
+            connector_metadata: connector_metadata
+                .as_ref()
+                .map(|v| v.peek_secret().to_string()),
             payment_experience: payment_experience.as_ref(),
             payment_method_type: payment_method_subtype.as_ref(),
-            payment_method_data: payment_method_data.as_ref().map(|v| v.peek().to_string()),
+            payment_method_data: payment_method_data
+                .as_ref()
+                .map(|v| v.peek_secret().to_string()),
             error_reason: error
                 .as_ref()
                 .and_then(|error_details| error_details.reason.as_ref()),

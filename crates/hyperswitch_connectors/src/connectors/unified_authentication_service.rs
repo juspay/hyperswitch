@@ -4,6 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -44,7 +45,6 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::PeekInterface;
 use transformers as unified_authentication_service;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -769,13 +769,21 @@ impl webhooks::IncomingWebhook for UnifiedAuthenticationService {
         let challenge_cancel = webhook_body
             .results_request
             .as_ref()
-            .and_then(|v| v.peek().get("challengeCancel").and_then(|v| v.as_str()))
+            .and_then(|v| {
+                v.peek_secret()
+                    .get("challengeCancel")
+                    .and_then(|v| v.as_str())
+            })
             .map(|s| s.to_string());
 
         let challenge_code_reason = webhook_body
             .results_request
             .as_ref()
-            .and_then(|v| v.peek().get("transStatusReason").and_then(|v| v.as_str()))
+            .and_then(|v| {
+                v.peek_secret()
+                    .get("transStatusReason")
+                    .and_then(|v| v.as_str())
+            })
             .map(|s| s.to_string());
 
         Ok(

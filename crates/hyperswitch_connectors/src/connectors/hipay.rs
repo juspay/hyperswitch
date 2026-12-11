@@ -10,6 +10,7 @@ use common_utils::{
     errors::{self as common_errors, CustomResult},
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, Response, TokenizationType},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use reqwest::multipart::Form;
 use serde::Serialize;
 use serde_json::Value;
@@ -226,7 +227,7 @@ impl ConnectorCommon for Hipay {
     {
         let auth = hipay::HipayAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let auth_key = format!("{}:{}", auth.api_key.peek(), auth.key1.peek());
+        let auth_key = format!("{}:{}", auth.api_key.peek_secret(), auth.key1.peek_secret());
         let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

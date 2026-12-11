@@ -7,6 +7,8 @@ use api_models::{customers, payment_methods};
 use common_enums::enums::MerchantStorageScheme;
 #[cfg(feature = "v1")]
 use common_utils::errors::ValidationError;
+#[cfg(feature = "v1")]
+use common_utils::secret::ExposeSecret;
 #[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, encryption::Encryption, types::keymanager::ToEncryptable};
 #[cfg(feature = "v1")]
@@ -19,8 +21,6 @@ use common_utils::{
 pub use diesel_models::{
     enums as storage_enums, PaymentMethodUpdate as StoragePaymentMethodUpdate,
 };
-#[cfg(feature = "v1")]
-use hyperswitch_masking::ExposeInterface;
 use hyperswitch_masking::Secret;
 #[cfg(feature = "v1")]
 use router_env::logger;
@@ -172,7 +172,7 @@ impl PaymentMethod {
     ) -> Option<domain_payment_method_data::PaymentMethodsData> {
         self.payment_method_data
             .clone()
-            .map(|value| value.into_inner().expose())
+            .map(|value| value.into_inner().expose_secret())
             .and_then(|value| {
                 serde_json::from_value::<domain_payment_method_data::PaymentMethodsData>(value)
                     .map_err(|error| {

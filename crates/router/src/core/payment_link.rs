@@ -7,12 +7,13 @@ use api_models::{
 use common_utils::{
     consts::{DEFAULT_LOCALE, DEFAULT_SESSION_EXPIRY},
     ext_traits::{OptionExt, ValueExt},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnitForCore},
 };
 use error_stack::{report, ResultExt};
 use futures::future;
 use hyperswitch_domain_models::api::{GenericLinks, GenericLinksData};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use payment_link::consts::DEFAULT_MERCHANT_LOGO;
 use router_env::logger;
 use time::PrimitiveDateTime;
@@ -121,7 +122,7 @@ pub async fn form_payment_link_data(
         .get_account()
         .merchant_name
         .clone()
-        .map(|merchant_name| merchant_name.into_inner().peek().to_owned())
+        .map(|merchant_name| merchant_name.into_inner().peek_secret().to_owned())
         .unwrap_or_default();
 
     let payment_link = db
@@ -707,7 +708,7 @@ pub fn get_payment_link_config_based_on_priority(
         .get_account()
         .merchant_name
         .clone()
-        .map(|name| name.into_inner().peek().to_owned())
+        .map(|name| name.into_inner().peek_secret().to_owned())
         .unwrap_or_default();
     let (domain_name, business_theme_configs, allowed_domains, branding_visibility) =
         if let Some(business_config) = business_link_config {
@@ -929,7 +930,7 @@ pub async fn get_payment_link_status(
         .get_account()
         .merchant_name
         .clone()
-        .map(|merchant_name| merchant_name.into_inner().peek().to_owned())
+        .map(|merchant_name| merchant_name.into_inner().peek_secret().to_owned())
         .unwrap_or_default();
 
     let payment_link = db

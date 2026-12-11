@@ -6,10 +6,14 @@
 use std::collections::HashMap;
 
 use common_enums::{connector_enums::Connector, enums::Currency};
-use common_utils::{ext_traits::ValueExt, id_type};
+use common_utils::{
+    ext_traits::ValueExt,
+    id_type,
+    secret::{ExposeSecret, PeekSecret},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_data::ConnectorAuthType;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::Serialize;
 
 use crate::{
@@ -260,7 +264,7 @@ impl TryFrom<&Option<common_utils::pii::SecretSerdeValue>> for RapydMetadata {
         match meta_data {
             Some(meta_data) => meta_data
                 .clone()
-                .expose()
+                .expose_secret()
                 .parse_value::<Self>("RapydMetadata")
                 .change_context(errors::ConnectorError::InvalidConnectorConfig {
                     config: "country_of_incorporation",
@@ -2268,7 +2272,7 @@ impl
             Connector::AbsaSanlam => match auth {
                 ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::AbsaSanlam {
                     api_key: api_key.clone(),
-                    merchant_id: key1.peek().clone(),
+                    merchant_id: key1.peek_secret().clone(),
                 }),
                 _ => Err(err("AbsaSanlam requires BodyKey auth type")),
             },

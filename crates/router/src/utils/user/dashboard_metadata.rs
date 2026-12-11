@@ -16,13 +16,16 @@ use api_models::{
     },
 };
 use common_enums::EntityType;
-use common_utils::id_type;
+use common_utils::{
+    id_type,
+    secret::{ExposeSecret, PeekSecret},
+};
 use diesel_models::{
     enums::DashboardMetadata as DBEnum,
     user::dashboard_metadata::{DashboardMetadata, DashboardMetadataNew, DashboardMetadataUpdate},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{
@@ -233,7 +236,7 @@ pub fn deserialize_to_response<T>(data: Option<&DashboardMetadata>) -> UserResul
 where
     T: serde::de::DeserializeOwned,
 {
-    data.map(|metadata| serde_json::from_value(metadata.data_value.clone().expose()))
+    data.map(|metadata| serde_json::from_value(metadata.data_value.clone().expose_secret()))
         .transpose()
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Error Serializing Metadata from DB")
@@ -337,7 +340,9 @@ fn not_contains_string(value: Option<&str>, value_to_be_checked: &str) -> bool {
 
 pub fn is_prod_email_required(data: &ProdIntent, user_email: String) -> bool {
     let poc_email_check = not_contains_string(
-        data.poc_email.as_ref().map(|email| email.peek().as_str()),
+        data.poc_email
+            .as_ref()
+            .map(|email| email.peek_secret().as_str()),
         "juspay",
     );
     let business_website_check =
@@ -414,7 +419,7 @@ where
 
     let existing_value: Option<T> = existing
         .as_ref()
-        .map(|m| serde_json::from_value(m.data_value.clone().peek().clone()))
+        .map(|m| serde_json::from_value(m.data_value.clone().peek_secret().clone()))
         .transpose()
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Error deserializing dashboard metadata")?;

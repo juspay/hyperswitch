@@ -3,12 +3,15 @@ use std::marker::PhantomData;
 use api_models::{enums::FrmSuggestion, payments::PaymentsRequest};
 use async_trait::async_trait;
 use common_enums;
-use common_utils::ext_traits::{Encode, ValueExt};
+use common_utils::{
+    ext_traits::{Encode, ValueExt},
+    secret::ExposeSecret,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates::MandateTransactionType, payment_methods::VaultPaymentMethodData,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
@@ -452,7 +455,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
             .clone()
             .map(|customer_acceptance| {
                 customer_acceptance
-                    .expose()
+                    .expose_secret()
                     .parse_value("CustomerAcceptance")
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Failed while deserializing customer_acceptance")
@@ -1067,7 +1070,7 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
                 )),
             }?;
 
-            let temporary_token = vault_card.card_number.clone().expose();
+            let temporary_token = vault_card.card_number.clone().expose_secret();
             let permanent_pm_id = pm_transformers::get_permanent_pm_id_from_temporary_token(
                 state,
                 api_key,

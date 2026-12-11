@@ -14,6 +14,7 @@ use common_utils::{
     id_type::CustomerId,
     pii::{self, Email, IpAddress},
     request::Method,
+    secret::{ExposeSecret, PeekSecret},
     types::{FloatMajorUnit, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -51,7 +52,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::env::{self, Env};
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -206,11 +207,11 @@ impl TryFrom<&types::PaymentsAuthorizeSessionTokenRouterData> for NuveiSessionRe
             client_request_id: client_request_id.clone(),
             time_stamp: time_stamp.clone(),
             checksum: Secret::new(encode_payload(&[
-                merchant_id.peek(),
-                merchant_site_id.peek(),
+                merchant_id.peek_secret(),
+                merchant_site_id.peek_secret(),
                 &client_request_id,
                 &time_stamp.to_string(),
-                merchant_secret.peek(),
+                merchant_secret.peek_secret(),
             ])?),
         })
     }
@@ -235,9 +236,9 @@ impl<F, T> TryFrom<ResponseRouterData<F, NuveiSessionResponse, T, PaymentsRespon
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             status: enums::AttemptStatus::Pending,
-            session_token: Some(item.response.session_token.clone().expose()),
+            session_token: Some(item.response.session_token.clone().expose_secret()),
             response: Ok(PaymentsResponseData::SessionTokenResponse {
-                session_token: item.response.session_token.expose(),
+                session_token: item.response.session_token.expose_secret(),
             }),
             ..item.data
         })
@@ -341,13 +342,13 @@ where
             ),
             checksum: Secret::new(
                 encode_payload(&[
-                    auth.merchant_id.peek(),
-                    auth.merchant_site_id.peek(),
+                    auth.merchant_id.peek_secret(),
+                    auth.merchant_site_id.peek_secret(),
                     &client_request_id,
                     &amount.get_amount_as_string(),
                     &currency.to_string(),
                     &time_stamp,
-                    auth.merchant_secret.peek(),
+                    auth.merchant_secret.peek_secret(),
                 ])
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?,
             ),
@@ -1226,7 +1227,7 @@ where
             .device_details
             .ip_address
             .clone()
-            .expose()
+            .expose_secret()
             .is_empty()
         {
             DeviceDetails::foreign_try_from(&item.request.get_browser_info().clone())?
@@ -1422,7 +1423,10 @@ impl TryFrom<(&types::PaymentsCompleteAuthorizeRouterData, Secret<String>)>
             related_transaction_id: item.request.connector_transaction_id.clone(),
             payment_option: request_data.payment_option,
             device_details: request_data.device_details,
-            base: NuveiPaymentBaseRequest::try_from((item, session_token.peek().to_string()))?,
+            base: NuveiPaymentBaseRequest::try_from((
+                item,
+                session_token.peek_secret().to_string(),
+            ))?,
             ..request_data
         })
     }
@@ -1446,15 +1450,15 @@ impl TryFrom<NuveiPaymentRequestData> for NuveiPaymentFlowRequest {
             client_unique_id: client_request_id.clone(),
             time_stamp: time_stamp.clone(),
             checksum: Secret::new(encode_payload(&[
-                merchant_id.peek(),
-                merchant_site_id.peek(),
+                merchant_id.peek_secret(),
+                merchant_site_id.peek_secret(),
                 &client_request_id,
                 &client_request_id.clone(),
                 &request.amount.get_amount_as_string(),
                 &request.currency.to_string(),
                 &request.related_transaction_id.clone().unwrap_or_default(),
                 &time_stamp,
-                merchant_secret.peek(),
+                merchant_secret.peek_secret(),
             ])?),
             amount: request.amount,
             currency: request.currency,
@@ -1539,12 +1543,12 @@ impl TryFrom<&types::PaymentsSyncRouterData> for NuveiPaymentSyncRequest {
             .get_connector_transaction_id()
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)?;
         let checksum = Secret::new(encode_payload(&[
-            merchant_id.peek(),
-            merchant_site_id.peek(),
+            merchant_id.peek_secret(),
+            merchant_site_id.peek_secret(),
             &transaction_id,
             &client_unique_id,
             &time_stamp,
-            merchant_secret.peek(),
+            merchant_secret.peek_secret(),
         ])?);
 
         Ok(Self {
@@ -1579,12 +1583,12 @@ impl TryFrom<&types::PaymentsCancelPostCaptureSyncRouterData> for NuveiPaymentSy
             .connector_post_capture_void_transaction_id
             .clone();
         let checksum = Secret::new(encode_payload(&[
-            merchant_id.peek(),
-            merchant_site_id.peek(),
+            merchant_id.peek_secret(),
+            merchant_site_id.peek_secret(),
             &transaction_id,
             &client_unique_id,
             &time_stamp,
-            merchant_secret.peek(),
+            merchant_secret.peek_secret(),
         ])?);
 
         Ok(Self {
@@ -1627,8 +1631,8 @@ impl TryFrom<&types::PaymentsCancelPostCaptureRouterData> for NuveiVoidRequest {
             date_time::format_date(date_time::now(), date_time::DateFormat::YYYYMMDDHHmmss)
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?;
         let checksum = Secret::new(encode_payload(&[
-            merchant_id.peek(),
-            merchant_site_id.peek(),
+            merchant_id.peek_secret(),
+            merchant_site_id.peek_secret(),
             &client_request_id,
             &client_unique_id,
             "", // amount (empty for void)
@@ -1637,7 +1641,7 @@ impl TryFrom<&types::PaymentsCancelPostCaptureRouterData> for NuveiVoidRequest {
             "", // authCode (empty)
             "", // comment (empty)
             &time_stamp,
-            merchant_secret.peek(),
+            merchant_secret.peek_secret(),
         ])?);
 
         Ok(Self {
@@ -1806,7 +1810,7 @@ impl
             }
             api_models::payouts::PayoutMethodData::Passthrough(passthrough_data) => {
                 let user_payment_option = Some(PaymentOption {
-                    user_payment_option_id: Some(passthrough_data.psp_token.expose()),
+                    user_payment_option_id: Some(passthrough_data.psp_token.expose_secret()),
                     ..Default::default()
                 });
 
@@ -1845,13 +1849,13 @@ impl<F> TryFrom<&types::PayoutsRouterData<F>> for NuveiPayoutRequest {
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?;
 
         let checksum = encode_payload(&[
-            connector_auth.merchant_id.peek(),
-            connector_auth.merchant_site_id.peek(),
+            connector_auth.merchant_id.peek_secret(),
+            connector_auth.merchant_site_id.peek_secret(),
             &item.connector_request_reference_id,
             &amount.get_amount_as_string(),
             &item.request.destination_currency.to_string(),
             &time_stamp,
-            connector_auth.merchant_secret.peek(),
+            connector_auth.merchant_secret.peek_secret(),
         ])?;
 
         let payout_method_data = item.get_payout_method_data()?;
@@ -2499,7 +2503,7 @@ fn create_transaction_response(
 
 fn get_network_txn_id(external_scheme_transaction_id: Option<Secret<String>>) -> Option<String> {
     external_scheme_transaction_id
-        .map(|ntid| ntid.expose())
+        .map(|ntid| ntid.expose_secret())
         .filter(|ntid| !ntid.is_empty())
 }
 
@@ -3019,7 +3023,7 @@ where
                                 .ok_or(errors::ConnectorError::MissingRequiredField {
                                     field_name: "browser_info.ip_address".into(),
                                 })?
-                                .peek()
+                                .peek_secret()
                                 .as_str()
                                 .ok_or(errors::ConnectorError::MissingRequiredField {
                                     field_name: "browser_info.ip_address".into(),
@@ -4014,12 +4018,12 @@ trait NuveiAuthorizePreprocessingCommon {
     ) -> Result<Option<NuveiDynamicDescriptor>, error_stack::Report<errors::ConnectorError>> {
         if let Some(descriptor) = self.get_billing_descriptor() {
             if let Some(phone) = descriptor.phone.as_ref() {
-                if phone.clone().expose().len() > 13 {
+                if phone.clone().expose_secret().len() > 13 {
                     return Err(errors::ConnectorError::MaxFieldLengthViolated {
                         connector: "Nuvei".to_string(),
                         field_name: "dynamic_descriptor.merchant_phone".to_string(),
                         max_length: 13,
-                        received_length: phone.clone().expose().len(),
+                        received_length: phone.clone().expose_secret().len(),
                     }
                     .into());
                 }
@@ -4027,7 +4031,14 @@ trait NuveiAuthorizePreprocessingCommon {
 
             let dynamic_descriptor = NuveiDynamicDescriptor {
                 merchant_name: descriptor.name.as_ref().map(|name| {
-                    Secret::new(name.clone().expose().trim().chars().take(25).collect())
+                    Secret::new(
+                        name.clone()
+                            .expose_secret()
+                            .trim()
+                            .chars()
+                            .take(25)
+                            .collect(),
+                    )
                 }),
                 merchant_phone: descriptor.phone.clone(),
             };

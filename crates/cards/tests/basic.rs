@@ -1,21 +1,20 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use cards::{CardExpiration, CardExpirationMonth, CardExpirationYear, CardSecurityCode};
-use common_utils::date_time;
-use hyperswitch_masking::PeekInterface;
+use common_utils::{date_time, secret::PeekSecret};
 
 #[test]
 fn test_card_security_code() {
     // no panic
     let valid_card_security_code = CardSecurityCode::try_from(1234).unwrap();
 
-    assert_eq!(*valid_card_security_code.peek(), 1234);
+    assert_eq!(*valid_card_security_code.peek_secret(), 1234);
 
     let serialized = serde_json::to_string(&valid_card_security_code).unwrap();
     assert_eq!(serialized, "1234");
 
     let derialized = serde_json::from_str::<CardSecurityCode>(&serialized).unwrap();
-    assert_eq!(*derialized.peek(), 1234);
+    assert_eq!(*derialized.peek_secret(), 1234);
 
     let invalid_deserialization = serde_json::from_str::<CardSecurityCode>("00");
     assert!(invalid_deserialization.is_err());
@@ -29,14 +28,14 @@ fn test_card_expiration_month() {
     // will panic on unwrap
     let invalid_card_exp_month = CardExpirationMonth::try_from(13);
 
-    assert_eq!(*card_exp_month.peek(), 12);
+    assert_eq!(*card_exp_month.peek_secret(), 12);
     assert!(invalid_card_exp_month.is_err());
 
     let serialized = serde_json::to_string(&card_exp_month).unwrap();
     assert_eq!(serialized, "12");
 
     let derialized = serde_json::from_str::<CardExpirationMonth>(&serialized).unwrap();
-    assert_eq!(*derialized.peek(), 12);
+    assert_eq!(*derialized.peek_secret(), 12);
 
     let invalid_deserialization = serde_json::from_str::<CardExpirationMonth>("13");
     assert!(invalid_deserialization.is_err());
@@ -53,14 +52,14 @@ fn test_card_expiration_year() {
     // will panic on unwrap
     let invalid_card_exp_year = CardExpirationYear::try_from(curr_year - 1);
 
-    assert_eq!(*card_exp_year.peek(), curr_year);
+    assert_eq!(*card_exp_year.peek_secret(), curr_year);
     assert!(invalid_card_exp_year.is_err());
 
     let serialized = serde_json::to_string(&card_exp_year).unwrap();
     assert_eq!(serialized, curr_year.to_string());
 
     let derialized = serde_json::from_str::<CardExpirationYear>(&serialized).unwrap();
-    assert_eq!(*derialized.peek(), curr_year);
+    assert_eq!(*derialized.peek_secret(), curr_year);
 
     let invalid_deserialization = serde_json::from_str::<CardExpirationYear>("123");
     assert!(invalid_deserialization.is_err());
@@ -78,8 +77,8 @@ fn test_card_expiration() {
     // will panic on unwrap
     let invalid_card_exp = CardExpiration::try_from((13, curr_year));
 
-    assert_eq!(*card_exp.get_month().peek(), curr_month);
-    assert_eq!(*card_exp.get_year().peek(), curr_year);
+    assert_eq!(*card_exp.get_month().peek_secret(), curr_month);
+    assert_eq!(*card_exp.get_year().peek_secret(), curr_year);
     assert!(!card_exp.is_expired().unwrap());
 
     assert!(invalid_card_exp.is_err());
@@ -89,8 +88,8 @@ fn test_card_expiration() {
     assert_eq!(serialized, expected_string);
 
     let derialized = serde_json::from_str::<CardExpiration>(&serialized).unwrap();
-    assert_eq!(*derialized.get_month().peek(), 3);
-    assert_eq!(*derialized.get_year().peek(), curr_year);
+    assert_eq!(*derialized.get_month().peek_secret(), 3);
+    assert_eq!(*derialized.get_year().peek_secret(), curr_year);
 
     let invalid_serialized_string = r#"{"month":13,"year":123}"#;
     let invalid_deserialization = serde_json::from_str::<CardExpiration>(invalid_serialized_string);

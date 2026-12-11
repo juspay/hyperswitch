@@ -1840,6 +1840,7 @@ use std::collections::HashMap;
 
 use common_utils::{
     errors::ValidationError,
+    secret::PeekSecret,
     type_name,
     types::keymanager::{self, KeyManagerState, ToEncryptable},
 };
@@ -1852,7 +1853,7 @@ use diesel_models::merchant_connector_account::{
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::errors::api_error_response;
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
@@ -1917,7 +1918,7 @@ impl Conversion for domain::MerchantConnectorAccount {
                 ),
             ),
             identifier.clone(),
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -2056,7 +2057,7 @@ impl Conversion for domain::MerchantConnectorAccount {
                 ),
             ),
             identifier.clone(),
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

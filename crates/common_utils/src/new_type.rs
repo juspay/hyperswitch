@@ -1,9 +1,10 @@
 //! Contains new types with restrictions
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     consts::{MAX_ALLOWED_CARD_ISSUER_NAME_LENGTH, MAX_ALLOWED_MERCHANT_NAME_LENGTH},
     pii::{Email, UpiVpaMaskingStrategy},
+    secret::{ExposeSecret, PeekSecret},
     transformers::ForeignFrom,
 };
 
@@ -106,7 +107,7 @@ impl From<String> for MaskedSortCode {
 }
 impl From<Secret<String>> for MaskedSortCode {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -121,7 +122,7 @@ impl From<String> for MaskedBranchCode {
 }
 impl From<Secret<String>> for MaskedBranchCode {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -136,7 +137,7 @@ impl From<String> for MaskedRoutingNumber {
 }
 impl From<Secret<String>> for MaskedRoutingNumber {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -153,12 +154,12 @@ impl From<String> for MaskedBankAccount {
 impl MaskedBankAccount {
     /// Expose the inner secret
     pub fn expose_inner(self) -> String {
-        self.0.expose()
+        self.0.expose_secret()
     }
 }
 impl From<Secret<String>> for MaskedBankAccount {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -181,7 +182,7 @@ impl<const UNMASKED_CHAR_COUNT: usize, const MIN_MASKED_CHAR_COUNT: usize> From<
     for MaskedValue<UNMASKED_CHAR_COUNT, MIN_MASKED_CHAR_COUNT>
 {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -216,7 +217,7 @@ impl From<String> for MaskedCardNumber {
 }
 impl From<Secret<String>> for MaskedCardNumber {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -231,7 +232,7 @@ impl From<String> for MaskedIban {
 }
 impl From<Secret<String>> for MaskedIban {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -246,7 +247,7 @@ impl From<String> for MaskedBic {
 }
 impl From<Secret<String>> for MaskedBic {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -278,7 +279,7 @@ impl From<String> for MaskedUpiVpaId {
 }
 impl From<Secret<String, UpiVpaMaskingStrategy>> for MaskedUpiVpaId {
     fn from(secret: Secret<String, UpiVpaMaskingStrategy>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -311,12 +312,12 @@ impl From<String> for MaskedEmail {
 }
 impl From<Secret<String>> for MaskedEmail {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 impl ForeignFrom<Email> for MaskedEmail {
     fn foreign_from(email: Email) -> Self {
-        let email_value: String = email.expose().peek().to_owned();
+        let email_value: String = email.expose_secret().peek_secret().to_owned();
         Self::from(email_value)
     }
 }
@@ -342,7 +343,7 @@ impl From<String> for MaskedPhoneNumber {
 }
 impl From<Secret<String>> for MaskedPhoneNumber {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
@@ -357,17 +358,19 @@ impl From<String> for MaskedPspToken {
 }
 impl From<Secret<String>> for MaskedPspToken {
     fn from(secret: Secret<String>) -> Self {
-        Self::from(secret.expose())
+        Self::from(secret.expose_secret())
     }
 }
 
 #[cfg(test)]
 mod apply_mask_fn_test {
-    use hyperswitch_masking::PeekInterface;
 
-    use crate::new_type::{
-        apply_mask, MaskedBankAccount, MaskedIban, MaskedRoutingNumber, MaskedSortCode,
-        MaskedUpiVpaId,
+    use crate::{
+        new_type::{
+            apply_mask, MaskedBankAccount, MaskedIban, MaskedRoutingNumber, MaskedSortCode,
+            MaskedUpiVpaId,
+        },
+        secret::PeekSecret,
     };
     #[test]
     fn test_masked_types() {
@@ -378,15 +381,21 @@ mod apply_mask_fn_test {
         let upi_vpa = MaskedUpiVpaId::from("someusername@okhdfcbank".to_string());
 
         // Standard masked data tests
-        assert_eq!(sort_code.0.peek().to_owned(), "11**11".to_string());
-        assert_eq!(routing_number.0.peek().to_owned(), "056***849".to_string());
+        assert_eq!(sort_code.0.peek_secret().to_owned(), "11**11".to_string());
         assert_eq!(
-            bank_account.0.peek().to_owned(),
+            routing_number.0.peek_secret().to_owned(),
+            "056***849".to_string()
+        );
+        assert_eq!(
+            bank_account.0.peek_secret().to_owned(),
             "1234******1234".to_string()
         );
-        assert_eq!(iban.0.peek().to_owned(), "NL02A********56789".to_string());
         assert_eq!(
-            upi_vpa.0.peek().to_owned(),
+            iban.0.peek_secret().to_owned(),
+            "NL02A********56789".to_string()
+        );
+        assert_eq!(
+            upi_vpa.0.peek_secret().to_owned(),
             "so**********@okhdfcbank".to_string()
         );
     }

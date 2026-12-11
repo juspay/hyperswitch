@@ -1,6 +1,6 @@
 use api_models::payments::{KlarnaSessionTokenResponse, SessionToken};
 use common_enums::enums;
-use common_utils::{pii, types::MinorUnit};
+use common_utils::{pii, secret::ExposeSecret, types::MinorUnit};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_method_data::{PayLaterData, PaymentMethodData},
@@ -14,7 +14,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -227,7 +227,7 @@ impl TryFrom<PaymentsSessionResponseRouterData<KlarnaSessionResponse>>
         Ok(Self {
             response: Ok(PaymentsResponseData::SessionResponse {
                 session_token: SessionToken::Klarna(Box::new(KlarnaSessionTokenResponse {
-                    session_token: response.client_token.clone().expose(),
+                    session_token: response.client_token.clone().expose_secret(),
                     session_id: response.session_id.clone(),
                 })),
             }),

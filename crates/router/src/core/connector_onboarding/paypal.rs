@@ -1,8 +1,11 @@
 use api_models::{admin::MerchantConnectorUpdate, connector_onboarding as api};
-use common_utils::ext_traits::Encode;
+use common_utils::{
+    ext_traits::Encode,
+    secret::{ExposeSecret, PeekSecret},
+};
 use error_stack::ResultExt;
 pub use external_services::http_client;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     core::{
@@ -33,7 +36,7 @@ async fn build_referral_request(
     utils::paypal::build_paypal_post_request(
         build_referral_url(state),
         request_body,
-        access_token.token.expose(),
+        access_token.token.expose_secret(),
     )
 }
 
@@ -73,7 +76,7 @@ fn merchant_onboarding_status_url(state: SessionState, tracking_id: String) -> S
     format!(
         "{}v1/customer/partners/{}/merchant-integrations?tracking_id={}",
         state.conf.connectors.paypal.base_url,
-        partner_id.expose(),
+        partner_id.expose_secret(),
         tracking_id
     )
 }
@@ -95,8 +98,10 @@ pub async fn sync_merchant_onboarding_status(
     let merchant_details_url = seller_status_response
         .extract_merchant_details_url(&state.conf.connectors.paypal.base_url)?;
 
-    let merchant_details_request =
-        utils::paypal::build_paypal_get_request(merchant_details_url, access_token.token.expose())?;
+    let merchant_details_request = utils::paypal::build_paypal_get_request(
+        merchant_details_url,
+        access_token.token.expose_secret(),
+    )?;
 
     let merchant_details_response =
         http_client::send_request(&state.conf.proxy, merchant_details_request, None)
@@ -121,7 +126,7 @@ async fn find_paypal_merchant_by_tracking_id(
 ) -> RouterResult<Option<types::paypal::SellerStatusResponse>> {
     let seller_status_request = utils::paypal::build_paypal_get_request(
         merchant_onboarding_status_url(state.clone(), tracking_id),
-        access_token.token.peek().to_string(),
+        access_token.token.peek_secret().to_string(),
     )?;
     let seller_status_response =
         http_client::send_request(&state.conf.proxy, seller_status_request, None)

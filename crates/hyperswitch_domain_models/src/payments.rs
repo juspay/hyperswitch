@@ -47,11 +47,11 @@ use api_models::{
     payments::Address,
 };
 use common_enums as storage_enums;
+use common_utils::secret::ExposeSecret;
 #[cfg(feature = "v2")]
 use diesel_models::types::{FeatureMetadata, OrderDetailsWithAmount};
 #[cfg(feature = "v1")]
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 
 use self::{payment_attempt::PaymentAttempt, payment_intent::CustomerData};
 use crate::ext_traits::OptionExt;
@@ -438,7 +438,7 @@ impl PaymentIntent {
         self.recipient_details
             .as_ref()
             .map(|details| {
-                let decrypted_value = details.clone().into_inner().expose();
+                let decrypted_value = details.clone().into_inner().expose_secret();
                 ValueExt::parse_value::<api_models::payments::RecipientDetails>(
                     decrypted_value,
                     "RecipientDetails",
@@ -525,7 +525,7 @@ impl PaymentIntent {
             .as_ref()
             .map(|details| {
                 ValueExt::parse_value::<CustomerData>(
-                    details.clone().into_inner().expose(),
+                    details.clone().into_inner().expose_secret(),
                     "CustomerData",
                 )
             })
@@ -539,7 +539,7 @@ impl PaymentIntent {
         self.customer_details
             .as_ref()
             .map(|details| {
-                let decrypted_value = details.clone().into_inner().expose();
+                let decrypted_value = details.clone().into_inner().expose_secret();
 
                 ValueExt::parse_value::<CustomerData>(decrypted_value, "CustomerData")
                     .map(|data| data.customer_document_details)
@@ -569,7 +569,7 @@ impl PaymentIntent {
         self.customer_details
             .as_ref()
             .map(|details| {
-                let decrypted_value = details.clone().into_inner().expose();
+                let decrypted_value = details.clone().into_inner().expose_secret();
                 ValueExt::parse_value::<CustomerData>(decrypted_value, "CustomerData")
             })
             .transpose()

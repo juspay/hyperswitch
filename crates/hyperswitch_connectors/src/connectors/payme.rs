@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -55,7 +56,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use transformers as payme;
 
 use crate::{
@@ -1100,7 +1101,7 @@ impl webhooks::IncomingWebhook for Payme {
         let resource =
             serde_urlencoded::from_bytes::<payme::WebhookEventDataResourceSignature>(request.body)
                 .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
-        Ok(resource.payme_signature.expose().into_bytes())
+        Ok(resource.payme_signature.expose_secret().into_bytes())
     }
 
     fn get_webhook_source_verification_message(
@@ -1158,7 +1159,7 @@ impl webhooks::IncomingWebhook for Payme {
             .additional_secret
             .ok_or(errors::ConnectorError::WebhookSourceVerificationFailed)
             .attach_printable("Failed to get additional secrets")?
-            .expose()
+            .expose_secret()
             .as_bytes()
             .to_vec();
 

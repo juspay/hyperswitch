@@ -5,6 +5,7 @@ use common_utils::{
     ext_traits::BytesExt,
     pii,
     request::{Method, RequestContent},
+    secret::ExposeSecret,
 };
 #[cfg(feature = "payouts")]
 use common_utils::{
@@ -52,7 +53,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use josekit::{
     jws::{self, JwsHeader, ES256},
     jwt::{self, JwtPayload},
@@ -86,7 +87,7 @@ fn get_private_key(
     metadata: &Option<pii::SecretSerdeValue>,
 ) -> Result<String, errors::ConnectorError> {
     match nomupay::NomupayMetadata::try_from(metadata.as_ref()) {
-        Ok(nomupay_metadata) => Ok(nomupay_metadata.private_key.expose()),
+        Ok(nomupay_metadata) => Ok(nomupay_metadata.private_key.expose_secret()),
         Err(_e) => Err(errors::ConnectorError::NoConnectorMetaData),
     }
 }
@@ -257,7 +258,7 @@ impl ConnectorCommon for Nomupay {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.kid.expose().into_masked(),
+            auth.kid.expose_secret().into_masked(),
         )])
     }
 

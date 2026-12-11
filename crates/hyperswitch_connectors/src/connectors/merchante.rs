@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as merchante;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -140,11 +141,11 @@ impl ConnectorCommon for Merchante {
         Ok(vec![
             (
                 "X-Merchante-Profile-Id".to_string(),
-                auth.profile_id.expose().into_masked(),
+                auth.profile_id.expose_secret().into_masked(),
             ),
             (
                 "X-Merchante-Profile-Key".to_string(),
-                auth.profile_key.expose().into_masked(),
+                auth.profile_key.expose_secret().into_masked(),
             ),
         ])
     }

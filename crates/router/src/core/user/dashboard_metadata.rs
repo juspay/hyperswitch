@@ -1,14 +1,15 @@
 use api_models::user::dashboard_metadata::{self as api, GetMultipleMetaDataPayload};
 #[cfg(feature = "email")]
 use common_enums::EntityType;
+#[cfg(feature = "email")]
+use common_utils::secret::ExposeSecret;
+use common_utils::secret::PeekSecret;
 use diesel_models::{
     enums::DashboardMetadata as DBEnum, user::dashboard_metadata::DashboardMetadata,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_interfaces::crm::CrmPayload;
-#[cfg(feature = "email")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{
@@ -519,7 +520,7 @@ async fn insert_metadata(
                 let user_email = domain::UserEmail::from_pii_email(user_data.get_email())
                     .change_context(UserErrors::InternalServerError)?
                     .get_secret()
-                    .expose();
+                    .expose_secret();
 
                 if utils::is_prod_email_required(&data, user_email) {
                     let theme = theme_utils::get_most_specific_theme_using_token_and_min_entity(
@@ -556,16 +557,16 @@ async fn insert_metadata(
                     business_label: data.business_label.map(|s| s.into_inner()),
                     business_location: data.business_location,
                     display_name: data.display_name.map(|s| s.into_inner()),
-                    poc_email: data.poc_email.map(|s| Secret::new(s.peek().clone())),
+                    poc_email: data.poc_email.map(|s| Secret::new(s.peek_secret().clone())),
                     business_type: data.business_type.map(|s| s.into_inner()),
                     business_identifier: data.business_identifier.map(|s| s.into_inner()),
                     business_website: data.business_website.map(|s| s.into_inner()),
                     poc_name: data
                         .poc_name
-                        .map(|s| Secret::new(s.peek().clone().into_inner())),
+                        .map(|s| Secret::new(s.peek_secret().clone().into_inner())),
                     poc_contact: data
                         .poc_contact
-                        .map(|s| Secret::new(s.peek().clone().into_inner())),
+                        .map(|s| Secret::new(s.peek_secret().clone().into_inner())),
                     comments: data.comments.map(|s| s.into_inner()),
                     is_completed: data.is_completed,
                     business_country_name: data.business_country_name.map(|s| s.into_inner()),

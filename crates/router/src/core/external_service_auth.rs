@@ -1,8 +1,7 @@
 use api_models::external_service_auth as external_service_auth_api;
 use common_enums::Resource;
-use common_utils::fp_utils;
+use common_utils::{fp_utils, secret::ExposeSecret};
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 use strum::IntoEnumIterator;
 
 use crate::{
@@ -52,9 +51,10 @@ pub async fn signout_external_token(
     state: SessionState,
     json_payload: external_service_auth_api::ExternalSignoutTokenRequest,
 ) -> RouterResponse<()> {
-    let token = authentication::decode_jwt::<ExternalToken>(&json_payload.token.expose(), &state)
-        .await
-        .change_context(errors::ApiErrorResponse::Unauthorized)?;
+    let token =
+        authentication::decode_jwt::<ExternalToken>(&json_payload.token.expose_secret(), &state)
+            .await
+            .change_context(errors::ApiErrorResponse::Unauthorized)?;
 
     authentication::blacklist::insert_user_in_blacklist(&state, &token.user_id)
         .await
@@ -68,7 +68,7 @@ pub async fn verify_external_token(
     json_payload: external_service_auth_api::ExternalVerifyTokenRequest,
     external_service_type: ExternalServiceType,
 ) -> RouterResponse<external_service_auth_api::ExternalVerifyTokenResponse> {
-    let token_from_payload = json_payload.token.expose();
+    let token_from_payload = json_payload.token.expose_secret();
 
     let token = authentication::decode_jwt::<ExternalToken>(&token_from_payload, &state)
         .await
@@ -108,7 +108,7 @@ pub async fn validate_token(
     state: SessionState,
     req: external_service_auth_api::ValidateTokenRequest,
 ) -> RouterResponse<external_service_auth_api::ExternalVerifyTokenResponse> {
-    let token = req.token.expose();
+    let token = req.token.expose_secret();
 
     let payload = authentication::decode_jwt::<authentication::AuthToken>(&token, &state).await?;
 

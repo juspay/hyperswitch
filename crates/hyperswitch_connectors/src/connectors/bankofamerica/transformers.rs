@@ -1,7 +1,13 @@
 use base64::Engine;
 use common_enums::{enums, FutureUsage};
 use common_types::payments::ApplePayPredecryptData;
-use common_utils::{consts, ext_traits::OptionExt, pii, types::StringMajorUnit};
+use common_utils::{
+    consts,
+    ext_traits::OptionExt,
+    pii,
+    secret::{ExposeSecret, PeekSecret},
+    types::StringMajorUnit,
+};
 use hyperswitch_domain_models::{
     payment_method_data::{
         ApplePayWalletData, GooglePayWalletData, PaymentMethodData, SamsungPayWalletData,
@@ -20,7 +26,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -377,7 +383,7 @@ impl<F, T>
                         .map(|token_info| MandateReference {
                             connector_mandate_id: token_info
                                 .payment_instrument
-                                .map(|payment_instrument| payment_instrument.id.expose()),
+                                .map(|payment_instrument| payment_instrument.id.expose_secret()),
                             payment_method_id: None,
                             mandate_metadata: None,
                             connector_mandate_request_reference_id: None,
@@ -534,7 +540,7 @@ fn build_bill_to(
                 let administrative_area = addr.to_state_code_as_optional().unwrap_or_else(|_| {
                     addr.state
                         .clone()
-                        .map(|state| Secret::new(format!("{:.20}", state.expose())))
+                        .map(|state| Secret::new(format!("{:.20}", state.expose_secret())))
                 });
 
                 BillTo {
@@ -1185,7 +1191,7 @@ fn get_samsung_pay_fluid_data_value(
     samsung_pay_token_data: &hyperswitch_domain_models::payment_method_data::SamsungPayTokenData,
 ) -> Result<SamsungPayFluidDataValue, error_stack::Report<errors::ConnectorError>> {
     let samsung_pay_header =
-        josekit::jwt::decode_header(samsung_pay_token_data.data.clone().peek())
+        josekit::jwt::decode_header(samsung_pay_token_data.data.clone().peek_secret())
             .change_context(errors::ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to decode samsung pay header")?;
 
@@ -1199,7 +1205,7 @@ fn get_samsung_pay_fluid_data_value(
                 .to_string(),
         ),
         version: samsung_pay_token_data.version.clone(),
-        data: Secret::new(consts::BASE64_ENGINE.encode(samsung_pay_token_data.data.peek())),
+        data: Secret::new(consts::BASE64_ENGINE.encode(samsung_pay_token_data.data.peek_secret())),
     };
 
     Ok(samsung_pay_fluid_data_value)
@@ -1659,7 +1665,7 @@ fn get_payment_response(
                     .map(|token_info| MandateReference {
                         connector_mandate_id: token_info
                             .payment_instrument
-                            .map(|payment_instrument| payment_instrument.id.expose()),
+                            .map(|payment_instrument| payment_instrument.id.expose_secret()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -2345,7 +2351,7 @@ fn get_error_response(
                     .iter()
                     .map(|risk_info| {
                         risk_info.name.clone().map_or("".to_string(), |name| {
-                            format!(" , {}", name.clone().expose())
+                            format!(" , {}", name.clone().expose_secret())
                         })
                     })
                     .collect::<Vec<String>>()
@@ -2424,10 +2430,9 @@ impl
 
         let order_information = OrderInformationWithBill::try_from(item)?;
         let client_reference_information = ClientReferenceInformation::from(item);
-        let merchant_defined_information =
-            item.request.metadata.clone().map(|metadata| {
-                convert_metadata_to_merchant_defined_info(metadata.peek().to_owned())
-            });
+        let merchant_defined_information = item.request.metadata.clone().map(|metadata| {
+            convert_metadata_to_merchant_defined_info(metadata.peek_secret().to_owned())
+        });
         let payment_information = PaymentInformation::try_from(&ccard)?;
         let processing_information = ProcessingInformation::try_from((None, None))?;
         Ok(Self {
@@ -2448,10 +2453,9 @@ impl TryFrom<(&SetupMandateRouterData, ApplePayWalletData)> for BankOfAmericaPay
     ) -> Result<Self, Self::Error> {
         let order_information = OrderInformationWithBill::try_from(item)?;
         let client_reference_information = ClientReferenceInformation::from(item);
-        let merchant_defined_information =
-            item.request.metadata.clone().map(|metadata| {
-                convert_metadata_to_merchant_defined_info(metadata.peek().to_owned())
-            });
+        let merchant_defined_information = item.request.metadata.clone().map(|metadata| {
+            convert_metadata_to_merchant_defined_info(metadata.peek_secret().to_owned())
+        });
         let payment_information = match item.payment_method_token.clone() {
             Some(payment_method_token) => match payment_method_token {
                 PaymentMethodToken::ApplePayDecrypt(decrypt_data) => {
@@ -2512,10 +2516,9 @@ impl TryFrom<(&SetupMandateRouterData, GooglePayWalletData)> for BankOfAmericaPa
     ) -> Result<Self, Self::Error> {
         let order_information = OrderInformationWithBill::try_from(item)?;
         let client_reference_information = ClientReferenceInformation::from(item);
-        let merchant_defined_information =
-            item.request.metadata.clone().map(|metadata| {
-                convert_metadata_to_merchant_defined_info(metadata.peek().to_owned())
-            });
+        let merchant_defined_information = item.request.metadata.clone().map(|metadata| {
+            convert_metadata_to_merchant_defined_info(metadata.peek_secret().to_owned())
+        });
         let payment_information = PaymentInformation::try_from(&google_pay_data)?;
         let processing_information =
             ProcessingInformation::try_from((Some(PaymentSolution::GooglePay), None))?;

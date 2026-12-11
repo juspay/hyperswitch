@@ -1,13 +1,16 @@
 use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
-use common_utils::{errors::CustomResult, id_type};
+use common_utils::{
+    errors::CustomResult,
+    id_type,
+    secret::{ExposeSecret, PeekSecret},
+};
 use csv::Reader;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     api::ApplicationResponse, errors::api_error_response as errors,
     payment_methods::StoragePaymentMethodUpdate as PaymentMethodUpdate, platform,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use payment_methods::core::migration::MerchantConnectorValidator;
 use rdkafka::message::ToBytes;
 use router_env::logger;
@@ -87,7 +90,7 @@ pub async fn update_payment_method_record(
     let updated_payment_method_data = match payment_method.payment_method_data.as_ref() {
         Some(data) => {
             match serde_json::from_value::<pm_api::PaymentMethodsData>(
-                data.clone().into_inner().expose(),
+                data.clone().into_inner().expose_secret(),
             ) {
                 Ok(pm_api::PaymentMethodsData::Card(mut card_data)) => {
                     if let Some(new_month) = &req.card_expiry_month {
@@ -195,7 +198,9 @@ pub async fn update_payment_method_record(
                 match mca.connector_type {
                     enums::ConnectorType::PayoutProcessor => {
                         let new_payout_record = PayoutsMandateReferenceRecord {
-                            transfer_method_id: Some(payment_instrument_id.peek().to_string()),
+                            transfer_method_id: Some(
+                                payment_instrument_id.peek_secret().to_string(),
+                            ),
                             connector_customer_id: req.connector_customer_id.clone(),
                         };
 
@@ -223,7 +228,7 @@ pub async fn update_payment_method_record(
                             existing_payments_mandate.0.get_mut(merchant_connector_id)
                         {
                             existing_record.connector_mandate_id =
-                                payment_instrument_id.peek().to_string();
+                                payment_instrument_id.peek_secret().to_string();
                             // Update connector_customer_id if provided
                             if req.connector_customer_id.is_some() {
                                 existing_record.connector_customer_id =
@@ -233,7 +238,9 @@ pub async fn update_payment_method_record(
                             existing_payments_mandate.0.insert(
                                 merchant_connector_id.clone(),
                                 PaymentsMandateReferenceRecord {
-                                    connector_mandate_id: payment_instrument_id.peek().to_string(),
+                                    connector_mandate_id: payment_instrument_id
+                                        .peek_secret()
+                                        .to_string(),
                                     payment_method_type: None,
                                     original_payment_authorized_amount: None,
                                     original_payment_authorized_currency: None,

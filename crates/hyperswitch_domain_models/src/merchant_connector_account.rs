@@ -1,6 +1,8 @@
 #[cfg(feature = "v2")]
 use std::collections::HashMap;
 
+#[cfg(feature = "v2")]
+use common_utils::secret::PeekSecret;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
@@ -20,8 +22,6 @@ use diesel_models::{
     merchant_connector_account::MerchantConnectorAccountUpdateInternal,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::PeekInterface;
 use hyperswitch_masking::Secret;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -146,14 +146,14 @@ impl MerchantConnectorAccountTypeDetails {
             Self::MerchantConnectorAccount(merchant_connector_account) => {
                 merchant_connector_account
                     .connector_account_details
-                    .peek()
+                    .peek_secret()
                     .clone()
                     .parse_value("ConnectorAuthType")
             }
             Self::MerchantConnectorDetails(merchant_connector_details) => {
                 merchant_connector_details
                     .merchant_connector_creds
-                    .peek()
+                    .peek_secret()
                     .clone()
                     .parse_value("ConnectorAuthType")
             }

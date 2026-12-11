@@ -3,6 +3,7 @@ use common_utils::{
     errors::ParsingError,
     pii,
     request::Method,
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, MinorUnit, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -24,7 +25,7 @@ use hyperswitch_interfaces::{
     consts::{self, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -306,7 +307,7 @@ impl TryFrom<&RefreshTokenRouterData> for GlobalpayRefreshTokenRequest {
             .attach_printable("Could not convert connector_auth to globalpay_auth")?;
 
         let nonce = common_utils::generate_random_alphanumeric_string(12);
-        let nonce_with_api_key = format!("{}{}", nonce, globalpay_auth.key.peek());
+        let nonce_with_api_key = format!("{}{}", nonce, globalpay_auth.key.peek_secret());
         let secret_vec = crypto::Sha512
             .generate_digest(nonce_with_api_key.as_bytes())
             .change_context(errors::ConnectorError::RequestEncodingFailed)
@@ -391,7 +392,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, GlobalpayPaymentsResponse, T, PaymentsR
 
         let mandate_reference = payment_method_token.ok().and_then(|token| match token {
             PaymentMethodToken::Token(token_string) => Some(MandateReference {
-                connector_mandate_id: Some(token_string.clone().expose()),
+                connector_mandate_id: Some(token_string.clone().expose_secret()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: None,
@@ -473,7 +474,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, GlobalpayPaymentMethodsResponse, T, Pay
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: token.expose(),
+                token: token.expose_secret(),
             }),
             ..item.data
         })

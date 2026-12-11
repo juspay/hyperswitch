@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use transformers::{
     self as breadpay, BreadpayTransactionRequest, BreadpayTransactionResponse,
     BreadpayTransactionType,
@@ -139,8 +140,8 @@ impl ConnectorCommon for Breadpay {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let encoded_api_key = BASE64_ENGINE.encode(format!(
             "{}:{}",
-            auth.api_key.peek(),
-            auth.api_secret.peek()
+            auth.api_key.peek_secret(),
+            auth.api_secret.peek_secret()
         ));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
@@ -321,7 +322,7 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.payload".into(),
             })?
-            .expose();
+            .expose_secret();
         let call_back_response: CallBackResponse = serde_json::from_value::<CallBackResponse>(
             redirect_payload.clone(),
         )

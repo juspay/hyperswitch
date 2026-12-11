@@ -3,7 +3,9 @@ use std::str::FromStr;
 use api_models::payments::{DeviceChannel, ThreeDsCompletionIndicator};
 use base64::Engine;
 use common_enums::enums;
-use common_utils::{consts::BASE64_ENGINE, date_time, ext_traits::OptionExt as _};
+use common_utils::{
+    consts::BASE64_ENGINE, date_time, ext_traits::OptionExt as _, secret::ExposeSecret,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, ErrorResponse},
@@ -18,7 +20,7 @@ use hyperswitch_domain_models::{
     router_response_types::AuthenticationResponseData,
 };
 use hyperswitch_interfaces::{api::CurrencyUnit, consts::NO_ERROR_MESSAGE, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, to_string};
@@ -344,7 +346,7 @@ impl TryFrom<&ThreedsecureioRouterData<&ConnectorAuthenticationRouterData>>
             three_dsrequestor_url: request.three_ds_requestor_url.clone(),
             acquirer_bin,
             acquirer_merchant_id,
-            card_expiry_date: card_details.get_expiry_date_as_yymm()?.expose(),
+            card_expiry_date: card_details.get_expiry_date_as_yymm()?.expose_secret(),
             bill_addr_city: billing_address
                 .city
                 .clone()

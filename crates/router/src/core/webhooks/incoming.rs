@@ -12,6 +12,7 @@ use common_utils::{
     errors::ReportSwitchExt,
     events::ApiEventsType,
     ext_traits::{AsyncExt, ByteSliceExt, ValueExt},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, StringMinorUnitForConnector},
 };
 use diesel_models::{refund as diesel_refund, ConnectorMandateReferenceId};
@@ -34,7 +35,7 @@ use hyperswitch_interfaces::{
         WebhookResourceData,
     },
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, tracing, tracing::Instrument};
 use unified_connector_service_client::payments as payments_grpc;
 
@@ -96,7 +97,7 @@ pub async fn incoming_webhooks_wrapper(
         ))
         .await?;
 
-    logger::info!(incoming_webhook_payload = ?serialized_req.peek());
+    logger::info!(incoming_webhook_payload = ?serialized_req.peek_secret());
 
     let metadata = IncomingWebhookEventMetadata {
         event_type: ApiEventsType::Webhooks {
@@ -2192,7 +2193,7 @@ async fn update_authentication_and_resume_payment(
         .async_map(|auth_val| {
             payment_methods::vault::create_tokenize_without_configurable_expiry(
                 &state,
-                auth_val.expose(),
+                auth_val.expose_secret(),
                 None,
                 authentication
                     .authentication_id
@@ -2224,7 +2225,7 @@ async fn update_authentication_and_resume_payment(
             helper_utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
                 merchant_connector_account
                     .metadata
-                    .map(|metadata| metadata.expose()),
+                    .map(|metadata| metadata.expose_secret()),
             );
         // Merchant doesn't have pull mechanism enabled and if it's challenge flow, we have to authorize whenever we receive a ARes webhook
         if !is_pull_mechanism_enabled
@@ -3206,7 +3207,7 @@ async fn update_payment_attempt_associated_data(
         associated_data
             .sender_payment_instrument_id
             .as_ref()
-            .map(|id| id.peek().as_str()),
+            .map(|id| id.peek_secret().as_str()),
         "sender_payment_instrument_id",
         &payment_attempt.payment_id,
     );
@@ -3831,7 +3832,7 @@ async fn update_connector_mandate_details(
                             connector_mandate_id: Some(
                                 webhook_mandate_details
                                     .connector_mandate_id
-                                    .peek()
+                                    .peek_secret()
                                     .to_string(),
                             ),
                             payment_method_id: Some(payment_method_id.to_string()),
@@ -3889,7 +3890,7 @@ async fn update_connector_mandate_details(
 
                 let connector_mandate_id = webhook_connector_mandate_details
                     .as_ref()
-                    .map(|details| details.connector_mandate_id.peek().to_string())
+                    .map(|details| details.connector_mandate_id.peek_secret().to_string())
                     .or_else(|| {
                         existing_connector_mandate_record
                             .map(|record| record.connector_mandate_id.clone())
@@ -4029,7 +4030,7 @@ fn insert_mandate_details(
         .unwrap_or((None, None));
     let connector_mandate_id = webhook_mandate_details
         .connector_mandate_id
-        .peek()
+        .peek_secret()
         .to_string();
     let existing_connector_mandate_status = payment_attempt
         .merchant_connector_id

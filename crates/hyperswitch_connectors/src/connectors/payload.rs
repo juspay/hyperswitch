@@ -13,6 +13,7 @@ use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{
         AmountConvertor, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnitForConnector,
     },
@@ -72,7 +73,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as payload;
 
 use crate::{
@@ -261,7 +262,7 @@ impl ConnectorCommon for Payload {
             .api_key
             .clone();
 
-        let encoded_api_key = BASE64_ENGINE.encode(format!("{}:", api_key.expose()));
+        let encoded_api_key = BASE64_ENGINE.encode(format!("{}:", api_key.expose_secret()));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             format!("Basic {encoded_api_key}").into_masked(),
@@ -1077,7 +1078,7 @@ impl
         let connector_req = requests::PayloadWebhookRegisterRequest {
             trigger: requests::PayloadEventType::try_from(req.request.scope.clone())?,
             url: hyperswitch_masking::Secret::new(
-                req.request.webhook_url.clone().expose().to_string(),
+                req.request.webhook_url.clone().expose_secret().to_string(),
             ),
             sender_secret: None,
         };

@@ -135,10 +135,10 @@ impl From<pii::Email> for EmailRecipients {
 
 impl EmailRecipients {
     fn addresses(emails: Vec<pii::Email>) -> Vec<String> {
-        use hyperswitch_masking::PeekInterface;
+        use common_utils::secret::PeekSecret;
         emails
             .into_iter()
-            .map(|email| email.peek().to_owned())
+            .map(|email| email.peek_secret().to_owned())
             .collect()
     }
 

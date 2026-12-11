@@ -1,5 +1,5 @@
 mod utils;
-use hyperswitch_masking::PeekInterface;
+use common_utils::secret::PeekSecret;
 use test_utils::connector_auth::ConnectorAuthentication;
 use utils::{mk_service, ApiKey, AppClient, MerchantId, PaymentId, Status};
 
@@ -74,7 +74,7 @@ async fn partial_refund() {
             &server,
             &merchant_id,
             "stripe",
-            authentication.checkout.unwrap().api_key.peek(),
+            authentication.checkout.unwrap().api_key.peek_secret(),
         )
         .await;
 
@@ -140,7 +140,7 @@ async fn exceed_refund() {
             &server,
             &merchant_id,
             "stripe",
-            authentication.checkout.unwrap().api_key.peek(),
+            authentication.checkout.unwrap().api_key.peek_secret(),
         )
         .await;
 

@@ -5,8 +5,7 @@
 
 pub use cloud_services::email::ses::{SesConfig as SESConfig, SesError as AwsSesError};
 use cloud_services::email::{ses as shared, EmailMessage};
-use common_utils::{errors::CustomResult, pii};
-use hyperswitch_masking::PeekInterface;
+use common_utils::{errors::CustomResult, pii, secret::PeekSecret};
 use router_env::logger;
 
 use crate::{
@@ -68,7 +67,7 @@ impl EmailClient for AwsSes {
         // A new role session for every email, as the one created at startup would expire
         let (to, cc, bcc) = recipients.into_addresses();
         let message = EmailMessage {
-            from: self.sender.peek().to_owned(),
+            from: self.sender.peek_secret().to_owned(),
             to,
             cc,
             bcc,

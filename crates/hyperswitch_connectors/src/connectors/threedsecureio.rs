@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -50,7 +51,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask as _, Maskable};
+use hyperswitch_masking::{Mask as _, Maskable};
 use transformers as threedsecureio;
 
 use crate::{
@@ -127,7 +128,7 @@ impl ConnectorCommon for Threedsecureio {
             .change_context(ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::APIKEY.to_string(),
-            auth.api_key.expose().into_masked(),
+            auth.api_key.expose_secret().into_masked(),
         )])
     }
 

@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{PaymentsAuthorizeType, Response},
     webhooks::{self, IncomingWebhookFlowError},
 };
-use hyperswitch_masking::{Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use transformers as cashtocode;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
@@ -87,8 +88,8 @@ fn get_b64_auth_cashtocode(
             "Basic {}",
             base64::engine::general_purpose::STANDARD.encode(format!(
                 "{}:{}",
-                username.peek(),
-                password.peek()
+                username.peek_secret(),
+                password.peek_secret()
             ))
         )
         .into_masked())

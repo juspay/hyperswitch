@@ -7,6 +7,7 @@ use common_utils::{
     errors::{CustomResult, ParsingError},
     ext_traits::ByteSliceExt,
     request::{Method, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -28,7 +29,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors, webhooks};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_with::skip_serializing_none;
@@ -202,7 +203,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, CheckoutTokenResponse, T, PaymentsRespo
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.token.expose(),
+                token: item.response.token.expose_secret(),
             }),
             ..item.data
         })
@@ -491,23 +492,25 @@ fn get_checkout_recipient_account_number(
     };
 
     match account {
-        RecipientAccount::BankAccount(bank_account) => match bank_account {
-            RecipientBankAccount::Iban { iban } => Ok(iban.clone()),
-            RecipientBankAccount::RoutingNumber { .. } => {
-                Err(unsupported("a bank account number with a routing number"))
+        RecipientAccount::BankAccount(bank_account) => {
+            match bank_account {
+                RecipientBankAccount::Iban { iban } => Ok(iban.clone()),
+                RecipientBankAccount::RoutingNumber { .. } => {
+                    Err(unsupported("a bank account number with a routing number"))
+                }
+                RecipientBankAccount::Bic { .. } => {
+                    Err(unsupported("a bank account number with a BIC"))
+                }
+                RecipientBankAccount::AccountNumber { .. } => {
+                    Err(unsupported("a bare bank account number"))
+                }
+                // Checkout documents the first six and last four digits of the PAN as one of the
+                // accepted account number forms.
+                RecipientBankAccount::TruncatedPan { card_isin, last4 } => Ok(Secret::new(
+                    format!("{}{}", card_isin.peek_secret(), last4.peek_secret()),
+                )),
             }
-            RecipientBankAccount::Bic { .. } => {
-                Err(unsupported("a bank account number with a BIC"))
-            }
-            RecipientBankAccount::AccountNumber { .. } => {
-                Err(unsupported("a bare bank account number"))
-            }
-            // Checkout documents the first six and last four digits of the PAN as one of the
-            // accepted account number forms.
-            RecipientBankAccount::TruncatedPan { card_isin, last4 } => {
-                Ok(Secret::new(format!("{}{}", card_isin.peek(), last4.peek())))
-            }
-        },
+        }
         RecipientAccount::Card { card_number } => Ok(Secret::new(card_number.get_card_no())),
         RecipientAccount::Phone { phone_number } => Ok(phone_number.clone()),
         RecipientAccount::Wallet { wallet_id } => Ok(wallet_id.clone()),
@@ -747,7 +750,7 @@ fn split_account_holder_name(
 ) -> (Option<Secret<String>>, Option<Secret<String>>) {
     let account_holder_name = card_holder_name
         .as_ref()
-        .map(|name| name.clone().expose().trim().to_string());
+        .map(|name| name.clone().expose_secret().trim().to_string());
     match account_holder_name {
         Some(name) if !name.is_empty() => match name.rsplit_once(' ') {
             Some((first, last)) => (
@@ -801,7 +804,7 @@ fn build_metadata(
 /// paths below need the same YY → YYYY coercion, since Checkout's API expects
 /// a 4-digit `expiry_year`.
 fn pad_expiry_year_to_4_digit(year: Secret<String>) -> Secret<String> {
-    let raw = year.expose();
+    let raw = year.expose_secret();
     if raw.len() == 2 {
         Secret::new(format!("20{raw}"))
     } else {
@@ -813,7 +816,7 @@ fn is_metadata_empty(val: &Option<Secret<serde_json::Value>>) -> bool {
     match val {
         None => true,
         Some(secret) => {
-            let inner = secret.clone().expose();
+            let inner = secret.clone().expose_secret();
             match inner {
                 serde_json::Value::Null => true,
                 serde_json::Value::Object(map) => map.is_empty(),
@@ -1247,61 +1250,62 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
         let auth_type: CheckoutAuthType = connector_auth.try_into()?;
         let processing_channel_id = auth_type.processing_channel_id;
         let metadata = build_metadata(item);
-        let (customer, mut processing, shipping, items) = if let Some(l2l3_data) =
-            &item.router_data.l2_l3_data
-        {
-            (
-                l2l3_data.customer_info.as_ref().map(|_| CheckoutCustomer {
-                    name: l2l3_data.get_customer_name(),
-                    email: l2l3_data.get_customer_email(),
-                    phone: Some(CheckoutPhoneDetails {
-                        country_code: l2l3_data.get_customer_phone_country_code(),
-                        number: l2l3_data.get_customer_phone_number(),
+        let (customer, mut processing, shipping, items) =
+            if let Some(l2l3_data) = &item.router_data.l2_l3_data {
+                (
+                    l2l3_data.customer_info.as_ref().map(|_| CheckoutCustomer {
+                        name: l2l3_data.get_customer_name(),
+                        email: l2l3_data.get_customer_email(),
+                        phone: Some(CheckoutPhoneDetails {
+                            country_code: l2l3_data.get_customer_phone_country_code(),
+                            number: l2l3_data.get_customer_phone_number(),
+                        }),
+                        tax_number: l2l3_data.get_customer_tax_registration_id(),
                     }),
-                    tax_number: l2l3_data.get_customer_tax_registration_id(),
-                }),
-                l2l3_data.order_info.as_ref().map(|_| CheckoutProcessing {
-                    aft: None,
-                    order_id: l2l3_data.get_merchant_order_reference_id(),
-                    scheme_transaction_link_id: None,
-                    tax_amount: l2l3_data.get_order_tax_amount(),
-                    discount_amount: l2l3_data.get_discount_amount(),
-                    duty_amount: l2l3_data.get_duty_amount(),
-                    shipping_amount: l2l3_data.get_shipping_cost(),
-                    shipping_tax_amount: l2l3_data.get_shipping_amount_tax(),
-                }),
-                Some(CheckoutShipping {
-                    address: Some(CheckoutAddress {
-                        country: l2l3_data.get_shipping_country(),
-                        address_line1: l2l3_data.get_shipping_address_line1(),
-                        address_line2: l2l3_data.get_shipping_address_line2(),
-                        city: l2l3_data.get_shipping_city(),
-                        state: l2l3_data.get_shipping_state(),
-                        zip: l2l3_data.get_shipping_zip(),
+                    l2l3_data.order_info.as_ref().map(|_| CheckoutProcessing {
+                        aft: None,
+                        order_id: l2l3_data.get_merchant_order_reference_id(),
+                        scheme_transaction_link_id: None,
+                        tax_amount: l2l3_data.get_order_tax_amount(),
+                        discount_amount: l2l3_data.get_discount_amount(),
+                        duty_amount: l2l3_data.get_duty_amount(),
+                        shipping_amount: l2l3_data.get_shipping_cost(),
+                        shipping_tax_amount: l2l3_data.get_shipping_amount_tax(),
                     }),
-                    from_address_zip: l2l3_data.get_shipping_origin_zip().map(|zip| zip.expose()),
-                }),
-                l2l3_data.get_order_details().map(|details| {
-                    details
-                        .iter()
-                        .map(|item| CheckoutLineItem {
-                            commodity_code: item.commodity_code.clone(),
-                            discount_amount: item.unit_discount_amount,
-                            name: Some(item.product_name.clone()),
-                            quantity: Some(item.quantity),
-                            reference: item.product_id.clone(),
-                            tax_exempt: None,
-                            tax_amount: item.total_tax_amount,
-                            total_amount: item.total_amount,
-                            unit_of_measure: item.unit_of_measure.clone(),
-                            unit_price: Some(item.amount),
-                        })
-                        .collect()
-                }),
-            )
-        } else {
-            (None, None, None, None)
-        };
+                    Some(CheckoutShipping {
+                        address: Some(CheckoutAddress {
+                            country: l2l3_data.get_shipping_country(),
+                            address_line1: l2l3_data.get_shipping_address_line1(),
+                            address_line2: l2l3_data.get_shipping_address_line2(),
+                            city: l2l3_data.get_shipping_city(),
+                            state: l2l3_data.get_shipping_state(),
+                            zip: l2l3_data.get_shipping_zip(),
+                        }),
+                        from_address_zip: l2l3_data
+                            .get_shipping_origin_zip()
+                            .map(|zip| zip.expose_secret()),
+                    }),
+                    l2l3_data.get_order_details().map(|details| {
+                        details
+                            .iter()
+                            .map(|item| CheckoutLineItem {
+                                commodity_code: item.commodity_code.clone(),
+                                discount_amount: item.unit_discount_amount,
+                                name: Some(item.product_name.clone()),
+                                quantity: Some(item.quantity),
+                                reference: item.product_id.clone(),
+                                tax_exempt: None,
+                                tax_amount: item.total_tax_amount,
+                                total_amount: item.total_amount,
+                                unit_of_measure: item.unit_of_measure.clone(),
+                                unit_price: Some(item.amount),
+                            })
+                            .collect()
+                    }),
+                )
+            } else {
+                (None, None, None, None)
+            };
 
         if let Some(transaction_link_id) =
             item.router_data.request.get_optional_transaction_link_id()

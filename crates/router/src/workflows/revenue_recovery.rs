@@ -10,6 +10,8 @@ use api_models::{
 };
 use common_utils::errors::CustomResult;
 #[cfg(feature = "v2")]
+use common_utils::secret::PeekSecret;
+#[cfg(feature = "v2")]
 use common_utils::{
     ext_traits::AsyncExt,
     ext_traits::{StringExt, ValueExt},
@@ -38,7 +40,7 @@ use hyperswitch_domain_models::{
     router_flow_types::Authorize,
 };
 #[cfg(feature = "v2")]
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{logger, tracing::instrument};
 use scheduler::{
     consumer::{self, workflows::ProcessTrackerWorkflow},
@@ -549,7 +551,9 @@ impl From<InternalDeciderRequest> for external_grpc_client::DeciderRequest {
     fn from(internal_request: InternalDeciderRequest) -> Self {
         Self {
             first_error_message: internal_request.first_error_message,
-            billing_state: internal_request.billing_state.map(|s| s.peek().to_string()),
+            billing_state: internal_request
+                .billing_state
+                .map(|s| s.peek_secret().to_string()),
             card_funding: internal_request.card_funding,
             card_network: internal_request.card_network,
             card_issuer: internal_request.card_issuer,

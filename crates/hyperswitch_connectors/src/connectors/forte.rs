@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as forte;
 
 use crate::{
@@ -129,8 +130,8 @@ impl ConnectorCommon for Forte {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let raw_basic_token = format!(
             "{}:{}",
-            auth.api_access_id.peek(),
-            auth.api_secret_key.peek()
+            auth.api_access_id.peek_secret(),
+            auth.api_secret_key.peek_secret()
         );
         let basic_token = format!("Basic {}", BASE64_ENGINE.encode(raw_basic_token));
         Ok(vec![
@@ -220,8 +221,8 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         Ok(format!(
             "{}/organizations/{}/locations/{}/transactions",
             self.base_url(connectors),
-            auth.organization_id.peek(),
-            auth.location_id.peek()
+            auth.organization_id.peek_secret(),
+            auth.location_id.peek_secret()
         ))
     }
 
@@ -318,8 +319,8 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for For
         Ok(format!(
             "{}/organizations/{}/locations/{}/transactions/{}",
             self.base_url(connectors),
-            auth.organization_id.peek(),
-            auth.location_id.peek(),
+            auth.organization_id.peek_secret(),
+            auth.location_id.peek_secret(),
             txn_id
         ))
     }
@@ -391,8 +392,8 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         Ok(format!(
             "{}/organizations/{}/locations/{}/transactions",
             self.base_url(connectors),
-            auth.organization_id.peek(),
-            auth.location_id.peek()
+            auth.organization_id.peek_secret(),
+            auth.location_id.peek_secret()
         ))
     }
 
@@ -477,8 +478,8 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Fo
         Ok(format!(
             "{}/organizations/{}/locations/{}/transactions/{}",
             self.base_url(connectors),
-            auth.organization_id.peek(),
-            auth.location_id.peek(),
+            auth.organization_id.peek_secret(),
+            auth.location_id.peek_secret(),
             req.request.connector_transaction_id
         ))
     }
@@ -562,8 +563,8 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Forte {
         Ok(format!(
             "{}/organizations/{}/locations/{}/transactions",
             self.base_url(connectors),
-            auth.organization_id.peek(),
-            auth.location_id.peek()
+            auth.organization_id.peek_secret(),
+            auth.location_id.peek_secret()
         ))
     }
 
@@ -655,8 +656,8 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Forte {
         Ok(format!(
             "{}/organizations/{}/locations/{}/transactions/{}",
             self.base_url(connectors),
-            auth.organization_id.peek(),
-            auth.location_id.peek(),
+            auth.organization_id.peek_secret(),
+            auth.location_id.peek_secret(),
             req.request.get_connector_refund_id()?
         ))
     }

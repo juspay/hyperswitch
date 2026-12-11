@@ -2,7 +2,12 @@ use std::collections::HashMap;
 
 use cards::CardNumber;
 use common_enums::{enums, PaymentMethod};
-use common_utils::{ext_traits::ValueExt, pii::Email, types::MinorUnit};
+use common_utils::{
+    ext_traits::ValueExt,
+    pii::Email,
+    secret::{ExposeSecret, PeekSecret},
+    types::MinorUnit,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates,
@@ -25,7 +30,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -246,7 +251,7 @@ impl TryFrom<&DeutschebankRouterData<&PaymentsAuthorizeRouterData>>
                             Ok(Self::MandatePost(DeutschebankMandatePostRequest {
                                 approval_by: DeutschebankSEPAApproval::Click,
                                 email_address: item.router_data.request.get_email()?,
-                                iban: Secret::from(iban.peek().replace(" ", "")),
+                                iban: Secret::from(iban.peek_secret().replace(" ", "")),
                                 first_name: billing_address.get_first_name()?.clone(),
                                 last_name: billing_address.get_last_name()?.clone(),
                             }))
@@ -616,7 +621,7 @@ impl
                                     PaymentMethodData::BankDebit(BankDebitData::SepaBankDebit {
                                         iban,
                                         ..
-                                    }) => Ok(Secret::from(iban.peek().replace(" ", ""))),
+                                    }) => Ok(Secret::from(iban.peek_secret().replace(" ", ""))),
                                     _ => Err(errors::ConnectorError::MissingRequiredField {
                                         field_name:
                                             "payment_method_data.bank_debit.sepa_bank_debit.iban"
@@ -765,7 +770,7 @@ impl TryFrom<&DeutschebankRouterData<&PaymentsCompleteAuthorizeRouterData>>
                 .router_data
                 .request
                 .get_redirect_response_payload()?
-                .expose();
+                .expose_secret();
 
             let cres = redirect_response_payload
                 .get("cres")
@@ -794,7 +799,7 @@ impl TryFrom<&DeutschebankRouterData<&PaymentsCompleteAuthorizeRouterData>>
                         .params
                         .map(|param| {
                             let mut queries = HashMap::<String, String>::new();
-                            let values = param.peek().split('&').collect::<Vec<&str>>();
+                            let values = param.peek_secret().split('&').collect::<Vec<&str>>();
                             for value in values {
                                 let pair = value.split('=').collect::<Vec<&str>>();
                                 queries.insert(
@@ -837,7 +842,7 @@ impl TryFrom<&DeutschebankRouterData<&PaymentsCompleteAuthorizeRouterData>>
                             means_of_payment: DeutschebankMeansOfPayment {
                                 bank_account: DeutschebankBankAccount {
                                     account_holder,
-                                    iban: Secret::from(iban.peek().replace(" ", "")),
+                                    iban: Secret::from(iban.peek_secret().replace(" ", "")),
                                 },
                             },
                             mandate: {

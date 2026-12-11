@@ -8,6 +8,7 @@ use common_utils::{
     errors::{self as common_errors, CustomResult},
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -44,7 +45,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use reqwest::multipart::Form;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -870,7 +871,7 @@ impl webhooks::IncomingWebhook for Fiuu {
                 webhooks_refunds_response.signature
             }
         };
-        hex::decode(signature.expose())
+        hex::decode(signature.expose_secret())
             .change_context(errors::ConnectorError::WebhookVerificationSecretInvalid)
     }
 
@@ -898,7 +899,7 @@ impl webhooks::IncomingWebhook for Fiuu {
                     webhooks_payment_response.tran_id,
                     webhooks_payment_response.order_id,
                     webhooks_payment_response.status,
-                    webhooks_payment_response.domain.clone().peek(),
+                    webhooks_payment_response.domain.clone().peek_secret(),
                     webhooks_payment_response.amount.get_amount_as_string(),
                     webhooks_payment_response.currency
                 );
@@ -910,11 +911,11 @@ impl webhooks::IncomingWebhook for Fiuu {
                 let key1 = format!(
                     "{}{}{}{}{}",
                     webhooks_payment_response.paydate,
-                    webhooks_payment_response.domain.peek(),
+                    webhooks_payment_response.domain.peek_secret(),
                     md5_key0,
                     webhooks_payment_response
                         .appcode
-                        .map_or("".to_string(), |appcode| appcode.expose()),
+                        .map_or("".to_string(), |appcode| appcode.expose_secret()),
                     String::from_utf8_lossy(&connector_webhook_secrets.secret)
                 );
                 key1
@@ -923,7 +924,7 @@ impl webhooks::IncomingWebhook for Fiuu {
                 format!(
                     "{}{}{}{}{}{}{}{}",
                     webhooks_refunds_response.refund_type,
-                    webhooks_refunds_response.merchant_id.peek(),
+                    webhooks_refunds_response.merchant_id.peek_secret(),
                     webhooks_refunds_response.ref_id,
                     webhooks_refunds_response.refund_id,
                     webhooks_refunds_response.txn_id,
@@ -1045,7 +1046,7 @@ impl webhooks::IncomingWebhook for Fiuu {
             serde_urlencoded::from_bytes::<transformers::FiuuWebhooksPaymentResponse>(request.body)
                 .change_context(errors::ConnectorError::WebhookResourceObjectNotFound)?;
         let mandate_reference = webhook_payment_response.extra_parameters.as_ref().and_then(|extra_p| {
-                    let mandate_token: Result<ExtraParameters, _> = serde_json::from_str(&extra_p.clone().expose());
+                    let mandate_token: Result<ExtraParameters, _> = serde_json::from_str(&extra_p.clone().expose_secret());
                     match mandate_token {
                         Ok(token) => {
                             token.token.as_ref().map(|token| hyperswitch_domain_models::router_flow_types::ConnectorMandateDetails {

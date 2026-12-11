@@ -1,6 +1,7 @@
+use common_utils::secret::ExposeSecret as _;
 use hyperswitch_domain_models::{router_request_types::*, router_response_types::*};
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface as _, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::utils::ForeignTryFrom;
@@ -183,7 +184,7 @@ impl PaymentLinks {
     }
     pub fn get_mandate_id(&self) -> Option<MandateReference> {
         self.token.clone().map(|mandate_id| MandateReference {
-            connector_mandate_id: Some(mandate_id.href.expose()),
+            connector_mandate_id: Some(mandate_id.href.expose_secret()),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: None,
@@ -195,7 +196,7 @@ impl SecretPaymentLink {
     pub fn get_event_data(&self) -> Option<String> {
         self.href
             .clone()
-            .expose()
+            .expose_secret()
             .rsplit_once('/')
             .map(|h| h.1.to_string())
     }

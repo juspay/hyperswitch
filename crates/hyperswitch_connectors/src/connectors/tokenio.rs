@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -43,7 +44,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use openssl::{ec::EcKey, hash::MessageDigest, pkey::PKey, rsa::Rsa, sign::Signer};
 use transformers::{self as tokenio, TokenioPaymentStatus};
 
@@ -78,8 +79,8 @@ impl Tokenio {
                 tokenio::CryptoAlgorithm::EDDSA => "EdDSA",
             },
             "exp": exp_time.to_string(), // Convert to string as Token.io expects
-            "mid": auth.merchant_id.clone().expose(),
-            "kid": auth.key_id.clone().expose(),
+            "mid": auth.merchant_id.clone().expose_secret(),
+            "kid": auth.key_id.clone().expose_secret(),
             "method": method.to_uppercase(),
             "host": connectors.tokenio.base_url.trim_start_matches("https://").trim_end_matches("/"),
             "path": path,
@@ -130,13 +131,13 @@ impl Tokenio {
         // Sign the JWT based on algorithm
         let signature = match auth.key_algorithm {
             tokenio::CryptoAlgorithm::RS256 => {
-                self.sign_rsa(&auth.private_key.clone().expose(), &signing_input)?
+                self.sign_rsa(&auth.private_key.clone().expose_secret(), &signing_input)?
             }
             tokenio::CryptoAlgorithm::ES256 => {
-                self.sign_ecdsa(&auth.private_key.clone().expose(), &signing_input)?
+                self.sign_ecdsa(&auth.private_key.clone().expose_secret(), &signing_input)?
             }
             tokenio::CryptoAlgorithm::EDDSA => {
-                self.sign_eddsa(&auth.private_key.clone().expose(), &signing_input)?
+                self.sign_eddsa(&auth.private_key.clone().expose_secret(), &signing_input)?
             }
         };
 

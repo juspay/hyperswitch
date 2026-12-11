@@ -20,6 +20,10 @@ disallowed-methods = [
   { path = "std::process::id", reason = "a process id differs between the recording process and the replay process; use common_utils::process_id" },
   { path = "gethostname::gethostname", reason = "a hostname differs between the recording host and the replay host; use common_utils::hostname, which reads HOSTNAME from the environment (the pod name under Kubernetes)" },
   { path = "rand::random", reason = "a random draw outside a seam cannot be reproduced on replay; use common_utils" },
+  # Every opening of a secret goes through `common_utils::secret`, the one place where a secret is opened.
+  { path = "hyperswitch_masking::PeekInterface::peek", reason = "a secret opened outside the seam bypasses the one place where secrets are opened; use common_utils::secret::PeekSecret::peek_secret" },
+  { path = "hyperswitch_masking::ExposeInterface::expose", reason = "a secret opened outside the seam bypasses the one place where secrets are opened; use common_utils::secret::ExposeSecret::expose_secret" },
+  { path = "hyperswitch_masking::ExposeOptionInterface::expose_option", reason = "a secret opened outside the seam bypasses the one place where secrets are opened; use common_utils::secret::ExposeSecretOption::expose_secret_option" },
 ]
 
 disallowed-macros = [

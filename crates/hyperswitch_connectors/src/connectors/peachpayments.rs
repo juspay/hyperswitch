@@ -8,6 +8,7 @@ use common_utils::{
     ext_traits::{ByteSliceExt, BytesExt},
     id_type,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use transformers as peachpayments;
 
 use crate::{
@@ -134,10 +135,13 @@ impl ConnectorCommon for Peachpayments {
         let auth = peachpayments::PeachpaymentsAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![
-            ("x-api-key".to_string(), auth.api_key.expose().into_masked()),
+            (
+                "x-api-key".to_string(),
+                auth.api_key.expose_secret().into_masked(),
+            ),
             (
                 "x-tenant-id".to_string(),
-                auth.tenant_id.expose().into_masked(),
+                auth.tenant_id.expose_secret().into_masked(),
             ),
             ("x-exi-auth-ver".to_string(), "v1".to_string().into_masked()),
         ])

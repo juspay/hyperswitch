@@ -14,7 +14,7 @@ use diesel::{
 };
 #[cfg(feature = "diesel")]
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use regex::Regex;
 #[cfg(feature = "logs")]
 use router_env::logger;
@@ -23,7 +23,7 @@ use utoipa::ToSchema;
 
 #[cfg(feature = "diesel")]
 use crate::errors::ParsingError;
-use crate::{consts, crypto, id_type, types::MinorUnit};
+use crate::{consts, crypto, id_type, secret::PeekSecret, types::MinorUnit};
 
 #[derive(Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
@@ -203,7 +203,7 @@ impl crate::validation::ValidateXSSOrSQLi for GenericLinkUiConfig {
     fn validate_xss_or_sqli(&self) -> Result<(), String> {
         self.merchant_name
             .as_ref()
-            .map(|merchant_name| merchant_name.peek().clone())
+            .map(|merchant_name| merchant_name.peek_secret().clone())
             .validate_xss_or_sqli()?;
         self.theme.validate_xss_or_sqli()
     }
@@ -277,7 +277,7 @@ impl CspNonce {
 
     /// Get the nonce value to place in the CSP header
     pub fn peek(&self) -> &str {
-        self.0.peek()
+        self.0.peek_secret()
     }
 
     /// Get the `nonce` attribute to place on the page's script and preload tags

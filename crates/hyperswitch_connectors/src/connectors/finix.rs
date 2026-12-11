@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -50,7 +51,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as finix;
 
 use crate::{
@@ -313,8 +314,8 @@ impl ConnectorCommon for Finix {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let credentials = format!(
             "{}:{}",
-            auth.finix_user_name.clone().expose(),
-            auth.finix_password.clone().expose()
+            auth.finix_user_name.clone().expose_secret(),
+            auth.finix_password.clone().expose_secret()
         );
         let encoded = format!(
             "Basic {:}",

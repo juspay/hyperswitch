@@ -5,16 +5,19 @@ use api_models::merchant_connector_webhook_management::{
     ConnectorWebhookResponse, ConnectorWebhookScope, RegisterConnectorWebhookResponse, Scope,
     ScopeIdentifier, ScopeType, WebhookRegistrationResult,
 };
-use common_utils::ext_traits::{Encode, ValueExt};
+#[cfg(feature = "v1")]
+use common_utils::secret::PeekSecret;
+use common_utils::{
+    ext_traits::{Encode, ValueExt},
+    secret::ExposeSecret,
+};
 use error_stack::{ensure, Report, ResultExt};
 use hyperswitch_domain_models::{
     connector_endpoints::Connectors,
     router_request_types::merchant_connector_webhook_management::ConnectorWebhookRegisterRequest,
 };
 use hyperswitch_interfaces::api::ConnectorSpecifications;
-#[cfg(feature = "v1")]
-use hyperswitch_masking::PeekInterface;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::tracing::instrument;
 
 use crate::{
@@ -343,11 +346,11 @@ pub fn construct_connector_webhook_registration_details(
     } else {
         let mut merged_metadata = merchant_connector_account
             .get_metadata()
-            .map(|secret| secret.expose().clone())
+            .map(|secret| secret.expose_secret().clone())
             .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
 
         for patch in metadata_patches {
-            deep_merge_json_values(&mut merged_metadata, patch.expose().clone());
+            deep_merge_json_values(&mut merged_metadata, patch.expose_secret().clone());
         }
 
         Some(common_utils::pii::SecretSerdeValue::new(merged_metadata))
@@ -377,7 +380,7 @@ fn build_connector_webhook_details_with_secret(
     merchant_connector_account: &domain::MerchantConnectorAccount,
     secret: Secret<String>,
 ) -> RouterResult<common_utils::pii::SecretSerdeValue> {
-    common_utils::fp_utils::when(secret.peek().trim().is_empty(), || {
+    common_utils::fp_utils::when(secret.peek_secret().trim().is_empty(), || {
         Err(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Connector generated an empty or whitespace-only webhook secret")
     })?;
@@ -387,7 +390,7 @@ fn build_connector_webhook_details_with_secret(
         .and_then(|details| {
             details
                 .clone()
-                .expose()
+                .expose_secret()
                 .parse_value::<api_models::admin::MerchantConnectorWebhookDetails>(
                     "MerchantConnectorWebhookDetails",
                 )

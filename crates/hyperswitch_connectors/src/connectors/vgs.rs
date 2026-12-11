@@ -4,6 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -33,7 +34,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as vgs;
 
 use crate::{constants::headers, types::ResponseRouterData};
@@ -80,7 +81,7 @@ where
 
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", access_token.token.peek()).into_masked(),
+            format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
         )])
     }
 }
@@ -282,7 +283,7 @@ impl ConnectorIntegration<ExternalVaultInsertFlow, VaultRequestData, VaultRespon
         let base_url = self.base_url(connectors);
         let auth = vgs::VgsAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek());
+        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek_secret());
 
         Ok(format!("{}aliases", vault_specific_url))
     }
@@ -364,7 +365,7 @@ impl ConnectorIntegration<ExternalVaultRetrieveFlow, VaultRequestData, VaultResp
         let base_url = self.base_url(connectors);
         let auth = vgs::VgsAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek());
+        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek_secret());
 
         let alias = req.request.connector_vault_id.clone().ok_or(
             errors::ConnectorError::MissingRequiredField {

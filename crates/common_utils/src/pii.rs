@@ -389,10 +389,13 @@ where
 mod pii_masking_strategy_tests {
     use std::str::FromStr;
 
-    use hyperswitch_masking::{ExposeInterface, Secret};
+    use hyperswitch_masking::Secret;
 
     use super::{ClientSecret, Email, IpAddress, UpiVpaMaskingStrategy};
-    use crate::pii::{EmailStrategy, REDACTED};
+    use crate::{
+        pii::{EmailStrategy, REDACTED},
+        secret::ExposeSecret,
+    };
 
     /*
     #[test]
@@ -446,7 +449,7 @@ mod pii_masking_strategy_tests {
         let email_result = Email::from_str(REDACTED);
         assert!(email_result.is_ok());
         if let Ok(email) = email_result {
-            let secret_value = email.0.expose();
+            let secret_value = email.0.expose_secret();
             assert_eq!(secret_value.as_str(), REDACTED);
         }
     }

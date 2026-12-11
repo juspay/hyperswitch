@@ -3,6 +3,7 @@ use common_utils::{
     errors::ParsingError,
     pii::{Email, IpAddress},
     request::Method,
+    secret::ExposeSecret,
     types::{FloatMajorUnit, MinorUnit},
 };
 use error_stack::ResultExt;
@@ -21,7 +22,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -617,8 +618,8 @@ impl TryFrom<&MultisafepayRouterData<&types::PaymentsAuthorizeRouterData>>
                 card_expiry_date: Some(Secret::new(
                     (format!(
                         "{}{}",
-                        ccard.get_card_expiry_year_2_digit()?.expose(),
-                        ccard.card_exp_month.clone().expose()
+                        ccard.get_card_expiry_year_2_digit()?.expose_secret(),
+                        ccard.card_exp_month.clone().expose_secret()
                     ))
                     .parse::<i32>()
                     .unwrap_or_default(),
@@ -953,7 +954,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, MultisafepayAuthResponse, T, PaymentsRe
                                     .payment_details
                                     .and_then(|payment_details| payment_details.recurring_id)
                                     .map(|id| MandateReference {
-                                        connector_mandate_id: Some(id.expose()),
+                                        connector_mandate_id: Some(id.expose_secret()),
                                         payment_method_id: None,
                                         mandate_metadata: None,
                                         connector_mandate_request_reference_id: None,

@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -42,7 +43,7 @@ use hyperswitch_interfaces::{
     types::{PaymentsAuthorizeType, PaymentsSyncType, Response},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as cryptopay;
 
 use self::cryptopay::CryptopayWebhookDetails;
@@ -101,7 +102,7 @@ where
                 let body = self
                     .get_request_body(req, connectors)?
                     .get_inner_value()
-                    .peek()
+                    .peek_secret()
                     .to_owned();
                 let md5_payload = crypto::Md5
                     .generate_digest(body.as_bytes())
@@ -124,13 +125,13 @@ where
         let sign_req: String = format!("{api_method}\n{payload}\n{content_type}\n{date}\n{api}");
         let authz = crypto::HmacSha1::sign_message(
             &crypto::HmacSha1,
-            auth.api_secret.peek().as_bytes(),
+            auth.api_secret.peek_secret().as_bytes(),
             sign_req.as_bytes(),
         )
         .change_context(errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to sign the message")?;
         let authz = common_utils::consts::BASE64_ENGINE.encode(authz);
-        let auth_string: String = format!("HMAC {}:{}", auth.api_key.peek(), authz);
+        let auth_string: String = format!("HMAC {}:{}", auth.api_key.peek_secret(), authz);
 
         let headers = vec![
             (
@@ -173,7 +174,7 @@ impl ConnectorCommon for Cryptopay {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.peek().to_owned().into_masked(),
+            auth.api_key.peek_secret().to_owned().into_masked(),
         )])
     }
 

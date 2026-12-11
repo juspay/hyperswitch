@@ -1,5 +1,5 @@
 use common_enums::enums;
-use common_utils::types::MinorUnit;
+use common_utils::{secret::PeekSecret, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -13,7 +13,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -129,14 +129,14 @@ impl TryFrom<&MonerisRouterData<&PaymentsAuthorizeRouterData>> for MonerisPaymen
                         expiry_month: Secret::new(
                             req_card
                                 .card_exp_month
-                                .peek()
+                                .peek_secret()
                                 .parse::<i64>()
                                 .change_context(errors::ConnectorError::ParsingFailed)?,
                         ),
                         expiry_year: Secret::new(
                             req_card
                                 .get_expiry_year_4_digit()
-                                .peek()
+                                .peek_secret()
                                 .parse::<i64>()
                                 .change_context(errors::ConnectorError::ParsingFailed)?,
                         ),
@@ -317,7 +317,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, MonerisPaymentsResponse, T, PaymentsRes
                         item.response
                             .payment_method
                             .payment_method_id
-                            .peek()
+                            .peek_secret()
                             .to_string(),
                     ),
                     payment_method_id: None,

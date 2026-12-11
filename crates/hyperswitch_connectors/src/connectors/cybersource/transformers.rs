@@ -8,6 +8,7 @@ use common_utils::{
     consts, date_time,
     ext_traits::{OptionExt, ValueExt},
     pii,
+    secret::{ExposeSecret, PeekSecret},
     types::{SemanticVersion, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -50,7 +51,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utils::ForeignTryFrom;
@@ -234,7 +235,7 @@ impl TryFrom<&SetupMandateRouterData> for CybersourceZeroMandateRequest {
                                 == Some(common_enums::CardNetwork::CartesBancaires))
                             .then_some(authn_data.message_extension.as_ref())
                             .flatten()
-                            .map(|secret| secret.clone().expose())
+                            .map(|secret| secret.clone().expose_secret())
                             .and_then(|exposed| {
                                 serde_json::from_value::<Vec<MessageExtensionAttribute>>(exposed)
                                     .map_err(|err| {
@@ -814,7 +815,7 @@ pub struct Card {
 }
 
 fn get_optional_security_code(card_cvc: Secret<String>) -> Option<Secret<String>> {
-    if card_cvc.peek().is_empty() {
+    if card_cvc.peek_secret().is_empty() {
         None
     } else {
         Some(card_cvc)
@@ -1575,7 +1576,7 @@ impl
 // }
 
 fn truncate_string(state: &Secret<String>, max_len: usize) -> Secret<String> {
-    let exposed = state.clone().expose();
+    let exposed = state.clone().expose_secret();
     let truncated = exposed.get(..max_len).unwrap_or(&exposed);
     Secret::new(truncated.to_string())
 }
@@ -1803,7 +1804,7 @@ impl
                     == Some(common_enums::CardNetwork::CartesBancaires))
                 .then_some(authn_data.message_extension.as_ref())
                 .flatten()
-                .map(|secret| secret.clone().expose())
+                .map(|secret| secret.clone().expose_secret())
                 .and_then(|exposed| {
                     serde_json::from_value::<Vec<MessageExtensionAttribute>>(exposed)
                         .map_err(|err| {
@@ -1928,7 +1929,7 @@ impl
                     == Some(common_enums::CardNetwork::CartesBancaires))
                 .then_some(authn_data.message_extension.as_ref())
                 .flatten()
-                .map(|secret| secret.clone().expose())
+                .map(|secret| secret.clone().expose_secret())
                 .and_then(|exposed| {
                     serde_json::from_value::<Vec<MessageExtensionAttribute>>(exposed)
                         .map_err(|err| {
@@ -2054,7 +2055,7 @@ impl
                     == Some(common_enums::CardNetwork::CartesBancaires))
                 .then_some(authn_data.message_extension.as_ref())
                 .flatten()
-                .map(|secret| secret.clone().expose())
+                .map(|secret| secret.clone().expose_secret())
                 .and_then(|exposed| {
                     serde_json::from_value::<Vec<MessageExtensionAttribute>>(exposed)
                         .map_err(|err| {
@@ -2128,7 +2129,7 @@ impl
         let (first_name, last_name) = match paze_data.billing_address.name {
             Some(name) => {
                 let (first_name, last_name) = name
-                    .peek()
+                    .peek_secret()
                     .split_once(' ')
                     .map(|(first, last)| (first.to_string(), last.to_string()))
                     .ok_or(errors::ConnectorError::MissingRequiredField {
@@ -2145,7 +2146,10 @@ impl
             first_name: Some(first_name),
             last_name: Some(last_name),
             address1: paze_data.billing_address.line1,
-            locality: paze_data.billing_address.city.map(|city| city.expose()),
+            locality: paze_data
+                .billing_address
+                .city
+                .map(|city| city.expose_secret()),
             administrative_area: Some(Secret::from(
                 //Paze wallet is currently supported in US only
                 common_enums::UsStatesAbbreviation::foreign_try_from(
@@ -2155,7 +2159,7 @@ impl
                         .ok_or(errors::ConnectorError::MissingRequiredField {
                             field_name: "billing_address.state".into(),
                         })?
-                        .peek()
+                        .peek_secret()
                         .to_owned(),
                 )?
                 .to_string(),
@@ -2590,7 +2594,7 @@ fn get_samsung_pay_fluid_data_value(
     samsung_pay_token_data: &hyperswitch_domain_models::payment_method_data::SamsungPayTokenData,
 ) -> Result<SamsungPayFluidDataValue, error_stack::Report<errors::ConnectorError>> {
     let samsung_pay_header =
-        josekit::jwt::decode_header(samsung_pay_token_data.data.clone().peek())
+        josekit::jwt::decode_header(samsung_pay_token_data.data.clone().peek_secret())
             .change_context(errors::ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to decode samsung pay header")?;
 
@@ -2604,7 +2608,7 @@ fn get_samsung_pay_fluid_data_value(
                 .to_string(),
         ),
         version: samsung_pay_token_data.version.clone(),
-        data: Secret::new(consts::BASE64_ENGINE.encode(samsung_pay_token_data.data.peek())),
+        data: Secret::new(consts::BASE64_ENGINE.encode(samsung_pay_token_data.data.peek_secret())),
     };
     Ok(samsung_pay_fluid_data_value)
 }
@@ -3567,7 +3571,7 @@ fn get_payment_response(
                     .map(|token_info| MandateReference {
                         connector_mandate_id: token_info
                             .payment_instrument
-                            .map(|payment_instrument| payment_instrument.id.expose()),
+                            .map(|payment_instrument| payment_instrument.id.expose_secret()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -3938,7 +3942,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsAuthenticateRouterData>>
 
         let reference_id = param
             .clone()
-            .peek()
+            .peek_secret()
             .split('=')
             .next_back()
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
@@ -4082,7 +4086,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsPostAuthenticateRouterData>>
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.payload".into(),
             })?
-            .peek()
+            .peek_secret()
             .clone()
             .parse_value("CybersourceRedirectionAuthResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
@@ -4286,7 +4290,7 @@ impl ForeignTryFrom<&CybersourceConsumerAuthValidateResponse> for UcsAuthenticat
             ds_trans_id: value
                 .directory_server_transaction_id
                 .as_ref()
-                .map(|id| id.clone().expose()),
+                .map(|id| id.clone().expose_secret()),
             acs_trans_id: None,
             trans_status: None,
             transaction_id: value.xid.clone(),
@@ -4495,7 +4499,7 @@ impl
                 .map(|token_info| MandateReference {
                     connector_mandate_id: token_info
                         .payment_instrument
-                        .map(|payment_instrument| payment_instrument.id.expose()),
+                        .map(|payment_instrument| payment_instrument.id.expose_secret()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,
@@ -4768,7 +4772,7 @@ impl<F>
                     ) {
                         (Some(token), Some(step_up_url)) => {
                             Some(RedirectForm::CybersourceConsumerAuth {
-                                access_token: token.expose(),
+                                access_token: token.expose_secret(),
                                 step_up_url,
                             })
                         }
@@ -4906,7 +4910,7 @@ impl<F>
                     ) {
                         (Some(token), Some(step_up_url)) => {
                             Some(RedirectForm::CybersourceConsumerAuth {
-                                access_token: token.expose(),
+                                access_token: token.expose_secret(),
                                 step_up_url,
                             })
                         }
@@ -5583,7 +5587,7 @@ pub fn get_error_response(
                         risk_info
                             .name
                             .as_ref()
-                            .map(|name| format!(" , {}", name.peek()))
+                            .map(|name| format!(" , {}", name.peek_secret()))
                     })
                     .collect::<Vec<String>>()
                     .join("");
@@ -5700,7 +5704,7 @@ pub trait RemoveNewLine {
 impl RemoveNewLine for Option<Secret<String>> {
     fn remove_new_line(&self) -> Self {
         self.clone().map(|masked_value| {
-            let new_string = masked_value.expose().replace("\n", " ");
+            let new_string = masked_value.expose_secret().replace("\n", " ");
             Secret::new(new_string)
         })
     }

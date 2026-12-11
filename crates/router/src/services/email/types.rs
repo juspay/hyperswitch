@@ -1,11 +1,15 @@
 use api_models::user::dashboard_metadata::ProdIntent;
 use common_enums::{EntityType, MerchantProductType};
 use common_types::user::theme::EmailThemeConfig;
-use common_utils::{errors::CustomResult, pii};
+use common_utils::{
+    errors::CustomResult,
+    pii,
+    secret::{ExposeSecret, PeekSecret},
+};
 use diesel_models::organization::OrganizationBridge;
 use error_stack::ResultExt;
 use external_services::email::{EmailContents, EmailData, EmailError};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{configs, routes::SessionState};
 #[cfg(feature = "olap")]
@@ -365,7 +369,7 @@ impl EmailToken {
             std::time::Duration::from_secs(settings.user.email_token_expiry_in_secs);
         let exp = jwt::generate_exp(expiration_duration)?.as_secs();
         let token_payload = Self {
-            email: email.get_secret().expose(),
+            email: email.get_secret().expose_secret(),
             flow,
             exp,
             entity,
@@ -489,7 +493,7 @@ impl EmailData for ResetPassword {
 
         let body = html::get_html_body(EmailBody::Reset {
             link: reset_password_link,
-            user_name: self.user_name.clone().get_secret().expose(),
+            user_name: self.user_name.clone().get_secret().expose_secret(),
             entity_name: self.theme_config.entity_name.clone().into_inner(),
             entity_logo_url: self
                 .theme_config
@@ -543,7 +547,7 @@ impl EmailData for MagicLink {
 
         let body = html::get_html_body(EmailBody::MagicLink {
             link: magic_link_login,
-            user_name: self.user_name.clone().get_secret().expose(),
+            user_name: self.user_name.clone().get_secret().expose_secret(),
             entity_name: self.theme_config.entity_name.clone().into_inner(),
             entity_logo_url: self
                 .theme_config
@@ -597,7 +601,7 @@ impl EmailData for InviteUser {
         );
         let body = html::get_html_body(EmailBody::AcceptInviteFromEmail {
             link: invite_user_link,
-            user_name: self.user_name.clone().get_secret().expose(),
+            user_name: self.user_name.clone().get_secret().expose_secret(),
             entity_name: self.theme_config.entity_name.clone().into_inner(),
             entity_logo_url: self
                 .theme_config
@@ -632,7 +636,7 @@ pub struct ReconActivation {
 impl EmailData for ReconActivation {
     async fn get_email_data(&self, _base_url: &str) -> CustomResult<EmailContents, EmailError> {
         let body = html::get_html_body(EmailBody::ReconActivation {
-            user_name: self.user_name.clone().get_secret().expose(),
+            user_name: self.user_name.clone().get_secret().expose_secret(),
         });
 
         Ok(EmailContents {
@@ -670,11 +674,11 @@ impl BizEmailProd {
             settings: state.conf.clone(),
             user_name: data
                 .poc_name
-                .map(|s| Secret::new(s.peek().clone().into_inner()))
+                .map(|s| Secret::new(s.peek_secret().clone().into_inner()))
                 .unwrap_or_default(),
             poc_email: data
                 .poc_email
-                .map(|s| Secret::new(s.peek().clone()))
+                .map(|s| Secret::new(s.peek_secret().clone()))
                 .unwrap_or_default(),
             legal_business_name: data
                 .legal_business_name
@@ -699,8 +703,8 @@ impl BizEmailProd {
 impl EmailData for BizEmailProd {
     async fn get_email_data(&self, _base_url: &str) -> CustomResult<EmailContents, EmailError> {
         let body = html::get_html_body(EmailBody::BizEmailProd {
-            user_name: self.user_name.clone().expose(),
-            poc_email: self.poc_email.clone().expose(),
+            user_name: self.user_name.clone().expose_secret(),
+            poc_email: self.poc_email.clone().expose_secret(),
             legal_business_name: self.legal_business_name.clone(),
             business_location: self.business_location.clone(),
             business_website: self.business_website.clone(),
@@ -732,10 +736,10 @@ impl EmailData for ProFeatureRequest {
         let recipient = self.recipient_email.clone().into_inner();
 
         let body = html::get_html_body(EmailBody::ProFeatureRequest {
-            user_name: self.user_name.clone().get_secret().expose(),
+            user_name: self.user_name.clone().get_secret().expose_secret(),
             feature_name: self.feature_name.clone(),
             merchant_id: self.merchant_id.clone(),
-            user_email: self.user_email.clone().get_secret().expose(),
+            user_email: self.user_email.clone().get_secret().expose_secret(),
         });
 
         Ok(EmailContents {
@@ -844,7 +848,7 @@ impl EmailData for RoleDeleted {
         };
 
         let merchant_info = match &self.merchant.merchant_name {
-            Some(name) => format!("Merchant: {}", name.get_inner().peek().clone()),
+            Some(name) => format!("Merchant: {}", name.get_inner().peek_secret().clone()),
             None => format!("Merchant Id: {}", self.merchant.get_id().get_string_repr()),
         };
 
@@ -865,7 +869,7 @@ impl EmailData for RoleDeleted {
         });
 
         let body = html::get_html_body(EmailBody::RoleDeleted {
-            user_name: self.user_name.clone().get_secret().expose(),
+            user_name: self.user_name.clone().get_secret().expose_secret(),
             role_name: self.role_name.clone(),
             entity_type: format!("{:?}", self.entity_type),
             lineage_info,

@@ -5,8 +5,8 @@
 
 pub use cloud_services::email::smtp::{SmtpConnection, SmtpError};
 use cloud_services::email::{smtp as shared, EmailMessage};
-use common_utils::{errors::CustomResult, ext_traits::AsyncExt, pii};
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{errors::CustomResult, ext_traits::AsyncExt, pii, secret::PeekSecret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     email::{
@@ -126,10 +126,10 @@ impl SmtpServerConfig {
             .clone()
             .zip(self.primary_password.clone())
             .map_or(Ok(()), |(username, password)| {
-                when(username.peek().is_default_or_empty(), || {
+                when(username.peek_secret().is_default_or_empty(), || {
                     Err("email.smtp.username must not be empty")
                 })?;
-                when(password.peek().is_default_or_empty(), || {
+                when(password.peek_secret().is_default_or_empty(), || {
                     Err("email.smtp.primary_password must not be empty")
                 })
             })?;
@@ -141,11 +141,14 @@ impl SmtpServerConfig {
             host: self.host.clone(),
             port: self.port,
             timeout: self.timeout,
-            username: self.username.as_ref().map(|value| value.peek().to_owned()),
+            username: self
+                .username
+                .as_ref()
+                .map(|value| value.peek_secret().to_owned()),
             password: self
                 .primary_password
                 .as_ref()
-                .map(|value| value.peek().to_owned()),
+                .map(|value| value.peek_secret().to_owned()),
             connection: self.connection.clone(),
             socks5: self.socks5.as_ref().map(|socks5| shared::Socks5Config {
                 host: socks5.host.clone(),
@@ -153,11 +156,11 @@ impl SmtpServerConfig {
                 username: socks5
                     .username
                     .as_ref()
-                    .map(|value| value.peek().to_owned()),
+                    .map(|value| value.peek_secret().to_owned()),
                 password: socks5
                     .primary_password
                     .as_ref()
-                    .map(|value| value.peek().to_owned()),
+                    .map(|value| value.peek_secret().to_owned()),
             }),
         }
     }
@@ -174,10 +177,10 @@ impl Socks5Config {
         })?;
         match (self.username.as_ref(), self.primary_password.as_ref()) {
             (Some(username), Some(password)) => {
-                when(username.peek().is_default_or_empty(), || {
+                when(username.peek_secret().is_default_or_empty(), || {
                     Err("email.smtp.socks5.username must not be empty")
                 })?;
-                when(password.peek().is_default_or_empty(), || {
+                when(password.peek_secret().is_default_or_empty(), || {
                     Err("email.smtp.socks5.primary_password must not be empty")
                 })
             }
@@ -208,7 +211,7 @@ impl EmailClient for SmtpServer {
         // A new connection for every email
         let (to, cc, bcc) = recipients.into_addresses();
         let message = EmailMessage {
-            from: self.sender.peek().to_owned(),
+            from: self.sender.peek_secret().to_owned(),
             to,
             cc,
             bcc,

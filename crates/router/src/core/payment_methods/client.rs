@@ -14,7 +14,7 @@ use api_models::payment_methods::{
     CustomerPaymentMethodForClient, MaskedBankDetails, PaymentMethodListIntentDataInput,
     ResponsePaymentMethodsEnabledForClient,
 };
-use common_utils::{consts, ext_traits::AsyncExt, generate_id, id_type};
+use common_utils::{consts, ext_traits::AsyncExt, generate_id, id_type, secret::PeekSecret};
 use error_stack::ResultExt;
 use router_env::{instrument, logger, Flow};
 
@@ -30,7 +30,6 @@ use crate::{
         payments::helpers,
         utils as core_utils,
     },
-    pii::PeekInterface,
     routes::{self, payment_methods::ParentPaymentMethodToken},
     services,
     types::{
@@ -839,7 +838,7 @@ pub async fn list_payment_methods_client(
             .get_account()
             .merchant_name
             .as_ref()
-            .map(|merchant_name| merchant_name.clone().into_inner().peek().clone()),
+            .map(|merchant_name| merchant_name.clone().into_inner().peek_secret().clone()),
         mandate_payment: payment_intent_context
             .payment_attempt
             .mandate_details

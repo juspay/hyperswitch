@@ -1,7 +1,6 @@
-use common_utils::id_type::PaymentId;
+use common_utils::{id_type::PaymentId, secret::PeekSecret};
 use hyperswitch_domain_models::router_response_types::RedirectCallback;
 use hyperswitch_interfaces::api::ConnectorRedirectResponse;
-use hyperswitch_masking::PeekInterface;
 use router::{
     core::{
         configs::payment_callback::PaymentCallbackMode,
@@ -69,9 +68,10 @@ fn browser_and_notification_callbacks_have_independent_tokens() {
                         "https://router.test/payments/pay_1/merchant_1/redirect/{action}/{connector}{creds_path}"
                     );
                 if mode.issues_tokens() {
-                    let (browser_path, browser_token) = callback_path_and_token(browser.peek());
+                    let (browser_path, browser_token) =
+                        callback_path_and_token(browser.peek_secret());
                     let (notification_path, notification_token) =
-                        callback_path_and_token(notification.peek());
+                        callback_path_and_token(notification.peek_secret());
                     let expected = format!(
                             "https://router.test/payments/pay_1/merchant_1/redirect/token/{{callback_token}}/{action}/{connector}{creds_path}"
                         );
@@ -79,8 +79,8 @@ fn browser_and_notification_callbacks_have_independent_tokens() {
                     assert_eq!(notification_path, expected);
                     assert_ne!(browser_token, notification_token);
                 } else {
-                    assert_eq!(browser.peek(), &expected);
-                    assert_eq!(notification.peek(), &expected);
+                    assert_eq!(browser.peek_secret(), &expected);
+                    assert_eq!(notification.peek_secret(), &expected);
                 }
                 assert_eq!(
                     callbacks.notification.as_ref().map(PaymentCallbackUrl::url),
@@ -151,7 +151,7 @@ fn notification_endpoint_selection_does_not_depend_on_connector_name() {
                 None,
             )
             .expect("notification callback");
-        assert_eq!(callback_path_and_token(url.peek()).0, format!(
+        assert_eq!(callback_path_and_token(url.peek_secret()).0, format!(
                 "https://router.test/payments/pay_1/merchant_1/redirect/token/{{callback_token}}/{action}/custom_processor"
             ));
     }
@@ -223,7 +223,7 @@ fn connector_urls_are_lazy_cached_and_preserve_route_variants() {
                 Some(&response)
             );
             for (action, callback) in [("response", response), ("complete", complete)] {
-                let url = url::Url::parse(callback.peek()).expect("callback URL");
+                let url = url::Url::parse(callback.peek_secret()).expect("callback URL");
                 let creds_path = creds.map(|value| format!("/{value}")).unwrap_or_default();
                 let expected =
                     format!("/payments/pay_1/merchant_1/redirect/{action}/stripe{creds_path}");

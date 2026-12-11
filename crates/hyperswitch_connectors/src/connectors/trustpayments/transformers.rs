@@ -1,5 +1,5 @@
 use common_enums::enums;
-use common_utils::types::StringMinorUnit;
+use common_utils::{secret::ExposeSecret, types::StringMinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -13,7 +13,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -363,7 +363,7 @@ impl TryFrom<&TrustpaymentsRouterData<&PaymentsAuthorizeRouterData>>
                 };
 
                 Ok(Self {
-                    alias: auth.username.expose(),
+                    alias: auth.username.expose_secret(),
                     version: TRUSTPAYMENTS_API_VERSION.to_string(),
                     request: vec![TrustpaymentsPaymentRequestData {
                         accounttypedescription: "ECOM".to_string(),
@@ -371,11 +371,11 @@ impl TryFrom<&TrustpaymentsRouterData<&PaymentsAuthorizeRouterData>>
                         billingfirstname: item
                             .router_data
                             .get_optional_billing_first_name()
-                            .map(|name| name.expose()),
+                            .map(|name| name.expose_secret()),
                         billinglastname: item
                             .router_data
                             .get_optional_billing_last_name()
-                            .map(|name| name.expose()),
+                            .map(|name| name.expose_secret()),
                         currencyiso3a: item.router_data.request.currency.to_string(),
                         expirydate: card
                             .get_card_expiry_month_year_2_digit_with_delimiter("/".to_string())?,
@@ -383,7 +383,7 @@ impl TryFrom<&TrustpaymentsRouterData<&PaymentsAuthorizeRouterData>>
                         pan: card.card_number.clone(),
                         requesttypedescriptions: request_types,
                         securitycode: card.card_cvc.clone(),
-                        sitereference: auth.site_reference.expose(),
+                        sitereference: auth.site_reference.expose_secret(),
                         credentialsonfile:
                             TrustpaymentsCredentialsOnFile::CardholderInitiatedTransaction
                                 .to_string(),
@@ -424,8 +424,8 @@ impl TrustpaymentsAuthType {
         use base64::Engine;
         let credentials = format!(
             "{}:{}",
-            self.username.clone().expose(),
-            self.password.clone().expose()
+            self.username.clone().expose_secret(),
+            self.password.clone().expose_secret()
         );
         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials.as_bytes());
         format!("Basic {encoded}")
@@ -887,13 +887,13 @@ impl TryFrom<&TrustpaymentsRouterData<&PaymentsCaptureRouterData>> for Trustpaym
         let transaction_reference = item.router_data.request.connector_transaction_id.clone();
 
         Ok(Self {
-            alias: auth.username.expose(),
+            alias: auth.username.expose_secret(),
             version: TRUSTPAYMENTS_API_VERSION.to_string(),
             request: vec![TrustpaymentsCaptureRequestData {
                 requesttypedescriptions: vec!["TRANSACTIONUPDATE".to_string()],
                 filter: TrustpaymentsFilter {
                     sitereference: vec![TrustpaymentsFilterValue {
-                        value: auth.site_reference.expose(),
+                        value: auth.site_reference.expose_secret(),
                     }],
                     transactionreference: vec![TrustpaymentsFilterValue {
                         value: transaction_reference,
@@ -934,13 +934,13 @@ impl TryFrom<&PaymentsCancelRouterData> for TrustpaymentsVoidRequest {
         let transaction_reference = item.request.connector_transaction_id.clone();
 
         Ok(Self {
-            alias: auth.username.expose(),
+            alias: auth.username.expose_secret(),
             version: TRUSTPAYMENTS_API_VERSION.to_string(),
             request: vec![TrustpaymentsVoidRequestData {
                 requesttypedescriptions: vec!["TRANSACTIONUPDATE".to_string()],
                 filter: TrustpaymentsFilter {
                     sitereference: vec![TrustpaymentsFilterValue {
-                        value: auth.site_reference.expose(),
+                        value: auth.site_reference.expose_secret(),
                     }],
                     transactionreference: vec![TrustpaymentsFilterValue {
                         value: transaction_reference,
@@ -981,11 +981,11 @@ impl<F> TryFrom<&TrustpaymentsRouterData<&RefundsRouterData<F>>> for Trustpaymen
             item.router_data.request.connector_transaction_id.clone();
 
         Ok(Self {
-            alias: auth.username.expose(),
+            alias: auth.username.expose_secret(),
             version: TRUSTPAYMENTS_API_VERSION.to_string(),
             request: vec![TrustpaymentsRefundRequestData {
                 requesttypedescriptions: vec!["REFUND".to_string()],
-                sitereference: auth.site_reference.expose(),
+                sitereference: auth.site_reference.expose_secret(),
                 parenttransactionreference: parent_transaction_reference,
                 baseamount: item.amount.clone(),
                 currencyiso3a: item.router_data.request.currency.to_string(),
@@ -1030,13 +1030,13 @@ impl TryFrom<&PaymentsSyncRouterData> for TrustpaymentsSyncRequest {
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)?;
 
         Ok(Self {
-            alias: auth.username.expose(),
+            alias: auth.username.expose_secret(),
             version: TRUSTPAYMENTS_API_VERSION.to_string(),
             request: vec![TrustpaymentsSyncRequestData {
                 requesttypedescriptions: vec!["TRANSACTIONQUERY".to_string()],
                 filter: TrustpaymentsFilter {
                     sitereference: vec![TrustpaymentsFilterValue {
-                        value: auth.site_reference.expose(),
+                        value: auth.site_reference.expose_secret(),
                     }],
                     transactionreference: vec![TrustpaymentsFilterValue {
                         value: transaction_reference,
@@ -1060,13 +1060,13 @@ impl TryFrom<&RefundSyncRouterData> for TrustpaymentsRefundSyncRequest {
             .change_context(errors::ConnectorError::MissingConnectorRefundID)?;
 
         Ok(Self {
-            alias: auth.username.expose(),
+            alias: auth.username.expose_secret(),
             version: TRUSTPAYMENTS_API_VERSION.to_string(),
             request: vec![TrustpaymentsSyncRequestData {
                 requesttypedescriptions: vec!["TRANSACTIONQUERY".to_string()],
                 filter: TrustpaymentsFilter {
                     sitereference: vec![TrustpaymentsFilterValue {
-                        value: auth.site_reference.expose(),
+                        value: auth.site_reference.expose_secret(),
                     }],
                     transactionreference: vec![TrustpaymentsFilterValue {
                         value: refund_transaction_reference,
@@ -1174,12 +1174,12 @@ impl
 
         match &item.request.payment_method_data {
             PaymentMethodData::Card(card_data) => Ok(Self {
-                alias: auth.username.expose(),
+                alias: auth.username.expose_secret(),
                 version: TRUSTPAYMENTS_API_VERSION.to_string(),
                 request: vec![TrustpaymentsTokenizationRequestData {
                     accounttypedescription: "ECOM".to_string(),
                     requesttypedescriptions: vec!["ACCOUNTCHECK".to_string()],
-                    sitereference: auth.site_reference.expose(),
+                    sitereference: auth.site_reference.expose_secret(),
                     pan: card_data.card_number.clone(),
                     expirydate: card_data
                         .get_card_expiry_month_year_2_digit_with_delimiter("/".to_string())?,

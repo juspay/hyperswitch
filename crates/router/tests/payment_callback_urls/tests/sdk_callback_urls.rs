@@ -1,8 +1,7 @@
 use common_enums::Currency;
-use common_utils::id_type::PaymentId;
+use common_utils::{id_type::PaymentId, secret::PeekSecret};
 use hyperswitch_domain_models::router_response_types::{RedirectCallback, RedirectForm};
 use hyperswitch_interfaces::api::{ConnectorCommon, ConnectorRedirectResponse};
-use hyperswitch_masking::PeekInterface;
 use router::{
     core::{
         configs::payment_callback::PaymentCallbackMode,
@@ -55,7 +54,7 @@ fn ddc_next_action_uses_a_collected_start_url_in_every_mode() {
                 .as_ref()
                 .expect("pending start URL")
                 .url()
-                .peek()
+                .peek_secret()
         );
         if mode.issues_tokens() {
             assert_eq!(
@@ -140,7 +139,7 @@ fn sdk_url_methods_reuse_cached_urls_and_populate_only_their_field() {
         .clone();
     assert_eq!(
         callback_path_and_token(
-            url::Url::parse(redirect.peek())
+            url::Url::parse(redirect.peek_secret())
                 .expect("redirect URL")
                 .path()
         )
@@ -263,7 +262,7 @@ fn browser_forms_construct_only_the_required_callback_endpoint() {
             )
             .expect("browser callback")
             .clone();
-        let url = url::Url::parse(callback.peek()).expect("URL");
+        let url = url::Url::parse(callback.peek_secret()).expect("URL");
         let action = if is_response { "response" } else { "complete" };
         assert_eq!(
             callback_path_and_token(url.path()).0,

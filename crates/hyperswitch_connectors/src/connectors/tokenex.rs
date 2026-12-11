@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -39,7 +40,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as tokenex;
 
 use crate::{constants::headers, types::ResponseRouterData};
@@ -95,11 +96,11 @@ where
             ),
             (
                 auth_headers::TOKENEX_ID.to_string(),
-                auth.tokenex_id.expose().into_masked(),
+                auth.tokenex_id.expose_secret().into_masked(),
             ),
             (
                 auth_headers::TOKENEX_API_KEY.to_string(),
-                auth.api_key.expose().into_masked(),
+                auth.api_key.expose_secret().into_masked(),
             ),
             (
                 auth_headers::TOKENEX_SCHEME.to_string(),
@@ -136,7 +137,7 @@ impl ConnectorCommon for Tokenex {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.expose().into_masked(),
+            auth.api_key.expose_secret().into_masked(),
         )])
     }
 

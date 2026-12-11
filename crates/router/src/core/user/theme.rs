@@ -2,12 +2,12 @@ use api_models::user::theme as theme_api;
 use common_enums::EntityType;
 use common_utils::{
     ext_traits::{ByteSliceExt, Encode},
+    secret::ExposeSecret,
     types::user::ThemeLineage,
 };
 use diesel_models::user::theme::{ThemeNew, ThemeUpdate};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::api::ApplicationResponse;
-use hyperswitch_masking::ExposeInterface;
 use rdkafka::message::ToBytes;
 
 use crate::{
@@ -105,7 +105,7 @@ pub async fn upload_file_to_theme_storage(
     theme_utils::upload_file_to_theme_bucket(
         &state,
         &theme_utils::get_specific_file_key(&db_theme.theme_id, &request.asset_name),
-        request.asset_data.expose(),
+        request.asset_data.expose_secret(),
     )
     .await?;
 
@@ -463,7 +463,7 @@ pub async fn upload_file_to_user_theme_storage(
     theme_utils::upload_file_to_theme_bucket(
         &state,
         &theme_utils::get_specific_file_key(&db_theme.theme_id, &request.asset_name),
-        request.asset_data.expose(),
+        request.asset_data.expose_secret(),
     )
     .await?;
 

@@ -1,7 +1,8 @@
 use std::str::FromStr;
 
+use common_utils::secret::PeekSecret;
 use hyperswitch_domain_models::address::{Address, AddressDetails};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router::types::{self, domain, storage::enums, AccessToken};
 
 use crate::{
@@ -44,7 +45,7 @@ fn get_access_token() -> Option<AccessToken> {
     match CONNECTOR.get_auth_token() {
         types::ConnectorAuthType::BodyKey { api_key, key1 } => Some(AccessToken {
             token: api_key,
-            expires: key1.peek().parse::<i64>().unwrap(),
+            expires: key1.peek_secret().parse::<i64>().unwrap(),
         }),
         _ => None,
     }

@@ -34,6 +34,8 @@ use api_models::payment_methods;
 pub use api_models::{enums::PayoutConnectors, payouts as payout_types};
 #[cfg(feature = "v2")]
 use async_trait::async_trait;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeSecret;
 #[cfg(feature = "v1")]
 use common_utils::{consts::DEFAULT_LOCALE, ext_traits::OptionExt};
 #[cfg(feature = "v2")]
@@ -45,7 +47,7 @@ use common_utils::{
     fp_utils::when,
     generate_id, types as util_types,
 };
-use common_utils::{ext_traits::Encode, id_type};
+use common_utils::{ext_traits::Encode, id_type, secret::PeekSecret};
 use diesel_models::{
     enums, GenericLinkNew, PaymentMethodCollectLink, PaymentMethodCollectLinkData,
 };
@@ -65,9 +67,7 @@ use hyperswitch_domain_models::{
     types::VaultRouterData,
 };
 use hyperswitch_interfaces::connector_integration_interface::RouterDataConversion;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 #[cfg(feature = "v2")]
 use storage_impl::behaviour::Conversion;
@@ -258,7 +258,7 @@ pub async fn initiate_pm_collect_link(
     })?;
 
     // Return response
-    let url = pm_collect_link.url.peek();
+    let url = pm_collect_link.url.peek_secret();
     let response = payment_methods::PaymentMethodCollectLinkResponse {
         pm_collect_link_id: pm_collect_link.link_id,
         customer_id,
@@ -1249,7 +1249,7 @@ pub async fn retrieve_payment_method_with_token(
                     payment_method
                         .connector_payment_method_details
                         .as_ref()
-                        .and_then(|details| details.peek().get(mca_id.get_string_repr()))
+                        .and_then(|details| details.peek_secret().get(mca_id.get_string_repr()))
                         .cloned()
                 });
 
@@ -1441,7 +1441,7 @@ fn decrypt_google_pay_for_vault(
     )?;
     let private_key = resource_key
         .get_inner()
-        .peek()
+        .peek_secret()
         .get("data")
         .and_then(|data| data.get("google_pay_private_key"))
         .and_then(serde_json::Value::as_str)
@@ -1465,7 +1465,7 @@ fn decrypt_google_pay_for_vault(
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to initialize Google Pay decryptor")?;
     let decrypted = decryptor
-        .decrypt_token(tokenization_data.token.peek().clone(), true)
+        .decrypt_token(tokenization_data.token.peek_secret().clone(), true)
         .change_context(errors::ApiErrorResponse::InvalidRequestData {
             message: "Failed to verify and decrypt the Google Pay token".to_string(),
         })
@@ -5922,7 +5922,11 @@ async fn build_legacy_locker_add_req(
                     card_exp_year: card_detail.card_exp_year.clone(),
                     card_brand: card_detail.card_network.as_ref().map(ToString::to_string),
                     card_isin: None,
-                    nick_name: card_detail.nick_name.as_ref().map(Secret::peek).cloned(),
+                    nick_name: card_detail
+                        .nick_name
+                        .as_ref()
+                        .map(Secret::peek_secret)
+                        .cloned(),
                 },
                 ttl,
             }),
@@ -5940,7 +5944,11 @@ async fn build_legacy_locker_add_req(
                     card_exp_year: network_token.network_token_exp_year.clone(),
                     card_brand: network_token.card_network.as_ref().map(ToString::to_string),
                     card_isin: None,
-                    nick_name: network_token.nick_name.as_ref().map(Secret::peek).cloned(),
+                    nick_name: network_token
+                        .nick_name
+                        .as_ref()
+                        .map(Secret::peek_secret)
+                        .cloned(),
                 },
                 ttl,
             }),
@@ -8031,7 +8039,7 @@ impl EncryptableData for payment_methods::PaymentMethodSessionRequest {
                 ),
             ),
             common_utils::types::keymanager::Identifier::Merchant(key_store.merchant_id.clone()),
-            key_store.key.peek(),
+            key_store.key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -8081,7 +8089,7 @@ impl EncryptableData for payment_methods::PaymentMethodsSessionUpdateRequest {
                 ),
             ),
             common_utils::types::keymanager::Identifier::Merchant(key_store.merchant_id.clone()),
-            key_store.key.peek(),
+            key_store.key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -8241,7 +8249,7 @@ pub async fn payment_methods_session_create(
                 .clone(),
             platform: platform.clone(),
             profile_id: profile.get_id().clone(),
-            client_secret: client_secret.secret.clone().expose(),
+            client_secret: client_secret.secret.clone().expose_secret(),
             customer_id: payment_method_session_domain_model.customer_id.clone(),
             payment_method_session_id: Some(payment_method_session_domain_model.id.clone()),
         },
@@ -9477,7 +9485,7 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .request
                         .network_transaction_id
                         .clone()
-                        .map(|network_transaction_id| network_transaction_id.expose())
+                        .map(|network_transaction_id| network_transaction_id.expose_secret())
                         .or_else(|| self.payment_method.network_transaction_id.clone()),
                     ..self.payment_method.clone()
                 };

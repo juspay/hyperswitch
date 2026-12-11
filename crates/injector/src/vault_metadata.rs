@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use base64::Engine;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use common_utils::secret::ExposeSecret;
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use url::Url;
 
@@ -88,7 +89,7 @@ impl VaultMetadataProcessor for VgsMetadata {
         connection_config.proxy_url = Some(Secret::new(proxy_url_str.clone()));
 
         // Validate and decode certificate from VGS metadata
-        let cert_content = self.certificate.clone().expose();
+        let cert_content = self.certificate.clone().expose_secret();
 
         // Check if certificate is base64 encoded and decode if necessary
         let decoded_cert = if cert_content.starts_with("-----BEGIN") {
@@ -206,15 +207,16 @@ impl VaultMetadataExtractor for ConnectionConfig {
         headers: &HashMap<String, Secret<String>>,
     ) -> Result<(), VaultMetadataError> {
         if let Some(vault_metadata_header) = headers.get(EXTERNAL_VAULT_METADATA_HEADER) {
-            let processor =
-                VaultMetadataFactory::from_base64_header(&vault_metadata_header.clone().expose())
-                    .map_err(|e| {
-                    logger::error!(
-                        error = %e,
-                        "Failed to create vault metadata processor from header"
-                    );
-                    e
-                })?;
+            let processor = VaultMetadataFactory::from_base64_header(
+                &vault_metadata_header.clone().expose_secret(),
+            )
+            .map_err(|e| {
+                logger::error!(
+                    error = %e,
+                    "Failed to create vault metadata processor from header"
+                );
+                e
+            })?;
 
             processor.process_metadata(self).map_err(|e| {
                 logger::error!(
@@ -359,7 +361,7 @@ mod tests {
                 .as_ref()
                 .expect("Proxy URL should be set")
                 .clone()
-                .expose(),
+                .expose_secret(),
             "https://vgs-proxy.example.com:8443/"
         );
     }

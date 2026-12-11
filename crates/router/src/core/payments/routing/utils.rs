@@ -14,7 +14,7 @@ use api_models::{
 };
 use async_trait::async_trait;
 use common_enums::TransactionType;
-use common_utils::{ext_traits::BytesExt, id_type, types::MinorUnit};
+use common_utils::{ext_traits::BytesExt, id_type, secret::PeekSecret, types::MinorUnit};
 use diesel_models::{enums, routing_algorithm};
 use error_stack::ResultExt;
 use euclid::{
@@ -29,7 +29,7 @@ use euclid::{
 use external_services::grpc_client::dynamic_routing as ir_client;
 use hyperswitch_domain_models::business_profile;
 use hyperswitch_interfaces::events::routing_api_logs as routing_events;
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::RequestId;
 use serde::{Deserialize, Serialize};
 
@@ -205,7 +205,7 @@ where
     // its protected router accepts it as service-to-service auth. Attach it on every call
     // when configured; an empty secret omits the header.
     let admin_secret = &state.conf.open_router.admin_secret;
-    if !admin_secret.peek().is_empty() {
+    if !admin_secret.peek_secret().is_empty() {
         request_builder = request_builder.headers(vec![(
             DECISION_ENGINE_ADMIN_SECRET_HEADER.to_string(),
             admin_secret.clone().into_masked(),

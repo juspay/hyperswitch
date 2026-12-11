@@ -1,6 +1,6 @@
-use common_utils::DbConnectionParams;
+use common_utils::{secret::PeekSecret, DbConnectionParams};
 use hyperswitch_domain_models::master_key::MasterKeyInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{kv_router_store, DatabaseStore, MockDb, RouterStore};
 
@@ -130,13 +130,13 @@ impl Default for Database {
 
 impl<T: DatabaseStore> MasterKeyInterface for kv_router_store::KVRouterStore<T> {
     fn get_master_key(&self) -> &[u8] {
-        self.master_key().peek()
+        self.master_key().peek_secret()
     }
 }
 
 impl<T: DatabaseStore> MasterKeyInterface for RouterStore<T> {
     fn get_master_key(&self) -> &[u8] {
-        self.master_key().peek()
+        self.master_key().peek_secret()
     }
 }
 

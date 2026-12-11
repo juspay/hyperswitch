@@ -1,5 +1,5 @@
 use common_enums::GooglePayCardFundingSource;
-use hyperswitch_masking::PeekInterface;
+use common_utils::secret::PeekSecret;
 use router::types::{self, domain, storage::enums, AccessToken, ConnectorAuthType};
 
 use crate::{
@@ -38,7 +38,7 @@ fn get_access_token() -> Option<AccessToken> {
     match connector.get_auth_token() {
         ConnectorAuthType::BodyKey { api_key, key1 } => Some(AccessToken {
             token: api_key,
-            expires: key1.peek().parse::<i64>().unwrap(),
+            expires: key1.peek_secret().parse::<i64>().unwrap(),
         }),
         _ => None,
     }

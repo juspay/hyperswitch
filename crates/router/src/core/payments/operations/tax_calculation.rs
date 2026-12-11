@@ -2,10 +2,9 @@ use std::marker::PhantomData;
 
 use api_models::enums::FrmSuggestion;
 use async_trait::async_trait;
-use common_utils::ext_traits::AsyncExt;
+use common_utils::{ext_traits::AsyncExt, secret::PeekSecret};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::mandates::MandateTransactionType;
-use hyperswitch_masking::PeekInterface;
 use router_derive::PaymentOperation;
 use router_env::instrument;
 
@@ -112,7 +111,7 @@ impl<F: Send + Clone + Sync>
             request
                 .client_secret
                 .as_ref()
-                .map(|client_secret| client_secret.peek()),
+                .map(|client_secret| client_secret.peek_secret()),
             &payment_intent,
         )?;
 

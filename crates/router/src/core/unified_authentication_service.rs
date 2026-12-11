@@ -21,6 +21,7 @@ use api_models::{
     },
     payments::{self, CustomerDetails},
 };
+use common_utils::secret::{ExposeSecret, PeekSecret};
 #[cfg(feature = "v1")]
 use common_utils::{errors::CustomResult, types::AmountConvertor};
 use diesel_models::authentication::Authentication;
@@ -45,7 +46,7 @@ use hyperswitch_domain_models::{
         UasPreAuthenticationRouterData,
     },
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::{
     errors::{RouterResponse, RouterResult},
@@ -790,7 +791,7 @@ pub async fn authentication_create_core(
                 common_utils::types::keymanager::Identifier::Merchant(
                     platform.get_processor().get_key_store().merchant_id.clone(),
                 ),
-                platform.get_processor().get_key_store().key.peek(),
+                platform.get_processor().get_key_store().key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_optionaloperation())
@@ -884,7 +885,7 @@ async fn get_customer_data_from_authentication(
                 common_utils::types::keymanager::Identifier::Merchant(
                     key_store.merchant_id.clone(),
                 ),
-                key_store.key.peek(),
+                key_store.key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_optionaloperation())
@@ -1088,7 +1089,7 @@ pub async fn authentication_eligibility_core(
         .clone()
         .map(|client_secret| {
             utils::authenticate_authentication_client_secret_and_check_expiry(
-                client_secret.peek(),
+                client_secret.peek_secret(),
                 &authentication,
             )
         })
@@ -1128,7 +1129,7 @@ pub async fn authentication_eligibility_core(
 
     let notification_url = match authentication.return_url {
         Some(ref url) => Some(
-            url::Url::parse(url.peek())
+            url::Url::parse(url.peek_secret())
                 .change_context(ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed to parse return url")?,
         ),
@@ -1270,7 +1271,7 @@ pub async fn authentication_eligibility_core(
         .get_metadata()
         .map(|metadata| {
             metadata
-                .expose()
+                .expose_secret()
                 .parse_value("ThreeDsMetaData")
                 .inspect_err(|err| {
                     router_env::logger::warn!(parsing_error=?err,"Error while parsing ThreeDsMetaData");
@@ -1410,7 +1411,7 @@ pub async fn authentication_authenticate_core(
     req.client_secret
         .map(|client_secret| {
             utils::authenticate_authentication_client_secret_and_check_expiry(
-                client_secret.peek(),
+                client_secret.peek_secret(),
                 &authentication,
             )
         })
@@ -1754,7 +1755,7 @@ pub async fn authentication_eligibility_check_core(
         .as_ref()
         .map(|client_secret| {
             utils::authenticate_authentication_client_secret_and_check_expiry(
-                client_secret.peek(),
+                client_secret.peek_secret(),
                 &authentication,
             )
         })
@@ -2137,7 +2138,7 @@ pub async fn authentication_sync_core(
     req.client_secret
         .map(|client_secret| {
             utils::authenticate_authentication_client_secret_and_check_expiry(
-                client_secret.peek(),
+                client_secret.peek_secret(),
                 &authentication,
             )
         })
@@ -2350,7 +2351,7 @@ pub async fn authentication_sync_core(
         .map(|billing| {
             billing
                 .into_inner()
-                .expose()
+                .expose_secret()
                 .parse_value::<payments::Address>("Address")
         })
         .transpose()
@@ -2362,7 +2363,7 @@ pub async fn authentication_sync_core(
         .map(|shipping| {
             shipping
                 .into_inner()
-                .expose()
+                .expose_secret()
                 .parse_value::<payments::Address>("Address")
         })
         .transpose()
@@ -2581,7 +2582,7 @@ pub async fn authentication_session_core(
     req.client_secret
         .map(|client_secret| {
             utils::authenticate_authentication_client_secret_and_check_expiry(
-                client_secret.peek(),
+                client_secret.peek_secret(),
                 &authentication,
             )
         })
@@ -2682,7 +2683,7 @@ pub async fn get_session_token_for_click_to_pay(
                 common_utils::types::keymanager::Identifier::Merchant(
                     processor.get_key_store().merchant_id.clone(),
                 ),
-                processor.get_key_store().key.peek(),
+                processor.get_key_store().key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_optionaloperation())

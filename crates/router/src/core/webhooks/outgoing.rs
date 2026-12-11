@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, StringExt},
     request::RequestContent,
+    secret::{ExposeSecret, PeekSecret},
     type_name,
     types::keymanager::Identifier,
 };
@@ -17,7 +18,7 @@ use diesel_models::process_tracker::business_status;
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_interfaces::{consts, webhooks::WebhookResourceData};
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use router_env::{instrument, tracing::Instrument};
 
 use super::{types, utils, MERCHANT_CONNECTOR_ACCOUNT_ID, MERCHANT_ID};
@@ -932,7 +933,7 @@ async fn trigger_webhook_to_merchant(
         .attach_default_headers()
         .headers(headers)
         .set_body(RequestContent::RawBytes(
-            request_content.body.expose().into_bytes(),
+            request_content.body.expose_secret().into_bytes(),
         ))
         .build();
 
@@ -1013,7 +1014,7 @@ async fn raise_webhooks_analytics_event(
         let webhook_response: Option<OutgoingWebhookResponseContent> =
             updated_event.response.and_then(|res| {
                 StringExt::parse_struct(
-                    PeekInterface::peek(res.get_inner()),
+                    PeekSecret::peek_secret(res.get_inner()),
                     "OutgoingWebhookResponseContent",
                 )
                 .map_err(|error| {
@@ -1127,7 +1128,7 @@ fn get_webhook_url_from_business_profile(
         .webhook_url
         .get_required_value("webhook_url")
         .change_context(errors::WebhooksFlowError::MerchantWebhookUrlNotConfigured)
-        .map(ExposeInterface::expose)
+        .map(ExposeSecret::expose_secret)
 }
 
 pub(crate) fn get_outgoing_webhook_request(
@@ -1196,7 +1197,7 @@ fn get_outgoing_webhook_headers(
         custom_headers
             .into_iter()
             .flatten()
-            .map(|(name, value)| (name, value.expose().into_masked())),
+            .map(|(name, value)| (name, value.expose_secret().into_masked())),
     )
     .collect())
 }
@@ -1215,7 +1216,7 @@ pub(crate) async fn refresh_outgoing_webhook_request(
 > {
     let saved_request: OutgoingWebhookRequestContent = saved_request
         .get_inner()
-        .peek()
+        .peek_secret()
         .parse_struct("OutgoingWebhookRequestContent")
         .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
         .attach_printable("Failed to parse saved outgoing webhook request")?;
@@ -1261,7 +1262,7 @@ async fn encrypt_outgoing_webhook_request(
         type_name!(domain::Event),
         CryptoOperation::Encrypt(Secret::new(encoded)),
         Identifier::Merchant(key_store.merchant_id.clone()),
-        key_store.key.get_inner().peek(),
+        key_store.key.get_inner().peek_secret(),
     )
     .await
     .and_then(|val| val.try_into_operation())
@@ -1305,7 +1306,7 @@ async fn update_event_if_client_error(
                         .map(Secret::new)?,
                 ),
                 Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                merchant_key_store.key.get_inner().peek(),
+                merchant_key_store.key.get_inner().peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -1403,7 +1404,7 @@ async fn update_webhook_response_in_storage<R: WebhookDeliveryResponse>(
                         .map(Secret::new)?,
                 ),
                 Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                merchant_key_store.key.get_inner().peek(),
+                merchant_key_store.key.get_inner().peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_operation())

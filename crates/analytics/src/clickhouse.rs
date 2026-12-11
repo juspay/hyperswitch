@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use actix_web::http::StatusCode;
-use common_utils::{errors::ParsingError, ext_traits::AsyncExt};
+use common_utils::{errors::ParsingError, ext_traits::AsyncExt, secret::PeekSecret};
 use error_stack::{report, Report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use time::PrimitiveDateTime;
 
@@ -104,7 +104,7 @@ impl ClickhouseClient {
                 self.config
                     .primary_password
                     .as_ref()
-                    .map(|password| password.peek()),
+                    .map(|password| password.peek_secret()),
             )
             .body(format!("{query}\nFORMAT JSON"))
             .send()

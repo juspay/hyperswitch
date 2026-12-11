@@ -4,6 +4,7 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     ext_traits::Encode,
+    secret::PeekSecret,
     types::keymanager::{Identifier, KeyManagerState},
 };
 #[cfg(feature = "olap")]
@@ -38,7 +39,7 @@ use hyperswitch_domain_models::{
     },
     type_encryption::{crypto_operation, CryptoOperation, EncryptedJsonType},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use redis_interface::HsetnxReply;
 use router_env::instrument;
 
@@ -1082,7 +1083,7 @@ impl Conversion for Payouts {
             common_utils::type_name!(DieselPayouts),
             CryptoOperation::DecryptOptional(other.sender_details.clone()),
             key_manager_identifier,
-            key.peek(),
+            key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_optionaloperation())

@@ -7,12 +7,12 @@ use common_utils::{
     ext_traits::ByteSliceExt,
     fp_utils,
     request::RequestContent,
+    secret::{ExposeSecret, ExposeSecretOption},
     types::{AmountConvertor, StringMajorUnitForConnector},
 };
 use error_stack::{Report, ResultExt};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::PaymentIntentData;
-use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface};
 
 use super::{ConstructFlowSpecificData, Feature};
 use crate::{
@@ -327,7 +327,7 @@ async fn create_applepay_session_token(
                         .get_inner()
                         .common_merchant_identifier
                         .clone()
-                        .expose();
+                        .expose_secret();
 
                     let merchant_business_country = session_token_data.merchant_business_country;
 
@@ -1260,7 +1260,7 @@ async fn create_gpay_session_token(
                                         .parameters,
                                     router_data,
                                 )
-                                .expose_option(),
+                                .expose_secret_option(),
                                 ..allowed_payment_methods
                                     .tokenization_specification
                                     .parameters
@@ -1411,17 +1411,17 @@ fn resolve_google_pay_tokenization_specification(
                         .parameters
                         .gateway_merchant_id
                         .clone()
-                        .expose_option(),
+                        .expose_secret_option(),
                     stripe_publishable_key: gpay_token_specific_data
                         .parameters
                         .stripe_publishable_key
                         .clone()
-                        .expose_option(),
+                        .expose_secret_option(),
                     stripe_version: gpay_token_specific_data
                         .parameters
                         .stripe_version
                         .clone()
-                        .expose_option(),
+                        .expose_secret_option(),
                 },
             })
         }
@@ -1454,7 +1454,7 @@ fn resolve_google_pay_merchant_id(
                             .google_pay_common_merchant_id
                             .clone()
                     })
-                    .map(|merchant_id| merchant_id.expose())
+                    .map(|merchant_id| merchant_id.expose_secret())
                 {
                     Some(common_merchant_id) => Some(common_merchant_id),
                     None => {
@@ -1642,7 +1642,7 @@ async fn create_amazon_pay_session_token(
         .clone()
         .and_then(|metadata| {
             metadata
-                .expose()
+                .expose_secret()
                 .get("delivery_options")
                 .and_then(|value| value.as_array().cloned())
         })

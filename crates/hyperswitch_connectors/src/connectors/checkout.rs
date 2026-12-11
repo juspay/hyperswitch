@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -68,7 +69,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use transformers::CheckoutErrorResponse;
 
 use self::transformers as checkout;
@@ -99,7 +100,7 @@ fn get_checkout_payments_payouts_base_url(
             .as_ref()
             .map(|client_id| {
                 client_id
-                    .peek()
+                    .peek_secret()
                     .strip_prefix("cli_")
                     .and_then(|value| value.get(..8))
                     .filter(|value| value.bytes().all(|byte| byte.is_ascii_alphanumeric()))
@@ -178,7 +179,7 @@ impl ConnectorCommon for Checkout {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", auth.api_secret.peek()).into_masked(),
+            format!("Bearer {}", auth.api_secret.peek_secret()).into_masked(),
         )])
     }
 
@@ -363,7 +364,7 @@ impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, Pay
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let mut auth = vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", api_key.api_key.peek()).into_masked(),
+            format!("Bearer {}", api_key.api_key.peek_secret()).into_masked(),
         )];
         header.append(&mut auth);
         Ok(header)

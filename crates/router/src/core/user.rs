@@ -11,7 +11,9 @@ use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, U
 use common_types::user::user_auth::OwnerName;
 use common_utils::{
     ext_traits::{Encode, StringExt},
-    fp_utils, type_name,
+    fp_utils,
+    secret::{ExposeSecret, PeekSecret},
+    type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
 #[cfg(feature = "email")]
@@ -23,7 +25,7 @@ use diesel_models::{
     user_authentication_method::{UserAuthenticationMethodNew, UserAuthenticationMethodUpdate},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{env, instrument, logger};
 use storage_impl::errors::StorageError;
 #[cfg(feature = "v1")]
@@ -908,7 +910,7 @@ pub async fn reset_password_token_only_flow(
     user_token: auth::UserFromSinglePurposeToken,
     request: user_api::ResetPasswordRequest,
 ) -> UserResponse<()> {
-    let token = request.token.expose();
+    let token = request.token.expose_secret();
     let email_token = auth::decode_jwt::<email_types::EmailToken>(&token, &state)
         .await
         .change_context(UserErrors::LinkInvalid)?;
@@ -1660,7 +1662,7 @@ pub async fn accept_invite_from_email_token_only_flow(
     request: user_api::AcceptInviteFromEmailRequest,
     status_check: Option<bool>,
 ) -> UserResponse<user_api::AcceptInviteResponse> {
-    let token = request.token.expose();
+    let token = request.token.expose_secret();
 
     let email_token = auth::decode_jwt::<email_types::EmailToken>(&token, &state)
         .await
@@ -1815,7 +1817,7 @@ pub async fn terminate_accept_invite_only_flow(
     user_token: auth::UserFromSinglePurposeToken,
     request: user_api::AcceptInviteFromEmailRequest,
 ) -> UserResponse<user_api::TokenResponse> {
-    let token = request.token.expose();
+    let token = request.token.expose_secret();
 
     let email_token = auth::decode_jwt::<email_types::EmailToken>(&token, &state)
         .await
@@ -2468,7 +2470,7 @@ pub async fn verify_email_token_only_flow(
     user_token: auth::UserFromSinglePurposeToken,
     req: user_api::VerifyEmailRequest,
 ) -> UserResponse<user_api::TokenResponse> {
-    let token = req.token.clone().expose();
+    let token = req.token.clone().expose_secret();
     let email_token = auth::decode_jwt::<email_types::EmailToken>(&token, &state)
         .await
         .change_context(UserErrors::LinkInvalid)?;
@@ -2581,7 +2583,7 @@ pub async fn update_user_details(
     let name = req.name.map(domain::UserName::new).transpose()?;
 
     let user_update = storage_user::UserUpdate::AccountUpdate {
-        name: name.map(|name| name.get_secret().expose()),
+        name: name.map(|name| name.get_secret().expose_secret()),
         is_verified: None,
     };
 
@@ -2599,7 +2601,7 @@ pub async fn user_from_email(
     state: SessionState,
     req: user_api::UserFromEmailRequest,
 ) -> UserResponse<user_api::TokenResponse> {
-    let token = req.token.expose();
+    let token = req.token.expose_secret();
     let email_token = auth::decode_jwt::<email_types::EmailToken>(&token, &state)
         .await
         .change_context(UserErrors::LinkInvalid)?;
@@ -2733,7 +2735,7 @@ pub async fn verify_totp(
     if totp
         .generate_current()
         .change_context(UserErrors::InternalServerError)?
-        != req.totp.expose()
+        != req.totp.expose_secret()
     {
         let _ = tfa_utils::insert_totp_attempts_in_redis(
             &state,
@@ -2775,7 +2777,7 @@ pub async fn update_totp(
     if totp
         .generate_current()
         .change_context(UserErrors::InternalServerError)?
-        != req.totp.expose()
+        != req.totp.expose_secret()
     {
         return Err(UserErrors::InvalidTotp.into());
     }
@@ -2795,7 +2797,7 @@ pub async fn update_totp(
                         type_name!(storage_user::User),
                         domain::types::CryptoOperation::Encrypt(totp.get_secret_base32().into()),
                         Identifier::User(key_store.user_id.clone()),
-                        key_store.key.peek(),
+                        key_store.key.peek_secret(),
                     )
                     .await
                     .and_then(|val| val.try_into_operation())
@@ -3063,7 +3065,7 @@ pub async fn create_user_authentication_method(
             .get_inner()
             .encryption_key
             .clone()
-            .expose(),
+            .expose_secret(),
     )
     .change_context(UserErrors::InternalServerError)
     .attach_printable("Failed to decode DEK")?;
@@ -3182,7 +3184,7 @@ pub async fn update_user_authentication_method(
             .get_inner()
             .encryption_key
             .clone()
-            .expose(),
+            .expose_secret(),
     )
     .change_context(UserErrors::InternalServerError)
     .attach_printable("Failed to decode DEK")?;
@@ -4950,7 +4952,7 @@ pub async fn authorize_token(
                 message: "Invalid permission".to_string(),
             })?;
 
-    let token = auth::decode_jwt::<auth::AuthToken>(&payload.token.expose(), &state).await?;
+    let token = auth::decode_jwt::<auth::AuthToken>(&payload.token.expose_secret(), &state).await?;
 
     if token.check_in_blacklist(&state).await? {
         return Err(ApiErrorResponse::InvalidJwtToken.into());

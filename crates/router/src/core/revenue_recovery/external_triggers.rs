@@ -9,7 +9,9 @@ use common_utils::{
     crypto::{self, Encryptable, GenerateDigest},
     encryption::Encryption,
     errors::CustomResult,
-    id_type, type_name,
+    id_type,
+    secret::{ExposeSecret, PeekSecret},
+    type_name,
     types::keymanager,
 };
 use diesel_models::{business_profile::RevenueRecoveryConfig, process_tracker::business_status};
@@ -21,7 +23,7 @@ use hyperswitch_domain_models::{
     type_encryption::{crypto_operation, CryptoOperation},
     ApiModelToDieselModelConvertor,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, logger, tracing};
 use scheduler::errors as sch_errors;
 use time::{Duration, PrimitiveDateTime};
@@ -184,8 +186,12 @@ async fn decide_recovery_request_retry(
         max_hybrid_cascading_retry_count,
     );
     let last_failure_code = get_last_failure_code(request.transaction_status, recovery_attempt);
-    let card_availability =
-        get_card_availability(state, request.connector_customer_id.peek(), payment_intent).await;
+    let card_availability = get_card_availability(
+        state,
+        request.connector_customer_id.peek_secret(),
+        payment_intent,
+    )
+    .await;
     let retries_after_hard_decline = get_retries_after_hard_decline(
         previous_trigger_state.and_then(|trigger_state| trigger_state.retries_after_hard_decline),
         is_same_card,
@@ -240,7 +246,7 @@ async fn reset_card_history_after_a_charge(state: &SessionState, request: &Recov
         ) => {
             let reset = RedisTokenManager::update_payment_processor_token_after_transaction(
                 state,
-                request.connector_customer_id.peek(),
+                request.connector_customer_id.peek_secret(),
                 &None,
                 &None,
                 is_merchant_initiated(request.customer_present, request.setup_future_usage)
@@ -250,7 +256,7 @@ async fn reset_card_history_after_a_charge(state: &SessionState, request: &Recov
                 Some(
                     payment_method_data
                         .primary_processor_payment_method_token
-                        .peek()
+                        .peek_secret()
                         .as_str(),
                 ),
             )
@@ -937,13 +943,13 @@ async fn encrypt_recovery_request(
         type_name!(pcr::RecoveryRequestTrackingData),
         CryptoOperation::Encrypt(request_body.clone()),
         keymanager::Identifier::Merchant(key_store.merchant_id.clone()),
-        key_store.key.get_inner().peek(),
+        key_store.key.get_inner().peek_secret(),
     )
     .await
     .and_then(|operation| operation.try_into_operation())
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to encrypt the recovery request")?;
-    Ok(BASE64_ENGINE.encode(encrypted.into_encrypted().peek()))
+    Ok(BASE64_ENGINE.encode(encrypted.into_encrypted().peek_secret()))
 }
 
 /// The stored request decrypted, as JSON.
@@ -957,13 +963,13 @@ async fn decrypt_recovery_request(
         type_name!(pcr::RecoveryRequestTrackingData),
         CryptoOperation::Decrypt(Encryption::new(Secret::new(encrypted_request))),
         keymanager::Identifier::Merchant(key_store.merchant_id.clone()),
-        key_store.key.get_inner().peek(),
+        key_store.key.get_inner().peek_secret(),
     )
     .await
     .and_then(|operation| operation.try_into_operation())
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to decrypt the recovery request")?;
-    Ok(decrypted.into_inner().expose())
+    Ok(decrypted.into_inner().expose_secret())
 }
 
 /// Records a transaction the merchant reported, decides the next retry of its invoice and tells the
@@ -1257,7 +1263,7 @@ async fn apply_recovery_request_to_invoice(
                 == Some(
                     payment_method_data
                         .primary_processor_payment_method_token
-                        .peek(),
+                        .peek_secret(),
                 )
         });
 

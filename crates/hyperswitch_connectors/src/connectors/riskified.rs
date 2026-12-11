@@ -4,6 +4,8 @@ use api_models::webhooks::{ConnectorWebhookSecrets, IncomingWebhookEvent, Object
 #[cfg(feature = "frm")]
 use base64::Engine;
 #[cfg(feature = "frm")]
+use common_utils::secret::{ExposeSecret, PeekSecret};
+#[cfg(feature = "frm")]
 use common_utils::types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector};
 #[cfg(feature = "frm")]
 use common_utils::{
@@ -62,7 +64,7 @@ use hyperswitch_interfaces::{
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
 #[cfg(feature = "frm")]
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 #[cfg(feature = "frm")]
 use ring::hmac;
 #[cfg(feature = "frm")]
@@ -103,7 +105,7 @@ impl Riskified {
     ) -> CustomResult<String, ConnectorError> {
         let key = hmac::Key::new(
             hmac::HMAC_SHA256,
-            auth.secret_token.clone().expose().as_bytes(),
+            auth.secret_token.clone().expose_secret().as_bytes(),
         );
 
         let signature_value = hmac::sign(&key, payload.as_bytes());
@@ -130,7 +132,7 @@ where
         let riskified_req = self.get_request_body(req, connectors)?;
 
         let binding = riskified_req.get_inner_value();
-        let payload = binding.peek();
+        let payload = binding.peek_secret();
 
         let digest = self
             .generate_authorization_signature(&auth, payload)

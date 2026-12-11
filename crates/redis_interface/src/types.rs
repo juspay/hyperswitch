@@ -7,8 +7,8 @@
 //! The one cfg-gated field that cannot be split is `RedisValue::inner`,
 //! because Rust does not allow splitting a struct definition across files.
 
-use common_utils::errors::CustomResult;
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{errors::CustomResult, secret::PeekSecret};
+use hyperswitch_masking::Secret;
 
 use crate::errors;
 
@@ -104,7 +104,7 @@ impl RedisSettings {
     pub(crate) fn auth_password(&self) -> Option<&str> {
         self.primary_password
             .as_ref()
-            .map(|password| password.peek().as_str())
+            .map(|password| password.peek_secret().as_str())
     }
 
     /// Read the PEM bytes of the configured CA certificate file, if any.

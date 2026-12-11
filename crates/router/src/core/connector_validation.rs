@@ -1,8 +1,7 @@
 use api_models::enums as api_enums;
-use common_utils::pii;
+use common_utils::{pii, secret::PeekSecret};
 use error_stack::ResultExt;
 use external_services::http_client::client;
-use hyperswitch_masking::PeekInterface;
 use pm_auth::connector::plaid::transformers::PlaidAuthType;
 
 use crate::{core::errors, types, types::transformers::ForeignTryFrom};
@@ -798,23 +797,23 @@ impl ConnectorAuthTypeValidation<'_> {
         match self.auth_type {
             hyperswitch_domain_models::router_data::ConnectorAuthType::TemporaryAuth => Ok(()),
             hyperswitch_domain_models::router_data::ConnectorAuthType::HeaderKey { api_key } => {
-                validate_non_empty_field(api_key.peek(), "api_key")
+                validate_non_empty_field(api_key.peek_secret(), "api_key")
             }
             hyperswitch_domain_models::router_data::ConnectorAuthType::BodyKey {
                 api_key,
                 key1,
             } => {
-                validate_non_empty_field(api_key.peek(), "api_key")?;
-                validate_non_empty_field(key1.peek(), "key1")
+                validate_non_empty_field(api_key.peek_secret(), "api_key")?;
+                validate_non_empty_field(key1.peek_secret(), "key1")
             }
             hyperswitch_domain_models::router_data::ConnectorAuthType::SignatureKey {
                 api_key,
                 key1,
                 api_secret,
             } => {
-                validate_non_empty_field(api_key.peek(), "api_key")?;
-                validate_non_empty_field(key1.peek(), "key1")?;
-                validate_non_empty_field(api_secret.peek(), "api_secret")
+                validate_non_empty_field(api_key.peek_secret(), "api_key")?;
+                validate_non_empty_field(key1.peek_secret(), "key1")?;
+                validate_non_empty_field(api_secret.peek_secret(), "api_secret")
             }
             hyperswitch_domain_models::router_data::ConnectorAuthType::MultiAuthKey {
                 api_key,
@@ -822,10 +821,10 @@ impl ConnectorAuthTypeValidation<'_> {
                 api_secret,
                 key2,
             } => {
-                validate_non_empty_field(api_key.peek(), "api_key")?;
-                validate_non_empty_field(key1.peek(), "key1")?;
-                validate_non_empty_field(api_secret.peek(), "api_secret")?;
-                validate_non_empty_field(key2.peek(), "key2")
+                validate_non_empty_field(api_key.peek_secret(), "api_key")?;
+                validate_non_empty_field(key1.peek_secret(), "key1")?;
+                validate_non_empty_field(api_secret.peek_secret(), "api_secret")?;
+                validate_non_empty_field(key2.peek_secret(), "key2")
             }
             hyperswitch_domain_models::router_data::ConnectorAuthType::CurrencyAuthKey {
                 auth_key_map,

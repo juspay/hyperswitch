@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, OptionExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeSecret, PeekSecret},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{self, IncomingWebhookFlowError},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use ring::hmac;
 use router_env::logger;
 use transformers as worldline;
@@ -81,10 +82,13 @@ impl Worldline {
             api_secret,
             ..
         } = auth;
-        let key = hmac::Key::new(hmac::HMAC_SHA256, api_secret.expose().as_bytes());
+        let key = hmac::Key::new(hmac::HMAC_SHA256, api_secret.expose_secret().as_bytes());
         let signed_data = consts::BASE64_ENGINE.encode(hmac::sign(&key, signature_data.as_bytes()));
 
-        Ok(format!("GCS v1HMAC:{}:{signed_data}", api_key.peek()))
+        Ok(format!(
+            "GCS v1HMAC:{}:{signed_data}",
+            api_key.peek_secret()
+        ))
     }
 
     pub fn get_current_date_time() -> CustomResult<String, errors::ConnectorError> {
@@ -219,7 +223,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Wo
         let base_url = self.base_url(connectors);
         let auth: worldline::WorldlineAuthType =
             worldline::WorldlineAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_account_id = auth.merchant_account_id.expose();
+        let merchant_account_id = auth.merchant_account_id.expose_secret();
         let payment_id = &req.request.connector_transaction_id;
         Ok(format!(
             "{base_url}v1/{merchant_account_id}/payments/{payment_id}/cancel",
@@ -303,7 +307,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Wor
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)?;
         let base_url = self.base_url(connectors);
         let auth = worldline::WorldlineAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_account_id = auth.merchant_account_id.expose();
+        let merchant_account_id = auth.merchant_account_id.expose_secret();
         Ok(format!(
             "{base_url}v1/{merchant_account_id}/payments/{payment_id}"
         ))
@@ -376,7 +380,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         let payment_id = req.request.connector_transaction_id.clone();
         let base_url = self.base_url(connectors);
         let auth = worldline::WorldlineAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_account_id = auth.merchant_account_id.expose();
+        let merchant_account_id = auth.merchant_account_id.expose_secret();
         Ok(format!(
             "{base_url}v1/{merchant_account_id}/payments/{payment_id}/approve"
         ))
@@ -476,7 +480,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
     ) -> CustomResult<String, errors::ConnectorError> {
         let base_url = self.base_url(connectors);
         let auth = worldline::WorldlineAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_account_id = auth.merchant_account_id.expose();
+        let merchant_account_id = auth.merchant_account_id.expose_secret();
         Ok(format!("{base_url}v1/{merchant_account_id}/payments"))
     }
 
@@ -565,7 +569,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Worldli
         let payment_id = req.request.connector_transaction_id.clone();
         let base_url = self.base_url(connectors);
         let auth = worldline::WorldlineAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_account_id = auth.merchant_account_id.expose();
+        let merchant_account_id = auth.merchant_account_id.expose_secret();
         Ok(format!(
             "{base_url}v1/{merchant_account_id}/payments/{payment_id}/refund"
         ))
@@ -652,7 +656,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Worldline
         let base_url = self.base_url(connectors);
         let auth: worldline::WorldlineAuthType =
             worldline::WorldlineAuthType::try_from(&req.connector_auth_type)?;
-        let merchant_account_id = auth.merchant_account_id.expose();
+        let merchant_account_id = auth.merchant_account_id.expose_secret();
         Ok(format!(
             "{base_url}v1/{merchant_account_id}/refunds/{refund_id}/"
         ))

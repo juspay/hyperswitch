@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeSecret,
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     types::{self, RefreshTokenType, Response, TokenizationType},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use ring::hmac;
 use transformers as dwolla;
 use transformers::extract_token_from_body;
@@ -109,7 +110,7 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.expose()).into_masked(),
+                format!("Bearer {}", access_token.token.expose_secret()).into_masked(),
             ),
             (
                 headers::IDEMPOTENCY_KEY.to_string(),
@@ -201,8 +202,8 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
 
         let auth_str = format!(
             "{}:{}",
-            auth.client_id.expose(),
-            auth.client_secret.expose()
+            auth.client_id.expose_secret(),
+            auth.client_secret.expose_secret()
         );
 
         let encoded = BASE64_ENGINE.encode(auth_str);
@@ -577,7 +578,9 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
             .payment_method_token
             .as_ref()
             .and_then(|token| match token {
-                PMT::Token(t) => Some(serde_json::json!({ "payment_token": t.clone().expose() })),
+                PMT::Token(t) => {
+                    Some(serde_json::json!({ "payment_token": t.clone().expose_secret() }))
+                }
                 _ => None,
             });
 

@@ -3,7 +3,9 @@ use std::str::FromStr;
 use cards::NetworkToken;
 use common_enums::enums;
 use common_types::payments::{ApplePayPredecryptData, GPayPredecryptData};
-use common_utils::{id_type, pii::Email, request::Method, types::StringMajorUnit};
+use common_utils::{
+    id_type, pii::Email, request::Method, secret::ExposeSecret, types::StringMajorUnit,
+};
 use error_stack::report;
 use hyperswitch_domain_models::{
     mandates,
@@ -27,7 +29,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -1428,7 +1430,7 @@ where
             .registration_id
             .clone()
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose()),
+                connector_mandate_id: Some(id.expose_secret()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: Some(item.response.id.clone()),

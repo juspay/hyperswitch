@@ -5,6 +5,7 @@ use common_utils::{
     id_type,
     pii::{Email, IpAddress},
     request::Method,
+    secret::{ExposeSecret, PeekSecret},
     types::{MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -28,7 +29,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use url::Url;
@@ -1026,7 +1027,7 @@ impl TryFrom<&types::PaymentsCompleteAuthorizeRouterData> for AirwallexCompleteR
                         field_name: "redirect_response.payload".into(),
                     })?
                     .as_ref()
-                    .map(|data| serde_json::to_string(data.peek()))
+                    .map(|data| serde_json::to_string(data.peek_secret()))
                     .transpose()
                     .change_context(errors::ConnectorError::ResponseDeserializationFailed)?
                     .map(Secret::new),
@@ -1373,7 +1374,7 @@ where
                 .response
                 .payment_consent_id
                 .clone()
-                .map(|id| id.expose()),
+                .map(|id| id.expose_secret()),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: None,
@@ -1484,7 +1485,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, AirwallexRedirectResponse, T, PaymentsR
                     .payment_consent_id
                     .clone()
                     .map(|id| MandateReference {
-                        connector_mandate_id: Some(id.expose()),
+                        connector_mandate_id: Some(id.expose_secret()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -1569,7 +1570,7 @@ impl
                     .payment_consent_id
                     .clone()
                     .map(|id| MandateReference {
-                        connector_mandate_id: Some(id.expose()),
+                        connector_mandate_id: Some(id.expose_secret()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,

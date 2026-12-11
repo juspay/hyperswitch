@@ -4,6 +4,8 @@ use common_types::primitive_wrappers;
 use common_utils::errors::ParsingError;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::Encode;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeSecret;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
@@ -11,6 +13,7 @@ use common_utils::{
     ext_traits::ValueExt,
     id_type,
     pii::{self, Email},
+    secret::PeekSecret,
     type_name,
     types::{
         keymanager::{self, KeyManagerState, ToEncryptable},
@@ -22,9 +25,7 @@ use diesel_models::{
     ValueAddedTaxDetails,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{Deserialize, PeekInterface, Secret};
+use hyperswitch_masking::{Deserialize, Secret};
 use serde::Serialize;
 use time::PrimitiveDateTime;
 
@@ -2430,7 +2431,7 @@ impl behaviour::Conversion for PaymentIntent {
             order_details: order_details.map(|order_details| {
                 order_details
                     .into_iter()
-                    .map(|order_detail| Secret::new(order_detail.expose()))
+                    .map(|order_detail| Secret::new(order_detail.expose_secret()))
                     .collect::<Vec<_>>()
             }),
             allowed_payment_method_types: allowed_payment_method_types
@@ -2553,7 +2554,7 @@ impl behaviour::Conversion for PaymentIntent {
                     },
                 )),
                 key_manager_identifier,
-                key.peek(),
+                key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;
@@ -2622,7 +2623,7 @@ impl behaviour::Conversion for PaymentIntent {
                 order_details: storage_model.order_details.map(|order_details| {
                     order_details
                         .into_iter()
-                        .map(|order_detail| Secret::new(order_detail.expose()))
+                        .map(|order_detail| Secret::new(order_detail.expose_secret()))
                         .collect::<Vec<_>>()
                 }),
                 allowed_payment_method_types,
@@ -2957,7 +2958,7 @@ impl behaviour::Conversion for PaymentIntent {
                     },
                 )),
                 key_manager_identifier,
-                key.peek(),
+                key.peek_secret(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;

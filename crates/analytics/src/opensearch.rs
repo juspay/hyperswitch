@@ -8,13 +8,13 @@ use api_models::{
 use aws_config::{self, meta::region::RegionProviderChain, Region};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch},
+    secret::ExposeSecret,
     types::TimeRange,
 };
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::{
     SecretManagementInterface, SecretsManagementError,
 };
-use hyperswitch_masking::ExposeInterface;
 use opensearch::{
     auth::Credentials,
     cert::CertificateValidation,
@@ -483,7 +483,7 @@ impl OpenSearchConfig {
                     .get_secret(primary_password.into())
                     .await
                     .map_err(|error| error.attach_printable("opensearch.auth.primary_password"))?
-                    .expose(),
+                    .expose_secret(),
             },
             auth @ OpenSearchAuth::Aws { .. } => auth,
         };

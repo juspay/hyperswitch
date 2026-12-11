@@ -2841,10 +2841,9 @@ pub async fn sync_decision_engine_hierarchy(
             .to_string(),
         None,
         merchant_account.get_id().get_string_repr().to_string(),
-        merchant_account
-            .merchant_name
-            .as_ref()
-            .map(|name| crate::pii::PeekInterface::peek(name.get_inner()).to_string()),
+        merchant_account.merchant_name.as_ref().map(|name| {
+            common_utils::secret::PeekSecret::peek_secret(name.get_inner()).to_string()
+        }),
         profile.get_id().get_string_repr().to_string(),
         Some(profile.profile_name.clone()),
     );

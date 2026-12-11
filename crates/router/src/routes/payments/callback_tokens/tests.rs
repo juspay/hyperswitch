@@ -128,7 +128,7 @@ async fn issuance_obeys_rollout_mode_for_every_protected_route() {
         for mode in MODES {
             let path = resolved_path(route);
             let pending = paths.url(route, mode);
-            let url = url::Url::parse(pending.url().peek()).expect("URL");
+            let url = url::Url::parse(pending.url().peek_secret()).expect("URL");
             assert!(url.query().is_none());
             if mode == PaymentCallbackMode::Legacy {
                 assert_eq!(url.path(), format!("/payments{path}"));
@@ -276,7 +276,7 @@ async fn callback_routes_accept_legacy_only_during_rollout_and_always_validate_p
         for route in ROUTES {
             let path = resolved_path(route);
             let pending = paths.url(route, PaymentCallbackMode::Migration);
-            let url = url::Url::parse(pending.url().peek()).expect("URL");
+            let url = url::Url::parse(pending.url().peek_secret()).expect("URL");
             let uri = format!("{}?{query}", url.path());
             let expected = format!("{:?}|{query}", pending.key);
             let app = actix_test::init_service(
@@ -374,7 +374,7 @@ async fn callback_auth_rejects_unmatched_and_unprotected_routes() {
     )
     .await;
     let pending = paths.url(PaymentCallbackRoute::Start, PaymentCallbackMode::Migration);
-    let url = url::Url::parse(pending.url().peek()).expect("URL");
+    let url = url::Url::parse(pending.url().peek_secret()).expect("URL");
     // The test resource is mounted without the /payments scope.
     let response = actix_test::call_service(
         &app,

@@ -3,6 +3,7 @@ use common_enums::enums;
 use common_utils::{
     ext_traits::ValueExt,
     pii::{Email, IpAddress},
+    secret::{ExposeSecret, PeekSecret},
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -15,7 +16,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -258,7 +259,7 @@ impl TryFrom<&ConnectorAuthType> for BamboraAuthType {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(auth_type: &ConnectorAuthType) -> Result<Self, Self::Error> {
         if let ConnectorAuthType::BodyKey { api_key, key1 } = auth_type {
-            let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
+            let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
             let auth_header = format!(
                 "Passcode {}",
                 common_utils::consts::BASE64_ENGINE.encode(auth_key)
@@ -492,7 +493,7 @@ impl<F> TryFrom<ResponseRouterData<F, BamboraResponse, PaymentsAuthorizeData, Pa
 
             BamboraResponse::ThreeDsResponse(response) => {
                 let value: String =
-                    url::form_urlencoded::parse(response.contents.peek().as_bytes())
+                    url::form_urlencoded::parse(response.contents.peek_secret().as_bytes())
                         .map(|(key, val)| [key, val].concat())
                         .collect();
                 let redirection_data = Some(RedirectForm::Html {
@@ -506,7 +507,7 @@ impl<F> TryFrom<ResponseRouterData<F, BamboraResponse, PaymentsAuthorizeData, Pa
                         mandate_reference: Box::new(None),
                         connector_metadata: Some(
                             serde_json::to_value(BamboraMeta {
-                                three_d_session_data: response.three_d_session_data.expose(),
+                                three_d_session_data: response.three_d_session_data.expose_secret(),
                             })
                             .change_context(errors::ConnectorError::ResponseHandlingFailed)?,
                         ),

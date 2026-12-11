@@ -2,10 +2,12 @@ use std::marker::PhantomData;
 
 use api_models::{enums::FrmSuggestion, payments::GetAddressFromPaymentMethodData};
 use async_trait::async_trait;
-use common_utils::ext_traits::{AsyncExt, ValueExt};
+use common_utils::{
+    ext_traits::{AsyncExt, ValueExt},
+    secret::ExposeSecret,
+};
 use error_stack::{report, ResultExt};
 use futures::FutureExt;
-use hyperswitch_masking::ExposeInterface;
 use router_derive::PaymentOperation;
 use router_env::{instrument, tracing};
 use tracing_futures::Instrument;
@@ -152,7 +154,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .clone()
             .map(|customer_acceptance| {
                 customer_acceptance
-                    .expose()
+                    .expose_secret()
                     .parse_value("CustomerAcceptance")
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Failed while deserializing customer_acceptance")
@@ -349,7 +351,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                 .payment_method_billing_address
                 .clone()
                 .and_then(|decrypted_data| {
-                    let exposed = decrypted_data.into_inner().expose();
+                    let exposed = decrypted_data.into_inner().expose_secret();
                     match exposed.parse_value::<
                         hyperswitch_domain_models::address::Address,
                     >("payment method billing address") {

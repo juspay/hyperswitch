@@ -11,6 +11,7 @@ use common_utils::{
     id_type,
     metrics::utils::record_operation_time,
     pii,
+    secret::{ExposeSecret, PeekSecret},
 };
 use diesel_models::business_profile::ExternalVaultConnectorDetails;
 use error_stack::{report, ResultExt};
@@ -25,7 +26,7 @@ use hyperswitch_domain_models::{
     payment_method_data::{get_applepay_wallet_info, get_googlepay_wallet_info},
     transformers::ForeignFrom as _,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 
 use super::helpers;
@@ -267,7 +268,9 @@ where
                     .to_owned()
                     .get_required_value("payment_token")?;
                 let token = match tokens {
-                    types::PaymentMethodToken::Token(connector_token) => connector_token.expose(),
+                    types::PaymentMethodToken::Token(connector_token) => {
+                        connector_token.expose_secret()
+                    }
                     types::PaymentMethodToken::ApplePayDecrypt(_) => {
                         Err(errors::ApiErrorResponse::NotSupported {
                             message: "Apple Pay Decrypt token is not supported".to_string(),
@@ -828,7 +831,9 @@ where
                                                     &resp.payment_method_id,
                                                     locker_id,
                                                     platform.get_provider().get_account().get_id(),
-                                                    resp.metadata.clone().map(|val| val.expose()),
+                                                    resp.metadata
+                                                        .clone()
+                                                        .map(|val| val.expose_secret()),
                                                     customer_acceptance,
                                                     pm_data_encrypted,
                                                     None,
@@ -1750,8 +1755,8 @@ pub async fn save_network_token_in_locker(
                 // The CVC is never stored in the locker, so cards read back from it carry an
                 // empty CVC. Send no card security code at all in that case, rather than an
                 // empty one.
-                let optional_card_cvc =
-                    (!card_data.card_cvc.peek().is_empty()).then(|| card_data.card_cvc.clone());
+                let optional_card_cvc = (!card_data.card_cvc.peek_secret().is_empty())
+                    .then(|| card_data.card_cvc.clone());
                 match Box::pin(
                     network_tokenization::make_card_network_tokenization_request(
                         state,
@@ -1811,7 +1816,7 @@ pub fn handle_tokenization_response<F, Req>(
     let response = resp.response.clone();
     if let Err(err) = response {
         if let Some(secret_metadata) = &err.connector_metadata {
-            let metadata = secret_metadata.clone().expose();
+            let metadata = secret_metadata.clone().expose_secret();
             if let Some(token) = metadata
                 .get("payment_method_token")
                 .and_then(|t| t.as_str())
@@ -1831,7 +1836,7 @@ pub fn create_payment_method_metadata(
     let mut meta = match metadata {
         None => serde_json::Map::new(),
         Some(meta) => {
-            let metadata = meta.clone().expose();
+            let metadata = meta.clone().expose_secret();
             let existing_metadata: serde_json::Map<String, serde_json::Value> = metadata
                 .parse_value("Map<String, Value>")
                 .change_context(errors::ApiErrorResponse::InternalServerError)

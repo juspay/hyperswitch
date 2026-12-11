@@ -11,6 +11,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, StringExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{
         AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -53,7 +54,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::logger;
 use transformers as bluesnap;
 
@@ -134,8 +135,11 @@ impl ConnectorCommon for Bluesnap {
     {
         let auth = bluesnap::BluesnapAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key =
-            BASE64_ENGINE.encode(format!("{}:{}", auth.key1.peek(), auth.api_key.peek()));
+        let encoded_api_key = BASE64_ENGINE.encode(format!(
+            "{}:{}",
+            auth.key1.peek_secret(),
+            auth.api_key.peek_secret()
+        ));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             format!("Basic {encoded_api_key}").into_masked(),

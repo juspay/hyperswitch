@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, ValueExt},
+    secret::PeekSecret,
     types::keymanager::ToEncryptable,
 };
 use diesel_models::types::FeatureMetadata;
@@ -16,7 +17,6 @@ use hyperswitch_domain_models::{
     payments::payment_intent::{PaymentIntentUpdate, PaymentIntentUpdateFields},
     ApiModelToDieselModelConvertor,
 };
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, tracing};
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
@@ -217,7 +217,7 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
                 ),
             ),
             common_utils::types::keymanager::Identifier::Merchant(platform.get_processor().get_account().get_id().to_owned()),
-            platform.get_processor().get_key_store().key.peek(),
+            platform.get_processor().get_key_store().key.peek_secret(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

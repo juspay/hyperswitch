@@ -2,7 +2,13 @@ use api_models::webhooks::IncomingWebhookEvent;
 use base64::Engine;
 use cards::CardNumber;
 use common_enums::{AttemptStatus, AuthenticationType, CountryAlpha2, Currency, RefundStatus};
-use common_utils::{errors::CustomResult, ext_traits::XmlExt, pii::Email, types::FloatMajorUnit};
+use common_utils::{
+    errors::CustomResult,
+    ext_traits::XmlExt,
+    pii::Email,
+    secret::{ExposeSecret, PeekSecret},
+    types::FloatMajorUnit,
+};
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::{
     mandates,
@@ -24,7 +30,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 
@@ -231,7 +237,7 @@ fn build_nmi_vault_response(
                         .ok_or(ConnectorError::MissingRequiredField {
                             field_name: "customer_vault_id".into(),
                         })?
-                        .peek()
+                        .peek_secret()
                         .to_string(),
                     public_key: auth_type.public_key.ok_or(
                         ConnectorError::InvalidConnectorConfig {
@@ -381,7 +387,7 @@ impl TryFrom<&NmiRouterData<&PaymentsCompleteAuthorizeRouterData>> for NmiComple
             .router_data
             .request
             .get_redirect_response_payload()?
-            .expose();
+            .expose_secret();
 
         let three_ds_data: NmiRedirectResponseData = serde_json::from_value(payload_data)
             .change_context(ConnectorError::MissingConnectorRedirectionPayload {
@@ -454,7 +460,7 @@ impl
                     mandate_reference: match item.response.customer_vault_id {
                         Some(vault_id) => Box::new(Some(
                             hyperswitch_domain_models::router_response_types::MandateReference {
-                                connector_mandate_id: Some(vault_id.expose()),
+                                connector_mandate_id: Some(vault_id.expose_secret()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1348,7 +1354,7 @@ impl<T> TryFrom<ResponseRouterData<SetupMandate, StandardResponse, T, PaymentsRe
                     mandate_reference: match item.response.customer_vault_id {
                         Some(vault_id) => Box::new(Some(
                             hyperswitch_domain_models::router_response_types::MandateReference {
-                                connector_mandate_id: Some(vault_id.expose()),
+                                connector_mandate_id: Some(vault_id.expose_secret()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1428,7 +1434,7 @@ impl TryFrom<PaymentsResponseRouterData<StandardResponse>>
                     mandate_reference: match item.response.customer_vault_id {
                         Some(vault_id) => Box::new(Some(
                             hyperswitch_domain_models::router_response_types::MandateReference {
-                                connector_mandate_id: Some(vault_id.expose()),
+                                connector_mandate_id: Some(vault_id.expose_secret()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,

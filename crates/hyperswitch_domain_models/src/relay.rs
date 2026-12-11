@@ -5,11 +5,12 @@ use common_utils::{
     ext_traits::ValueExt,
     id_type::{self, GenerateId},
     pii,
+    secret::ExposeSecret,
     types::{keymanager, CreatedBy, MinorUnit},
 };
 use diesel_models::relay::RelayUpdateInternal;
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{self, Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -390,21 +391,21 @@ impl RelayData {
         match value {
             Some(data) => match relay_type {
                 enums::RelayType::Capture => Ok(Some(Self::Capture(RelayCaptureData::from_value(
-                    data.expose(),
+                    data.expose_secret(),
                 )?))),
                 enums::RelayType::Refund => Ok(Some(Self::Refund(RelayRefundData::from_value(
-                    data.expose(),
+                    data.expose_secret(),
                 )?))),
                 enums::RelayType::IncrementalAuthorization => {
                     Ok(Some(Self::IncrementalAuthorization(
-                        RelayIncrementalAuthorizationData::from_value(data.expose())?,
+                        RelayIncrementalAuthorizationData::from_value(data.expose_secret())?,
                     )))
                 }
-                enums::RelayType::Void => {
-                    Ok(Some(Self::Void(RelayVoidData::from_value(data.expose())?)))
-                }
+                enums::RelayType::Void => Ok(Some(Self::Void(RelayVoidData::from_value(
+                    data.expose_secret(),
+                )?))),
                 enums::RelayType::UnreferencedRefund => Ok(Some(Self::UnreferencedRefund(
-                    RelayUnreferencedRefundData::from_value(data.expose())?,
+                    RelayUnreferencedRefundData::from_value(data.expose_secret())?,
                 ))),
             },
             None => Ok(None),

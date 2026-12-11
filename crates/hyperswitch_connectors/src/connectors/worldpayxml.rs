@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent, XmlConfig},
+    secret::ExposeSecret,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -61,7 +62,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as worldpayxml;
 
 use crate::{
@@ -153,8 +154,8 @@ impl ConnectorCommon for Worldpayxml {
             "Basic {}",
             common_utils::consts::BASE64_ENGINE.encode(format!(
                 "{}:{}",
-                auth.api_username.expose(),
-                auth.api_password.expose()
+                auth.api_username.expose_secret(),
+                auth.api_password.expose_secret()
             ))
         );
 
@@ -968,7 +969,7 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
             .ok()
             .and_then(|response| {
                 serde_json::from_value::<worldpayxml::WorldpayxmlRedirectionResponse>(
-                    response.expose(),
+                    response.expose_secret(),
                 )
                 .ok()
             })

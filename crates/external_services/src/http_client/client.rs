@@ -1,11 +1,10 @@
 use std::{collections::HashMap, sync::RwLock, time::Duration};
 
 use base64::Engine;
-use common_utils::consts::BASE64_ENGINE;
 pub use common_utils::errors::CustomResult;
+use common_utils::{consts::BASE64_ENGINE, secret::ExposeSecret};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::{errors::HttpClientError, types::Proxy};
-use hyperswitch_masking::ExposeInterface;
 use once_cell::sync::OnceCell;
 
 static DEFAULT_CLIENT: OnceCell<reqwest::Client> = OnceCell::new();
@@ -62,7 +61,7 @@ pub fn create_client(
     // Case 2: Use provided CA certificate for server authentication only (one-way TLS)
     if let Some(ca_pem) = ca_certificate {
         logger::debug!("Creating HTTP client with one-way TLS (CA certificate)");
-        let pem = ca_pem.expose().replace("\\r\\n", "\n"); // Fix escaped newlines
+        let pem = ca_pem.expose_secret().replace("\\r\\n", "\n"); // Fix escaped newlines
         let cert = reqwest::Certificate::from_pem(pem.as_bytes())
             .change_context(HttpClientError::ClientConstructionFailed)
             .attach_printable("Failed to parse CA certificate PEM block")?;
@@ -135,11 +134,11 @@ pub fn create_identity_from_certificate_and_key(
     encoded_certificate_key: hyperswitch_masking::Secret<String>,
 ) -> Result<reqwest::Identity, error_stack::Report<HttpClientError>> {
     let decoded_certificate = BASE64_ENGINE
-        .decode(encoded_certificate.expose())
+        .decode(encoded_certificate.expose_secret())
         .change_context(HttpClientError::CertificateDecodeFailed)?;
 
     let decoded_certificate_key = BASE64_ENGINE
-        .decode(encoded_certificate_key.expose())
+        .decode(encoded_certificate_key.expose_secret())
         .change_context(HttpClientError::CertificateDecodeFailed)?;
 
     let certificate = String::from_utf8(decoded_certificate)
@@ -158,7 +157,7 @@ pub fn create_certificate(
     encoded_certificate: hyperswitch_masking::Secret<String>,
 ) -> Result<Vec<reqwest::Certificate>, error_stack::Report<HttpClientError>> {
     let decoded_certificate = BASE64_ENGINE
-        .decode(encoded_certificate.expose())
+        .decode(encoded_certificate.expose_secret())
         .change_context(HttpClientError::CertificateDecodeFailed)?;
 
     let certificate = String::from_utf8(decoded_certificate)
@@ -172,7 +171,7 @@ fn apply_mitm_certificate(
     proxy_config: &Proxy,
 ) -> reqwest::ClientBuilder {
     if let Some(mitm_ca_cert) = &proxy_config.mitm_ca_certificate {
-        let pem = mitm_ca_cert.clone().expose().replace("\\r\\n", "\n");
+        let pem = mitm_ca_cert.clone().expose_secret().replace("\\r\\n", "\n");
         match reqwest::Certificate::from_pem(pem.as_bytes()) {
             Ok(cert) => {
                 logger::debug!("Successfully added MITM CA certificate");

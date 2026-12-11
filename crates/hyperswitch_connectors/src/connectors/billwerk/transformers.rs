@@ -2,6 +2,7 @@ use common_enums::enums;
 use common_utils::{
     id_type,
     pii::{Email, SecretSerdeValue},
+    secret::ExposeSecret,
     types::MinorUnit,
 };
 use hyperswitch_domain_models::{
@@ -19,7 +20,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -162,7 +163,7 @@ impl<T>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.id.expose(),
+                token: item.response.id.expose_secret(),
             }),
             ..item.data
         })

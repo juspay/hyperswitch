@@ -1,4 +1,5 @@
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::secret::PeekSecret;
+use hyperswitch_masking::Secret;
 
 use super::append_url_query_param;
 use crate::utils;
@@ -10,7 +11,7 @@ fn appended_status_preserves_callback_token_and_fragment() {
             "https://router.test/payments/pay/merchant/redirect/token/{token}/response/connector?result=ok#result"
         ));
     let result = append_url_query_param(&base, "status", "success").expect("URL");
-    let parsed = url::Url::parse(result.peek()).expect("URL");
+    let parsed = url::Url::parse(result.peek_secret()).expect("URL");
     let pairs = parsed.query_pairs().collect::<Vec<_>>();
     assert!(pairs
         .iter()
@@ -30,7 +31,7 @@ fn appended_status_preserves_callback_token_and_fragment() {
             "failure"
         )
         .expect("URL")
-        .peek(),
+        .peek_secret(),
         "https://router.test/payments/path?status=failure"
     );
 }

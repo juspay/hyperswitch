@@ -6,10 +6,12 @@ use std::{
 };
 
 use api_models::enums;
-use common_utils::{date_time, errors::CustomResult, events::ApiEventMetric, ext_traits::AsyncExt};
+use common_utils::{
+    date_time, errors::CustomResult, events::ApiEventMetric, ext_traits::AsyncExt,
+    secret::PeekSecret,
+};
 use currency_conversion::types::{CurrencyFactors, ExchangeRates};
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use redis_interface::DelReply;
 use router_env::instrument;
 use rust_decimal::Decimal;
@@ -206,7 +208,7 @@ async fn call_forex_api_and_save_data_to_cache_and_redis(
     stale_redis_data: Option<FxExchangeRatesCacheEntry>,
 ) -> CustomResult<FxExchangeRatesCacheEntry, ForexError> {
     // spawn a new thread and do the api fetch and write operations on redis.
-    let forex_api_key = state.conf.forex_api.get_inner().api_key.peek();
+    let forex_api_key = state.conf.forex_api.get_inner().api_key.peek_secret();
     if forex_api_key.is_empty() {
         Err(ForexError::ConfigurationError("api_keys not provided".into()).into())
     } else {
@@ -288,7 +290,7 @@ async fn call_forex_api_if_redis_data_expired(
 async fn fetch_forex_rates_from_primary_api(
     state: &SessionState,
 ) -> Result<FxExchangeRatesCacheEntry, error_stack::Report<ForexError>> {
-    let forex_api_key = state.conf.forex_api.get_inner().api_key.peek();
+    let forex_api_key = state.conf.forex_api.get_inner().api_key.peek_secret();
 
     logger::debug!("forex_log: Primary api call for forex fetch");
     let forex_url: String = format!("{FOREX_BASE_URL}{forex_api_key}{FOREX_BASE_CURRENCY}");
@@ -354,7 +356,12 @@ async fn fetch_forex_rates_from_primary_api(
 pub async fn fetch_forex_rates_from_fallback_api(
     state: &SessionState,
 ) -> CustomResult<FxExchangeRatesCacheEntry, ForexError> {
-    let fallback_forex_api_key = state.conf.forex_api.get_inner().fallback_api_key.peek();
+    let fallback_forex_api_key = state
+        .conf
+        .forex_api
+        .get_inner()
+        .fallback_api_key
+        .peek_secret();
 
     let fallback_forex_url: String = format!("{FALLBACK_FOREX_BASE_URL}{fallback_forex_api_key}");
     let fallback_forex_request = services::RequestBuilder::new()

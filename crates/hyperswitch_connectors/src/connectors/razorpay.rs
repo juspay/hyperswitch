@@ -6,6 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekSecret,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, CreateOrderType, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use lazy_static::lazy_static;
 use router_env::logger;
 use transformers as razorpay;
@@ -132,8 +133,8 @@ impl ConnectorCommon for Razorpay {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let encoded_api_key = common_utils::consts::BASE64_ENGINE.encode(format!(
             "{}:{}",
-            auth.razorpay_id.peek(),
-            auth.razorpay_secret.peek()
+            auth.razorpay_id.peek_secret(),
+            auth.razorpay_secret.peek_secret()
         ));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

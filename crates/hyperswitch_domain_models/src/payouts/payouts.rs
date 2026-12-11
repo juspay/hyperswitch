@@ -1,6 +1,5 @@
 use common_enums as storage_enums;
-use common_utils::{encryption::Encryption, id_type, pii, types::MinorUnit};
-use hyperswitch_masking::PeekInterface;
+use common_utils::{encryption::Encryption, id_type, pii, secret::PeekSecret, types::MinorUnit};
 use serde::{Deserialize, Serialize};
 use storage_enums::MerchantStorageScheme;
 use time::PrimitiveDateTime;
@@ -191,7 +190,7 @@ impl Payouts {
     pub fn get_optional_sender_details(&self) -> Option<&api_models::sender::SenderDetails> {
         self.sender_details
             .as_ref()
-            .map(|sender_details| sender_details.get_inner().peek().inner())
+            .map(|sender_details| sender_details.get_inner().peek_secret().inner())
     }
 }
 

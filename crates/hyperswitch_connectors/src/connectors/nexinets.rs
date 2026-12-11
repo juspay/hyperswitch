@@ -3,6 +3,8 @@ use std::sync::LazyLock;
 
 use api_models::webhooks::{IncomingWebhookEvent, ObjectReferenceId};
 use common_enums::enums;
+#[cfg(feature = "v2")]
+use common_utils::secret::PeekSecret;
 use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
@@ -49,8 +51,6 @@ use hyperswitch_interfaces::{
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
 use hyperswitch_masking::Mask;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::PeekInterface;
 use transformers as nexinets;
 
 use crate::{
@@ -919,7 +919,7 @@ impl ConnectorTransactionId for Nexinets {
             payment_attempt
                 .connector_metadata
                 .as_ref()
-                .map(|connector_metadata| connector_metadata.peek()),
+                .map(|connector_metadata| connector_metadata.peek_secret()),
         );
         metadata.map_err(|_| ApiErrorResponse::ResourceIdNotFound)
     }

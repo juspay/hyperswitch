@@ -107,8 +107,9 @@ pub enum OciKmsError {
 
 #[cfg(test)]
 mod tests {
+    use common_utils::secret::PeekSecret;
     use hyperswitch_interfaces::secrets_interface::SecretManagementInterface;
-    use hyperswitch_masking::{PeekInterface, Secret};
+    use hyperswitch_masking::Secret;
 
     use super::*;
 
@@ -135,6 +136,6 @@ mod tests {
         )
         .await
         .expect("get_secret succeeds");
-        assert_eq!(secret.peek(), &env("OCI_KMS_TEST_CLI_PLAINTEXT"));
+        assert_eq!(secret.peek_secret(), &env("OCI_KMS_TEST_CLI_PLAINTEXT"));
     }
 }

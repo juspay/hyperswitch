@@ -7,14 +7,14 @@ use api_models::{
     open_router::{OpenRouterDecideGatewayRequest, PaymentInfo, RankingAlgorithm},
     routing::RoutableConnectorChoice,
 };
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, secret::PeekSecret};
 use diesel_models::{
     enums as storage_enums,
     routing_algorithm::{RoutingAlgorithm, RoutingProfileMetadata},
 };
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     core::{errors, routing},
@@ -183,7 +183,7 @@ impl OpenRouterDecideGatewayRequestExt for OpenRouterDecideGatewayRequest {
                 amount: attempt.net_amount.get_total_amount(),
                 currency: attempt.currency.unwrap_or(storage_enums::Currency::USD),
                 payment_type: "ORDER_PAYMENT".to_string(),
-                card_isin: card_isin.map(|value| value.peek().clone()),
+                card_isin: card_isin.map(|value| value.peek_secret().clone()),
                 metadata,
                 payment_method_type: "UPI".into(), // TODO: once open-router makes this field string, we can send from attempt
                 payment_method: attempt.payment_method.unwrap_or_default(),

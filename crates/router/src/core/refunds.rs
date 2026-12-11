@@ -10,6 +10,7 @@ use common_enums::ExecutionMode;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
     pii,
+    secret::ExposeSecret,
     types::{ConnectorTransactionId, MinorUnit},
 };
 use diesel_models::{process_tracker::business_status, refund as diesel_refund};
@@ -25,7 +26,6 @@ use hyperswitch_interfaces::{
     errors::not_supported_message,
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
 };
-use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, tracing, tracing::Instrument};
 use scheduler::{errors as sch_errors, utils as process_tracker_utils};
 #[cfg(feature = "olap")]
@@ -92,7 +92,7 @@ fn build_void_post_refund_metadata(
     reverse_response: &RefundReverseResponse,
 ) -> RouterResult<pii::SecretSerdeValue> {
     let mut metadata: serde_json::Value = existing_metadata
-        .map(ExposeInterface::expose)
+        .map(ExposeSecret::expose_secret)
         .map(|metadata| metadata.parse_value("refund metadata"))
         .transpose()
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -102,7 +102,7 @@ fn build_void_post_refund_metadata(
     let state_metadata = reverse_response
         .state_metadata
         .clone()
-        .map(ExposeInterface::expose)
+        .map(ExposeSecret::expose_secret)
         .map(Ok)
         .unwrap_or_else(|| {
             VoidPostRefundStateMetadata {

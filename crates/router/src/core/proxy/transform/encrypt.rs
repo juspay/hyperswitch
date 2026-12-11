@@ -2,8 +2,13 @@
 
 use api_models::proxy::{ProxyEncoding, ProxyEncryptScheme};
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, crypto, fp_utils::when};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use common_utils::{
+    consts::BASE64_ENGINE,
+    crypto,
+    fp_utils::when,
+    secret::{ExposeSecret, PeekSecret},
+};
+use hyperswitch_masking::Secret;
 use serde_json::Value;
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
@@ -49,9 +54,8 @@ fn algorithm(
 ) -> Result<Box<dyn Encryption>, TransformError> {
     match scheme {
         // An RSA public key is not secret.
-        ProxyEncryptScheme::RsaOaepSha256 => {
-            RsaOaepSha256::new(key.expose()).map(|rsa| -> Box<dyn Encryption> { Box::new(rsa) })
-        }
+        ProxyEncryptScheme::RsaOaepSha256 => RsaOaepSha256::new(key.expose_secret())
+            .map(|rsa| -> Box<dyn Encryption> { Box::new(rsa) }),
     }
 }
 
@@ -86,7 +90,7 @@ impl EncryptStep {
             .filter(|value| value.is_string())
             .ok_or(TransformError::InvalidField)?;
         let key = BASE64_ENGINE
-            .decode(key.peek())
+            .decode(key.peek_secret())
             .map(Secret::new)
             .map_err(|_| TransformError::InvalidKey)?;
         Ok(Self {
