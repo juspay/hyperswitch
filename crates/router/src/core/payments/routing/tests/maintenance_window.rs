@@ -1,5 +1,6 @@
 //! Tests for SPEC.md §5 (E1–E14, H1, F1). Dates: 2026-12-12 is a Saturday,
 //! 2026-03-08 is the US spring-forward Sunday.
+#![allow(clippy::expect_used)]
 
 use std::collections::HashMap;
 
@@ -66,38 +67,68 @@ fn sat_night() -> MaintenanceWindow {
 
 #[test]
 fn e1_now_exactly_start_is_in_window() {
-    assert_eq!(window_status(&sat_morning(), 5, utc(12, 10, 0, 0)), WindowStatus::InWindow);
+    assert_eq!(
+        window_status(&sat_morning(), 5, utc(12, 10, 0, 0)),
+        WindowStatus::InWindow
+    );
 }
 
 #[test]
 fn e2_now_exactly_end_is_available() {
-    assert_eq!(window_status(&sat_morning(), 5, utc(12, 12, 0, 0)), WindowStatus::Available);
-    assert_eq!(window_status(&sat_morning(), 5, utc(12, 11, 59, 59)), WindowStatus::InWindow);
+    assert_eq!(
+        window_status(&sat_morning(), 5, utc(12, 12, 0, 0)),
+        WindowStatus::Available
+    );
+    assert_eq!(
+        window_status(&sat_morning(), 5, utc(12, 11, 59, 59)),
+        WindowStatus::InWindow
+    );
 }
 
 #[test]
 fn e3_preempt_buffer_starts_exactly_at_start_minus_buffer() {
-    assert_eq!(window_status(&sat_morning(), 5, utc(12, 9, 55, 0)), WindowStatus::Preempt);
-    assert_eq!(window_status(&sat_morning(), 5, utc(12, 9, 54, 59)), WindowStatus::Available);
+    assert_eq!(
+        window_status(&sat_morning(), 5, utc(12, 9, 55, 0)),
+        WindowStatus::Preempt
+    );
+    assert_eq!(
+        window_status(&sat_morning(), 5, utc(12, 9, 54, 59)),
+        WindowStatus::Available
+    );
 }
 
 #[test]
 fn per_window_preempt_overrides_default() {
     let mut window = sat_morning();
     window.preempt_minutes = Some(15);
-    assert_eq!(window_status(&window, 5, utc(12, 9, 45, 0)), WindowStatus::Preempt);
-    assert_eq!(window_status(&window, 5, utc(12, 9, 44, 59)), WindowStatus::Available);
+    assert_eq!(
+        window_status(&window, 5, utc(12, 9, 45, 0)),
+        WindowStatus::Preempt
+    );
+    assert_eq!(
+        window_status(&window, 5, utc(12, 9, 44, 59)),
+        WindowStatus::Available
+    );
 }
 
 #[test]
 fn e4_midnight_crossing_window_covers_next_day() {
-    assert_eq!(window_status(&sat_night(), 5, utc(13, 0, 30, 0)), WindowStatus::InWindow);
-    assert_eq!(window_status(&sat_night(), 5, utc(13, 1, 30, 0)), WindowStatus::Available);
+    assert_eq!(
+        window_status(&sat_night(), 5, utc(13, 0, 30, 0)),
+        WindowStatus::InWindow
+    );
+    assert_eq!(
+        window_status(&sat_night(), 5, utc(13, 1, 30, 0)),
+        WindowStatus::Available
+    );
 }
 
 #[test]
 fn e5_midnight_crossing_window_not_active_early_on_start_day() {
-    assert_eq!(window_status(&sat_night(), 5, utc(12, 0, 30, 0)), WindowStatus::Available);
+    assert_eq!(
+        window_status(&sat_night(), 5, utc(12, 0, 30, 0)),
+        WindowStatus::Available
+    );
 }
 
 #[test]
@@ -105,16 +136,25 @@ fn e6_preempt_buffer_crosses_midnight_backwards() {
     let mut window = window(&[Weekday::Mon], "00:05", "01:00", Tz::UTC);
     window.preempt_minutes = Some(10);
     // Sunday 23:58, window starts Monday 00:05.
-    assert_eq!(window_status(&window, 5, utc(13, 23, 58, 0)), WindowStatus::Preempt);
+    assert_eq!(
+        window_status(&window, 5, utc(13, 23, 58, 0)),
+        WindowStatus::Preempt
+    );
 }
 
 #[test]
 fn e7_window_timezone_is_applied() {
     let ist = window(&[Weekday::Sat], "10:00", "12:00", Tz::Asia__Kolkata);
     // 04:45 UTC = 10:15 IST.
-    assert_eq!(window_status(&ist, 5, utc(12, 4, 45, 0)), WindowStatus::InWindow);
+    assert_eq!(
+        window_status(&ist, 5, utc(12, 4, 45, 0)),
+        WindowStatus::InWindow
+    );
     // 10:15 UTC = 15:45 IST.
-    assert_eq!(window_status(&ist, 5, utc(12, 10, 15, 0)), WindowStatus::Available);
+    assert_eq!(
+        window_status(&ist, 5, utc(12, 10, 15, 0)),
+        WindowStatus::Available
+    );
 }
 
 #[test]
@@ -145,7 +185,11 @@ fn h1_connector_in_window_is_demoted_and_traced() {
     let (output, trace) = apply_at(input, &cfg, utc(12, 10, 30, 0));
     assert_eq!(
         connectors_of(&output),
-        vec![RoutableConnectors::Adyen, RoutableConnectors::Checkout, RoutableConnectors::Stripe]
+        vec![
+            RoutableConnectors::Adyen,
+            RoutableConnectors::Checkout,
+            RoutableConnectors::Stripe
+        ]
     );
     assert!(trace.reordered);
     assert!(!trace.all_in_maintenance);
@@ -161,7 +205,10 @@ fn h1_connector_in_window_is_demoted_and_traced() {
 #[test]
 fn e9_connector_without_windows_keeps_order() {
     let cfg = config(vec![(RoutableConnectors::Stripe, vec![sat_morning()])]);
-    let input = vec![choice(RoutableConnectors::Adyen), choice(RoutableConnectors::Checkout)];
+    let input = vec![
+        choice(RoutableConnectors::Adyen),
+        choice(RoutableConnectors::Checkout),
+    ];
     let (output, trace) = apply_at(input, &cfg, utc(12, 10, 30, 0));
     assert_eq!(
         connectors_of(&output),
@@ -176,7 +223,10 @@ fn e10_f1_all_in_maintenance_keeps_original_order() {
         (RoutableConnectors::Stripe, vec![sat_morning()]),
         (RoutableConnectors::Adyen, vec![sat_morning()]),
     ]);
-    let input = vec![choice(RoutableConnectors::Stripe), choice(RoutableConnectors::Adyen)];
+    let input = vec![
+        choice(RoutableConnectors::Stripe),
+        choice(RoutableConnectors::Adyen),
+    ];
     let (output, trace) = apply_at(input, &cfg, utc(12, 10, 30, 0));
     assert_eq!(
         connectors_of(&output),
@@ -188,21 +238,36 @@ fn e10_f1_all_in_maintenance_keeps_original_order() {
 
 #[test]
 fn e11_any_matching_window_demotes() {
-    let cfg = config(vec![(RoutableConnectors::Stripe, vec![sat_night(), sat_morning()])]);
-    let input = vec![choice(RoutableConnectors::Stripe), choice(RoutableConnectors::Adyen)];
+    let cfg = config(vec![(
+        RoutableConnectors::Stripe,
+        vec![sat_night(), sat_morning()],
+    )]);
+    let input = vec![
+        choice(RoutableConnectors::Stripe),
+        choice(RoutableConnectors::Adyen),
+    ];
     let (output, trace) = apply_at(input, &cfg, utc(12, 10, 30, 0));
     assert_eq!(
         connectors_of(&output),
         vec![RoutableConnectors::Adyen, RoutableConnectors::Stripe]
     );
-    assert_eq!(trace.statuses[0].matched_window, Some(1));
+    assert_eq!(
+        trace
+            .statuses
+            .first()
+            .and_then(|status| status.matched_window),
+        Some(1)
+    );
 }
 
 #[test]
 fn e12_disabled_config_is_noop() {
     let mut cfg = config(vec![(RoutableConnectors::Stripe, vec![sat_morning()])]);
     cfg.enabled = false;
-    let input = vec![choice(RoutableConnectors::Stripe), choice(RoutableConnectors::Adyen)];
+    let input = vec![
+        choice(RoutableConnectors::Stripe),
+        choice(RoutableConnectors::Adyen),
+    ];
     let (output, trace) = apply_at(input, &cfg, utc(12, 10, 30, 0));
     assert_eq!(
         connectors_of(&output),
@@ -244,7 +309,11 @@ fn valid_window_parses_from_config_format() {
     })))
     .expect("valid window parses");
     assert!(cfg.validate().is_ok());
-    let window = &cfg.connectors[&RoutableConnectors::Stripe][0];
+    let window = cfg
+        .connectors
+        .get(&RoutableConnectors::Stripe)
+        .and_then(|windows| windows.first())
+        .expect("stripe window");
     assert_eq!(window.days, vec![Weekday::Sat, Weekday::Sun]);
     assert_eq!(window.start, time("23:30"));
     assert_eq!(window.timezone, Tz::Asia__Kolkata);
