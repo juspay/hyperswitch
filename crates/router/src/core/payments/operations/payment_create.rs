@@ -55,7 +55,7 @@ use crate::{
             self,
             enums::{self, IntentStatus},
         },
-        transformers::ForeignFrom,
+        transformers::{ForeignFrom, ForeignInto},
     },
     utils::{self, OptionExt},
 };
