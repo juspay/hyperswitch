@@ -40,7 +40,7 @@ jobs:
       - name: Setup Go for oasdiff
         uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.21'
+          go-version: '1.26'
 
       - name: Install oasdiff
         run: |
