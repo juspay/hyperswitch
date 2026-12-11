@@ -12,7 +12,12 @@ use tonic::{
     transport::Uri,
 };
 pub use unified_connector_service_client::dependency_health;
-use unified_connector_service_client::payments as payments_grpc;
+use unified_connector_service_client::{
+    health_check::{
+        health_check_response::ServingStatus, health_client::HealthClient, HealthCheckRequest,
+    },
+    payments as payments_grpc,
+};
 
 use self::dependency_health::{
     dependency_health_service_client::DependencyHealthServiceClient, DependencyHealthCheckRequest,
@@ -25,11 +30,6 @@ use crate::{
 };
 
 const DEPENDENCY_HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
-
-pub enum UcsDependencyHealthError {
-    Unsupported,
-    Unavailable,
-}
 
 /// Result type for Dynamic Routing
 pub type UnifiedConnectorServiceResult<T> = CustomResult<T, UnifiedConnectorServiceError>;
@@ -75,11 +75,7 @@ pub struct UnifiedConnectorServiceClient {
     pub surcharge_service_client: payments_grpc::surcharge_service_client::SurchargeServiceClient<UcsChannel>,
     /// The Fraud and Risk Management Service Client
     pub frm_service_client: payments_grpc::fraud_and_risk_management_service_client::FraudAndRiskManagementServiceClient<UcsChannel>,
-    /// Standard gRPC health client (grpc.health.v1) over the same shared channel, used by the
-    /// router health endpoint to prove UCS is reachable from this pod. Gated like the module it
-    /// comes from: the health proto is only compiled under `dynamic_routing`.
-    #[cfg(feature = "dynamic_routing")]
-    pub health_client: super::health_check_client::HealthClient<UcsChannel>,
+    health_client: HealthClient<UcsChannel>,
 }
 
 /// Contains the Unified Connector Service Client config
@@ -441,46 +437,30 @@ impl UnifiedConnectorServiceClient {
                 payments_grpc::fraud_and_risk_management_service_client::FraudAndRiskManagementServiceClient::new(
                     transport.clone(),
                 ),
-            #[cfg(feature = "dynamic_routing")]
-            health_client: super::health_check_client::HealthClient::new(transport.clone()),
+            health_client: HealthClient::new(transport.clone()),
         }))
     }
 
     /// Standard gRPC health check (grpc.health.v1 `Check`, empty service name) against UCS over
     /// the shared channel. `Ok(true)` means UCS reported `SERVING`.
-    #[cfg(feature = "dynamic_routing")]
     pub async fn health_check(&self) -> Result<bool, tonic::Status> {
-        let request = tonic::Request::new(super::health_check_client::HealthCheckRequest {
+        let request = tonic::Request::new(HealthCheckRequest {
             service: String::new(),
         });
         let response = self.health_client.clone().check(request).await?;
-        Ok(response.into_inner().status() == super::health_check_client::ServingStatus::Serving)
+        Ok(response.into_inner().status() == ServingStatus::Serving)
     }
 
     /// Checks the dependencies of one UCS instance over the shared channel.
-    pub async fn check_dependencies(
-        &self,
-    ) -> Result<DependencyHealthCheckResponse, UcsDependencyHealthError> {
+    pub async fn check_dependencies(&self) -> Result<DependencyHealthCheckResponse, tonic::Status> {
         let mut request = tonic::Request::new(DependencyHealthCheckRequest {});
         request.set_timeout(DEPENDENCY_HEALTH_TIMEOUT);
 
         let mut client = self.dependency_health_client.clone();
-        match tokio::time::timeout(DEPENDENCY_HEALTH_TIMEOUT, client.check(request)).await {
-            Ok(Ok(response)) => Ok(response.into_inner()),
-            Ok(Err(status)) => {
-                let code = status.code();
-                logger::debug!(grpc_code = ?code, "UCS dependency health RPC did not return a report");
-                if code == tonic::Code::Unimplemented {
-                    Err(UcsDependencyHealthError::Unsupported)
-                } else {
-                    Err(UcsDependencyHealthError::Unavailable)
-                }
-            }
-            Err(_) => {
-                logger::debug!("UCS dependency health RPC timed out");
-                Err(UcsDependencyHealthError::Unavailable)
-            }
-        }
+        tokio::time::timeout(DEPENDENCY_HEALTH_TIMEOUT, client.check(request))
+            .await
+            .map_err(|_| tonic::Status::deadline_exceeded("UCS dependency health check timed out"))?
+            .map(tonic::Response::into_inner)
     }
 
     /// Performs Payment Method Tokenize

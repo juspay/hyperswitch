@@ -14,20 +14,23 @@ pub struct RouterHealthCheckResponse {
     pub grpc_health_check: HealthCheckMap,
     #[cfg(feature = "dynamic_routing")]
     pub decision_engine: bool,
-    pub unified_connector_service: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unified_connector_service_dependencies: Option<UcsDependencyHealth>,
+    pub unified_connector_service: Option<UcsHealthCheckResponse>,
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UcsDependencyHealth {
-    Healthy,
-    Degraded,
-    NotConfigured,
-    Unsupported,
-    Unavailable,
-    Unknown,
+/// Serving status and dependency checks reported for UCS.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct UcsHealthCheckResponse {
+    /// Whether UCS reported SERVING through the standard gRPC health service.
+    pub serving: bool,
+    /// Whether the Kafka metadata probe passed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kafka: Option<bool>,
+    /// Whether the proxy probe received an HTTPS response.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_egress: Option<bool>,
+    /// Whether the last observed metrics export succeeded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub otel_metrics: Option<bool>,
 }
 
 impl common_utils::events::ApiEventMetric for RouterHealthCheckResponse {}
