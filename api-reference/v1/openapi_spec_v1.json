@@ -44878,6 +44878,12 @@
           },
           "payment_data": {
             "$ref": "#/components/schemas/ProxyApplePayCryptogramData"
+          },
+          "device_manufacturer_identifier": {
+            "type": "string",
+            "description": "Vault token for the identifier of the device that generated the token. The Hyperswitch\nvault fills `null` when the wallet supplied none; omit it for a proxy vault that holds no\nalias for it, and the processor request carries none.",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
           }
         }
       },
@@ -44975,6 +44981,12 @@
           "cryptogram"
         ],
         "properties": {
+          "auth_method": {
+            "type": "string",
+            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`), which the\nvault holds from the decrypted token. Omit it when the processor request needs none.",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          },
           "card_exp_month": {
             "type": "string",
             "description": "Vault token for the DPAN expiry month (the vault holds MM)",

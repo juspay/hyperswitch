@@ -3220,6 +3220,14 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                     .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into()),
                 last4: wallet.last4,
                 transaction_identifier: wallet.transaction_identifier,
+                device_manufacturer_identifier: wallet
+                    .device_manufacturer_identifier
+                    .map(|device_manufacturer_identifier| {
+                        device_manufacturer_identifier.expose().into()
+                    }),
+                auth_method: wallet
+                    .auth_method
+                    .map(|auth_method| auth_method.expose().into()),
             };
             let wallet_proxy = match wallet.wallet_type {
                 common_types::payments::TokenSource::ApplePay => {

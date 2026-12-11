@@ -3173,6 +3173,11 @@ pub struct ProxyApplePayPredecryptData {
     pub application_expiration_year: Secret<String>,
     /// The cryptogram and ECI, as vault tokens
     pub payment_data: ProxyApplePayCryptogramData,
+    /// Vault token for the identifier of the device that generated the token. The Hyperswitch
+    /// vault fills `null` when the wallet supplied none; omit it for a proxy vault that holds no
+    /// alias for it, and the processor request carries none.
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub device_manufacturer_identifier: Option<Secret<String>>,
 }
 
 /// Apple Pay cryptogram data as vault tokens; mirrors `ApplePayCryptogramData`.
@@ -3190,6 +3195,10 @@ pub struct ProxyApplePayCryptogramData {
 /// Decrypted Google Pay payment data as vault tokens; mirrors `GPayPredecryptData`.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 pub struct ProxyGPayPredecryptData {
+    /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`), which the
+    /// vault holds from the decrypted token. Omit it when the processor request needs none.
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub auth_method: Option<Secret<String>>,
     /// Vault token for the DPAN expiry month (the vault holds MM)
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub card_exp_month: Secret<String>,
@@ -3240,13 +3249,13 @@ impl ProxyWalletData {
         }
     }
 
-    /// Every vault token on the wallet, keyed by its path under the wallet; the ECI is `None`
-    /// when omitted.
-    pub fn get_vault_tokens(&self) -> [(&'static str, Option<&Secret<String>>); 5] {
+    /// Every vault token on the wallet, keyed by its path under the wallet; an optional token
+    /// (ECI, device manufacturer identifier) is `None` when omitted.
+    pub fn get_vault_tokens(&self) -> Vec<(&'static str, Option<&Secret<String>>)> {
         match self {
             Self::ApplePay(apple_pay) => {
                 let data = &apple_pay.payment_data;
-                [
+                vec![
                     (
                         "apple_pay.payment_data.application_primary_account_number",
                         Some(&data.application_primary_account_number),
@@ -3267,11 +3276,15 @@ impl ProxyWalletData {
                         "apple_pay.payment_data.payment_data.eci_indicator",
                         data.payment_data.eci_indicator.as_ref(),
                     ),
+                    (
+                        "apple_pay.payment_data.device_manufacturer_identifier",
+                        data.device_manufacturer_identifier.as_ref(),
+                    ),
                 ]
             }
             Self::GooglePay(google_pay) => {
                 let data = &google_pay.tokenization_data;
-                [
+                vec![
                     (
                         "google_pay.tokenization_data.application_primary_account_number",
                         Some(&data.application_primary_account_number),
@@ -3291,6 +3304,10 @@ impl ProxyWalletData {
                     (
                         "google_pay.tokenization_data.eci_indicator",
                         data.eci_indicator.as_ref(),
+                    ),
+                    (
+                        "google_pay.tokenization_data.auth_method",
+                        data.auth_method.as_ref(),
                     ),
                 ]
             }

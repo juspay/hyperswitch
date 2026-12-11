@@ -876,11 +876,16 @@ pub struct ExternalVaultWallet {
     pub expiry_year: Secret<String>,
     pub cryptogram: Secret<String>,
     pub eci: Option<Secret<String>>,
+    /// Apple Pay device manufacturer identifier as a vault token; `None` when omitted and for
+    /// Google Pay
+    pub device_manufacturer_identifier: Option<Secret<String>>,
     pub card_network: Option<common_enums::CardNetwork>,
     pub last4: Option<String>,
     /// The Apple Pay transaction identifier, sent to processors that screen on it; `None` for
     /// Google Pay
     pub transaction_identifier: Option<String>,
+    /// Google Pay authentication method as a vault token; `None` when omitted and for Apple Pay
+    pub auth_method: Option<Secret<String>>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize, Default)]
@@ -2173,6 +2178,9 @@ pub enum WalletDetail {
         application_primary_account_number: cards::CardNumber,
         expiry_month: Secret<String>,
         expiry_year: Secret<String>,
+        /// Kept so vault proxy requests can carry Apple's decrypted payload as is; `None` for
+        /// wallets vaulted before it was kept
+        device_manufacturer_identifier: Option<Secret<String>>,
     },
     GooglePayDecryptedData {
         application_primary_account_number: cards::CardNumber,
@@ -2188,6 +2196,7 @@ impl From<common_types::payments::ApplePayPredecryptData> for WalletDetail {
             application_primary_account_number: data.application_primary_account_number,
             expiry_month: data.application_expiration_month,
             expiry_year: data.application_expiration_year,
+            device_manufacturer_identifier: data.device_manufacturer_identifier,
         }
     }
 }
@@ -2214,6 +2223,7 @@ impl From<payment_methods::WalletDetail> for WalletDetail {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                device_manufacturer_identifier: None,
             },
             payment_methods::WalletDetail::GooglePayDecryptedData {
                 application_primary_account_number,
@@ -2237,6 +2247,7 @@ impl From<WalletDetail> for payment_methods::WalletDetail {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                device_manufacturer_identifier: _,
             } => Self::ApplePayDecryptedData {
                 application_primary_account_number,
                 expiry_month,
