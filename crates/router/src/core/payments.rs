@@ -11254,25 +11254,21 @@ impl PaymentEligibilityData {
     ) -> CustomResult<Self, errors::ApiErrorResponse> {
         payments_eligibility_request
             .validate_payment_method_input()
-            .map_err(|err| {
-                let api_error = match err.current_context() {
-                    errors::ValidationError::MissingRequiredField { field_name } => {
-                        errors::ApiErrorResponse::MissingRequiredField {
-                            field_name: field_name.clone().into(),
-                        }
-                    }
-                    errors::ValidationError::IncorrectValueProvided { field_name } => {
-                        errors::ApiErrorResponse::InvalidDataValue {
-                            field_name: field_name.clone(),
-                        }
-                    }
-                    errors::ValidationError::InvalidValue { message } => {
-                        errors::ApiErrorResponse::InvalidRequestData {
-                            message: message.clone(),
-                        }
-                    }
-                };
-                err.change_context(api_error)
+            .map_err(|err| match err.current_context() {
+                errors::ValidationError::MissingRequiredField { field_name } => {
+                    let field_name = field_name.clone();
+                    err.change_context(errors::ApiErrorResponse::MissingRequiredField {
+                        field_name: field_name.into(),
+                    })
+                }
+                errors::ValidationError::IncorrectValueProvided { field_name } => {
+                    let field_name = field_name.clone();
+                    err.change_context(errors::ApiErrorResponse::InvalidDataValue { field_name })
+                }
+                errors::ValidationError::InvalidValue { message } => {
+                    let message = message.clone();
+                    err.change_context(errors::ApiErrorResponse::InvalidRequestData { message })
+                }
             })?;
         let payment_intent = state
             .store

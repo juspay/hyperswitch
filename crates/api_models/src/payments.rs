@@ -14232,31 +14232,36 @@ impl PaymentsEligibilityCheckRequest {
     pub fn validate_payment_method_input(
         &self,
     ) -> common_utils::errors::CustomResult<(), ValidationError> {
-        let payment_token = self
+        let has_payment_token = self.payment_token.is_some();
+        let is_payment_token_blank = self
             .payment_token
             .as_ref()
-            .map(|payment_token| payment_token.peek().trim());
+            .is_some_and(|payment_token| payment_token.peek().trim().is_empty());
         let has_payment_method_data = self
             .payment_method_data
             .as_ref()
             .and_then(|pmd| pmd.payment_method_data.as_ref())
             .is_some();
 
-        match (payment_token, has_payment_method_data) {
-            (Some(""), _) => Err(ValidationError::IncorrectValueProvided {
+        match (
+            has_payment_token,
+            is_payment_token_blank,
+            has_payment_method_data,
+        ) {
+            (true, true, _) => Err(ValidationError::IncorrectValueProvided {
                 field_name: "payment_token".into(),
             }
             .into()),
-            (Some(_), true) => Err(ValidationError::InvalidValue {
+            (true, false, true) => Err(ValidationError::InvalidValue {
                 message: "Only one of payment_token or payment_method_data should be provided"
                     .to_string(),
             }
             .into()),
-            (None, false) => Err(ValidationError::MissingRequiredField {
+            (false, _, false) => Err(ValidationError::MissingRequiredField {
                 field_name: "Either payment_token or payment_method_data".to_string(),
             }
             .into()),
-            (Some(_), false) | (None, true) => Ok(()),
+            (true, false, false) | (false, _, true) => Ok(()),
         }
     }
 }
