@@ -938,6 +938,248 @@ describe("Supergroup - Superposition configuration and payments", () => {
     });
   });
 
+  context("Worldpay XML - CVV validation with saved card", () => {
+    before("initialize Worldpay XML prerequisites", () => {
+      ensureWorldpayScenarioState();
+    });
+
+    beforeEach(function () {
+      if (globalState.get("connectorId") !== "worldpayxml") {
+        this.skip();
+      }
+    });
+
+    it("valid CVV payment should succeed", () => {
+      confirmWorldpayCardInPMSession({});
+      payWithStoredWorldpaySessionToken();
+    });
+  });
+
+  context("Worldpay XML - update payment intent amount", () => {
+    before("initialize Worldpay XML prerequisites", () => {
+      ensureWorldpayScenarioState();
+    });
+
+    beforeEach(function () {
+      if (globalState.get("connectorId") !== "worldpayxml") {
+        this.skip();
+      }
+    });
+
+    it("update intent with higher amount and confirm payment", () => {
+      const data = getConnectorDetails("worldpayxml").card_pm.No3DSAutoCapture;
+      const originalAmount = data.Request.amount || 6000;
+      const updatedAmount = originalAmount + 2000;
+
+      cy.createPaymentIntentTest(
+        fixtures.createPaymentBody,
+        getPaymentIntentData("worldpayxml"),
+        "no_three_ds",
+        "automatic",
+        globalState,
+        undefined,
+        "server",
+        globalState.get("globalCustomerId")
+      );
+
+      cy.then(() => {
+        const paymentId = globalState.get("paymentID");
+
+        cy.paymentUpdate(paymentId, { amount: updatedAmount }, globalState, {
+          headerValue: "server",
+          expectedStatus: 200,
+        });
+      });
+
+      cy.then(() => {
+        globalState.set("paymentAmount", updatedAmount);
+
+        const updatedData = Cypress._.cloneDeep(data);
+        updatedData.Request.amount = updatedAmount;
+
+        cy.confirmNo3DsCardPaymentWithServerIntegration(
+          Cypress._.cloneDeep(fixtures.confirmBody),
+          updatedData,
+          globalState
+        );
+      });
+
+      cy.then(() => {
+        cy.retrievePaymentCallTest({
+          globalState,
+          data,
+          expectedIntentStatus: "succeeded",
+        });
+      });
+    });
+  });
+
+  context("Worldpay XML - 3DS DDC flow", () => {
+    before("initialize Worldpay XML prerequisites", () => {
+      ensureWorldpayScenarioState();
+    });
+
+    beforeEach(function () {
+      if (globalState.get("connectorId") !== "worldpayxml") {
+        this.skip();
+      }
+    });
+
+    it("complete 3DS DDC payment with OTP challenge", () => {
+      const data = Cypress._.cloneDeep(
+        getConnectorDetails("worldpayxml").card_pm["3DSManualCapture"]
+      );
+
+      // Use the 3DS test card
+      expect(data.Request.payment_method_data.card).to.include({
+        card_number: "4000000000001091",
+        card_holder_name: "AUTHORIZED",
+      });
+
+      delete data.Request.setup_future_usage;
+      delete data.Configs?.TRIGGER_SKIP;
+
+      cy.createPaymentIntentTest(
+        fixtures.createPaymentBody,
+        getPaymentIntentData("worldpayxml"),
+        "three_ds",
+        "automatic",
+        globalState,
+        undefined,
+        "server",
+        globalState.get("globalCustomerId")
+      );
+
+      cy.confirmNo3DsCardPaymentWithServerIntegration(
+        Cypress._.cloneDeep(fixtures.confirmBody),
+        {
+          ...data,
+          Response: {
+            status: 200,
+            body: {
+              status: "requires_customer_action",
+            },
+          },
+        },
+        globalState
+      );
+
+      cy.then(() => {
+        const nextActionUrl = globalState.get("nextActionUrl");
+        if (nextActionUrl) {
+          const expected_redirection = fixtures.confirmBody["return_url"];
+          cy.handleRedirection(globalState, expected_redirection);
+        }
+      });
+
+      cy.then(() => {
+        cy.retrievePaymentCallTest({
+          globalState,
+          data: {
+            Response: {
+              status: 200,
+              body: { status: "succeeded" },
+            },
+          },
+          expectedIntentStatus: "succeeded",
+        });
+      });
+    });
+  });
+
+  context("Zift - saved card CVV validation", () => {
+    beforeEach(function () {
+      if (globalState.get("connectorId") !== "zift") {
+        this.skip();
+      }
+    });
+
+    it("saved card payment with valid CVV should succeed", () => {
+      const paymentBody = getCustomerPmlPaymentBody();
+      globalState.set("paymentAmount", paymentBody.amount);
+
+      cy.paymentWithSavedPMCall(globalState, paymentBody, false, "server");
+
+      cy.then(() => {
+        const confirmBody = getCustomerPmlConfirmBody();
+        cy.confirmWithSavedPMCall(globalState, confirmBody, false, "server");
+      });
+
+      cy.then(() => {
+        const data = getConnectorDetails("zift").card_pm.No3DSAutoCapture;
+        cy.retrievePaymentCallTest({
+          globalState,
+          data,
+          expectedIntentStatus: "succeeded",
+        });
+      });
+    });
+  });
+
+  context("Nuvei - 3DS card payment", () => {
+    beforeEach(function () {
+      if (globalState.get("connectorId") !== "nuvei") {
+        this.skip();
+      }
+    });
+
+    it("complete 3DS card payment with redirection", () => {
+      const data = Cypress._.cloneDeep(
+        getConnectorDetails("nuvei").card_pm["3DSAutoCapture"]
+      );
+
+      // Nuvei 3DS test card
+      expect(data.Request.payment_method_data.card).to.include({
+        card_number: "4000027891380961",
+      });
+
+      delete data.Request.setup_future_usage;
+      delete data.Request.customer_acceptance;
+
+      const intentData = Cypress._.cloneDeep(getPaymentIntentData("nuvei"));
+      intentData.Request.amount = data.Request.amount;
+
+      cy.createPaymentIntentTest(
+        fixtures.createPaymentBody,
+        intentData,
+        "three_ds",
+        "automatic",
+        globalState,
+        undefined,
+        "server",
+        globalState.get("globalCustomerId")
+      );
+
+      cy.confirmCallTest(
+        Cypress._.cloneDeep(fixtures.confirmBody),
+        data,
+        true,
+        globalState
+      );
+
+      cy.then(() => {
+        const nextActionUrl = globalState.get("nextActionUrl");
+        if (nextActionUrl) {
+          const expected_redirection = fixtures.confirmBody["return_url"];
+          cy.handleRedirection(globalState, expected_redirection);
+        }
+      });
+
+      cy.then(() => {
+        cy.retrievePaymentCallTest({
+          globalState,
+          data: {
+            Response: {
+              status: 200,
+              body: { status: "succeeded" },
+            },
+          },
+          expectedIntentStatus: "succeeded",
+        });
+      });
+    });
+  });
+
   context("negative path - missing or incorrect integration type", () => {
     [undefined, "client"].forEach((header) => {
       const headerLabel = header ?? "missing";
