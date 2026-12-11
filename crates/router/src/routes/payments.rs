@@ -3037,7 +3037,7 @@ where
                 //   - `VaultDataCard`: inline vault card data.
                 //   - `VaultCardTokenData`: a saved card referenced by the top-level
                 //     `payment_token`; its vault tokens are retrieved from the modular PM service.
-                //   - `VaultDataWallet`: inline Apple Pay / Google Pay data with a vault token in
+                //   - `VaultWallet`: inline Apple Pay / Google Pay data with a vault token in
                 //     every PCI field; the vault fills DPAN, expiry, cryptogram and ECI.
                 // In all cases the confirm request itself is used to call the proxy core
                 // directly — no conversion to a dedicated proxy request.

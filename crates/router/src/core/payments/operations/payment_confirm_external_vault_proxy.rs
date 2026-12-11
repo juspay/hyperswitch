@@ -32,13 +32,13 @@ use crate::{
         domain,
         storage::{self, enums as storage_enums},
     },
-    utils::OptionExt,
+    utils::{self, OptionExt},
 };
 
 #[derive(Debug, Clone, Copy)]
 pub struct PaymentExternalVaultProxyConfirm;
 
-/// The inline vault wallet (`vault_data_wallet`) on the request, if any.
+/// The inline vault wallet (`vault_wallet`) on the request, if any.
 pub(crate) fn get_proxy_wallet_data(
     request: &PaymentsRequest,
 ) -> Option<&api_models::payments::ProxyWalletData> {
@@ -52,61 +52,7 @@ pub(crate) fn get_proxy_wallet_data(
     }
 }
 
-/// Rejects a `vault_data_wallet` request whose payment method fields contradict the wallet, or
-/// whose network token fields are empty, before anything is stored.
-pub(crate) fn validate_proxy_wallet_request(request: &PaymentsRequest) -> RouterResult<()> {
-    let Some(wallet) = get_proxy_wallet_data(request) else {
-        return Ok(());
-    };
-    let invalid = |message: String| -> RouterResult<()> {
-        Err(errors::ApiErrorResponse::InvalidRequestData { message }.into())
-    };
-    if request.recurring_details.is_some() {
-        return invalid("recurring_details cannot be combined with vault_data_wallet".into());
-    }
-    if request
-        .payment_method
-        .is_some_and(|payment_method| payment_method != common_enums::PaymentMethod::Wallet)
-    {
-        return invalid("payment_method must be wallet for vault_data_wallet".into());
-    }
-    if request
-        .payment_method_type
-        .is_some_and(|payment_method_type| payment_method_type != wallet.get_payment_method_type())
-    {
-        return invalid("payment_method_type must match the vault_data_wallet wallet".into());
-    }
-    if let api_models::payments::ProxyWalletData::ApplePay(apple_pay) = wallet {
-        if apple_pay
-            .transaction_identifier
-            .as_deref()
-            .is_some_and(str::is_empty)
-        {
-            return invalid("vault_data_wallet.transaction_identifier must not be empty".into());
-        }
-    }
-    let network_token = wallet.get_network_token();
-    match [
-        (
-            "application_primary_account_number",
-            &network_token.application_primary_account_number,
-        ),
-        ("expiry_month", &network_token.expiry_month),
-        ("expiry_year", &network_token.expiry_year),
-        ("cryptogram", &network_token.cryptogram),
-    ]
-    .into_iter()
-    .chain(network_token.eci.as_ref().map(|eci| ("eci", eci)))
-    .find(|(_, value)| value.peek().is_empty())
-    {
-        Some((field_name, _)) => {
-            invalid(format!("vault_data_wallet.{field_name} must not be empty"))
-        }
-        None => Ok(()),
-    }
-}
-
-/// The Hyperswitch vault fills every `vault_data_wallet` placeholder from one retrieval token
+/// The Hyperswitch vault fills every `vault_wallet` placeholder from one retrieval token
 /// (`payment_method_token`), so a payment it proxies must carry that same token in every field. A
 /// proxy vault such as VGS takes a separate alias per field.
 pub(crate) fn validate_proxy_wallet_vault_tokens(
@@ -115,44 +61,42 @@ pub(crate) fn validate_proxy_wallet_vault_tokens(
     >,
     external_vault_merchant_connector_account: &helpers::MerchantConnectorAccountType,
 ) -> RouterResult<()> {
-    let Some(
+    if let Some(
         hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
             wallet,
         ),
     ) = external_vault_pmd
-    else {
-        return Ok(());
-    };
-    let is_hyperswitch_vault = external_vault_merchant_connector_account
-        .get_connector_name()
-        .and_then(|connector_name| {
-            api_models::enums::VaultConnectors::try_from(connector_name).ok()
-        })
-        .is_some_and(|vault_connector| {
-            matches!(
-                vault_connector,
-                api_models::enums::VaultConnectors::HyperswitchVault
-            )
-        });
-    let token = wallet.application_primary_account_number.peek();
-    let is_single_token = [
-        &wallet.expiry_month,
-        &wallet.expiry_year,
-        &wallet.cryptogram,
-    ]
-    .into_iter()
-    .chain(wallet.eci.as_ref())
-    .all(|field_token| field_token.peek() == token);
-    if is_hyperswitch_vault && !is_single_token {
-        return Err(errors::ApiErrorResponse::InvalidRequestData {
-            message: "vault_data_wallet fields must all carry the same payment_method_token for the Hyperswitch vault".into(),
-        }
-        .into());
+    {
+        let is_hyperswitch_vault = external_vault_merchant_connector_account
+            .get_connector_name()
+            .and_then(|connector_name| {
+                api_models::enums::VaultConnectors::try_from(connector_name).ok()
+            })
+            .is_some_and(|vault_connector| {
+                matches!(
+                    vault_connector,
+                    api_models::enums::VaultConnectors::HyperswitchVault
+                )
+            });
+        let token = wallet.application_primary_account_number.peek();
+        let is_single_token = [
+            &wallet.expiry_month,
+            &wallet.expiry_year,
+            &wallet.cryptogram,
+        ]
+        .into_iter()
+        .chain(wallet.eci.as_ref())
+        .all(|field_token| field_token.peek() == token);
+        utils::when(is_hyperswitch_vault && !is_single_token, || {
+            Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "vault_wallet fields must all carry the same payment_method_token for the Hyperswitch vault".into(),
+            })
+        })?;
     }
     Ok(())
 }
 
-/// Masked wallet details (last4, network, type) recorded on the attempt for a `vault_data_wallet`
+/// Masked wallet details (last4, network, type) recorded on the attempt for a `vault_wallet`
 /// payment, from the request's display data; `None` for every other request.
 pub(crate) fn get_proxy_wallet_additional_payment_data(
     request: &PaymentsRequest,
@@ -253,30 +197,41 @@ pub(crate) fn build_external_vault_payment_method_data(
                     })
                     .ok()
             });
-            let (wallet_type, transaction_identifier) = match wallet.as_ref() {
-                api_models::payments::ProxyWalletData::ApplePay(apple_pay) => (
-                    common_types::payments::TokenSource::ApplePay,
-                    apple_pay.transaction_identifier.clone(),
-                ),
-                api_models::payments::ProxyWalletData::GooglePay(_) => {
-                    (common_types::payments::TokenSource::GooglePay, None)
-                }
-            };
-            let network_token = wallet.get_network_token().clone();
-            Some(
-                hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
-                    Box::new(hyperswitch_domain_models::payment_method_data::ExternalVaultWallet {
-                        wallet_type,
-                        application_primary_account_number: network_token
+            let external_vault_wallet = match wallet.as_ref() {
+                api_models::payments::ProxyWalletData::ApplePay(apple_pay) => {
+                    let payment_data = apple_pay.payment_data.clone();
+                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet {
+                        wallet_type: common_types::payments::TokenSource::ApplePay,
+                        application_primary_account_number: payment_data
                             .application_primary_account_number,
-                        expiry_month: network_token.expiry_month,
-                        expiry_year: network_token.expiry_year,
-                        cryptogram: network_token.cryptogram,
-                        eci: network_token.eci,
+                        expiry_month: payment_data.application_expiration_month,
+                        expiry_year: payment_data.application_expiration_year,
+                        cryptogram: payment_data.payment_data.online_payment_cryptogram,
+                        eci: payment_data.payment_data.eci_indicator,
                         card_network,
                         last4: wallet_info.last4,
-                        transaction_identifier,
-                    }),
+                        transaction_identifier: apple_pay.transaction_identifier.clone(),
+                    }
+                }
+                api_models::payments::ProxyWalletData::GooglePay(google_pay) => {
+                    let tokenization_data = google_pay.tokenization_data.clone();
+                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet {
+                        wallet_type: common_types::payments::TokenSource::GooglePay,
+                        application_primary_account_number: tokenization_data
+                            .application_primary_account_number,
+                        expiry_month: tokenization_data.card_exp_month,
+                        expiry_year: tokenization_data.card_exp_year,
+                        cryptogram: tokenization_data.cryptogram,
+                        eci: tokenization_data.eci_indicator,
+                        card_network,
+                        last4: wallet_info.last4,
+                        transaction_identifier: None,
+                    }
+                }
+            };
+            Some(
+                hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+                    Box::new(external_vault_wallet),
                 ),
             )
         }
@@ -959,7 +914,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, PaymentsRequest, PaymentData<F>>
         ExternalVaultProxyOperation<'b, F>,
         operations::ValidateResult,
     )> {
-        validate_proxy_wallet_request(request)?;
+        helpers::validate_proxy_wallet_data(request)?;
         let payment_id = request
             .payment_id
             .clone()

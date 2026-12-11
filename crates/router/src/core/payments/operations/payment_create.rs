@@ -1260,7 +1260,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentCreateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
-        super::payment_confirm_external_vault_proxy::validate_proxy_wallet_request(request)?;
+        helpers::validate_proxy_wallet_data(request)?;
         helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {

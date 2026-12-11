@@ -1192,6 +1192,74 @@ pub fn validate_card_data(
     Ok(())
 }
 
+/// Rejects a `vault_wallet` request whose payment method fields contradict the wallet, or whose
+/// vault token fields are empty, before anything is stored.
+#[cfg(feature = "v1")]
+#[instrument(skip_all)]
+pub(crate) fn validate_proxy_wallet_data(
+    req: &api_models::payments::PaymentsRequest,
+) -> RouterResult<()> {
+    if let Some(api::PaymentMethodData::ProxyWallet(wallet)) = req
+        .payment_method_data
+        .as_ref()
+        .and_then(|pmd| pmd.payment_method_data.as_ref())
+    {
+        utils::when(req.recurring_details.is_some(), || {
+            Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "recurring_details cannot be combined with vault_wallet".into(),
+            })
+        })?;
+
+        utils::when(
+            req.payment_method
+                .is_some_and(|payment_method| payment_method != api_enums::PaymentMethod::Wallet),
+            || {
+                Err(errors::ApiErrorResponse::InvalidRequestData {
+                    message: "payment_method must be wallet for vault_wallet".into(),
+                })
+            },
+        )?;
+
+        utils::when(
+            req.payment_method_type.is_some_and(|payment_method_type| {
+                payment_method_type != wallet.get_payment_method_type()
+            }),
+            || {
+                Err(errors::ApiErrorResponse::InvalidRequestData {
+                    message: "payment_method_type must match the vault_wallet wallet".into(),
+                })
+            },
+        )?;
+
+        if let api_models::payments::ProxyWalletData::ApplePay(apple_pay) = wallet.as_ref() {
+            utils::when(
+                apple_pay
+                    .transaction_identifier
+                    .as_deref()
+                    .is_some_and(str::is_empty),
+                || {
+                    Err(errors::ApiErrorResponse::InvalidRequestData {
+                        message: "vault_wallet.apple_pay.transaction_identifier must not be empty"
+                            .into(),
+                    })
+                },
+            )?;
+        }
+
+        wallet
+            .get_vault_tokens()
+            .into_iter()
+            .try_for_each(|(field_path, token)| {
+                utils::when(token.is_some_and(|token| token.peek().is_empty()), || {
+                    Err(errors::ApiErrorResponse::InvalidRequestData {
+                        message: format!("vault_wallet.{field_path} must not be empty"),
+                    })
+                })
+            })?;
+    }
+    Ok(())
+}
+
 #[instrument(skip_all)]
 fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
