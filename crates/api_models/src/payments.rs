@@ -14219,32 +14219,45 @@ pub struct PaymentsEligibilityCheckRequest {
     #[schema(value_type = Option<BrowserInformation>)]
     pub browser_info: Option<BrowserInformation>,
     /// The payment token to look up the saved payment method
-    /// When provided, the system will fetch the payment method data from the locker/vault
+    /// When provided, the system will fetch the payment method data from the locker/vault.
+    /// Must not be blank, and must not be sent together with `payment_method_data`.
     #[schema(value_type = String, example = "token_abc123xyz")]
     pub payment_token: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v1")]
 impl PaymentsEligibilityCheckRequest {
-    /// Validates that either payment_token or payment_method_data is provided
+    /// Validates that exactly one of `payment_token` or `payment_method_data` is provided,
+    /// and that a provided `payment_token` is not blank
     pub fn validate_payment_method_input(
         &self,
     ) -> common_utils::errors::CustomResult<(), ValidationError> {
-        let has_payment_token = self.payment_token.is_some();
+        let payment_token = self
+            .payment_token
+            .as_ref()
+            .map(|payment_token| payment_token.peek().trim());
         let has_payment_method_data = self
             .payment_method_data
             .as_ref()
             .and_then(|pmd| pmd.payment_method_data.as_ref())
             .is_some();
 
-        if !has_payment_token && !has_payment_method_data {
-            return Err(ValidationError::MissingRequiredField {
+        match (payment_token, has_payment_method_data) {
+            (Some(""), _) => Err(ValidationError::IncorrectValueProvided {
+                field_name: "payment_token".into(),
+            }
+            .into()),
+            (Some(_), true) => Err(ValidationError::InvalidValue {
+                message: "Only one of payment_token or payment_method_data should be provided"
+                    .to_string(),
+            }
+            .into()),
+            (None, false) => Err(ValidationError::MissingRequiredField {
                 field_name: "Either payment_token or payment_method_data".to_string(),
             }
-            .into());
+            .into()),
+            (Some(_), false) | (None, true) => Ok(()),
         }
-
-        Ok(())
     }
 }
 
@@ -14479,7 +14492,8 @@ pub struct PaymentsEligibilityRequest {
     /// The browser information for the payment
     #[schema(value_type = Option<BrowserInformation>)]
     pub browser_info: Option<BrowserInformation>,
-    /// The payment token to look up the saved payment method
+    /// The payment token to look up the saved payment method.
+    /// Must not be blank, and must not be sent together with `payment_method_data`.
     #[schema(value_type = String, example = "token_abc123xyz")]
     pub payment_token: Option<Secret<String>>,
 }
