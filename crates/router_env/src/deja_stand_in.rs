@@ -1037,7 +1037,36 @@ fn sweep_text(known: &Known, text: &str) -> Option<String> {
             swept = Some(out);
         }
     }
-    swept
+    // Base64 inside the text (a field of a JSON body) can hold a secret too.
+    let within = sweep_base64_within(known, swept.as_deref().unwrap_or(text));
+    within.or(swept)
+}
+
+/// The shortest run of base64 characters inside longer text that is decoded and looked into.
+const MIN_BASE64_WITHIN_LEN: usize = 24;
+
+/// `text` with every known secret replaced inside each run of base64 that it holds, or `None`
+/// when no run holds one. A run that is all of `text` is left to [`sweep_base64`].
+fn sweep_base64_within(known: &Known, text: &str) -> Option<String> {
+    let in_run = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-' | '_');
+    let mut out = String::with_capacity(text.len());
+    let mut changed = false;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let run_len = rest.find(|c| !in_run(c)).unwrap_or(rest.len());
+        let (run, after) = rest.split_at(run_len);
+        let swept = (run.len() >= MIN_BASE64_WITHIN_LEN && run.len() < text.len())
+            .then(|| sweep_base64(known, run))
+            .flatten();
+        changed |= swept.is_some();
+        out.push_str(swept.as_deref().unwrap_or(run));
+        // The characters up to the next run are kept as they are.
+        let gap_len = after.find(in_run).unwrap_or(after.len());
+        let (gap, next) = after.split_at(gap_len);
+        out.push_str(gap);
+        rest = next;
+    }
+    changed.then_some(out)
 }
 
 impl RequestKey {
@@ -1550,11 +1579,16 @@ mod tests {
         let key = key();
         let stand_in = key.learn_text("jane.doe@example.com");
         let hex = |text: &str| -> String { text.bytes().map(|b| format!("{b:02x}")).collect() };
+        let base64 = |text: &str| -> String {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.encode(text)
+        };
         let mut recorded = json!({
             "url": "https://api.test/customers?email=jane.doe@example.com",
             "row": [{ "name": "email", "bytes": hex("jane.doe@example.com") }],
             "document": hex("\u{1}{\"email\":\"jane.doe@example.com\"}"),
             "other": "jane.doe@example.community",
+            "body": format!(r#"{{"id":"pay_1","authorization":"{}"}}"#, base64("a=1,email=jane.doe@example.com,b=2")),
         });
         key.sweep(&mut recorded);
         assert_eq!(
@@ -1564,6 +1598,7 @@ mod tests {
                 "row": [{ "name": "email", "bytes": hex(&stand_in) }],
                 "document": hex(&format!("\u{1}{{\"email\":\"{stand_in}\"}}")),
                 "other": "jane.doe@example.community",
+                "body": format!(r#"{{"id":"pay_1","authorization":"{}"}}"#, base64(&format!("a=1,email={stand_in},b=2"))),
             })
         );
     }
