@@ -687,19 +687,19 @@ async fn get_retry_time_for_error_code(
     state: &SessionState,
     algorithm: common_enums::RevenueRecoveryABAlgorithm,
     cluster_key: &RetryStatsClusterKey,
-    prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
 ) -> Option<time::PrimitiveDateTime> {
-    let Some(error_code) = prev_attempt_error_code else {
+    let Some(error_code) = error_code else {
         crate::routes::metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
             1,
             router_env::metric_attributes!(("algorithm", algorithm.to_string())),
         );
         logger::info!(
             ?algorithm,
-            "retry model: the CALCULATE task carries no error code, so the model cannot be \
-             consulted — falling back to the cascading ladder"
+            "retry model: the invoice's card has no failure with a standardised error code, so \
+             the model cannot be consulted — falling back to the cascading ladder"
         );
         return None;
     };
@@ -723,7 +723,7 @@ async fn get_ab_routed_retry_time(
     state: &SessionState,
     payment_intent: &PaymentIntent,
     cluster_key: &RetryStatsClusterKey,
-    prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
     // Both needed only to assign an implementation to an invoice that arrives without one
@@ -773,7 +773,7 @@ async fn get_ab_routed_retry_time(
         state,
         assigned_algorithm,
         cluster_key,
-        prev_attempt_error_code,
+        error_code,
         remaining_grace_days,
         remaining_budget,
     )
@@ -894,26 +894,39 @@ pub(crate) async fn get_retry_timing(
                 .await;
 
             if ab_enabled || adaptive_retry_enabled {
+                let connector_customer_id = payment_intent
+                    .extract_connector_customer_id_from_payment_intent()
+                    .ok();
+                let invoice_card = payment_intent
+                    .feature_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
+                    .map(|metadata| {
+                        metadata
+                            .billing_connector_payment_details
+                            .payment_processor_token
+                            .as_str()
+                    });
                 // Keyed on the invoice's card, as the card the retry is made with is chosen after
                 // its time.
+                let error_code = match connector_customer_id.as_deref() {
+                    Some(connector_customer_id) => {
+                        RedisTokenManager::get_last_mit_failure(
+                            state,
+                            connector_customer_id,
+                            invoice_card,
+                        )
+                        .await
+                    }
+                    None => None,
+                }
+                .and_then(|failure| failure.standardised_error_code);
                 let cluster_key = get_cluster_key_for_card(
                     state,
-                    prev_attempt_error_code,
+                    error_code,
                     payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    payment_intent
-                        .feature_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
-                        .map(|metadata| {
-                            metadata
-                                .billing_connector_payment_details
-                                .payment_processor_token
-                                .as_str()
-                        }),
+                    connector_customer_id.as_deref(),
+                    invoice_card,
                 )
                 .await;
                 // Same shape as the cascading arm — compute the schedule time, then gate on the
@@ -930,7 +943,7 @@ pub(crate) async fn get_retry_timing(
                         state,
                         payment_intent,
                         &cluster_key,
-                        prev_attempt_error_code,
+                        error_code,
                         remaining_grace_days,
                         remaining_budget,
                         merchant_context,
@@ -939,7 +952,7 @@ pub(crate) async fn get_retry_timing(
                     .await;
                     (time, Some(algorithm))
                 } else {
-                    let time = match prev_attempt_error_code {
+                    let time = match error_code {
                         // Not enrolled in A/B routing, so this runs the baseline pairing.
                         Some(error_code) => compute_model_retry_time(
                             state,
@@ -961,9 +974,9 @@ pub(crate) async fn get_retry_timing(
                             );
                             logger::info!(
                                 payment_id = %payment_intent.id.get_string_repr(),
-                                "retry model: the CALCULATE task carries no error code, so the \
-                                 model cannot be consulted — falling back to the cascading \
-                                 ladder"
+                                "retry model: the invoice's card has no failure with a \
+                                 standardised error code, so the model cannot be consulted — \
+                                 falling back to the cascading ladder"
                             );
                             None
                         }
@@ -1047,7 +1060,8 @@ pub(crate) async fn get_retry_timing(
                         retry_count = retry_count,
                         queried_rung = queried_rung,
                         ladder_role = ?ladder_role,
-                        error_code = ?prev_attempt_error_code,
+                        error_code = ?error_code,
+                        invoice_error_code = ?prev_attempt_error_code,
                         remaining_grace_days = remaining_grace_days,
                         remaining_budget = remaining_budget,
                         "No retry time available — every source in play declined and the MIT \
@@ -1078,7 +1092,8 @@ pub(crate) async fn get_retry_timing(
                     static_time = ?static_time,
                     fallback_time = ?fallback_time,
                     consumed_rungs = decision.next_progress.consumed_rungs,
-                    error_code = ?prev_attempt_error_code,
+                    error_code = ?error_code,
+                    invoice_error_code = ?prev_attempt_error_code,
                     remaining_grace_days = remaining_grace_days,
                     remaining_budget = remaining_budget,
                     ab_enabled = ab_enabled,
