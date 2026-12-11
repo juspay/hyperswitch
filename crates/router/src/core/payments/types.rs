@@ -493,7 +493,11 @@ impl ForeignTryFrom<&api_models::payments::ExternalThreeDsData> for Authenticati
             challenge_code_reason: None,
             message_extension: None,
             acs_trans_id: None,
-            authentication_type: None,
+            authentication_type: external_auth_data
+                .network_params
+                .as_ref()
+                .and_then(|params| params.cartes_bancaires.as_ref())
+                .and_then(|cb| cb.authentication_type),
             transaction_status: Some(external_auth_data.transaction_status.clone()),
             exemption_indicator: external_auth_data.exemption_indicator.clone(),
             cb_network_params: external_auth_data.network_params.clone(),

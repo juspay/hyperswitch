@@ -15035,6 +15035,11 @@ pub struct CartesBancairesParams {
     /// Cartes Bancaires risk score assigned during 3DS authentication.
     #[schema(value_type = i32)]
     pub cb_score: i32,
+    /// Method the issuer used during authentication.
+    #[schema(value_type = Option<DecoupledAuthenticationType>)]
+    pub authentication_type: Option<common_enums::DecoupledAuthenticationType>,
+    /// EMV 3DS transaction status reason.
+    pub transaction_status_reason: Option<String>,
 }
 
 impl PaymentsUpdateMetadataRequest {
