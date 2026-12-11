@@ -1,0 +1,30 @@
+---
+title: "Payouts Authentication"
+sidebarTitle: "Authentication"
+description: "The header that the Payouts API expects."
+icon: "key"
+iconType: "solid"
+---
+
+The Payouts API takes your API key in the `api-key` header. Send payout requests only from your server.
+
+```http
+api-key: <your_api_key>
+```
+
+<Warning>
+Never expose your API key in a website or mobile app.
+</Warning>
+
+## Before You Create a Payout
+
+Every payout needs an existing customer. Create one with [Customers - Create](/v2/customers/customers--create-v1) and pass its ID in the payout request. Customers - Create uses different headers from the Payouts API:
+
+```http
+Authorization: api-key=<your_api_key>
+X-Profile-Id: <your_profile_id>
+```
+
+See [Vault & Tokenization Authentication](/vault/authentication) for the details and errors.
+
+For the other key types, see [API Authentication & Credentials](/essentials/authentication). For all error codes, see [Error Codes](/essentials/error_codes).

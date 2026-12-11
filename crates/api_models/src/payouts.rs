@@ -115,8 +115,7 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<bool>, example = true, default = false)]
     pub auto_fulfill: Option<bool>,
 
-    /// Existing customer ID used at creation.
-    /// _Deprecated: Use customer.id instead._
+    /// Existing customer ID used at creation. Use `customer.id` instead.
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     #[remove_in(PayoutUpdateRequest, PayoutConfirmRequest)]
     pub customer_id: Option<id_type::CustomerId>,
@@ -126,7 +125,7 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<CustomerDetails>)]
     pub customer: Option<payments::CustomerDetails>,
 
-    /// Deprecated. Payout execution requires an API key; this value is not used for authentication.
+    /// Not used. Payout execution is authenticated with an API key.
     #[schema(deprecated, value_type = Option<String>, example = "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo")]
     #[remove_in(PayoutsCreateRequest, PayoutUpdateRequest, PayoutConfirmRequest)]
     pub client_secret: Option<String>,
@@ -135,11 +134,11 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io")]
     pub return_url: Option<String>,
 
-    /// Business country of the merchant for this payout. _Deprecated: Use profile_id instead._
+    /// Business country of the merchant for this payout. Use `profile_id` instead.
     #[schema(deprecated, example = "US", value_type = Option<CountryAlpha2>)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// Business label of the merchant for this payout. _Deprecated: Use profile_id instead._
+    /// Business label of the merchant for this payout. Use `profile_id` instead.
     #[schema(deprecated, example = "food", value_type = Option<String>)]
     pub business_label: Option<String>,
 
@@ -161,7 +160,7 @@ pub struct PayoutCreateRequest {
 
     /// Legacy vendor/individual details in metadata are a compatibility fallback for Stripe.
     /// Explicit sender_details takes precedence and is never merged with that identity.
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -201,19 +200,19 @@ pub struct PayoutCreateRequest {
     #[schema(value_type = Option<u32>, example = 900)]
     pub session_expiry: Option<u32>,
 
-    /// Ignored. _Deprecated: Manage customer details through the Customers API._
+    /// Ignored. Manage customer details through the Customers API instead.
     #[schema(deprecated, max_length = 255, value_type = Option<String>, example = "johntest@test.com")]
     pub email: Option<Email>,
 
-    /// Ignored. _Deprecated: Manage customer details through the Customers API._
+    /// Ignored. Manage customer details through the Customers API instead.
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "John Test")]
     pub name: Option<Secret<String>>,
 
-    /// Ignored. _Deprecated: Manage customer details through the Customers API._
+    /// Ignored. Manage customer details through the Customers API instead.
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "9123456789")]
     pub phone: Option<Secret<String>>,
 
-    /// Ignored. _Deprecated: Manage customer details through the Customers API._
+    /// Ignored. Manage customer details through the Customers API instead.
     #[schema(deprecated, max_length = 255, example = "+1")]
     pub phone_country_code: Option<String>,
 
@@ -264,11 +263,17 @@ pub struct PayoutCreatePayoutLinkConfig {
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PayoutMethodData {
+    #[schema(title = "Card")]
     Card(CardPayout),
+    #[schema(title = "Bank")]
     Bank(Bank), // Deprecated - Use BankTransfer instead
+    #[schema(title = "Wallet")]
     Wallet(Wallet),
+    #[schema(title = "Bank redirect")]
     BankRedirect(BankRedirect),
+    #[schema(title = "Passthrough")]
     Passthrough(Passthrough),
+    #[schema(title = "Bank transfer")]
     BankTransfer(BankTransfer),
     GiftCard(GiftCardPayout),
 }
@@ -398,19 +403,19 @@ impl From<BankTransfer> for Bank {
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct CardPayout {
-    /// The card number
+    /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
     pub card_number: CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     pub expiry_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     pub expiry_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Doe")]
     pub card_holder_name: Option<Secret<String>>,
 
@@ -419,7 +424,7 @@ pub struct CardPayout {
     pub card_network: Option<CardNetwork>,
 }
 
-/// Deprecated - Use `BankTransfer` instead
+/// Bank details for a payout. Deprecated: use `BankTransfer` instead.
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum Bank {
@@ -437,20 +442,32 @@ pub enum Bank {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(tag = "payout_method_type", rename_all = "snake_case")]
 pub enum BankTransfer {
+    #[schema(title = "ACH")]
     Ach(AchBankTransfer),
+    #[schema(title = "Bacs")]
     Bacs(BacsBankTransfer),
+    #[schema(title = "SEPA")]
     Sepa(SepaBankTransfer),
+    #[schema(title = "Pix")]
     Pix(PixAccountBankTransfer),
+    #[schema(title = "Pix key")]
     PixKey(PixKeyBankTransfer),
+    #[schema(title = "Pix EMV")]
     PixEmv(PixEmvBankTransfer),
+    #[schema(title = "Trustly")]
     Trustly(TrustlyBankTransferData),
+    #[schema(title = "Open banking")]
     OpenBanking(OpenBanking),
+    #[schema(title = "PayShap")]
     Payshap(PayshapBankTransfer),
+    #[schema(title = "PayShap proxy")]
     PayshapProxy(PayshapProxyBankTransfer),
+    #[schema(title = "TED")]
     Ted(TedBankTransfer),
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "ACH")]
 pub struct AchBankTransfer {
     /// Bank name
     #[schema(value_type = Option<String>, example = "Deutsche Bank")]
@@ -464,7 +481,7 @@ pub struct AchBankTransfer {
     #[schema(value_type = Option<String>, example = "California")]
     pub bank_city: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Secret<String>,
 
@@ -478,6 +495,7 @@ pub struct AchBankTransfer {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "Bacs")]
 pub struct BacsBankTransfer {
     /// Bank name
     #[schema(value_type = Option<String>, example = "Deutsche Bank")]
@@ -491,11 +509,11 @@ pub struct BacsBankTransfer {
     #[schema(value_type = Option<String>, example = "California")]
     pub bank_city: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Secret<String>,
 
-    /// [6 digits] Sort Code - used in UK and Ireland for identifying a bank and it's branches.
+    /// [6 digits] Sort Code - used in UK and Ireland for identifying a bank and its branches.
     #[schema(value_type = String, example = "98-76-54")]
     pub bank_sort_code: Secret<String>,
 
@@ -506,6 +524,7 @@ pub struct BacsBankTransfer {
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 // The SEPA (Single Euro Payments Area) is a pan-European network that allows you to send and receive payments in euros between two cross-border bank accounts in the eurozone.
+#[schema(title = "SEPA")]
 pub struct SepaBankTransfer {
     /// Bank name
     #[schema(value_type = Option<String>, example = "Deutsche Bank")]
@@ -519,11 +538,11 @@ pub struct SepaBankTransfer {
     #[schema(value_type = Option<String>, example = "California")]
     pub bank_city: Option<String>,
 
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "DE89370400440532013000")]
     pub iban: Secret<String>,
 
-    /// [8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and it's branches
+    /// [8 / 11 digits] Bank Identifier Code (bic) / Swift Code - used in many countries for identifying a bank and its branches
     #[schema(value_type = String, example = "HSBCGB2LXXX")]
     pub bic: Option<Secret<String>>,
 
@@ -533,6 +552,7 @@ pub struct SepaBankTransfer {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "Pix")]
 pub struct PixBankTransfer {
     /// Bank name
     #[schema(value_type = Option<String>, example = "Deutsche Bank")]
@@ -542,7 +562,7 @@ pub struct PixBankTransfer {
     #[schema(value_type = Option<String>, example = "3707")]
     pub bank_branch: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Option<Secret<String>>,
 
@@ -585,7 +605,7 @@ pub struct PixAccountBankTransfer {
     #[schema(value_type = Option<String>, example = "3707")]
     pub bank_branch: Option<String>,
 
-    /// Bank account number is an unique identifier assigned by a bank to a customer.
+    /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "000123456")]
     pub bank_account_number: Secret<String>,
 
@@ -625,6 +645,7 @@ pub struct PixEmvBankTransfer {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "PayShap")]
 pub struct PayshapBankTransfer {
     /// Bank account number is a unique identifier assigned by a bank to a customer.
     #[schema(value_type = String, example = "1234567890")]
@@ -640,6 +661,7 @@ pub struct PayshapBankTransfer {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "PayShap proxy")]
 pub struct PayshapProxyBankTransfer {
     /// Cellphone proxy. Required when proxy_type is cellphone.
     #[schema(value_type = Option<String>, example = "+27821234567")]
@@ -651,6 +673,7 @@ pub struct PayshapProxyBankTransfer {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "TED")]
 pub struct TedBankTransfer {
     /// Bank name
     #[schema(value_type = Option<BankNames>)]
@@ -688,10 +711,15 @@ pub struct TedBankTransfer {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Wallet {
+    #[schema(title = "Apple Pay decrypt")]
     ApplePayDecrypt(ApplePayDecrypt),
+    #[schema(title = "Google Pay decrypt")]
     GooglePayDecrypt(GooglePayDecrypt),
+    #[schema(title = "MiFinity")]
     Mifinity(Mifinity),
+    #[schema(title = "PayPal")]
     Paypal(Paypal),
+    #[schema(title = "Venmo")]
     Venmo(Venmo),
 }
 
@@ -706,7 +734,9 @@ pub struct Mifinity {
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BankRedirect {
+    #[schema(title = "Interac")]
     Interac(Interac),
+    #[schema(title = "Open banking UK")]
     OpenBankingUk(OpenBankingUk),
 }
 
@@ -722,24 +752,26 @@ pub struct OpenBankingUk {
     /// Account holder name
     #[schema(value_type = String, example = "John Doe")]
     pub account_holder_name: Secret<String>,
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "DE89370400440532013000")]
     pub iban: Secret<String>,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "Open banking")]
 pub struct OpenBanking {
     /// Account holder name
     #[schema(value_type = String, example = "John Doe")]
     pub account_holder_name: Secret<String>,
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "DE89370400440532013000")]
     pub iban: Secret<String>,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(title = "Trustly")]
 pub struct TrustlyBankTransfer {
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "token_12345")]
     pub iban: Option<Secret<String>>,
     /// country code of the customer's bank account.
@@ -755,7 +787,7 @@ pub struct TrustlyBankTransfer {
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct TrustlyBankTransferData {
-    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with it's customer.
+    /// International Bank Account Number (iban) - used in many countries for identifying a bank along with its customer.
     #[schema(value_type = String, example = "token_12345")]
     pub iban: Option<Secret<String>>,
     /// country code of the customer's bank account.
@@ -809,18 +841,18 @@ pub struct Paypal {
     #[schema(value_type = String, example = "john.doe@example.com")]
     pub email: Option<Email>,
 
-    /// mobile number linked to paypal account
+    /// Mobile number linked to PayPal account
     #[schema(value_type = String, example = "16608213349")]
     pub telephone_number: Option<Secret<String>>,
 
-    /// id of the paypal account
+    /// ID of the PayPal account
     #[schema(value_type = String, example = "G83KXTJ5EHCQ2")]
     pub paypal_id: Option<Secret<String>>,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct Venmo {
-    /// mobile number linked to venmo account
+    /// Mobile number linked to Venmo account
     #[schema(value_type = String, example = "16608213349")]
     pub telephone_number: Option<Secret<String>>,
 }
@@ -831,15 +863,15 @@ pub struct ApplePayDecrypt {
     #[schema(value_type = String, example = "4242424242424242")]
     pub dpan: CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     pub expiry_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     pub expiry_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Doe")]
     pub card_holder_name: Option<Secret<String>>,
 
@@ -854,15 +886,15 @@ pub struct GooglePayDecrypt {
     #[schema(value_type = String, example = "4242424242424242")]
     pub application_primary_account_number: CardNumber,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     pub expiry_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     pub expiry_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Doe")]
     pub card_holder_name: Option<Secret<String>>,
 
@@ -961,7 +993,7 @@ pub struct PayoutCreateResponse {
     #[schema(value_type = bool, example = true, default = false)]
     pub auto_fulfill: bool,
 
-    /// Attached customer ID, if any. _Deprecated: Use customer.id instead._
+    /// Attached customer ID, if any. Use `customer.id` instead.
     #[schema(deprecated, value_type = String, max_length = 255, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     pub customer_id: Option<id_type::CustomerId>,
 
@@ -977,11 +1009,11 @@ pub struct PayoutCreateResponse {
     #[schema(value_type = String, example = "https://hyperswitch.io")]
     pub return_url: Option<String>,
 
-    /// Business country of the merchant for this payout. _Deprecated: Use profile_id instead._
+    /// Business country of the merchant for this payout. Use `profile_id` instead.
     #[schema(deprecated, example = "US", value_type = CountryAlpha2)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// Business label of the merchant for this payout. _Deprecated: Use profile_id instead._
+    /// Business label of the merchant for this payout. Use `profile_id` instead.
     #[schema(deprecated, example = "food", value_type = Option<String>)]
     pub business_label: Option<String>,
 
@@ -1001,7 +1033,7 @@ pub struct PayoutCreateResponse {
     #[schema(value_type = bool, default = false)]
     pub recurring: bool,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -1067,19 +1099,19 @@ pub struct PayoutCreateResponse {
     #[schema(value_type = Option<PayoutLinkResponse>)]
     pub payout_link: Option<PayoutLinkResponse>,
 
-    /// Customer's email. _Deprecated: Use customer object instead._
+    /// Customer's email. Use `customer.email` instead.
     #[schema(deprecated, max_length = 255, value_type = Option<String>, example = "johntest@test.com")]
     pub email: crypto::OptionalEncryptableEmail,
 
-    /// Customer's name. _Deprecated: Use customer object instead._
+    /// Customer's name. Use `customer.name` instead.
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "John Test")]
     pub name: crypto::OptionalEncryptableName,
 
-    /// Customer's phone. _Deprecated: Use customer object instead._
+    /// Customer's phone. Use `customer.phone` instead.
     #[schema(deprecated, value_type = Option<String>, max_length = 255, example = "9123456789")]
     pub phone: crypto::OptionalEncryptablePhone,
 
-    /// Customer's phone country code. _Deprecated: Use customer object instead._
+    /// Customer's phone country code. Use `customer.phone_country_code` instead.
     #[schema(deprecated, max_length = 255, example = "+1")]
     pub phone_country_code: Option<String>,
 
@@ -1104,14 +1136,19 @@ pub struct PayoutCreateResponse {
 #[serde(rename_all = "snake_case")]
 pub enum PayoutMethodDataResponse {
     #[schema(value_type = CardAdditionalData)]
+    #[schema(title = "Card")]
     Card(Box<payout_method_utils::CardAdditionalData>),
     #[schema(value_type = BankAdditionalData)]
+    #[schema(title = "Bank")]
     Bank(Box<payout_method_utils::BankAdditionalData>),
     #[schema(value_type = WalletAdditionalData)]
+    #[schema(title = "Wallet")]
     Wallet(Box<payout_method_utils::WalletAdditionalData>),
     #[schema(value_type = BankRedirectAdditionalData)]
+    #[schema(title = "Bank redirect")]
     BankRedirect(Box<payout_method_utils::BankRedirectAdditionalData>),
     #[schema(value_type = PassthroughAdditionalData)]
+    #[schema(title = "Passthrough")]
     Passthrough(Box<payout_method_utils::PassthroughAdditionalData>),
     #[schema(value_type = GiftCardAdditionalData)]
     GiftCard(Box<payout_method_utils::GiftCardAdditionalData>),
@@ -1276,13 +1313,13 @@ pub struct PayoutIndividualDetails {
     pub tos_acceptance_date: Option<i64>,
     /// IP address used to accept terms of service.
     pub tos_acceptance_ip: Option<Secret<String>>,
-    /// Deprecated. Use `date_of_birth`.
+    /// Day of birth of the individual. Use `date_of_birth` instead.
     #[schema(deprecated, value_type = Option<String>)]
     pub individual_dob_day: Option<Secret<String>>,
-    /// Deprecated. Use `date_of_birth`.
+    /// Month of birth of the individual. Use `date_of_birth` instead.
     #[schema(deprecated, value_type = Option<String>)]
     pub individual_dob_month: Option<Secret<String>>,
-    /// Deprecated. Use `date_of_birth`.
+    /// Year of birth of the individual. Use `date_of_birth` instead.
     #[schema(deprecated, value_type = Option<String>)]
     pub individual_dob_year: Option<Secret<String>>,
     /// The individual's date of birth.

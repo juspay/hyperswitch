@@ -12,10 +12,13 @@ use crate::enums::{
 pub enum Scope {
     /// Connector does not scope webhooks to any specific entity
     /// Single registration call
+    #[schema(title = "Not specific")]
     NotSpecific,
     /// Scoped by payment method types (e.g., Pix, Boleto)
+    #[schema(title = "Payment method types")]
     PaymentMethodTypes(Vec<PaymentMethodType>),
     /// Scoped by event types (e.g., Payments, Refunds, Disputes)
+    #[schema(title = "Event types")]
     EventTypes(Vec<EventType>),
 }
 
@@ -31,8 +34,11 @@ pub enum ScopeType {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(into = "String", try_from = "String")]
 pub enum ScopeIdentifier {
+    #[schema(title = "Not specific")]
     NotSpecific,
+    #[schema(title = "Payment method type")]
     PaymentMethodType(PaymentMethodType),
+    #[schema(title = "Event type")]
     EventType(EventType),
 }
 
@@ -91,6 +97,7 @@ pub struct WebhookRegistrationError {
 pub struct ConnectorWebhookRegisterRequest {
     #[schema(value_type = Option<Scope>)]
     pub scope: Option<Scope>,
+    /// The event type to register a webhook for. Use `scope` instead.
     #[schema(value_type = Option<ConnectorWebhookEventType>, deprecated)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_type: Option<ConnectorWebhookEventType>,
@@ -148,23 +155,23 @@ pub struct WebhookSecretErrorDetails {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterConnectorWebhookResponse {
-    /// To be Deprecated soon; prefer the scope-based response fields (`scope_type`, `requested`, `results`).
+    /// The event type. To be deprecated soon; use the scope-based response fields (`scope_type`, `requested`, `results`) instead.
     #[schema(value_type = Option<ConnectorWebhookEventType>, deprecated)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_type: Option<ConnectorWebhookEventType>,
-    /// To be Deprecated soon; prefer `results` for per-identifier registration outcomes.
+    /// The connector's webhook ID. To be deprecated soon; use `results` for per-identifier registration outcomes.
     #[schema(value_type = Option<String>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connector_webhook_id: Option<String>,
-    /// To be Deprecated soon; prefer `results` for per-identifier registration outcomes.
+    /// The registration status. To be deprecated soon; use `results` for per-identifier registration outcomes.
     #[schema(value_type = Option<WebhookRegistrationStatus>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub webhook_registration_status: Option<WebhookRegistrationStatus>,
-    /// To be Deprecated soon; prefer `results` for per-identifier registration outcomes.
+    /// The error code. To be deprecated soon; use `results` for per-identifier registration outcomes.
     #[schema(value_type = Option<String>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
-    /// To be Deprecated soon; prefer `results` for per-identifier registration outcomes.
+    /// The error message. To be deprecated soon; use `results` for per-identifier registration outcomes.
     #[schema(value_type = Option<String>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
@@ -197,8 +204,11 @@ pub struct ConnectorWebhookListResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ConnectorWebhookScope {
+    #[schema(title = "Not specific")]
     NotSpecific,
+    #[schema(title = "Payment method type")]
     PaymentMethodType { value: PaymentMethodType },
+    #[schema(title = "Event type")]
     EventType { value: EventType },
 }
 

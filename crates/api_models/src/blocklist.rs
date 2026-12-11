@@ -8,14 +8,18 @@ use utoipa::ToSchema;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case", tag = "type", content = "data")]
 pub enum BlocklistRequest {
-    /// Deprecated, use `generic_card_bin`. A card number prefix of exactly 6 digits.
+    /// A card number prefix of exactly 6 digits. Use `generic_card_bin` instead.
     #[deprecated(note = "use GenericCardBin, which accepts 6 to 10 digits")]
+    #[schema(title = "Card BIN", deprecated)]
     CardBin(String),
+    #[schema(title = "Fingerprint")]
     Fingerprint(String),
-    /// Deprecated, use `generic_card_bin`. A card number prefix of exactly 8 digits.
+    /// A card number prefix of exactly 8 digits. Use `generic_card_bin` instead.
     #[deprecated(note = "use GenericCardBin, which accepts 6 to 10 digits")]
+    #[schema(title = "Extended card BIN", deprecated)]
     ExtendedCardBin(String),
     /// A card number prefix of 6 to 10 digits.
+    #[schema(title = "Generic card BIN")]
     GenericCardBin(String),
 }
 

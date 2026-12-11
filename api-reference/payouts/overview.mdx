@@ -1,0 +1,66 @@
+---
+title: "Payouts Overview"
+sidebarTitle: "Overview"
+description: "Send money to your customers with the Payouts API."
+icon: "money-bill-transfer"
+iconType: "solid"
+---
+
+The Payouts API sends money from you to your customers, for example to a card, bank account or wallet. Set the destination type in `payout_type`: `card`, `bank`, `wallet`, `bank_redirect` or `gift_card`.
+
+## Environments
+
+| Environment | Base URL |
+| ----------- | ------------------------------ |
+| Sandbox | https://sandbox.hyperswitch.io |
+| Production | https://api.hyperswitch.io |
+
+The Payouts API authenticates with the `api-key` header. See [Authentication](/payouts/authentication).
+
+## Create the Customer First
+
+A payout needs a customer when it includes payout method details, a `payout_token` or a payout link. Create the customer with [Customers - Create](/v2/customers/customers--create-v1), then pass the `id` from the response as `customer.id` when you create the payout.
+
+If the customer doesn't exist, Payouts - Create fails with `404` `HE_02`: "Customer does not exist in our records". The customer can't be changed after the payout is created.
+
+## Payout Lifecycle
+
+<Steps>
+  <Step title="Create the payout">
+    Call [Payouts - Create](/v1/payouts/payouts--create). The status depends on what you send:
+    - No payout method details: `requires_payout_method_data`.
+    - Payout method details, without `confirm: true`: `requires_confirmation`.
+    - Payout method details with `confirm: true`: Hyperswitch starts processing the payout.
+  </Step>
+  <Step title="Add details and confirm">
+    Add any missing details with [Payouts - Update](/v1/payouts/payouts--update), then call [Payouts - Confirm](/v1/payouts/payouts--confirm). You can't change the amount, currency or customer.
+  </Step>
+  <Step title="Fulfill the payout">
+    When the payout reaches `requires_fulfillment`, call [Payouts - Fulfill](/v1/payouts/payouts--fulfill). To skip this step, set `auto_fulfill: true` when you create the payout, and Hyperswitch fulfills it automatically.
+  </Step>
+  <Step title="Track the result">
+    Call [Payouts - Retrieve](/v1/payouts/payouts--retrieve) or [Payouts - List](/v1/payouts/payouts--list) to follow the payout until it reaches a final status.
+  </Step>
+</Steps>
+
+To stop a payout before it completes, call [Payouts - Cancel](/v1/payouts/payouts--cancel).
+
+### Manual Review
+
+A payout in `requires_review` waits for you to approve or decline it:
+- [Payouts - Accept](/v1/payouts/payouts--accept) fulfills the payout.
+- [Payouts - Reject](/v1/payouts/payouts--reject) cancels the payout.
+
+Review actions work only when the `should_allow_review_flow` flag is enabled for your organization, merchant account or profile. It's disabled by default.
+
+### Final Statuses
+
+A payout with one of these statuses won't change again: `success`, `failed`, `cancelled`, `expired`, `reversed` and `not_permitted`.
+
+## Retries
+
+After a timeout, retrieve the payout using its `payout_id` before you send another request. Don't create a new payout to retry the same one. See [Payouts - Create](/v1/payouts/payouts--create#retry-handling).
+
+## Get Started
+
+Set up [authentication](/payouts/authentication), then [create a payout](/v1/payouts/payouts--create).

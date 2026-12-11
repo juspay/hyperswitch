@@ -123,6 +123,13 @@
         "tab": "Vault & Tokenization",
         "groups": [
           {
+            "group": "Getting Started",
+            "pages": [
+              "vault/overview",
+              "vault/authentication"
+            ]
+          },
+          {
             "group": "Payment Methods",
             "pages": [
               {
@@ -166,6 +173,13 @@
       {
         "tab": "Payouts",
         "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "payouts/overview",
+              "payouts/authentication"
+            ]
+          },
           {
             "group": "Payouts",
             "pages": [

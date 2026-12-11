@@ -1080,7 +1080,7 @@ pub struct PaymentMethodResponse {
     /// Type of payment experience enabled with the connector
     pub payment_experience: Option<Vec<common_enums::PaymentExperience>>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     pub metadata: Option<pii::SecretSerdeValue>,
 
     /// A timestamp (ISO 8601 code) that determines when the payment method was created
