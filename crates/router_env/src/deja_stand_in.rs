@@ -333,8 +333,8 @@ impl RequestKey {
         None
     }
 
-    /// The stand-in for text that is a JSON object or array: the same document with its values
-    /// replaced and its keys kept, so whatever parses the real text parses the stand-in.
+    /// Text that is a JSON object or array is a secret document carried as text, and is kept
+    /// like one (see [`Self::inside`]).
     fn json_text(&self, value: &str) -> Option<String> {
         let trimmed = value.trim_start();
         if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
@@ -389,12 +389,9 @@ impl RequestKey {
             .unwrap_or_else(|_| serde_json::Number::from(0_u8))
     }
 
-    /// Replaces everything inside `value`, which is a secret: text, numbers and bytes. Keys,
-    /// booleans and nulls are kept, so secret JSON keeps its structure.
-    ///
-    /// A secret that is one text or one run of bytes is also remembered, so its plain copies
-    /// can be found. The values inside a secret document are not: the document as a whole is
-    /// the secret, and a word in it (`USD`, `card`) says nothing about the same word elsewhere.
+    /// Replaces `value`, which is a secret, and remembers it, so that every copy of it in
+    /// what the request records is replaced the same way: one text, one number or one run of
+    /// bytes. A secret document is left to [`Self::inside`].
     fn secret(&self, value: &mut Value) {
         match value {
             Value::String(text) => *text = self.learn_text(text),
@@ -411,6 +408,8 @@ impl RequestKey {
                     items.iter_mut().for_each(|item| self.inside(item));
                 }
             },
+            // A number that is itself the secret, not one inside a secret document.
+            Value::Number(number) => *number = self.number(number),
             other => {
                 if other.is_object() {
                     self.learn_document(other);
@@ -426,21 +425,12 @@ impl RequestKey {
         }
     }
 
-    /// Replaces everything inside a secret document, remembering none of it.
-    fn inside(&self, value: &mut Value) {
-        match value {
-            Value::String(text) => *text = self.text(text),
-            Value::Number(number) => *number = self.number(number),
-            Value::Array(items) => match as_bytes(items) {
-                Some(bytes) => {
-                    *items = self.bytes(&bytes).into_iter().map(Value::from).collect();
-                }
-                None => items.iter_mut().for_each(|item| self.inside(item)),
-            },
-            Value::Object(fields) => fields.values_mut().for_each(|field| self.inside(field)),
-            Value::Bool(_) | Value::Null => {}
-        }
-    }
+    /// A secret document (JSON marked secret as a whole, with no type for its parts) is not
+    /// replaced here. The same values travel elsewhere in the request as plain data, so
+    /// replacing them in this one place would make the recording disagree with itself. The
+    /// values in it that are secrets are known from where they have a type or were opened,
+    /// and every copy of those is replaced when the request ends, here included.
+    fn inside(&self, _value: &mut Value) {}
 
     /// Walks `recorded` beside `masked`: where they agree the value is not a secret and stays;
     /// where they differ it is replaced.
@@ -653,23 +643,12 @@ pub fn is_replaying() -> bool {
     deja::installed_runtime_hook().is_some_and(|hook| hook.is_replay())
 }
 
-/// The recorded form of a header value that is marked masked. Where it holds secrets the
-/// request has met (`Bearer <key>`), those are replaced and the rest is kept, which is what
-/// replay will send. Otherwise all of it is replaced. It is not remembered as a secret:
-/// headers are masked freely, and a masked header can hold an ordinary word.
+/// The recorded form of a header value that is marked masked: as it is. A header is masked
+/// freely (a version, a flow name), so the mark does not say it holds a secret. The secrets in
+/// it (`Bearer <key>`) are known from where they were opened, and are replaced when the request
+/// ends like every other copy.
 pub fn header_stand_in(value: &str) -> String {
-    if !is_recording() {
-        return value.to_owned();
-    }
-    let Some(key) = request_key() else {
-        return CAPTURE_FAILED.to_owned();
-    };
-    let swept = key
-        .known
-        .lock()
-        .ok()
-        .and_then(|known| sweep_text(&known, value));
-    swept.unwrap_or_else(|| key.text(value))
+    value.to_owned()
 }
 
 /// `document` as the recording holds it, when it is a secret document this request has met:
@@ -850,13 +829,14 @@ impl RequestKey {
                 }
             }
         }
-        // Short runs of digits (a CVC, an expiry) match unrelated numbers by chance.
-        let long_enough = if real.bytes().all(|b| b.is_ascii_digit()) {
-            real.len() >= MIN_KNOWN_INSIDE_LEN
-        } else {
-            real.len() >= MIN_KNOWN_LEN
-        };
-        if long_enough && stand_in != real {
+        // One or two letters (a state, a country) are kept: code reads them as codes, and they
+        // say nothing alone. Everything else is remembered, so that every copy of the value in
+        // what the request records is replaced the same way. A short value (a CVC, an expiry)
+        // is only ever replaced where it is the whole of a value, never inside longer text.
+        if real.len() < MIN_KNOWN_LEN && !real.bytes().all(|b| b.is_ascii_digit()) {
+            return real.to_owned();
+        }
+        if stand_in != real {
             if let Ok(mut known) = self.known.lock() {
                 known.texts.insert(real.to_owned(), stand_in.clone());
             }
@@ -956,6 +936,10 @@ fn sweep_with(known: &Known, value: &mut Value) {
 /// `hex`, the bytes of a database column as the recording holds them, with every known secret
 /// in those bytes replaced. `None` when it is not hex or holds none.
 fn sweep_hex(known: &Known, hex: &str) -> Option<String> {
+    // A database parameter writes bytes as `\x` and hex.
+    if let Some(parameter) = hex.strip_prefix("\\x") {
+        return sweep_hex(known, parameter).map(|swept| format!("\\x{swept}"));
+    }
     if hex.len() < 2 * MIN_KNOWN_INSIDE_LEN || !hex.len().is_multiple_of(2) {
         return None;
     }
@@ -1024,8 +1008,11 @@ fn sweep_text(known: &Known, text: &str) -> Option<String> {
         while let Some(at) = rest.find(real.as_str()) {
             let (before, after) = rest.split_at(at);
             let after = after.get(real.len()..).unwrap_or_default();
-            // Not inside a longer word or name (`totp_secret` does not hold `secret`).
-            let in_word = |c: char| c.is_alphanumeric() || c == '_';
+            // Not inside a longer word. A secret that is itself one plain word is not looked
+            // for inside a name either (`totp_secret` does not hold `secret`); any other is,
+            // as ids and keys are joined with `_`.
+            let plain_word = real.bytes().all(|b| b.is_ascii_lowercase());
+            let in_word = |c: char| c.is_alphanumeric() || (plain_word && c == '_');
             let alone = !before.chars().next_back().is_some_and(in_word)
                 && !after.chars().next().is_some_and(in_word);
             out.push_str(before);
@@ -1039,7 +1026,44 @@ fn sweep_text(known: &Known, text: &str) -> Option<String> {
     }
     // Base64 inside the text (a field of a JSON body) can hold a secret too.
     let within = sweep_base64_within(known, swept.as_deref().unwrap_or(text));
-    within.or(swept)
+    let swept = within.or(swept);
+    // JSON carried as text (a body, a JSON column) can hold a short secret as the whole of
+    // one of its values, which only reading it as JSON finds.
+    let json = sweep_json_text(known, swept.as_deref().unwrap_or(text));
+    json.or(swept)
+}
+
+/// `text`, when it is a JSON object or array, with every known secret that is the whole of a
+/// value in it replaced. `None` when it is not JSON or holds none. PostgreSQL sends `jsonb`
+/// with one leading byte, which is kept.
+fn sweep_json_text(known: &Known, text: &str) -> Option<String> {
+    let (lead, json) = match text.strip_prefix('\u{1}') {
+        Some(json) => ("\u{1}", json),
+        None => ("", text),
+    };
+    if !json.starts_with(['{', '[']) {
+        return None;
+    }
+    let mut value: Value = serde_json::from_str(json).ok()?;
+    let before = value.clone();
+    sweep_exact(known, &mut value);
+    (value != before).then(|| format!("{lead}{value}"))
+}
+
+/// Replaces each text in `value` that is, as a whole, a known secret.
+fn sweep_exact(known: &Known, value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            if let Some(stand_in) = known.texts.get(text.as_str()) {
+                *text = stand_in.clone();
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| sweep_exact(known, item)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|field| sweep_exact(known, field)),
+        Value::Number(_) | Value::Bool(_) | Value::Null => {}
+    }
 }
 
 /// The shortest run of base64 characters inside longer text that is decoded and looked into.
@@ -1275,7 +1299,7 @@ impl RequestKey {
         match hex {
             Some(bytes) => {
                 let replaced: String = self
-                    .bytes(&bytes)
+                    .learn_bytes(&bytes)
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect();
@@ -1504,17 +1528,9 @@ mod tests {
         ] {
             assert_ne!(recorded.pointer(path), plain.pointer(path), "{path}");
         }
-        // Secret JSON keeps its keys and its booleans; its text and numbers are replaced.
-        assert_eq!(recorded.pointer("/metadata/vip"), Some(&Value::Bool(true)));
-        assert_ne!(
-            recorded.pointer("/metadata/name"),
-            plain.pointer("/metadata/name")
-        );
-        assert_ne!(
-            recorded.pointer("/metadata/age"),
-            plain.pointer("/metadata/age")
-        );
-        assert!(!recorded.to_string().contains("Carter"));
+        // A secret document is not replaced here: its secrets are replaced by value, with
+        // every other copy, when the request ends.
+        assert_eq!(recorded.pointer("/metadata"), plain.pointer("/metadata"));
         assert!(!recorded.to_string().contains("4000056655665556"));
     }
 
@@ -1572,6 +1588,45 @@ mod tests {
             .map(|pair| key.text(&pair))
             .collect();
         assert_eq!(letters.len(), 676);
+    }
+
+    #[test]
+    fn every_copy_of_a_value_is_replaced_the_same_way() {
+        let key = key();
+        let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+        // A short secret is replaced where it is the whole of a value, in JSON and in JSON
+        // carried as text, and nowhere else.
+        let month = key.learn_text("10");
+        // Encrypted bytes, as an encryption answer holds them and as a database parameter does.
+        let cipher: Vec<u8> = (0..40_u8)
+            .map(|i| i.wrapping_mul(37).wrapping_add(200))
+            .collect();
+        let cipher_stand_in = key.learn_bytes(&cipher);
+        // An id-like secret joined into a longer key, and a plain word inside a column name.
+        let token = key.learn_text("tok_9Kf2LmQx7T");
+        key.learn_text("secret");
+        let mut recorded = json!({
+            "column": { "card": { "card_exp_month": "10", "amount": "1099" } },
+            "row": hex(br#"{"card":{"card_exp_month":"10"}}"#),
+            "note": "10 items",
+            "answer": cipher.iter().map(|b| Value::from(*b)).collect::<Vec<_>>(),
+            "parameter": format!("\\x{}", hex(&cipher)),
+            "cache_key": "merchant_1_tok_9Kf2LmQx7T",
+            "name": "totp_secret",
+        });
+        key.sweep(&mut recorded);
+        assert_eq!(
+            recorded,
+            json!({
+                "column": { "card": { "card_exp_month": month, "amount": "1099" } },
+                "row": hex(format!(r#"{{"card":{{"card_exp_month":"{month}"}}}}"#).as_bytes()),
+                "note": "10 items",
+                "answer": cipher_stand_in.iter().map(|b| Value::from(*b)).collect::<Vec<_>>(),
+                "parameter": format!("\\x{}", hex(&cipher_stand_in)),
+                "cache_key": format!("merchant_1_{token}"),
+                "name": "totp_secret",
+            })
+        );
     }
 
     #[test]
@@ -1690,14 +1745,9 @@ mod tests {
     fn json_text_and_base64_text_keep_their_structure() {
         use base64::Engine;
         let key = key();
-        let json = key.text(r#"{"name":"Jane Carter","age":41,"vip":true}"#);
-        let parsed: Value = serde_json::from_str(&json).expect("still JSON");
-        assert_eq!(parsed.get("vip"), Some(&Value::Bool(true)));
-        assert_ne!(
-            parsed.get("name"),
-            Some(&Value::String("Jane Carter".into()))
-        );
-        assert!(parsed.get("age").is_some_and(Value::is_u64));
+        // A secret document carried as text is kept, like one carried as JSON.
+        let document = r#"{"name":"Jane Carter","age":41,"vip":true}"#;
+        assert_eq!(key.text(document), document);
 
         let engine = base64::engine::general_purpose::STANDARD;
         let encoded = key.text(&engine.encode("Jane Carter"));
@@ -1797,11 +1847,11 @@ mod tests {
             "/unknown_to_the_type",
             "/method/type",
             "/method/network",
-            "/metadata/vip",
+            "/metadata",
         ] {
             assert_eq!(raw.pointer(path), arrived.pointer(path), "{path}");
         }
-        for path in ["/email", "/metadata/name", "/method/number"] {
+        for path in ["/email", "/method/number"] {
             assert_ne!(raw.pointer(path), arrived.pointer(path), "{path}");
         }
         // The same value gets the same stand-in as in the typed form.
