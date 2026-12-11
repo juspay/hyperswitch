@@ -11351,6 +11351,20 @@ impl ApplePayCombinedWrapper {
             }
     }
 
+    /// Accounts that supply their processing certificate as a linked resource carry the `Manual`
+    /// tag with no inline certificates, so `payment_processing_details_at` collapses to `None`.
+    /// Only these need a certificate lookup to confirm application-side decryption; an account
+    /// that explicitly routes decryption to the connector must not be reclassified by one.
+    pub fn may_decrypt_via_linked_certificate(&self) -> bool {
+        matches!(
+            &self.data,
+            Some(ApplePayCombinedMetadata::Manual {
+                session_token_data,
+                ..
+            }) if session_token_data.payment_processing_details_at.is_none()
+        )
+    }
+
     pub fn get_combined_metadata_required(
         &self,
     ) -> Result<ApplePayCombinedMetadata, ValidationError> {
