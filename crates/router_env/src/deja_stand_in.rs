@@ -80,23 +80,6 @@ fn document_hash(document: &Value) -> u64 {
 const MIN_KNOWN_LEN: usize = 3;
 const MIN_KNOWN_INSIDE_LEN: usize = 6;
 
-/// The shortest value inside a secret document that is taken for a secret.
-const MIN_DOCUMENT_SECRET_LEN: usize = 8;
-
-/// Whether `text`, a value inside a secret document, is taken for a secret.
-fn is_document_secret(text: &str) -> bool {
-    let is_date = matches!(
-        text.as_bytes(),
-        [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2, ..]
-            if [y1, y2, y3, y4, m1, m2, d1, d2].iter().all(|b| b.is_ascii_digit())
-    );
-    text.len() >= MIN_DOCUMENT_SECRET_LEN
-        && !text.bytes().all(|b| b.is_ascii_alphabetic())
-        && !is_date
-        && !text.starts_with("http://")
-        && !text.starts_with("https://")
-}
-
 /// Random stand-ins given to values too short for FF1: each value's stand-in, and the stand-ins
 /// already given, by radix.
 #[derive(Default)]
@@ -406,8 +389,12 @@ impl RequestKey {
             .unwrap_or_else(|_| serde_json::Number::from(0_u8))
     }
 
-    /// Replaces `value`, which is a secret, and remembers it so that its plain copies can be
-    /// found: one text, one run of bytes, or a document (see [`Self::inside`]).
+    /// Replaces everything inside `value`, which is a secret: text, numbers and bytes. Keys,
+    /// booleans and nulls are kept, so secret JSON keeps its structure.
+    ///
+    /// A secret that is one text or one run of bytes is also remembered, so its plain copies
+    /// can be found. The values inside a secret document are not: the document as a whole is
+    /// the secret, and a word in it (`USD`, `card`) says nothing about the same word elsewhere.
     fn secret(&self, value: &mut Value) {
         match value {
             Value::String(text) => *text = self.learn_text(text),
@@ -424,8 +411,6 @@ impl RequestKey {
                     items.iter_mut().for_each(|item| self.inside(item));
                 }
             },
-            // A number that is itself the secret, not one inside a secret document.
-            Value::Number(number) => *number = self.number(number),
             other => {
                 if other.is_object() {
                     self.learn_document(other);
@@ -441,34 +426,19 @@ impl RequestKey {
         }
     }
 
-    /// A secret document: JSON that is marked secret as a whole, with no type for its parts.
-    ///
-    /// The same values usually travel elsewhere in the request as plain data (a card's first
-    /// six digits, `online`, a timestamp), so replacing all of them here only would make the
-    /// recording disagree with itself. Instead the values in it that look like data someone
-    /// entered or was issued are remembered as secrets, and so are replaced everywhere the
-    /// request recorded them. The rest is kept: single words, short values, dates and
-    /// addresses of web pages, which code also branches on or parses.
+    /// Replaces everything inside a secret document, remembering none of it.
     fn inside(&self, value: &mut Value) {
         match value {
-            Value::String(text) => {
-                if is_document_secret(text) {
-                    *text = self.learn_text(text);
-                }
-            }
+            Value::String(text) => *text = self.text(text),
+            Value::Number(number) => *number = self.number(number),
             Value::Array(items) => match as_bytes(items) {
-                Some(bytes) if bytes.len() >= MIN_DOCUMENT_SECRET_LEN => {
-                    *items = self
-                        .learn_bytes(&bytes)
-                        .into_iter()
-                        .map(Value::from)
-                        .collect();
+                Some(bytes) => {
+                    *items = self.bytes(&bytes).into_iter().map(Value::from).collect();
                 }
-                Some(_) => {}
                 None => items.iter_mut().for_each(|item| self.inside(item)),
             },
             Value::Object(fields) => fields.values_mut().for_each(|field| self.inside(field)),
-            Value::Number(_) | Value::Bool(_) | Value::Null => {}
+            Value::Bool(_) | Value::Null => {}
         }
     }
 
@@ -1451,10 +1421,9 @@ mod tests {
             email: Secret::new("Jane.Carter@Example.com".into()),
             cvc: Secret::new(737),
             key: Secret::new(vec![7; 32]),
-            metadata: Secret::new(serde_json::json!({
-                "name": "Jane Carter", "vip": true, "age": 41, "kind": "HeaderKey",
-                "last4": "4242", "at": "2026-12-01T00:00:00.000Z",
-            })),
+            metadata: Secret::new(
+                serde_json::json!({ "name": "Jane Carter", "vip": true, "age": 41 }),
+            ),
             absent: None,
             inner: Inner {
                 token: Secret::new("tok_9Kf2LmQx7T".into()),
@@ -1506,21 +1475,16 @@ mod tests {
         ] {
             assert_ne!(recorded.pointer(path), plain.pointer(path), "{path}");
         }
-        // A secret document: what looks entered or issued is replaced; single words, short
-        // values, numbers, booleans and dates are kept, as the same values are plain elsewhere.
+        // Secret JSON keeps its keys and its booleans; its text and numbers are replaced.
+        assert_eq!(recorded.pointer("/metadata/vip"), Some(&Value::Bool(true)));
         assert_ne!(
             recorded.pointer("/metadata/name"),
             plain.pointer("/metadata/name")
         );
-        for path in [
-            "/metadata/vip",
-            "/metadata/age",
-            "/metadata/kind",
-            "/metadata/last4",
-            "/metadata/at",
-        ] {
-            assert_eq!(recorded.pointer(path), plain.pointer(path), "{path}");
-        }
+        assert_ne!(
+            recorded.pointer("/metadata/age"),
+            plain.pointer("/metadata/age")
+        );
         assert!(!recorded.to_string().contains("Carter"));
         assert!(!recorded.to_string().contains("4000056655665556"));
     }
