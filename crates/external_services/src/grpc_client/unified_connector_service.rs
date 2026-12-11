@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use common_enums::{connector_enums::Connector, ConnectorType};
 use common_utils::{consts as common_utils_consts, errors::CustomResult, types::Url};
 use error_stack::ResultExt;
-pub use grpc_api_types::dependency_health;
 pub use hyperswitch_interfaces::unified_connector_service::transformers::UnifiedConnectorServiceError;
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
@@ -12,6 +11,7 @@ use tonic::{
     metadata::{MetadataMap, MetadataValue},
     transport::Uri,
 };
+pub use unified_connector_service_client::dependency_health;
 use unified_connector_service_client::payments as payments_grpc;
 
 use self::dependency_health::{
