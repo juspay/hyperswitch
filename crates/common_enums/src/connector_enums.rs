@@ -554,10 +554,23 @@ impl Connector {
         matches!(self, Self::Stripe | Self::Adyen)
     }
 
-    pub fn should_acknowledge_webhook_for_resource_not_found_errors(self) -> bool {
-        // Elavon PG disables a webhook after four unacknowledged retries, so an unmatched
-        // notification must still be acknowledged; the payment reconciles through sync.
-        matches!(self, Self::Adyenplatform | Self::Adyen | Self::ElavonPg)
+    /// Whether an incoming webhook whose flow failed is still acknowledged to the connector.
+    ///
+    /// `is_resource_not_found` is `true` when the flow failed because Hyperswitch does not
+    /// know the resource (payment, refund, dispute, ...) the webhook refers to.
+    pub fn should_acknowledge_webhook_for_flow_error(self, is_resource_not_found: bool) -> bool {
+        match self {
+            // Elavon PG disables a webhook after four unacknowledged retries, so an unmatched
+            // notification must still be acknowledged; the payment reconciles through sync.
+            Self::Adyenplatform | Self::Adyen | Self::ElavonPg => true,
+            // A Stripe account can also hold charges that were not created through
+            // Hyperswitch, for example while a merchant moves its traffic in stages. Their
+            // events can never be matched, and Stripe retries an unacknowledged event for up
+            // to three days. Only that case is acknowledged: any other failure is still
+            // returned as an error, so that Stripe retries the event.
+            Self::Stripe => is_resource_not_found,
+            _ => false,
+        }
     }
 
     pub fn should_store_google_pay_pan_only_for_three_ds(
