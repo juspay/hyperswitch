@@ -1,5 +1,9 @@
 use actix_web::{web, HttpRequest};
-use api_models::health_check::RouterHealthCheckResponse;
+use api_models::health_check::{RouterHealthCheckResponse, UcsDependencyHealth};
+use external_services::grpc_client::unified_connector_service::{
+    dependency_health::{DependencyFailureReason, DependencyStatus, OtelExportStatus},
+    UcsDependencyHealthError,
+};
 use router_env::{instrument, logger, Flow};
 
 use super::app;
@@ -8,6 +12,7 @@ use crate::{
     errors::{self, RouterResponse},
     routes::metrics,
     services::{api, authentication as auth},
+    types::transformers::ForeignFrom,
 };
 /// .
 // #[logger::instrument(skip_all, name = "name1", level = "warn", fields( key1 = "val1" ))]
@@ -165,6 +170,8 @@ async fn deep_health_check_func(
 
     logger::debug!("Unified Connector Service health check end");
 
+    let unified_connector_service_dependencies = check_ucs_dependencies(&state).await;
+
     let response = RouterHealthCheckResponse {
         database: db_status.into(),
         redis: redis_status.into(),
@@ -179,7 +186,48 @@ async fn deep_health_check_func(
         #[cfg(feature = "dynamic_routing")]
         decision_engine: decision_engine_health_check.into(),
         unified_connector_service: unified_connector_service_status.into(),
+        unified_connector_service_dependencies,
     };
 
     Ok(api::ApplicationResponse::Json(response))
+}
+
+impl ForeignFrom<DependencyStatus> for UcsDependencyHealth {
+    fn foreign_from(status: DependencyStatus) -> Self {
+        match status {
+            DependencyStatus::Healthy => Self::Healthy,
+            DependencyStatus::Unhealthy => Self::Degraded,
+            DependencyStatus::NotConfigured => Self::NotConfigured,
+            DependencyStatus::Unspecified => Self::Unknown,
+        }
+    }
+}
+
+async fn check_ucs_dependencies(state: &app::SessionState) -> Option<UcsDependencyHealth> {
+    let client = state
+        .grpc_client
+        .unified_connector_service_client
+        .as_ref()?;
+    let status = match client.check_dependencies().await {
+        Ok(report) => {
+            let otel = report.otel_metrics.as_ref();
+            logger::debug!(
+                kafka_events = ?DependencyStatus::try_from(report.kafka_events).ok(),
+                kafka_events_failure = ?DependencyFailureReason::try_from(report.kafka_events_failure).ok(),
+                proxy_egress = ?DependencyStatus::try_from(report.proxy_egress).ok(),
+                proxy_egress_failure = ?DependencyFailureReason::try_from(report.proxy_egress_failure).ok(),
+                proxy_egress_http_status = ?report.proxy_egress_http_status,
+                otel_metrics_status = ?otel.and_then(|metrics| OtelExportStatus::try_from(metrics.status).ok()),
+                otel_last_result_age_ms = ?otel.and_then(|metrics| metrics.last_result_age_ms),
+                otel_last_success_age_ms = ?otel.and_then(|metrics| metrics.last_success_age_ms),
+                "Unified Connector Service dependency health"
+            );
+            DependencyStatus::try_from(report.status)
+                .map(UcsDependencyHealth::foreign_from)
+                .unwrap_or(UcsDependencyHealth::Unknown)
+        }
+        Err(UcsDependencyHealthError::Unsupported) => UcsDependencyHealth::Unsupported,
+        Err(UcsDependencyHealthError::Unavailable) => UcsDependencyHealth::Unavailable,
+    };
+    Some(status)
 }

@@ -15,6 +15,19 @@ pub struct RouterHealthCheckResponse {
     #[cfg(feature = "dynamic_routing")]
     pub decision_engine: bool,
     pub unified_connector_service: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unified_connector_service_dependencies: Option<UcsDependencyHealth>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UcsDependencyHealth {
+    Healthy,
+    Degraded,
+    NotConfigured,
+    Unsupported,
+    Unavailable,
+    Unknown,
 }
 
 impl common_utils::events::ApiEventMetric for RouterHealthCheckResponse {}

@@ -13,11 +13,26 @@ use tonic::{
 };
 use unified_connector_service_client::payments as payments_grpc;
 
+use self::dependency_health::{
+    dependency_health_service_client::DependencyHealthServiceClient, DependencyHealthCheckRequest,
+    DependencyHealthCheckResponse,
+};
 use crate::{
     consts,
     grpc_client::{GrpcClientSettings, GrpcHeadersUcs},
     utils::deserialize_hashset,
 };
+
+pub mod dependency_health {
+    tonic::include_proto!("ucs.health.v1");
+}
+
+const DEPENDENCY_HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
+
+pub enum UcsDependencyHealthError {
+    Unsupported,
+    Unavailable,
+}
 
 /// Result type for Dynamic Routing
 pub type UnifiedConnectorServiceResult<T> = CustomResult<T, UnifiedConnectorServiceError>;
@@ -36,6 +51,7 @@ pub type UcsChannel = tonic::transport::Channel;
 /// Contains the  Unified Connector Service client
 #[derive(Debug, Clone)]
 pub struct UnifiedConnectorServiceClient {
+    dependency_health_client: DependencyHealthServiceClient<UcsChannel>,
     /// The Payment Service Client
     pub payment_service_client: payments_grpc::payment_service_client::PaymentServiceClient<UcsChannel>,
     /// The Refund Service Client
@@ -385,6 +401,7 @@ impl UnifiedConnectorServiceClient {
         );
 
         Ok(Some(Self {
+            dependency_health_client: DependencyHealthServiceClient::new(transport.clone()),
             payment_service_client: payments_grpc::payment_service_client::PaymentServiceClient::new(
                 transport.clone(),
             ),
@@ -441,6 +458,32 @@ impl UnifiedConnectorServiceClient {
         });
         let response = self.health_client.clone().check(request).await?;
         Ok(response.into_inner().status() == super::health_check_client::ServingStatus::Serving)
+    }
+
+    /// Checks the dependencies of one UCS instance over the shared channel.
+    pub async fn check_dependencies(
+        &self,
+    ) -> Result<DependencyHealthCheckResponse, UcsDependencyHealthError> {
+        let mut request = tonic::Request::new(DependencyHealthCheckRequest {});
+        request.set_timeout(DEPENDENCY_HEALTH_TIMEOUT);
+
+        let mut client = self.dependency_health_client.clone();
+        match tokio::time::timeout(DEPENDENCY_HEALTH_TIMEOUT, client.check(request)).await {
+            Ok(Ok(response)) => Ok(response.into_inner()),
+            Ok(Err(status)) => {
+                let code = status.code();
+                logger::debug!(grpc_code = ?code, "UCS dependency health RPC did not return a report");
+                if code == tonic::Code::Unimplemented {
+                    Err(UcsDependencyHealthError::Unsupported)
+                } else {
+                    Err(UcsDependencyHealthError::Unavailable)
+                }
+            }
+            Err(_) => {
+                logger::debug!("UCS dependency health RPC timed out");
+                Err(UcsDependencyHealthError::Unavailable)
+            }
+        }
     }
 
     /// Performs Payment Method Tokenize
