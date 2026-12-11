@@ -74,7 +74,7 @@ pub struct MandateRequest {
     product_name: String,
     sale_return_url: Secret<String>,
     seller_payme_id: Secret<String>,
-    sale_callback_url: String,
+    sale_callback_url: Secret<String>,
     buyer_key: Secret<String>,
     language: String,
 }
@@ -135,7 +135,7 @@ pub struct GenerateSaleRequest {
     product_name: String,
     sale_return_url: Secret<String>,
     seller_payme_id: Secret<String>,
-    sale_callback_url: String,
+    sale_callback_url: Secret<String>,
     sale_payment_method: SalePaymentMethod,
     services: Option<ThreeDs>,
     language: String,

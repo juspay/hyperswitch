@@ -332,7 +332,7 @@ pub struct FiuuPaymentRequest {
     #[serde(rename = "ReturnURL")]
     return_url: Option<Secret<String>>,
     #[serde(rename = "NotificationURL")]
-    notification_url: Option<Url>,
+    notification_url: Option<Secret<Url>>,
     #[serde(flatten)]
     payment_method_data: FiuuPaymentMethodData,
 }
@@ -476,10 +476,11 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuPaymentReque
             false => 1,
             true => 0,
         };
-        let notification_url = Some(
-            Url::parse(&item.router_data.request.get_webhook_url()?)
+        let webhook_url = item.router_data.request.get_webhook_url()?;
+        let notification_url = Some(Secret::new(
+            Url::parse(webhook_url.peek())
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?,
-        );
+        ));
         let payment_method_data = match item
             .router_data
             .request
@@ -1129,7 +1130,7 @@ pub struct FiuuRefundRequest {
     pub amount: StringMajorUnit,
     pub signature: Secret<String>,
     #[serde(rename = "notify_url")]
-    pub notify_url: Option<Url>,
+    pub notify_url: Option<Secret<Url>>,
 }
 #[derive(Debug, Serialize, Display)]
 pub enum RefundType {
@@ -1158,10 +1159,12 @@ impl TryFrom<&FiuuRouterData<&RefundsRouterData<Execute>>> for FiuuRefundRequest
                 RefundType::Partial,
                 txn_amount.get_amount_as_string()
             ))?,
-            notify_url: Some(
-                Url::parse(&item.router_data.request.get_webhook_url()?)
-                    .change_context(errors::ConnectorError::RequestEncodingFailed)?,
-            ),
+            notify_url: {
+                let webhook_url = item.router_data.request.get_webhook_url()?;
+                Some(Secret::new(Url::parse(webhook_url.peek()).change_context(
+                    errors::ConnectorError::RequestEncodingFailed,
+                )?))
+            },
         })
     }
 }

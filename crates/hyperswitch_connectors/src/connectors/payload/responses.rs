@@ -204,5 +204,5 @@ impl PayloadVerificationStatus {
 pub struct PayloadWebhookRegisterResponse {
     pub id: String,
     pub trigger: String,
-    pub url: String,
+    pub url: Secret<String>,
 }

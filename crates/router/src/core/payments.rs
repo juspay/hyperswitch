@@ -1,4 +1,7 @@
 use hyperswitch_domain_models::mandates;
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 pub mod access_token;
 pub mod callback_urls;
 pub mod conditional_configs;
@@ -14430,17 +14433,10 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .persist(&state)
         .await?,
     );
-    let mca_id_option = merchant_connector_account.get_mca_id(); // Bind temporary value
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&authentication_connector);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url, webhook_token_mode)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)?;
 
     let authentication_details = business_profile
         .authentication_connector_details

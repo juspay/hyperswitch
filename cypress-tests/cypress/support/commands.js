@@ -1903,8 +1903,9 @@ Cypress.Commands.add(
 
     // readFile is used to read the contents of the file and it always returns a promise ([Object Object]) due to its asynchronous nature
     // it is best to use then() to handle the response within the same block of code
-    cy.readFile(globalState.get("connectorAuthFilePath")).then(
-      (jsonContent) => {
+    return cy
+      .readFile(globalState.get("connectorAuthFilePath"))
+      .then((jsonContent) => {
         const { authDetails, stateUpdate } = getValueByKey(
           JSON.stringify(jsonContent),
           connector_id,
@@ -1938,46 +1939,47 @@ Cypress.Commands.add(
             authDetails.connector_webhook_details;
         }
 
-        cy.request({
-          method: "POST",
-          url: url,
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            "api-key": apiKey,
-          },
-          body: createConnectorBody,
-          failOnStatusCode: false,
-        }).then((response) => {
-          logRequestId(response.headers["x-request-id"]);
+        return cy
+          .request({
+            method: "POST",
+            url: url,
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              "api-key": apiKey,
+            },
+            body: createConnectorBody,
+            failOnStatusCode: false,
+          })
+          .then((response) => {
+            logRequestId(response.headers["x-request-id"]);
 
-          cy.wrap(response).then(() => {
-            // Validate response when success is expected otherwise assert the expected status
-            if (expectedStatus === 200) {
-              if (response.status === 200) {
-                expect(originalConnectorName).to.equal(
-                  response.body.connector_name
-                );
-                globalState.set(
-                  `${mcaPrefix}Id`,
-                  response.body.merchant_connector_id
-                );
+            return cy.wrap(response).then(() => {
+              // Validate response when success is expected otherwise assert the expected status
+              if (expectedStatus === 200) {
+                if (response.status === 200) {
+                  expect(originalConnectorName).to.equal(
+                    response.body.connector_name
+                  );
+                  globalState.set(
+                    `${mcaPrefix}Id`,
+                    response.body.merchant_connector_id
+                  );
+                } else {
+                  cy.task(
+                    "cli_log",
+                    "response status -> " + JSON.stringify(response.status)
+                  );
+                  throw new Error(
+                    `Connector Create Call Failed ${response.body.error.message}`
+                  );
+                }
               } else {
-                cy.task(
-                  "cli_log",
-                  "response status -> " + JSON.stringify(response.status)
-                );
-                throw new Error(
-                  `Connector Create Call Failed ${response.body.error.message}`
-                );
+                expect(response.status).to.equal(expectedStatus);
               }
-            } else {
-              expect(response.status).to.equal(expectedStatus);
-            }
+            });
           });
-        });
-      }
-    );
+      });
   }
 );
 
@@ -10324,10 +10326,18 @@ Cypress.Commands.add(
 
 Cypress.Commands.add(
   "IncomingWebhookTest",
-  (globalState, webhookBody, webhookConfig, webhookType = "payment") => {
-    const connector = globalState.get("connectorId");
-    const merchantId = globalState.get("merchantId");
-    const completeUrl = `${Cypress.env("BASEURL")}/webhooks/${merchantId}/${connector}`;
+  (
+    globalState,
+    webhookBody,
+    webhookConfig,
+    webhookUrl,
+    webhookType = "payment"
+  ) => {
+    expect(
+      typeof webhookUrl === "string" &&
+        /\/webhooks\/token\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/.test(webhookUrl),
+      "MCA create must return a tokenized webhook URL; set connector_webhook_token mode to migration or enforced"
+    ).to.be.true;
 
     // Resolve the reference ID based on webhook type
     const webhookTypeMap = {
@@ -10386,10 +10396,11 @@ Cypress.Commands.add(
       cy
         .request({
           method: "POST",
-          url: completeUrl,
+          url: webhookUrl,
           headers,
           body,
           failOnStatusCode: false,
+          log: false,
         })
         .then((response) => {
           logRequestId(response.headers["x-request-id"]);

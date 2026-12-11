@@ -26,6 +26,42 @@ fn assert_secret_serialization<T: serde::Serialize + std::fmt::Debug>(
 }
 
 #[test]
+fn webhook_token_rotation_url_is_masked_in_logs() {
+    let response = api_models::admin::MerchantConnectorWebhookTokenResponse {
+        webhook_url: Secret::new(CALLBACK_URL.to_string()),
+        pending_verification: true,
+    };
+    assert_secret_serialization(&response, &["/webhook_url"]);
+
+    let request = api_models::admin::MerchantConnectorWebhookTokenPromoteRequest {
+        webhook_url: Secret::new(CALLBACK_URL.to_string()),
+    };
+    assert_secret_serialization(&request, &["/webhook_url"]);
+}
+
+#[test]
+fn merchant_connector_webhook_url_is_optional_and_masked() {
+    let response: api_models::admin::MerchantConnectorResponse =
+        serde_json::from_value(serde_json::json!({
+            "connector_type": "payment_processor",
+            "connector_name": "stripe",
+            "merchant_connector_id": "mca_5apGeP94tMts6rg3U3kR",
+            "profile_id": "pro_5apGeP94tMts6rg3U3kR",
+            "connector_account_details": {},
+            "status": "active"
+        }))
+        .expect("merchant connector response");
+    let wire = serde_json::to_value(&response).expect("retrieve response");
+    assert!(wire.get("secure_webhook_url").is_none());
+
+    let response = api_models::admin::MerchantConnectorResponse {
+        secure_webhook_url: Some(Secret::new(CALLBACK_URL.to_string())),
+        ..response
+    };
+    assert_secret_serialization(&response, &["/secure_webhook_url"]);
+}
+
+#[test]
 fn callback_urls_remain_strings_on_the_wire_and_are_masked_in_logs() {
     let url = || Secret::new(CALLBACK_URL.to_string());
     assert_secret_serialization(

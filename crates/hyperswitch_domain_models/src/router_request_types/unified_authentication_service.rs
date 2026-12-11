@@ -30,7 +30,7 @@ pub struct MerchantDetails {
     pub three_ds_requestor_id: Option<String>,
     pub three_ds_requestor_name: Option<String>,
     pub notification_url: Option<Secret<url::Url>>,
-    pub webhook_url: Option<url::Url>,
+    pub webhook_url: Option<Secret<url::Url>>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -53,7 +53,7 @@ pub struct UasAuthenticationRequestData {
     pub sdk_information: Option<api_models::payments::SdkInformation>,
     pub email: Option<common_utils::pii::Email>,
     pub threeds_method_comp_ind: api_models::payments::ThreeDsCompletionIndicator,
-    pub webhook_url: String,
+    pub webhook_url: Secret<String>,
     pub authentication_info: Option<AuthenticationInfo>,
     pub routing_region: Option<RoutingRegion>,
 }

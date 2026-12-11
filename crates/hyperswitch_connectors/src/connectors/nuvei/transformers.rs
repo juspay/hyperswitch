@@ -1864,7 +1864,7 @@ impl<F> TryFrom<&types::PayoutsRouterData<F>> for NuveiPayoutRequest {
         let customer_details = item.request.get_customer_details()?;
 
         let url_details = NuveiPayoutUrlDetails {
-            notification_url: item.request.get_webhook_url()?.into(),
+            notification_url: item.request.get_webhook_url()?,
         };
 
         Ok(Self {

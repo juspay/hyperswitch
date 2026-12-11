@@ -1139,6 +1139,50 @@ pub struct MerchantConnectorId {
     #[schema(value_type = String)]
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
 }
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenResponse {
+    /// The new webhook URL. Treat it as a secret.
+    #[schema(value_type = String)]
+    pub webhook_url: Secret<String>,
+    /// Whether the token in the returned URL is a candidate still pending
+    /// verification. When `true`, the previous URL stays the active one until
+    /// the connector is seen calling the new URL (or the promote endpoint is
+    /// called); when `false`, the returned URL is already the active one.
+    pub pending_verification: bool,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenResponse {}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Deserialize, ToSchema, Serialize)]
+pub struct MerchantConnectorWebhookTokenPromoteRequest {
+    /// The tokenized webhook URL returned by the rotate endpoint. Promoting it
+    /// attests that the connector has switched to this URL.
+    #[schema(value_type = String)]
+    pub webhook_url: Secret<String>,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenPromoteRequest {
+    fn get_api_event_type(&self) -> Option<common_utils::events::ApiEventsType> {
+        Some(common_utils::events::ApiEventsType::Miscellaneous)
+    }
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenRevokeResponse {
+    /// Whether a retiring webhook token was revoked. `false` means no rotation
+    /// grace period was in progress, so there was nothing to revoke.
+    pub revoked: bool,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenRevokeResponse {}
+
 #[cfg(feature = "v2")]
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
 pub struct MerchantConnectorId {
@@ -1897,6 +1941,12 @@ pub struct MerchantConnectorResponse {
     #[schema(value_type = Option<WebhookSetupCapabilities>, deprecated)]
     pub webhook_setup_capabilities:
         Option<common_types::connector_webhook_configuration::WebhookSetupCapabilities>,
+
+    /// Tokenized webhook URL, returned only when the connector account has a webhook token. The
+    /// token is shown in full only when the account is created, and is partially masked otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub secure_webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v1")]

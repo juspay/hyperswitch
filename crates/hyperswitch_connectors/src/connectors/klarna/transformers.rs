@@ -85,7 +85,7 @@ pub struct MerchantURLs {
     terms: Secret<String>,
     checkout: Secret<String>,
     confirmation: Secret<String>,
-    push: String,
+    push: Secret<String>,
 }
 
 #[derive(Default, Debug, Serialize, Deserialize)]

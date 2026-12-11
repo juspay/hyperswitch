@@ -675,7 +675,7 @@ pub struct AccountPayoutData {
     currency: common_enums::Currency,
     end_user_i_d: CustomerId,
     message_i_d: String,
-    notification_u_r_l: String,
+    notification_u_r_l: Secret<String>,
     password: Secret<String>,
     username: Secret<String>,
 }
