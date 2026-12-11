@@ -51,7 +51,10 @@ use crate::{
     types::{domain, transformers::ForeignInto},
     utils::{
         self,
-        user::{end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils},
+        user::{
+            end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils,
+            user_auth::UserAuthenticationMethodExt,
+        },
     },
 };
 #[cfg(feature = "v1")]
@@ -3173,6 +3176,126 @@ pub async fn list_user_authentication_methods(
                 })
             })
             .collect::<UserResult<_>>()?,
+    ))
+}
+
+pub async fn get_auth_config_by_owner_name(
+    state: SessionState,
+    request: user_api::user_auth::GetAuthConfigByOwnerNameRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigByOwnerNameResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(request.owner_name.clone())
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigByOwnerNameResponse {
+            owner_name: request.owner_name,
+            auth_methods: auth_method.configured_auth_types(),
+        },
+    ))
+}
+
+pub async fn get_auth_config(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
+}
+
+pub async fn update_auth_config(
+    state: SessionState,
+    id: String,
+    request: user_api::user_auth::UpdateAuthConfigRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method = if let Some(owner_name) = request.owner_name {
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::OwnerName { owner_name },
+            )
+            .await
+            .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "Owner name already in use".to_string(),
+            ))?
+    } else {
+        auth_method
+    };
+
+    let auth_method = if let Some(org_id) = request.org_id {
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::OrgId { org_id },
+            )
+            .await
+            .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "Org id already in use".to_string(),
+            ))?
+    } else {
+        auth_method
+    };
+
+    let auth_method = if let Some(config) = request.config {
+        if utils::user::user_auth::has_repeated_auth_types(&config) {
+            return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "An auth method is listed more than once".to_string()
+            )));
+        }
+        let auth_config = config.foreign_into();
+        let config =
+            utils::user::user_auth::encrypt_auth_config(&state, auth_config, id.clone()).await?;
+
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::AuthConfig { config },
+            )
+            .await
+            .change_context(UserErrors::InternalServerError)?
+    } else {
+        auth_method
+    };
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
     ))
 }
 
