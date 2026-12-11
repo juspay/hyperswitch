@@ -40,6 +40,7 @@ pub async fn receive_incoming_webhook(
                 body.clone(),
                 false,
                 auth.merchant_connector_account,
+                auth.pending_candidate_token,
             )
         },
         &auth::webhook::MerchantConnectorWebhookAuth {
@@ -84,6 +85,7 @@ pub async fn receive_incoming_webhook_with_token_by_connector_id(
                 body.clone(),
                 false,
                 auth.merchant_connector_account,
+                auth.pending_candidate_token,
             )
         },
         &auth::webhook::MerchantConnectorWebhookAuth {
@@ -130,6 +132,7 @@ pub async fn receive_incoming_relay_webhook(
                 connector_id.get_string_repr(),
                 body.clone(),
                 is_relay_webhook,
+                None,
                 None,
             )
         },

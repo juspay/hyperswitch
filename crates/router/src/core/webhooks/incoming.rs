@@ -42,7 +42,7 @@ use super::{source_verification::IncomingWebhookVerifier, MERCHANT_ID};
 use crate::{
     consts,
     core::{
-        api_locking,
+        admin, api_locking,
         configs::dimension_state,
         errors::{self, CustomResult, RouterResponse, StorageErrorExt},
         metrics,
@@ -84,6 +84,7 @@ pub async fn incoming_webhooks_wrapper(
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
     merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> RouterResponse<serde_json::Value> {
     let (webhook_response, webhooks_response_tracker, serialized_req) =
         Box::pin(incoming_webhooks_core(
@@ -95,6 +96,7 @@ pub async fn incoming_webhooks_wrapper(
             body.clone(),
             is_relay_webhook,
             merchant_connector_account,
+            pending_candidate_token,
         ))
         .await?;
 
@@ -186,6 +188,7 @@ async fn incoming_webhooks_core(
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
     merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> errors::RouterResult<(
     WebhookResponse<serde_json::Value>,
     WebhookResponseTracker,
@@ -421,6 +424,41 @@ async fn incoming_webhooks_core(
             ack_response,
         }) => {
             let source_verified = network_verification.resolve_source_verified(source_verified);
+
+            // The request authenticated with a candidate webhook token, and
+            // source verification proves the connector itself sent it — the
+            // adoption proof the two-phase rotation handoff waits for, so the
+            // candidate is promoted to the active token here. Possession of
+            // the token alone (e.g. the merchant probing the new URL) never
+            // promotes. Best-effort: a failure must not affect webhook
+            // processing, and the candidate keeps authenticating until a
+            // later source-verified webhook promotes it.
+            if source_verified {
+                if let Some(candidate) = pending_candidate_token.as_ref() {
+                    let store = admin::McaWebhookTokenStore {
+                        state: &state,
+                        key_store: platform.get_processor().get_key_store(),
+                    };
+                    match common_utils::closed_loop_token::promote_candidate_token_set(
+                        &store,
+                        (*processed_mca).clone(),
+                        candidate.peek(),
+                    )
+                    .await
+                    {
+                        Ok(Some(_)) => {
+                            logger::info!("Promoted candidate webhook token to active")
+                        }
+                        Ok(None) => logger::info!(
+                            "Candidate webhook token no longer present; promotion skipped"
+                        ),
+                        Err(error) => {
+                            logger::error!(?error, "Failed to promote candidate webhook token")
+                        }
+                    }
+                }
+            }
+
             // Reconstruct request_details with the decoded body when available
             // (Direct and UAS paths), so downstream connector methods that parse
             // request_details.body (get_dispute_details, get_webhook_mandate_details,

@@ -1146,16 +1146,38 @@ pub struct MerchantConnectorWebhookTokenResponse {
     /// The new webhook URL. Treat it as a secret.
     #[schema(value_type = String)]
     pub webhook_url: Secret<String>,
+    /// Whether the token in the returned URL is a candidate still pending
+    /// verification. When `true`, the previous URL stays the active one until
+    /// the connector is seen calling the new URL (or the promote endpoint is
+    /// called); when `false`, the returned URL is already the active one.
+    pub pending_verification: bool,
 }
 
 #[cfg(feature = "v1")]
 impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenResponse {}
 
 #[cfg(feature = "v1")]
+#[derive(Debug, Deserialize, ToSchema, Serialize)]
+pub struct MerchantConnectorWebhookTokenPromoteRequest {
+    /// The tokenized webhook URL returned by the rotate endpoint. Promoting it
+    /// attests that the connector has switched to this URL.
+    #[schema(value_type = String)]
+    pub webhook_url: Secret<String>,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenPromoteRequest {
+    fn get_api_event_type(&self) -> Option<common_utils::events::ApiEventsType> {
+        Some(common_utils::events::ApiEventsType::Miscellaneous)
+    }
+}
+
+#[cfg(feature = "v1")]
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MerchantConnectorWebhookTokenRevokeResponse {
-    /// Number of retiring webhook tokens that were revoked.
-    pub revoked_count: u32,
+    /// Whether a retiring webhook token was revoked. `false` means no rotation
+    /// grace period was in progress, so there was nothing to revoke.
+    pub revoked: bool,
 }
 
 #[cfg(feature = "v1")]

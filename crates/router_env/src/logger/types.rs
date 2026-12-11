@@ -92,6 +92,8 @@ pub enum Flow {
     MerchantConnectorsUpdate,
     /// Merchant connector webhook token rotate flow.
     ConnectorWebhookTokenRotate,
+    /// Merchant connector webhook token promote flow.
+    ConnectorWebhookTokenPromote,
     /// Merchant connector webhook token revoke flow.
     ConnectorWebhookTokenRevoke,
     /// Merchant Connectors delete flow.

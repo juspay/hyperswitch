@@ -50,7 +50,16 @@ impl ConnectorWebhookRoute {
         .route(web::put().to(super::receive_incoming_webhook))
     }
 
-    fn url(
+    /// Extracts the token path segment from a tokenized webhook URL, the
+    /// inverse of [`Self::token_path`].
+    pub(crate) fn token_from_url(url: &str) -> Option<String> {
+        let marker = format!("{}/token/", Self::SCOPE);
+        let (_, rest) = url.split_once(&marker)?;
+        let token = rest.split('/').next()?;
+        (!token.is_empty()).then(|| token.to_string())
+    }
+
+    pub(crate) fn url(
         base_url: &str,
         connector_name: &str,
         merchant_id: &id_type::MerchantId,

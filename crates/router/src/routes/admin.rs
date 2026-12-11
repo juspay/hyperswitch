@@ -850,9 +850,9 @@ pub async fn connector_list_profile(
     .await
 }
 
-/// Builds the lock taken by the webhook token rotate/revoke handlers: both are
-/// read-modify-write operations on the account's token set, so concurrent
-/// calls must serialize to avoid clobbering a freshly minted token.
+/// Builds the lock taken by the webhook token rotate/promote/revoke handlers:
+/// all are read-modify-write operations on the account's token set, so
+/// concurrent calls must serialize to avoid clobbering a freshly minted token.
 #[cfg(feature = "v1")]
 fn webhook_token_lock_action(
     merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
@@ -869,9 +869,10 @@ fn webhook_token_lock_action(
     }
 }
 
-/// Rotate the webhook token for a merchant connector account. Mints a token if
-/// none exists; otherwise the current token keeps authenticating as a retiring
-/// token until it is revoked, and a new active token is minted.
+/// Rotate the webhook token for a merchant connector account. Mints an active
+/// token if none exists; otherwise mints a candidate token — the current token
+/// keeps authenticating, and the candidate becomes the active token once the
+/// connector is seen calling the new URL (or it is explicitly promoted).
 #[cfg(feature = "v1")]
 #[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenRotate))]
 pub async fn connector_webhook_token_rotate(
@@ -917,7 +918,54 @@ pub async fn connector_webhook_token_rotate(
     .await
 }
 
-/// Revoke the retiring webhook tokens of a merchant connector account, ending
+/// Promote a candidate webhook token of a merchant connector account to the
+/// active token: the merchant's attestation that the connector has switched to
+/// the URL returned by rotate. The fallback for connectors whose webhooks
+/// never resolve as source-verified, where automatic promotion cannot trigger.
+#[cfg(feature = "v1")]
+#[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenPromote))]
+pub async fn connector_webhook_token_promote(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(
+        common_utils::id_type::MerchantId,
+        common_utils::id_type::MerchantConnectorAccountId,
+    )>,
+    json_payload: web::Json<api_models::admin::MerchantConnectorWebhookTokenPromoteRequest>,
+) -> HttpResponse {
+    let (merchant_id, merchant_connector_id) = path.into_inner();
+    let lock_action = webhook_token_lock_action(&merchant_connector_id);
+
+    Box::pin(api::server_wrap(
+        Flow::ConnectorWebhookTokenPromote,
+        state,
+        &req,
+        json_payload.into_inner(),
+        |state, auth, req, _| {
+            promote_connector_webhook_token(
+                state,
+                auth.platform.get_processor().clone(),
+                auth.profile.map(|profile| profile.get_id().clone()),
+                merchant_connector_id.clone(),
+                req,
+            )
+        },
+        auth::auth_type(
+            &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
+            &auth::JWTAndEmbeddedAuth {
+                merchant_id_from_route: Some(merchant_id.clone()),
+                permission: Some(Permission::ProfileConnectorWrite),
+                allow_connected: true,
+                allow_platform: true,
+            },
+            req.headers(),
+        ),
+        lock_action,
+    ))
+    .await
+}
+
+/// Revoke the retiring webhook token of a merchant connector account, ending
 /// the rotation grace period. The active token is never touched.
 #[cfg(feature = "v1")]
 #[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenRevoke))]

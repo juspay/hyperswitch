@@ -32,6 +32,12 @@ pub struct MerchantConnectorWebhookAuth {
 pub struct WebhookAuthenticationData {
     pub platform: domain::Platform,
     pub merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    /// The presented token when it matched a candidate of the account's token
+    /// set. Possession alone authenticates the request but is not proof the
+    /// connector itself has adopted the new URL, so promotion is deferred: the
+    /// webhook core promotes this candidate only once the request is
+    /// source-verified (connector signature, mTLS, or source IP).
+    pub pending_candidate_token: Option<Secret<String>>,
 }
 
 #[async_trait]
@@ -57,7 +63,7 @@ where
             .attach_printable("Failed to load webhook token configuration")?
             .mode;
 
-        let account = if let Some(credentials) = &self.credentials {
+        let (account, pending_candidate_token) = if let Some(credentials) = &self.credentials {
             let processor = auth.platform.get_processor();
             let account = state
                 .session_state()
@@ -94,16 +100,19 @@ where
                     )),
                 );
             }
-            Some(account)
+            let pending_candidate_token = (outcome == Some(VerifyOutcome::MatchedCandidate))
+                .then(|| credentials.token.clone());
+            (Some(account), pending_candidate_token)
         } else {
             verify_token(mode, None, None, common_utils::date_time::now())?;
-            None
+            (None, None)
         };
 
         Ok((
             WebhookAuthenticationData {
                 platform: auth.platform,
                 merchant_connector_account: account,
+                pending_candidate_token,
             },
             auth_type,
         ))
@@ -113,8 +122,9 @@ where
 /// Verifies a presented webhook token against the account's token set.
 ///
 /// Returns the match outcome when a token was presented and accepted (so the
-/// caller can tell whether a retiring token is still in use), or `None` when
-/// the legacy (token-less) URL was accepted.
+/// caller can tell whether a retiring token is still in use, or whether a
+/// candidate token has now been seen working), or `None` when the legacy
+/// (token-less) URL was accepted.
 fn verify_token(
     mode: ConnectorWebhookTokenMode,
     presented: Option<&str>,
@@ -128,9 +138,9 @@ fn verify_token(
         .attach_printable("Webhook token is required")),
         (None, Some(_) | None) => Ok(None),
         (Some(presented), Some(token_set)) => match token_set.verify(presented, now) {
-            outcome @ (VerifyOutcome::MatchedActive | VerifyOutcome::MatchedRetiring) => {
-                Ok(Some(outcome))
-            }
+            outcome @ (VerifyOutcome::MatchedActive
+            | VerifyOutcome::MatchedCandidate
+            | VerifyOutcome::MatchedRetiring) => Ok(Some(outcome)),
             VerifyOutcome::NoMatch => Err(report!(
                 errors::ApiErrorResponse::WebhookAuthenticationFailed
             )

@@ -5,11 +5,13 @@ use super::*;
 
 const NOW: time::PrimitiveDateTime = datetime!(2026-01-10 12:00);
 
+/// Serializes as both position shapes: `TokenRecord` (active) directly, and
+/// `ExpirableTokenRecord` (retiring/candidates) through its `expires_at`
+/// serde default.
 fn record(token: &str) -> serde_json::Value {
     serde_json::to_value(TokenRecord {
         token: ClosedLoopToken::new(token.to_string()),
         created_at: NOW,
-        expires_at: None,
     })
     .expect("serialize token record")
 }
@@ -17,17 +19,24 @@ fn record(token: &str) -> serde_json::Value {
 /// Builds a token set through its wire format: construction is private to the
 /// closed loop token framework, and deserialization is how a set is obtained
 /// from stored state.
-fn token_set(active: &str, retiring: &[&str]) -> TokenSet {
+fn token_set(active: &str, retiring: Option<&str>, candidates: &[&str]) -> TokenSet {
     serde_json::from_value(serde_json::json!({
         "active": record(active),
-        "retiring": retiring.iter().copied().map(record).collect::<Vec<_>>(),
+        "retiring": retiring.map(record),
+        "candidates": candidates.iter().copied().map(record).collect::<Vec<_>>(),
     }))
     .expect("deserialize token set")
 }
 
 fn single(token: &str) -> TokenSet {
-    token_set(token, &[])
+    token_set(token, None, &[])
 }
+
+const MODES: [ConnectorWebhookTokenMode; 3] = [
+    ConnectorWebhookTokenMode::Legacy,
+    ConnectorWebhookTokenMode::Migration,
+    ConnectorWebhookTokenMode::Enforced,
+];
 
 #[test]
 fn token_validation_enforces_each_rollout_mode() {
@@ -35,11 +44,7 @@ fn token_validation_enforces_each_rollout_mode() {
     let set = single(presented);
     let wrong = uuid::Uuid::nil().to_string();
 
-    for mode in [
-        ConnectorWebhookTokenMode::Legacy,
-        ConnectorWebhookTokenMode::Migration,
-        ConnectorWebhookTokenMode::Enforced,
-    ] {
+    for mode in MODES {
         let allows_legacy = mode != ConnectorWebhookTokenMode::Enforced;
         for token_set in [None, Some(&set)] {
             assert_eq!(
@@ -92,25 +97,35 @@ fn token_failures_report_webhook_authentication_error_with_reason() {
 }
 
 #[test]
-fn rotation_keeps_the_old_token_verifying_until_revoked() {
+fn rotation_handoff_verifies_both_tokens_at_every_phase() {
     let old_token = uuid::Uuid::nil().to_string();
     let new_token = "12345678-1234-4234-8234-123456789abc";
-    for mode in [
-        ConnectorWebhookTokenMode::Legacy,
-        ConnectorWebhookTokenMode::Migration,
-        ConnectorWebhookTokenMode::Enforced,
-    ] {
-        let rotated = token_set(new_token, &[&old_token]);
+    for mode in MODES {
+        // Phase 1: rotation minted a candidate; the old token stays active.
+        let rotated = token_set(&old_token, None, &[new_token]);
         assert_eq!(
             verify_token(mode, Some(&old_token), Some(&rotated), NOW).unwrap(),
-            Some(VerifyOutcome::MatchedRetiring)
+            Some(VerifyOutcome::MatchedActive)
         );
         assert_eq!(
             verify_token(mode, Some(new_token), Some(&rotated), NOW).unwrap(),
+            Some(VerifyOutcome::MatchedCandidate)
+        );
+
+        // Phase 2: the candidate was seen working and promoted; the old token
+        // keeps verifying as the retiring token.
+        let promoted = token_set(new_token, Some(&old_token), &[]);
+        assert_eq!(
+            verify_token(mode, Some(&old_token), Some(&promoted), NOW).unwrap(),
+            Some(VerifyOutcome::MatchedRetiring)
+        );
+        assert_eq!(
+            verify_token(mode, Some(new_token), Some(&promoted), NOW).unwrap(),
             Some(VerifyOutcome::MatchedActive)
         );
 
-        let revoked = token_set(new_token, &[]);
+        // Phase 3: the retiring token was revoked; only the new token is left.
+        let revoked = token_set(new_token, None, &[]);
         let error = verify_token(mode, Some(&old_token), Some(&revoked), NOW).unwrap_err();
         assert!(format!("{error:?}")
             .contains("Webhook token is invalid or does not match connector account"));

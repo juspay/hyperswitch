@@ -2945,7 +2945,7 @@ pub async fn create_connector(
     // through the closed loop token framework's store orchestration, which
     // persists it onto the account just inserted.
     #[cfg(feature = "v1")]
-    let mca = common_utils::closed_loop_token::rotate_token_set(
+    let mca = common_utils::closed_loop_token::mint_token(
         &McaWebhookTokenStore {
             state: &state,
             key_store: processor.get_key_store(),
@@ -3156,9 +3156,9 @@ async fn find_connector_account_for_webhook_token(
 /// set is envelope-encrypted with the merchant key and stored in the
 /// `webhook_token` column of the merchant connector account.
 #[cfg(feature = "v1")]
-struct McaWebhookTokenStore<'a> {
-    state: &'a SessionState,
-    key_store: &'a domain::MerchantKeyStore,
+pub(crate) struct McaWebhookTokenStore<'a> {
+    pub(crate) state: &'a SessionState,
+    pub(crate) key_store: &'a domain::MerchantKeyStore,
 }
 
 #[cfg(feature = "v1")]
@@ -3167,12 +3167,17 @@ impl common_utils::closed_loop_token::TokenSetStore for McaWebhookTokenStore<'_>
     type Owner = domain::MerchantConnectorAccount;
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
-    /// A merchant may rotate again before the connector has switched to the
-    /// previous URL; keep up to two old tokens verifying. The default token
-    /// generator (UUIDv4) and unbounded grace period are used.
-    const MAX_RETIRING_TOKENS: usize = 2;
+    /// A merchant may rotate again before the connector has adopted the
+    /// previously minted URL; keep up to two unverified candidate tokens. The
+    /// default token generator (UUIDv4), unbounded candidate TTL, and
+    /// unbounded retiring grace period are used.
+    const MAX_CANDIDATE_TOKENS: std::num::NonZeroUsize =
+        std::num::NonZeroUsize::new(2).expect("2 is nonzero");
 
-    fn token_set(&self, owner: &Self::Owner) -> Option<common_utils::closed_loop_token::TokenSet> {
+    fn load_token_set(
+        &self,
+        owner: &Self::Owner,
+    ) -> Option<common_utils::closed_loop_token::TokenSet> {
         owner.get_webhook_token_set().cloned()
     }
 
@@ -3220,7 +3225,7 @@ pub async fn rotate_connector_webhook_token(
     profile_id: Option<id_type::ProfileId>,
     merchant_connector_id: id_type::MerchantConnectorAccountId,
 ) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
-    use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
+    use crate::routes::webhooks::webhook_routes::ConnectorWebhookRoute;
 
     let mode = state.connector_webhook_token_config().await?.mode;
     let key_store = processor.get_key_store();
@@ -3236,7 +3241,7 @@ pub async fn rotate_connector_webhook_token(
         .attach_printable("Invalid connector name on merchant connector account")?;
     let webhook_base_url = connector_webhook_base_url(&state, connector_name).await?;
 
-    let outcome = common_utils::closed_loop_token::rotate_token_set(
+    let outcome = common_utils::closed_loop_token::mint_token(
         &McaWebhookTokenStore {
             state: &state,
             key_store,
@@ -3244,6 +3249,74 @@ pub async fn rotate_connector_webhook_token(
         account,
     )
     .await?;
+    // The URL must carry the freshly minted token (a candidate pending
+    // verification on an existing set), not the owner's active token.
+    let webhook_url = ConnectorWebhookRoute::url(
+        webhook_base_url,
+        &outcome.owner.connector_name,
+        &outcome.owner.merchant_id,
+        merchant_connector_id.get_string_repr(),
+        Some(outcome.new_token.peek().to_owned()),
+        mode,
+    )
+    .ok_or(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to build webhook URL")?;
+
+    Ok(service_api::ApplicationResponse::Json(
+        api_models::admin::MerchantConnectorWebhookTokenResponse {
+            webhook_url,
+            pending_verification: outcome.pending_verification,
+        },
+    ))
+}
+
+/// Promotes the candidate webhook token embedded in the given URL to the
+/// active token: the merchant's attestation that the connector has switched to
+/// it. The fallback for connectors whose webhooks never resolve as
+/// source-verified, where automatic promotion cannot trigger.
+#[cfg(feature = "v1")]
+pub async fn promote_connector_webhook_token(
+    state: SessionState,
+    processor: domain::Processor,
+    profile_id: Option<id_type::ProfileId>,
+    merchant_connector_id: id_type::MerchantConnectorAccountId,
+    request: api_models::admin::MerchantConnectorWebhookTokenPromoteRequest,
+) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
+    use crate::routes::webhooks::webhook_routes::{
+        ConnectorWebhookRoute, MerchantConnectorWebhookUrl,
+    };
+
+    let mode = state.connector_webhook_token_config().await?.mode;
+    let key_store = processor.get_key_store();
+    let account = find_connector_account_for_webhook_token(
+        &state,
+        &processor,
+        profile_id,
+        &merchant_connector_id,
+    )
+    .await?;
+    let connector_name = api_enums::Connector::from_str(&account.connector_name)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Invalid connector name on merchant connector account")?;
+    let webhook_base_url = connector_webhook_base_url(&state, connector_name).await?;
+
+    let presented = ConnectorWebhookRoute::token_from_url(request.webhook_url.peek()).ok_or(
+        errors::ApiErrorResponse::InvalidRequestData {
+            message: "webhook_url is not a tokenized webhook URL".to_string(),
+        },
+    )?;
+    let outcome = common_utils::closed_loop_token::promote_candidate_token_set(
+        &McaWebhookTokenStore {
+            state: &state,
+            key_store,
+        },
+        account,
+        &presented,
+    )
+    .await?
+    .ok_or(errors::ApiErrorResponse::PreconditionFailed {
+        message: "No candidate webhook token matches the given URL".to_string(),
+    })?;
     let webhook_url = outcome
         .owner
         .get_webhook_url(webhook_base_url, mode)
@@ -3251,7 +3324,10 @@ pub async fn rotate_connector_webhook_token(
         .attach_printable("Failed to build webhook URL")?;
 
     Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::MerchantConnectorWebhookTokenResponse { webhook_url },
+        api_models::admin::MerchantConnectorWebhookTokenResponse {
+            webhook_url,
+            pending_verification: false,
+        },
     ))
 }
 
@@ -3281,12 +3357,11 @@ pub async fn revoke_connector_webhook_token(
     .ok_or(errors::ApiErrorResponse::PreconditionFailed {
         message: "Webhook token is not configured for this merchant connector account".to_string(),
     })?;
-    let revoked_count = u32::try_from(outcome.revoked_count)
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Retiring token count exceeds u32")?;
 
     Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::MerchantConnectorWebhookTokenRevokeResponse { revoked_count },
+        api_models::admin::MerchantConnectorWebhookTokenRevokeResponse {
+            revoked: outcome.revoked,
+        },
     ))
 }
 

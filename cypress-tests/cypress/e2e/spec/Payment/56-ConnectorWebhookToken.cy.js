@@ -103,7 +103,7 @@ describe("Connector Webhook Token Tests", () => {
     });
   });
 
-  const tokenAdminCall = (suffix) =>
+  const tokenAdminCall = (suffix, body) =>
     cy.request({
       method: "POST",
       url: connectorUrl(suffix),
@@ -112,15 +112,17 @@ describe("Connector Webhook Token Tests", () => {
         "Content-Type": "application/json",
         "api-key": globalState.get("apiKey"),
       },
+      body,
       failOnStatusCode: false,
     });
 
-  it("Rotate webhook token returns a new tokenized URL", () => {
+  it("Rotate webhook token returns a candidate tokenized URL", () => {
     tokenAdminCall("/webhook-token/rotate").then((response) => {
       expect(response.status).to.eq(200);
       rotatedUrl = response.body.webhook_url;
       expect(rotatedUrl).to.match(TOKENIZED_URL);
       expect(rotatedUrl).to.not.eq(initialUrl);
+      expect(response.body.pending_verification).to.eq(true);
     });
   });
 
@@ -130,8 +132,31 @@ describe("Connector Webhook Token Tests", () => {
     });
   });
 
-  it("Rotated webhook URL passes token authentication", () => {
+  it("Rotated webhook URL passes token authentication as a candidate", () => {
     postWebhook(rotatedUrl).then((response) => {
+      expect(response.status).to.not.eq(401);
+    });
+  });
+
+  it("Revoke before promotion has nothing to revoke", () => {
+    tokenAdminCall("/webhook-token/revoke").then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.revoked).to.eq(false);
+    });
+  });
+
+  it("Promote marks the rotated URL as adopted by the connector", () => {
+    tokenAdminCall("/webhook-token/promote", { webhook_url: rotatedUrl }).then(
+      (response) => {
+        expect(response.status).to.eq(200);
+        expect(response.body.webhook_url).to.eq(rotatedUrl);
+        expect(response.body.pending_verification).to.eq(false);
+      }
+    );
+  });
+
+  it("Old webhook URL still passes token authentication while retiring", () => {
+    postWebhook(initialUrl).then((response) => {
       expect(response.status).to.not.eq(401);
     });
   });
@@ -139,7 +164,7 @@ describe("Connector Webhook Token Tests", () => {
   it("Revoke drops the retiring webhook token", () => {
     tokenAdminCall("/webhook-token/revoke").then((response) => {
       expect(response.status).to.eq(200);
-      expect(response.body.revoked_count).to.eq(1);
+      expect(response.body.revoked).to.eq(true);
     });
   });
 

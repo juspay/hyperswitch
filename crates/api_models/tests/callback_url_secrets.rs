@@ -29,8 +29,14 @@ fn assert_secret_serialization<T: serde::Serialize + std::fmt::Debug>(
 fn webhook_token_rotation_url_is_masked_in_logs() {
     let response = api_models::admin::MerchantConnectorWebhookTokenResponse {
         webhook_url: Secret::new(CALLBACK_URL.to_string()),
+        pending_verification: true,
     };
     assert_secret_serialization(&response, &["/webhook_url"]);
+
+    let request = api_models::admin::MerchantConnectorWebhookTokenPromoteRequest {
+        webhook_url: Secret::new(CALLBACK_URL.to_string()),
+    };
+    assert_secret_serialization(&request, &["/webhook_url"]);
 }
 
 #[test]
