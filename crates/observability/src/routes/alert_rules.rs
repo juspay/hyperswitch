@@ -12,7 +12,7 @@ use crate::{
 #[instrument(skip_all)]
 pub async fn list_alert_rules(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsView),
+        HyperswitchJwtAuth(PermissionGroup::AlertsView),
         &http_req,
         state,
         |state, _auth| async move { core::alert_rules::list_alert_rules(state).await },
@@ -27,7 +27,7 @@ pub async fn get_alert_rule_by_id(
     id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsView),
+        HyperswitchJwtAuth(PermissionGroup::AlertsView),
         &http_req,
         state,
         |state, _auth| async move {
@@ -44,7 +44,7 @@ pub async fn create_alert_rule(
     payload: web::Json<AlertRuleCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsManage),
+        HyperswitchJwtAuth(PermissionGroup::AlertsManage),
         &http_req,
         state,
         |state, _auth| async move {
@@ -62,7 +62,7 @@ pub async fn update_alert_rule(
     payload: web::Json<AlertRuleUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsManage),
+        HyperswitchJwtAuth(PermissionGroup::AlertsManage),
         &http_req,
         state,
         |state, _auth| async move {

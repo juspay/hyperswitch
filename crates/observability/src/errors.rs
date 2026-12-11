@@ -62,7 +62,7 @@ impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
                 Self::Unauthorized(ApiError::new("IR", 1, error.to_string(), None))
             }
             ObservabilityAppError::Forbidden => {
-                Self::ForbiddenCommonResource(ApiError::new("IR", 4, error.to_string(), None))
+                Self::ForbiddenCommonResource(ApiError::new("IR", 22, error.to_string(), None))
             }
             ObservabilityAppError::InvalidRequestUrl => {
                 Self::NotFound(ApiError::new("IR", 2, error.to_string(), None))

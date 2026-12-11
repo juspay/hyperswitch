@@ -18,7 +18,7 @@ pub async fn create_alert_action(
     payload: web::Json<AlertActionCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsManage),
+        HyperswitchJwtAuth(PermissionGroup::AlertsManage),
         &http_req,
         state,
         |state, _auth| async move {
@@ -35,7 +35,7 @@ pub async fn list_alert_actions(
     constraints: web::Query<AlertActionListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsView),
+        HyperswitchJwtAuth(PermissionGroup::AlertsView),
         &http_req,
         state,
         |state, _auth| async move {
@@ -52,7 +52,7 @@ pub async fn get_alert_action_by_id(
     alert_action_id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsView),
+        HyperswitchJwtAuth(PermissionGroup::AlertsView),
         &http_req,
         state,
         |state, _auth| async move {
@@ -70,7 +70,7 @@ pub async fn update_alert_action(
     payload: web::Json<AlertActionUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(PermissionGroup::OperationsManage),
+        HyperswitchJwtAuth(PermissionGroup::AlertsManage),
         &http_req,
         state,
         |state, _auth| async move {
