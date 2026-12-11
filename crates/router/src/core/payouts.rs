@@ -30,9 +30,10 @@ use common_enums::PayoutRetryType;
 use common_utils::{
     consts,
     ext_traits::{AsyncExt, ValueExt},
+    fp_utils,
     id_type::{self, GenerateId},
     link_utils::{GenericLinkStatus, GenericLinkUiConfig, PayoutLinkData, PayoutLinkStatus},
-    payout_method_utils,
+    payout_method_utils, pii,
     types::{MinorUnit, UnifiedCode, UnifiedMessage},
     validation::ValidateXSSOrSQLi,
 };
@@ -46,6 +47,8 @@ use error_stack::{report, ResultExt};
 use external_services::grpc_client;
 #[cfg(feature = "olap")]
 use futures::future::join_all;
+#[cfg(feature = "v1")]
+use helpers::PayoutCustomerLookup;
 use hyperswitch_domain_models::{self as domain_models, payment_methods::PaymentMethod};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 #[cfg(feature = "payout_retry")]
@@ -167,6 +170,28 @@ pub struct PayoutData {
     pub source_bank_data: Option<api_models::payouts::BankTransfer>,
     pub attempts: Option<Vec<storage::PayoutAttempt>>,
     pub fraud_check: Option<storage::FraudCheck>,
+}
+
+impl PayoutData {
+    pub fn validate_customer(&self) -> RouterResult<()> {
+        let customer =
+            self.customer_details
+                .as_ref()
+                .ok_or_else(|| match self.payouts.customer_id {
+                    None => report!(errors::ApiErrorResponse::MissingRequiredField {
+                        field_name: "customer_id".into(),
+                    }),
+                    Some(_) => report!(errors::ApiErrorResponse::CustomerNotFound),
+                })?;
+
+        fp_utils::when(
+            customer
+                .name
+                .as_ref()
+                .is_some_and(|name| name.peek() == pii::REDACTED),
+            || Err(report!(errors::ApiErrorResponse::CustomerRedacted)),
+        )
+    }
 }
 
 // ********************************************** CORE FLOWS **********************************************
@@ -1924,6 +1949,14 @@ pub async fn create_recipient(
                     let status = recipient_create_data
                         .status
                         .unwrap_or(api_enums::PayoutStatus::RequiresVendorAccountCreation);
+                    let (error_code, error_message) = if status.is_payout_failure() {
+                        (
+                            recipient_create_data.error_code.clone(),
+                            recipient_create_data.error_message.clone(),
+                        )
+                    } else {
+                        (None, None)
+                    };
                     let updated_payout_attempt = storage::PayoutAttemptUpdate::StatusUpdate {
                         connector_eligibility_reference_id: None,
                         connector_payout_id: payout_data
@@ -1931,8 +1964,8 @@ pub async fn create_recipient(
                             .connector_payout_id
                             .to_owned(),
                         status,
-                        error_code: None,
-                        error_message: None,
+                        error_code,
+                        error_message,
                         is_eligible: recipient_create_data.payout_eligible,
                         unified_code: None,
                         unified_message: None,
@@ -1974,8 +2007,8 @@ pub async fn create_recipient(
                             .connector_payout_id
                             .to_owned(),
                         status,
-                        error_code: None,
-                        error_message: None,
+                        error_code: recipient_create_data.error_code.clone(),
+                        error_message: recipient_create_data.error_message.clone(),
                         is_eligible: recipient_create_data.payout_eligible,
                         unified_code: None,
                         unified_message: None,
@@ -3958,6 +3991,7 @@ pub(crate) async fn make_payout_data(
                 .is_some_and(|request_profile_id| request_profile_id != &payouts.profile_id),
             "Payout profile does not match the existing payout",
         )?;
+        validator::validate_payout_method_source(request, payouts.payout_method_id.as_deref())?;
     }
 
     let payout_attempt_id =
@@ -4058,28 +4092,9 @@ pub(crate) async fn make_payout_data(
     .await?
     .map(|addr| domain_models::address::Address::from(&addr));
 
-    let payout_id = &payouts.payout_id;
-
-    let customer_details = customer_id
-        .async_map(|customer_id| async move {
-            db.find_customer_optional_by_customer_id_merchant_id(
-                customer_id,
-                merchant_id,
-                platform.get_processor().get_key_store(),
-                platform.get_processor().get_account().storage_scheme,
-                false,
-            )
-            .await
-            .map_err(|err| err.change_context(errors::ApiErrorResponse::InternalServerError))
-            .attach_printable_lazy(|| {
-                format!(
-                    "Failed while fetching optional customer [id - {customer_id:?}] for payout [id - {}]", payout_id.get_string_repr()
-                )
-            })
-        })
-        .await
-        .transpose()?
-        .and_then(|c| c);
+    let customer_details = req
+        .get_customer_details_for_payout(state, platform, &payouts)
+        .await?;
     let payout_method_data_req = match req {
         PayoutRequest::Create(create_request) => create_request.payout_method_data.to_owned(),
         PayoutRequest::Fulfill(_, _) | PayoutRequest::Cancel(_, _) | PayoutRequest::Webhook(_) => {

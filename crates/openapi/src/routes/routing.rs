@@ -27,6 +27,7 @@
    operation_id = "Create a routing config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_create_config() {}
 
 #[cfg(feature = "v2")]
@@ -78,6 +79,7 @@ pub async fn routing_create_config() {}
    operation_id = "Activate a routing config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_link_config() {}
 
 #[cfg(feature = "v1")]
@@ -107,6 +109,7 @@ pub async fn routing_link_config() {}
    operation_id = "Retrieve a routing config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_retrieve_config() {}
 
 #[cfg(feature = "v2")]
@@ -159,6 +162,7 @@ pub async fn routing_retrieve_config() {}
    operation_id = "List routing configs",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn list_routing_configs() {}
 
 #[cfg(feature = "v1")]
@@ -189,6 +193,7 @@ pub async fn list_routing_configs() {}
    operation_id = "Deactivate a routing config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_unlink_config() {}
 
 #[cfg(feature = "v1")]
@@ -218,6 +223,7 @@ pub async fn routing_unlink_config() {}
    operation_id = "Update default fallback config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_update_default_config() {}
 
 #[cfg(feature = "v1")]
@@ -244,6 +250,7 @@ pub async fn routing_update_default_config() {}
    operation_id = "Retrieve default fallback config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_retrieve_default_config() {}
 
 #[cfg(feature = "v1")]
@@ -273,6 +280,7 @@ pub async fn routing_retrieve_default_config() {}
    operation_id = "Retrieve active config",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_retrieve_linked_config() {}
 
 #[cfg(feature = "v1")]
@@ -300,6 +308,7 @@ pub async fn routing_retrieve_linked_config() {}
    operation_id = "Retrieve default configs for all profiles",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_retrieve_default_config_for_profiles() {}
 
 #[cfg(feature = "v1")]
@@ -332,6 +341,7 @@ pub async fn routing_retrieve_default_config_for_profiles() {}
    operation_id = "Update default configs for all profiles",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn routing_update_default_config_for_profile() {}
 
 #[cfg(feature = "v1")]
@@ -392,6 +402,7 @@ pub async fn toggle_success_based_routing() {}
    operation_id = "Create success based dynamic routing algorithm",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn create_success_based_routing() {}
 
 #[cfg(feature = "v1")]
@@ -452,6 +463,7 @@ pub async fn toggle_elimination_routing() {}
    operation_id = "Create elimination routing algorithm",
    security(("api_key" = []), ("jwt_key" = []))
 )]
+#[deprecated]
 pub async fn create_elimination_routing() {}
 
 #[cfg(feature = "v1")]

@@ -14617,8 +14617,8 @@ pub struct PaymentRevenueRecoveryMetadata {
     #[schema(example = "klarna", value_type = PaymentMethodType)]
     pub payment_method_subtype: common_enums::PaymentMethodType,
     /// The name of the payment connector through which the payment attempt was made.
-    #[schema(value_type = Connector, example = "stripe")]
-    pub connector: common_enums::connector_enums::Connector,
+    #[schema(example = "stripe")]
+    pub connector: String,
     #[schema(value_type = BillingConnectorPaymentMethodDetails)]
     /// Extra Payment Method Details that are needed to be stored
     pub billing_connector_payment_method_details: Option<BillingConnectorPaymentMethodDetails>,
@@ -14702,10 +14702,13 @@ impl PaymentRevenueRecoveryMetadata {
     pub fn get_connector_accounts(
         &self,
     ) -> Option<common_payments_types::RecoveryConnectorAccounts> {
+        // An invoice recorded against connector accounts keeps the name of the account's
+        // connector, so it is always one of Hyperswitch's connectors.
+        let payment_connector = self.connector.parse().ok()?;
         Some(common_payments_types::RecoveryConnectorAccounts {
             billing_connector_id: self.billing_connector_id.clone()?,
             payment_connector_id: self.active_attempt_payment_connector_id.clone()?,
-            connector: self.connector,
+            connector: payment_connector,
         })
     }
 
@@ -14844,7 +14847,7 @@ pub struct RecoveryPaymentsCreate {
     )]
     pub merchant_reference_id: id_type::PaymentReferenceId,
 
-    /// Error details of a failed transaction.
+    /// Error details of a failed transaction. Required under Schedule Only Recovery (`revenue_recovery_trigger_model` is `external_triggers`) when `transaction_status` is `failure`.
     pub error: Option<ErrorDetails>,
 
     /// Unique identifier assigned by Hyperswitch for the custom billing connector account. The account must belong to the profile passed in the `X-Profile-Id` header. Required under Fully Managed Recovery (`revenue_recovery_trigger_model` is `internal_triggers`), and ignored under Schedule Only Recovery (`external_triggers`).

@@ -141,6 +141,7 @@ pub enum Connector {
     Iatapay,
     Ilixium,
     Imerchantsolutions,
+    Ipay,
     Itaubank,
     Jpmorgan,
     JpmorganOrbital,
@@ -254,6 +255,7 @@ impl Connector {
                 | (Self::Itaubank, Some(PayoutType::Bank))
                 | (Self::Deutschebank, Some(PayoutType::Bank))
                 | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
+                | (Self::Paysafe, Some(PayoutType::GiftCard))
         )
     }
     #[cfg(feature = "payouts")]
@@ -268,6 +270,10 @@ impl Connector {
             !is_passthrough
         } else {
             matches!(payout_method, Some(PayoutType::Bank))
+                || matches!(
+                    (self, payout_method),
+                    (Self::Paysafe, Some(PayoutType::GiftCard))
+                )
         }
     }
     #[cfg(feature = "payouts")]
@@ -524,6 +530,7 @@ impl Connector {
             | Self::Ecommpay
             | Self::JpmorganOrbital
             | Self::Payhound
+            | Self::Ipay
             | Self::Givepayments => false,
             Self::Stripe | Self::Checkout | Self::Zift | Self::Nmi | Self::Braintree|
             Self::Cybersource | Self::Archipel | Self::Nuvei | Self::Adyen | Self::Fiservcommercehub | Self::Worldpayxml

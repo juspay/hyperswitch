@@ -8,9 +8,18 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"go.k6.io/k6/metrics"
 )
+
+// metricTags and metricSample hold one point decoded from k6's JSON output.
+type metricTags map[string]string
+
+func (t metricTags) Get(key string) (string, bool) { value, ok := t[key]; return value, ok }
+
+type metricSample struct {
+	Metric string
+	Value  float64    `json:"value"`
+	Tags   metricTags `json:"tags"`
+}
 
 // Live telemetry contains counters and one bounded latency window, never responses.
 type flowProgress struct {
@@ -73,15 +82,22 @@ func newProgressCollector(metadata map[string]interface{}) *progressCollector {
 	return p
 }
 
+// restart moves the start of the run to now.
+func (p *progressCollector) restart() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.started, p.previous = time.Now(), time.Now()
+}
+
 // add aggregates k6 counters and payment-confirm latency samples under p.mu.
 // Latency buffers retain at most 8,192 samples per window; only configured flow
 // names contribute per-flow totals, preventing phase metrics from double counting.
-func (p *progressCollector) add(containers []metrics.SampleContainer) {
+func (p *progressCollector) add(batches ...[]metricSample) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, container := range containers {
-		for _, sample := range container.GetSamples() {
-			name := sample.Metric.Name
+	for _, batch := range batches {
+		for _, sample := range batch {
+			name := sample.Metric
 			switch name {
 			case "connector_assigned", "connector_confirmed", "connector_succeeded":
 				if sample.Tags != nil {
@@ -162,7 +178,7 @@ func (p *progressCollector) add(containers []metrics.SampleContainer) {
 func (p *progressCollector) bytes(stats Stats) []byte {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := time.Now()
+	now := now()
 	seconds := now.Sub(p.previous).Seconds()
 	p.previous = now
 	p.state.Elapsed = now.Sub(p.started).Seconds()

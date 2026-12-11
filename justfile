@@ -311,6 +311,10 @@ superposition-down:
         podman-compose -f docker-compose-development.yml down
     fi
 
+# Validate the Superposition seed file
+superposition-validate:
+    cargo test --package config_importer --test superposition_seed
+
 # Seed Superposition with default dimensions and configs
 superposition-seed:
     #! /usr/bin/env bash
