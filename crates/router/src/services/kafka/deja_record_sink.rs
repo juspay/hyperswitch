@@ -150,8 +150,8 @@ pub struct HyperswitchKafkaRecordSink {
     instance_id: String,
     /// Typed code identity resolved during Deja boot; `None` when unavailable.
     code_sha: Option<String>,
-    /// Events of requests that are still running, by correlation id.
-    held: std::collections::HashMap<String, Vec<deja::BoundaryEvent>>,
+    /// Records of requests that are still running, by correlation id.
+    held: std::collections::HashMap<String, Vec<deja::DejaRecord>>,
 }
 
 /// The parts of an event that hold recorded values.
@@ -168,6 +168,20 @@ const PAYLOADS: [&str; 8] = [
 
 /// The part of a database call that holds its statement text.
 const STATEMENT: &str = "sql";
+
+router_env::global_meter!(DEJA_SINK_METER, "ROUTER_DEJA_SINK");
+// Records not sent because their request's stand-ins were gone.
+router_env::counter_metric!(DEJA_RECORD_WITHHELD, DEJA_SINK_METER);
+
+/// The request a record belongs to. A span names its own in `request_id`; a child span carries
+/// its request's as `correlation_id`.
+fn correlation_of(record: &deja::DejaRecord) -> Option<&str> {
+    match record {
+        deja::DejaRecord::BoundaryEvent(event) => event.correlation_id.as_deref(),
+        deja::DejaRecord::GraphNode(node) => node.correlation_id.as_deref().or(node.request_id()),
+        deja::DejaRecord::Observed(_) => None,
+    }
+}
 
 /// The boundary of the request as it arrived.
 const INCOMING: &str = "http_incoming";
@@ -229,10 +243,10 @@ impl HyperswitchKafkaRecordSink {
         })
     }
 
-    /// Sends `event`, or holds it while its request is still running.
-    fn hold_or_write(&mut self, event: &deja::BoundaryEvent) -> io::Result<()> {
-        match event.correlation_id.as_deref() {
-            // Also behind events of its request that are still held, to keep their order.
+    /// Sends `record`, or holds it while its request is still running.
+    fn hold_or_write(&mut self, record: &deja::DejaRecord) -> io::Result<()> {
+        match correlation_of(record) {
+            // Also behind records of its request that are still held, to keep their order.
             Some(correlation_id)
                 if self.held.contains_key(correlation_id)
                     || router_env::deja_stand_in::is_running(correlation_id) =>
@@ -240,10 +254,23 @@ impl HyperswitchKafkaRecordSink {
                 self.held
                     .entry(correlation_id.to_owned())
                     .or_default()
-                    .push(event.clone());
+                    .push(record.clone());
                 Ok(())
             }
-            _ => self.write_boundary_event(event),
+            _ => self.write(record),
+        }
+    }
+
+    fn write(&self, record: &deja::DejaRecord) -> io::Result<()> {
+        match record {
+            deja::DejaRecord::BoundaryEvent(event) => self.write_boundary_event(event),
+            deja::DejaRecord::GraphNode(node) => self.write_graph_node(node),
+            // Record mode never produces observations; skip instead of
+            // failing the writer if the library contract is breached.
+            deja::DejaRecord::Observed(_) => {
+                debug_assert!(false, "observed record reached the record-mode Kafka sink");
+                Ok(())
+            }
         }
     }
 
@@ -256,8 +283,8 @@ impl HyperswitchKafkaRecordSink {
             .cloned()
             .collect();
         for correlation_id in ended {
-            for event in self.held.remove(&correlation_id).unwrap_or_default() {
-                self.write_boundary_event(&event)?;
+            for record in self.held.remove(&correlation_id).unwrap_or_default() {
+                self.write(&record)?;
             }
         }
         Ok(())
@@ -305,6 +332,63 @@ impl HyperswitchKafkaRecordSink {
         Some(stood_in.map_err(io::Error::other))
     }
 
+    fn marker(&self, kind: deja::MarkerKind, payload: &serde_json::Value) -> io::Result<()> {
+        let envelope = MarkerEnvelope {
+            schema_version: SCHEMA_VERSION,
+            artifact_type: MARKER_ARTIFACT_TYPE,
+            instance_id: &self.instance_id,
+            recording_run_id: &self.recording_run_id,
+            capture: Capture {
+                mode: "session",
+                session_id: &self.recording_run_id,
+            },
+            code: Code {
+                sha: self.code_sha.as_deref(),
+                deja_version: deja::PKG_VERSION,
+            },
+            marker: MarkerBody {
+                kind: kind.as_str(),
+                payload,
+            },
+        };
+        let bytes = serde_json::to_vec(&envelope).map_err(io::Error::other)?;
+        let key = format!("{}:marker", self.recording_run_id);
+        let headers = OwnedHeaders::new()
+            .insert(Header {
+                key: "recording_run_id",
+                value: Some(self.recording_run_id.as_str()),
+            })
+            .insert(Header {
+                key: "marker_kind",
+                value: Some(kind.as_str()),
+            });
+        self.send(&key, &bytes, headers)?;
+        // The eof marker bounds delivery audits — drain for real so "eof
+        // landed" means everything before it landed too.
+        if matches!(kind, deja::MarkerKind::Eof) {
+            let _ = self.producer.flush(EOF_FLUSH_TIMEOUT);
+        }
+        Ok(())
+    }
+
+    /// Not sending a record of request `correlation_id`, which may hold a real secret. Logged
+    /// and counted; an event's sequence is also ledgered as dropped, so the gap is explained.
+    fn withheld(&self, correlation_id: &str, what: &str, sequence: Option<u64>) -> io::Result<()> {
+        router_env::logger::error!(
+            correlation_id,
+            what,
+            "deja: no stand-ins for this request's record; not recorded"
+        );
+        DEJA_RECORD_WITHHELD.add(1, &[]);
+        match sequence {
+            Some(sequence) => self.marker(
+                deja::MarkerKind::Dropped,
+                &serde_json::json!({ "ranges": [[sequence, sequence]], "reason": "no_stand_ins" }),
+            ),
+            None => Ok(()),
+        }
+    }
+
     fn send(&self, key: &str, payload: &[u8], headers: OwnedHeaders) -> io::Result<()> {
         self.producer
             .send(
@@ -336,9 +420,14 @@ impl HyperswitchKafkaRecordSink {
             },
             event,
         };
-        let payload = match Self::stood_in(&envelope) {
-            Some(stood_in) => stood_in?,
-            None => serde_json::to_vec(&envelope).map_err(io::Error::other)?,
+        let payload = match (Self::stood_in(&envelope), &event.correlation_id) {
+            (Some(stood_in), _) => stood_in?,
+            // Its request's stand-ins are gone (the key outlived its grace, or a lock failed),
+            // so its secrets cannot be swapped: it is not sent.
+            (None, Some(correlation_id)) => {
+                return self.withheld(correlation_id, &event.boundary, Some(event.global_sequence))
+            }
+            (None, None) => serde_json::to_vec(&envelope).map_err(io::Error::other)?,
         };
 
         let key = match &event.correlation_id {
@@ -374,6 +463,25 @@ impl HyperswitchKafkaRecordSink {
     }
 
     fn write_graph_node(&self, node: &deja_core::ExecutionGraphNode) -> io::Result<()> {
+        // A span's fields can hold a plain copy of a secret (an argument it was given), so they
+        // are swapped like an event's payloads. Graph nodes are numbered apart from events, so a
+        // withheld one is not ledgered as a dropped event sequence.
+        let swapped;
+        let node = match node.correlation_id.as_deref().or(node.request_id()) {
+            Some(correlation_id) => match router_env::deja_stand_in::swap_for(correlation_id) {
+                Some(swap) => {
+                    let mut stood_in = node.clone();
+                    stood_in
+                        .fields
+                        .values_mut()
+                        .for_each(|field| swap.apply(field));
+                    swapped = stood_in;
+                    &swapped
+                }
+                None => return self.withheld(correlation_id, &node.span_name, None),
+            },
+            None => node,
+        };
         let envelope = GraphEnvelope {
             schema_version: GRAPH_SCHEMA_VERSION,
             artifact_type: GRAPH_ARTIFACT_TYPE,
@@ -420,15 +528,7 @@ impl HyperswitchKafkaRecordSink {
 impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
     fn write_batch(&mut self, records: &[deja::DejaRecord]) -> io::Result<()> {
         for record in records {
-            match record {
-                deja::DejaRecord::BoundaryEvent(event) => self.hold_or_write(event)?,
-                deja::DejaRecord::GraphNode(node) => self.write_graph_node(node)?,
-                // Record mode never produces observations; skip instead of
-                // failing the writer if the library contract is breached.
-                deja::DejaRecord::Observed(_) => {
-                    debug_assert!(false, "observed record reached the record-mode Kafka sink");
-                }
-            }
+            self.hold_or_write(record)?;
         }
         self.release(false)
     }
@@ -459,42 +559,7 @@ impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
         if kind == deja::MarkerKind::Eof {
             self.release(true)?;
         }
-        let envelope = MarkerEnvelope {
-            schema_version: SCHEMA_VERSION,
-            artifact_type: MARKER_ARTIFACT_TYPE,
-            instance_id: &self.instance_id,
-            recording_run_id: &self.recording_run_id,
-            capture: Capture {
-                mode: "session",
-                session_id: &self.recording_run_id,
-            },
-            code: Code {
-                sha: self.code_sha.as_deref(),
-                deja_version: deja::PKG_VERSION,
-            },
-            marker: MarkerBody {
-                kind: kind.as_str(),
-                payload,
-            },
-        };
-        let bytes = serde_json::to_vec(&envelope).map_err(io::Error::other)?;
-        let key = format!("{}:marker", self.recording_run_id);
-        let headers = OwnedHeaders::new()
-            .insert(Header {
-                key: "recording_run_id",
-                value: Some(self.recording_run_id.as_str()),
-            })
-            .insert(Header {
-                key: "marker_kind",
-                value: Some(kind.as_str()),
-            });
-        self.send(&key, &bytes, headers)?;
-        // The eof marker bounds delivery audits — drain for real so "eof
-        // landed" means everything before it landed too.
-        if matches!(kind, deja::MarkerKind::Eof) {
-            let _ = self.producer.flush(EOF_FLUSH_TIMEOUT);
-        }
-        Ok(())
+        self.marker(kind, payload)
     }
 }
 
