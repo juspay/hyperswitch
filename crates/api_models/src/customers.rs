@@ -179,8 +179,8 @@ impl CustomerRequest {
     }
 }
 
-/// A customer.
 #[cfg(feature = "v1")]
+/// A customer.
 #[derive(Debug, Clone, Serialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerResponse {
@@ -242,8 +242,8 @@ impl CustomerResponse {
     }
 }
 
-/// A customer.
 #[cfg(feature = "v2")]
+/// A customer.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct CustomerResponse {
     /// The unique identifier for the customer.
@@ -306,8 +306,8 @@ impl CustomerResponse {
     }
 }
 
-/// The result of deleting a customer.
 #[cfg(feature = "v1")]
+/// The result of deleting a customer.
 #[derive(Debug, Deserialize, Serialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerDeleteResponse {
@@ -329,8 +329,8 @@ pub struct CustomerDeleteResponse {
     pub payment_methods_deleted: bool,
 }
 
-/// The result of deleting a customer.
 #[cfg(feature = "v2")]
+/// The result of deleting a customer.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct CustomerDeleteResponse {
     /// The unique identifier for the customer.
