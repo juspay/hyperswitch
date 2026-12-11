@@ -405,7 +405,7 @@ pub enum ConnectorSpecificConfig {
         transaction_key: Secret<String>,
     },
     /// Bank of America connector configuration
-    BankOfAmerica {
+    Bankofamerica {
         api_key: Secret<String>,
         merchant_account: Secret<String>,
         api_secret: Secret<String>,
@@ -1492,7 +1492,7 @@ impl
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::BankOfAmerica {
+                } => Ok(Self::Bankofamerica {
                     api_key: api_key.clone(),
                     merchant_account: key1.clone(),
                     api_secret: api_secret.clone(),
