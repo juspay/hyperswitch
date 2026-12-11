@@ -27,6 +27,7 @@ connection_timeout = 10
 
 [auth]
 internal_api_key = "observability_dev_key"
+admin_api_key = "test_admin"
 
 [secrets_management]
 secrets_manager = "no_encryption"

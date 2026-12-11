@@ -145,16 +145,23 @@ impl Database {
 #[serde(default)]
 pub struct AuthSettings {
     pub internal_api_key: Secret<String>,
+    pub admin_api_key: Secret<String>,
 }
 
 impl AuthSettings {
     pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
-        if self.internal_api_key.peek().trim().is_empty() {
-            return Err(errors::ConfigurationError::ConfigParsingError(
-                "auth internal_api_key must not be empty".into(),
-            ));
+        let empty_key = [
+            ("internal_api_key", &self.internal_api_key),
+            ("admin_api_key", &self.admin_api_key),
+        ]
+        .into_iter()
+        .find_map(|(name, key)| key.peek().trim().is_empty().then_some(name));
+        match empty_key {
+            Some(name) => Err(errors::ConfigurationError::ConfigParsingError(format!(
+                "auth {name} must not be empty"
+            ))),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 

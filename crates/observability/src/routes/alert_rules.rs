@@ -5,17 +5,14 @@ use router_env::instrument;
 use super::AppState;
 use crate::{
     core,
-    services::{api, auth::InternalApiKeyAuth},
+    services::{api, auth::AdminApiAuth},
 };
 
 #[instrument(skip_all)]
 pub async fn list_alert_rules(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
-    api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
-        state,
-        |state, _auth| async move { core::alert_rules::list_alert_rules(state).await },
-    )
+    api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
+        core::alert_rules::list_alert_rules(state).await
+    })
     .await
 }
 
@@ -25,14 +22,9 @@ pub async fn get_alert_rule_by_id(
     http_req: HttpRequest,
     id: web::Path<String>,
 ) -> impl Responder {
-    api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
-        state,
-        |state, _auth| async move {
-            core::alert_rules::get_alert_rule_by_id(state, id.into_inner()).await
-        },
-    )
+    api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
+        core::alert_rules::get_alert_rule_by_id(state, id.into_inner()).await
+    })
     .await
 }
 
@@ -42,14 +34,9 @@ pub async fn create_alert_rule(
     http_req: HttpRequest,
     payload: web::Json<AlertRuleCreateRequest>,
 ) -> impl Responder {
-    api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
-        state,
-        |state, _auth| async move {
-            core::alert_rules::create_alert_rule(state, payload.into_inner()).await
-        },
-    )
+    api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
+        core::alert_rules::create_alert_rule(state, payload.into_inner()).await
+    })
     .await
 }
 
@@ -60,13 +47,8 @@ pub async fn update_alert_rule(
     id: web::Path<String>,
     payload: web::Json<AlertRuleUpdateRequest>,
 ) -> impl Responder {
-    api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
-        state,
-        |state, _auth| async move {
-            core::alert_rules::update_alert_rule(state, id.into_inner(), payload.into_inner()).await
-        },
-    )
+    api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
+        core::alert_rules::update_alert_rule(state, id.into_inner(), payload.into_inner()).await
+    })
     .await
 }
