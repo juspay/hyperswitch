@@ -93,7 +93,7 @@ http = "1.3.1"
 url = { version = "2.5.4", features = ["serde"] }
 quick-xml = { version = "0.41.0", features = ["serialize"] }
 
-unified-connector-service-client = { git = "https://github.com/juspay/connector-service", rev = "254554e9235d0f3149e94f57f6fc3b67c5cab2af", package = "rust-grpc-client" }
+unified-connector-service-client = { git = "https://github.com/juspay/connector-service", rev = "15367890fc5c7f7c69571e7a484b43feac9cb741", package = "rust-grpc-client" }
 open-feature = { version = "0.2.5", optional = true }
 bytes = { version = "1.10.1", optional = true }
 futures = { version = "0.3.31", optional = true }
