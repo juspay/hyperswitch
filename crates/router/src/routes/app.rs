@@ -812,20 +812,38 @@ pub struct Health;
 #[cfg(feature = "v1")]
 impl Health {
     pub fn server(state: AppState) -> Scope {
-        web::scope("health")
+        #[allow(unused_mut)]
+        let mut route = web::scope("health")
             .app_data(web::Data::new(state))
             .service(web::resource("").route(web::get().to(health)))
-            .service(web::resource("/ready").route(web::get().to(deep_health_check)))
+            .service(web::resource("/ready").route(web::get().to(deep_health_check)));
+
+        #[cfg(feature = "olap")]
+        {
+            route =
+                route.service(web::resource("/olap").route(web::get().to(olap_health_check)));
+        }
+
+        route
     }
 }
 
 #[cfg(feature = "v2")]
 impl Health {
     pub fn server(state: AppState) -> Scope {
-        web::scope("/v2/health")
+        #[allow(unused_mut)]
+        let mut route = web::scope("/v2/health")
             .app_data(web::Data::new(state))
             .service(web::resource("").route(web::get().to(health)))
-            .service(web::resource("/ready").route(web::get().to(deep_health_check)))
+            .service(web::resource("/ready").route(web::get().to(deep_health_check)));
+
+        #[cfg(feature = "olap")]
+        {
+            route =
+                route.service(web::resource("/olap").route(web::get().to(olap_health_check)));
+        }
+
+        route
     }
 }
 

@@ -137,6 +137,14 @@ impl FileStorageInterface for AwsFileStorageClient {
             .await
             .change_context(FileStorageError::PresignFailed)
     }
+
+    /// Checks that the bucket exists and the credentials can reach it.
+    async fn health_check(&self) -> CustomResult<(), FileStorageError> {
+        self.inner
+            .health_check()
+            .await
+            .change_context(FileStorageError::HealthCheckFailed)
+    }
 }
 
 #[cfg(test)]

@@ -89,4 +89,20 @@ impl EmailClient for AwsSes {
                 report_with_cause(error).change_context(context)
             })
     }
+
+    async fn health_check(&self, proxy_url: Option<&String>) -> EmailResult<()> {
+        match self.inner.health_check(proxy_url.map(String::as_str)).await {
+            Ok(shared::SesHealth::SendingEnabled) => Ok(()),
+            Ok(shared::SesHealth::SendingStatusUnknown) => {
+                logger::warn!(
+                    "The SES email role is not allowed ses:GetAccount, so SES sending status \
+                     was not checked"
+                );
+                Ok(())
+            }
+            Err(error) => {
+                Err(report_with_cause(error).change_context(EmailError::HealthCheckFailure))
+            }
+        }
+    }
 }

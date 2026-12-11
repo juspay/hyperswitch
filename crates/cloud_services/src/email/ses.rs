@@ -4,7 +4,8 @@ use std::time::{Duration, SystemTime};
 
 use aws_sdk_sesv2::{
     config::Region,
-    operation::send_email::SendEmailError,
+    error::ProvideErrorMetadata,
+    operation::{get_account::GetAccountError, send_email::SendEmailError},
     types::{Body, Content, Destination, EmailContent, Message},
     Client,
 };
@@ -65,6 +66,22 @@ pub enum SesError {
     /// SES refused or failed to send.
     #[error("Failed to send email")]
     SendingFailure(#[source] Box<aws_sdk_sesv2::error::SdkError<SendEmailError>>),
+    /// The account's sending status could not be read.
+    #[error("Failed to read the SES account")]
+    AccountLookupFailure(#[source] Box<aws_sdk_sesv2::error::SdkError<GetAccountError>>),
+    /// SES has paused sending for the account.
+    #[error("Sending is disabled for the SES account")]
+    SendingDisabled,
+}
+
+/// What a health check could confirm about the SES account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SesHealth {
+    /// SES answered and sending is enabled for the account.
+    SendingEnabled,
+    /// SES answered, but the role isn't allowed `ses:GetAccount`, so whether sending is enabled
+    /// is unknown.
+    SendingStatusUnknown,
 }
 
 impl SesError {
@@ -175,6 +192,18 @@ impl SesClient {
             .map_err(|error| SesError::SendingFailure(Box::new(error)))?;
 
         Ok(())
+    }
+
+    pub async fn health_check(&self, proxy_url: Option<&str>) -> Result<SesHealth, SesError> {
+        let client = self.sdk_client(proxy_url).await?;
+        match client.get_account().send().await {
+            Ok(account) if account.sending_enabled() => Ok(SesHealth::SendingEnabled),
+            Ok(_) => Err(SesError::SendingDisabled),
+            Err(error) if error.code() == Some("AccessDeniedException") => {
+                Ok(SesHealth::SendingStatusUnknown)
+            }
+            Err(error) => Err(SesError::AccountLookupFailure(Box::new(error))),
+        }
     }
 }
 

@@ -8,7 +8,8 @@ use aws_sdk_s3::{
         abort_multipart_upload::AbortMultipartUploadError,
         complete_multipart_upload::CompleteMultipartUploadError,
         create_multipart_upload::CreateMultipartUploadError, delete_object::DeleteObjectError,
-        get_object::GetObjectError, put_object::PutObjectError, upload_part::UploadPartError,
+        get_object::GetObjectError, head_bucket::HeadBucketError, put_object::PutObjectError,
+        upload_part::UploadPartError,
     },
     presigning::{PresigningConfig, PresigningConfigError},
     types::{CompletedMultipartUpload, CompletedPart},
@@ -273,6 +274,17 @@ impl S3Storage {
 
         url::Url::parse(presigned.uri()).map_err(S3StorageError::PresignedUrlParseFailure)
     }
+
+    /// Confirms the bucket exists and the credentials can reach it, with a `HeadBucket` request.
+    pub async fn health_check(&self) -> Result<(), S3StorageError> {
+        self.inner_client
+            .head_bucket()
+            .bucket(&self.bucket_name)
+            .send()
+            .await
+            .map_err(|error| S3StorageError::HealthCheckFailure(Box::new(error)))?;
+        Ok(())
+    }
 }
 
 /// Errors that can occur during S3 file storage operations.
@@ -329,6 +341,10 @@ pub enum S3StorageError {
     /// Error indicating the presigned URI could not be parsed as a URL.
     #[error("Presigned URI is not a valid URL: {0}")]
     PresignedUrlParseFailure(url::ParseError),
+
+    /// Error indicating the bucket could not be reached.
+    #[error("Bucket health check on S3 failed: {0:?}")]
+    HealthCheckFailure(Box<aws_sdk_s3::error::SdkError<HeadBucketError>>),
 }
 
 #[cfg(test)]

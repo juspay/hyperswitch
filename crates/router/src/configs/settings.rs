@@ -1283,12 +1283,21 @@ pub struct MerchantIdAuthSettings {
 pub struct HealthCheckConfig {
     /// External URL called by the deep health check to verify outgoing connectivity
     pub outgoing_call_url: String,
+    /// Scheduler producer's deep health endpoint, checked by `/health/olap`; unset skips the check
+    pub scheduler_producer_url: Option<String>,
+    /// Scheduler consumer's deep health endpoint, checked by `/health/olap`; unset skips the check
+    pub scheduler_consumer_url: Option<String>,
+    /// Identity provider URL requested through the egress proxy (`[proxy]`) by `/health/olap`, Unset skips the check
+    pub identity_provider_url: Option<String>,
 }
 
 impl Default for HealthCheckConfig {
     fn default() -> Self {
         Self {
             outgoing_call_url: "https://api.stripe.com/healthcheck".to_string(),
+            scheduler_producer_url: None,
+            scheduler_consumer_url: None,
+            identity_provider_url: None,
         }
     }
 }
