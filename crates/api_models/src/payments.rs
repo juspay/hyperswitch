@@ -1354,8 +1354,7 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub phone: Option<Secret<String>>,
 
-    /// The country calling code of the customer's phone number. Use `customer.phone_country_code`
-    /// instead.
+    /// The country calling code of the customer's phone number. Use `customer.phone_country_code` instead.
     #[schema(max_length = 255, example = "+1", deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub phone_country_code: Option<String>,
@@ -1393,8 +1392,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub payment_token: Option<String>,
 
-    /// The card's CVC, sent with `payment_token` when paying with a saved card. Use
-    /// `payment_method_data.card_token.card_cvc` instead.
+    /// The card's CVC, sent with `payment_token` when paying with a saved card. Use `payment_method_data.card_token.card_cvc` instead.
     #[schema(value_type = Option<String>, deprecated)]
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub card_cvc: Option<Secret<String>>,
@@ -1403,17 +1401,12 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<Address>")]
     pub shipping: Option<Address>,
 
-    /// For non-card charges, you can use this value as the complete description that appears on
-    /// your customers’ statements. Must contain at least one letter, maximum 22 characters. Use
-    /// `billing_descriptor` instead.
+    /// For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Hyperswitch Router", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_name: Option<String>,
 
-    /// Provides information about a card payment that customers see on their statements.
-    /// Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on
-    /// the account to form the complete statement descriptor. Maximum 22 characters for the
-    /// concatenated descriptor. Use `billing_descriptor` instead.
+    /// Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 22 characters for the concatenated descriptor. Use `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Payment for shoes purchase", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_suffix: Option<String>,
@@ -1444,8 +1437,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CustomerAcceptance>")]
     pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
 
-    /// The ID of an existing mandate to charge for this payment. Use `recurring_details` with
-    /// `type: mandate_id` instead.
+    /// The ID of an existing mandate to charge for this payment. Use `recurring_details` with `type: mandate_id` instead.
     #[schema(max_length = 64, example = "mandate_iwer89rnjef349dni3", deprecated)]
     #[remove_in(PaymentsUpdateRequest)]
     #[smithy(value_type = "Option<String>")]
@@ -1615,8 +1607,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CtpServiceDetails>")]
     pub ctp_service_details: Option<CtpServiceDetails>,
 
-    /// Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's
-    /// `force_3ds_challenge` setting is used.
+    /// Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's `force_3ds_challenge` setting is used.
     #[smithy(value_type = "Option<bool>")]
     pub force_3ds_challenge: Option<bool>,
 
@@ -1638,8 +1629,7 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub is_payment_id_from_merchant: bool,
 
-    /// How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.
-    /// Any other value is accepted as a custom channel name, for example `pos`.
+    /// How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.
     #[schema(value_type = Option<String>, example = "ecommerce")]
     #[smithy(value_type = "Option<PaymentChannel>")]
     pub payment_channel: Option<common_enums::PaymentChannel>,
@@ -1685,8 +1675,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub vat_invoice_reference_number: Option<String>,
 
-    /// When the customer placed the order, as an ISO 8601 date-time with a time zone, for example
-    /// `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.
+    /// When the customer placed the order, as an ISO 8601 date-time with a time zone, for example `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     pub order_date: Option<PrimitiveDateTime>,
 
@@ -1773,8 +1762,7 @@ pub struct PaymentsRequest {
     pub settlement_conclusion_applied: Option<bool>,
 }
 
-/// Details of a Click to Pay session, for payments authenticated through a Click to Pay
-/// provider such as Visa or Mastercard.
+/// Details of a Click to Pay session, for payments authenticated through a Click to Pay provider such as Visa or Mastercard.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CtpServiceDetails {
@@ -2651,8 +2639,7 @@ pub struct VerifyRequest {
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
 }
 
-/// Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed
-/// by the server.
+/// Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.
 // The fields on this struct are optional, as we want to allow the merchant to provide partial
 // information about creating mandates
 #[derive(
@@ -2728,8 +2715,7 @@ pub struct MandateAmountData {
     pub metadata: Option<pii::SecretSerdeValue>,
 }
 
-/// Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the
-/// amount and validity period it allows.
+/// Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the amount and validity period it allows.
 #[derive(
     Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema, SmithyModel,
 )]
@@ -2838,8 +2824,7 @@ pub struct Card {
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country: Option<String>,
 
-    /// The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for
-    /// example `IN`.
+    /// The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for example `IN`.
     #[schema(example = "IN")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country_code: Option<String>,
@@ -5470,8 +5455,7 @@ pub enum BankTransferData {
         #[schema(value_type = Option<String>, example = "8b******-****-****-****-*******08bc5")]
         #[smithy(value_type = "Option<String>")]
         source_bank_account_id: Option<MaskedBankAccount>,
-        /// Partially masked destination bank account number. Deprecated: it will be removed in the
-        /// next stable release.
+        /// Partially masked destination bank account number. Deprecated.
         #[schema(value_type = Option<String>, example = "********-****-460b-****-f23b4e71c97b", deprecated)]
         #[smithy(value_type = "Option<String>")]
         destination_bank_account_id: Option<MaskedBankAccount>,
@@ -7344,10 +7328,7 @@ pub struct PaymentsCaptureRequest {
     /// Decider to refund the uncaptured amount. (Currently not fully supported or behavior may vary by connector).
     #[smithy(value_type = "Option<bool>")]
     pub refund_uncaptured_amount: Option<bool>,
-    /// A dynamic suffix that appears on your customer's credit card statement. This is concatenated
-    /// with the (shortened) descriptor prefix set on your account to form the complete statement
-    /// descriptor. The combined length should not exceed connector-specific limits (typically 22
-    /// characters). Use `billing_descriptor` instead.
+    /// A dynamic suffix that appears on your customer's credit card statement. This is concatenated with the (shortened) descriptor prefix set on your account to form the complete statement descriptor. The combined length should not exceed connector-specific limits (typically 22 characters). Use `billing_descriptor` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_suffix: Option<String>,
@@ -8289,8 +8270,7 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<Vec<CaptureResponse>>")]
     pub captures: Option<Vec<CaptureResponse>>,
 
-    /// A unique identifier to link the payment to a mandate. Can be used instead of
-    /// `payment_method_data` when setting up recurring payments.
+    /// A unique identifier to link the payment to a mandate. Can be used instead of `payment_method_data` when setting up recurring payments.
     #[schema(max_length = 255, example = "mandate_iwer89rnjef349dni3", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub mandate_id: Option<String>,
@@ -8394,17 +8374,12 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<AuthenticationType>")]
     pub authentication_type: Option<api_enums::AuthenticationType>,
 
-    /// For non-card charges, you can use this value as the complete description that appears on
-    /// your customers’ statements. Must contain at least one letter, maximum 22 characters. Use
-    /// `billing_descriptor` instead.
+    /// For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Hyperswitch Router", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_name: Option<String>,
 
-    /// Provides information about a card payment that customers see on their statements.
-    /// Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on
-    /// the account to form the complete statement descriptor. Maximum 255 characters for the
-    /// concatenated descriptor. Use `billing_descriptor` instead.
+    /// Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 255 characters for the concatenated descriptor. Use `billing_descriptor` instead.
     #[schema(max_length = 255, example = "Payment for shoes purchase", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub statement_descriptor_suffix: Option<String>,
@@ -8457,20 +8432,17 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<String>")]
     pub connector_label: Option<String>,
 
-    /// The two-letter ISO country code (for example US or GB) of the business unit or profile under
-    /// which this payment was processed. Use `profile_id` instead.
+    /// The two-letter ISO country code (for example US or GB) of the business unit or profile under which this payment was processed. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     #[smithy(value_type = "Option<CountryAlpha2>")]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// The label identifying the specific business unit or profile under which this payment was
-    /// processed by the merchant. Use `profile_id` instead.
+    /// The label identifying the specific business unit or profile under which this payment was processed by the merchant. Use `profile_id` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub business_label: Option<String>,
 
-    /// An optional sub-label for further categorization of the business unit or profile used for
-    /// this payment. Use `profile_id` instead.
+    /// An optional sub-label for further categorization of the business unit or profile used for this payment. Use `profile_id` instead.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub business_sub_label: Option<String>,
@@ -8587,8 +8559,7 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<BrowserInformation>")]
     pub browser_info: Option<serde_json::Value>,
 
-    /// How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.
-    /// Any other value is accepted as a custom channel name, for example `pos`.
+    /// How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.
     #[schema(value_type = Option<String>, example = "ecommerce")]
     #[smithy(value_type = "Option<PaymentChannel>")]
     pub payment_channel: Option<common_enums::PaymentChannel>,
@@ -11004,8 +10975,7 @@ pub struct PaymentsUpdateMetadataRequest {
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Object, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// Additional data that Hyperswitch may need for features the merchant has requested.
-    /// Deprecated: use the payments update API to change it instead.
+    /// Additional data that Hyperswitch may need for features the merchant has requested. Deprecated: use the payments update API to change it instead.
     #[schema(value_type = Option<FeatureMetadata>, deprecated)]
     pub feature_metadata: Option<FeatureMetadata>,
 }
@@ -11018,12 +10988,10 @@ pub struct PaymentsUpdateMetadataResponse {
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// The status of the payment intent after the metadata update. Deprecated because a metadata
-    /// update doesn't change the status, and the field might confuse integrators.
+    /// The status of the payment intent after the metadata update. Deprecated because a metadata update doesn't change the status, and the field might confuse integrators.
     #[schema(value_type = Option<IntentStatus>, example = "failed", default = "requires_confirmation", deprecated)]
     pub status: Option<api_enums::IntentStatus>,
-    /// Additional data that Hyperswitch may need to enable specific features. Deprecated: use the
-    /// payments update API to change it instead.
+    /// Additional data that Hyperswitch may need to enable specific features. Deprecated: use the payments update API to change it instead.
     #[deprecated(note = "feature_metadata update will be done via the /update api from now on")]
     #[schema(value_type = Option<FeatureMetadata>)]
     pub feature_metadata: Option<FeatureMetadata>,
@@ -12107,8 +12075,7 @@ impl IntegrationType {
     }
 }
 
-/// Wallet session tokens for this payment, or the error that prevented them from being created.
-/// On success this is the session tokens object; on failure it is `{ "error": {...} }`.
+/// Wallet session tokens for this payment, or the error that prevented them from being created. On success this is the session tokens object; on failure it is `{ "error": {...} }`.
 // Serialized untagged: a success is the whole `PaymentsSessionResponse` object, a failure is
 // `{ "error": {...} }`.
 // Gated on `errors` as well as `v1` — see [`crate::payment_methods::PaymentMethodListResult`].
@@ -13873,12 +13840,10 @@ pub struct BoletoAdditionalDetails {
     #[schema(value_type = Option<String>, example="2026-12-31")]
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
     pub due_date: Option<PrimitiveDateTime>,
-    /// The type of commercial document behind the boleto: what kind of transaction or contract it
-    /// was issued for. Deprecated: it has been moved to `connector_metadata`.
+    /// The type of commercial document behind the boleto: what kind of transaction or contract it was issued for. Deprecated: it has been moved to `connector_metadata`.
     #[schema(value_type = Option<BoletoDocumentKind>, example="commercial_invoice")]
     pub document_kind: Option<common_enums::BoletoDocumentKind>,
-    /// How the boleto can be paid: the exact amount only, a different amount, or in parts. Use
-    /// `connector_metadata` instead.
+    /// How the boleto can be paid: the exact amount only, a different amount, or in parts. Use `connector_metadata` instead.
     #[schema(value_type = Option<BoletoPaymentType>, example="fixed_amount", deprecated)]
     pub payment_type: Option<common_enums::BoletoPaymentType>,
     /// The covenant code: the number for the agreement between the merchant and the bank.

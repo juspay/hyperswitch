@@ -61,8 +61,7 @@ pub struct CustomerRequest {
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     #[smithy(value_type = "Option<String>")]
     pub tax_registration_id: Option<Secret<String>>,
-    /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     #[smithy(value_type = "Option<CustomerDocumentDetails>")]
     pub document_details: Option<CustomerDocumentDetails>,
@@ -156,8 +155,7 @@ pub struct CustomerRequest {
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
-    /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes. It's validated, but this API version doesn't save it yet, so responses return `null`.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. It's validated, but this API version doesn't save it yet, so responses return `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -231,8 +229,7 @@ pub struct CustomerResponse {
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     #[smithy(value_type = "Option<String>")]
     pub tax_registration_id: crypto::OptionalEncryptableSecretString,
-    /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     #[smithy(value_type = "Option<CustomerDocumentDetails>")]
     pub document_details: Option<CustomerDocumentDetails>,
@@ -297,8 +294,7 @@ pub struct CustomerResponse {
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: crypto::OptionalEncryptableSecretString,
-    /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes. This API version doesn't save it yet, so it's `null`.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. This API version doesn't save it yet, so it's `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -400,8 +396,7 @@ pub struct CustomerUpdateRequest {
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     #[smithy(value_type = "Option<String>")]
     pub tax_registration_id: Option<Secret<String>>,
-    /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     #[smithy(value_type = "Option<CustomerDocumentDetails>")]
     pub document_details: Option<CustomerDocumentDetails>,
@@ -448,8 +443,7 @@ pub struct CustomerUpdateRequest {
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
-    /// The customer's country-specific identification number and type, used for regulatory or tax
-    /// purposes. This API version doesn't save it yet, so responses return `null`.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. This API version doesn't save it yet, so responses return `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -487,16 +481,13 @@ pub struct CustomerListResponse {
     pub total_count: usize,
 }
 
-/// A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax
-/// purposes.
+/// A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax purposes.
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema, PartialEq)]
 pub struct CustomerDocumentDetails {
     /// The customer's document type.
     #[schema(value_type = DocumentKind, example = "cpf")]
     pub document_type: DocumentKind,
-    /// The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid
-    /// Brazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type
-    /// `other` aren't checked.
+    /// The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid Brazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type `other` aren't checked.
     #[schema(max_length = 255, value_type = String, example = "12345678911")]
     pub document_number: Secret<String>,
 }

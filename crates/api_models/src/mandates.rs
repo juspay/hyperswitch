@@ -178,10 +178,7 @@ pub struct MandateListConstraints {
     pub created_time_gte: Option<PrimitiveDateTime>,
 }
 
-/// Charges a customer who is not present (a merchant-initiated payment) using a saved reference:
-/// a mandate, a saved payment method, a processor token, or a network transaction ID with the
-/// card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or
-/// `payment_token`.
+/// Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.
 #[derive(
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]

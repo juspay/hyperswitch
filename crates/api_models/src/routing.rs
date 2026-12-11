@@ -711,9 +711,7 @@ impl TryFrom<RoutingAlgorithmSerde> for StaticRoutingAlgorithm {
     }
 }
 
-/// Chooses the processor for this payment directly, in place of the routing rules configured
-/// on the profile: one processor (`single`), processors in order of preference (`priority`), or
-/// a percentage split between processors (`volume_split`).
+/// Chooses the processor for this payment directly, in place of the routing rules configured on the profile: one processor (`single`), processors in order of preference (`priority`), or a percentage split between processors (`volume_split`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq)]
 #[serde(
     tag = "type",

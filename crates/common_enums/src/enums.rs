@@ -814,8 +814,7 @@ impl PaymentResourceUpdateStatus {
     }
 }
 
-/// The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of
-/// `card_bin` (6 digits) or `extended_card_bin` (8 digits).
+/// The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of `card_bin` (6 digits) or `extended_card_bin` (8 digits).
 #[derive(
     Clone,
     Copy,
@@ -1070,8 +1069,7 @@ pub enum IncomingWebhookEventType {
     Other,
 }
 
-/// The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory
-/// for creating a payment.
+/// The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory for creating a payment.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(
     Clone,
@@ -3418,8 +3416,7 @@ pub enum ScaExemptionType {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Describes the channel through which the payment was initiated: `ecommerce`, `mail_order`,
-/// `telephone_order`, or any other channel name sent as a plain string.
+/// Describes the channel through which the payment was initiated: `ecommerce`, `mail_order`, `telephone_order`, or any other channel name sent as a plain string.
 pub enum PaymentChannel {
     #[default]
     #[schema(title = "Ecommerce")]
@@ -9663,8 +9660,7 @@ pub enum MerchantDecision {
     Rejected,
     AutoRefunded,
 }
-/// Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 /
-/// Level 3 card data.
+/// Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 / Level 3 card data.
 #[derive(
     Clone,
     Copy,

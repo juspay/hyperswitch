@@ -155,8 +155,7 @@ pub struct WebhookSecretErrorDetails {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterConnectorWebhookResponse {
-    /// The event type. To be deprecated soon; use the scope-based response fields (`scope_type`,
-    /// `requested`, `results`) instead.
+    /// The event type. To be deprecated soon; use the scope-based response fields (`scope_type`, `requested`, `results`) instead.
     #[schema(value_type = Option<ConnectorWebhookEventType>, deprecated)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_type: Option<ConnectorWebhookEventType>,

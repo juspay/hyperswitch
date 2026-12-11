@@ -19,8 +19,7 @@ pub struct GsmCreateRequest {
     pub status: String,
     /// optional error provided by the router
     pub router_error: Option<String>,
-    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant)
-    /// instead.
+    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     #[schema(value_type = GsmDecision)]
     pub decision: api_enums::GsmDecision,
@@ -34,8 +33,7 @@ pub struct GsmCreateRequest {
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
-    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`
-    /// variant) instead.
+    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub clear_pan_possible: bool,
     /// Indicates the GSM feature associated with the request,
@@ -89,8 +87,7 @@ pub struct GsmUpdateRequest {
     pub status: Option<String>,
     /// optional error provided by the router
     pub router_error: Option<String>,
-    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant)
-    /// instead.
+    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     #[schema(value_type = Option<GsmDecision>)]
     pub decision: Option<api_enums::GsmDecision>,
@@ -104,8 +101,7 @@ pub struct GsmUpdateRequest {
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
-    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`
-    /// variant) instead.
+    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub clear_pan_possible: Option<bool>,
     /// Indicates the GSM feature associated with the request,
@@ -171,8 +167,7 @@ pub struct GsmResponse {
     pub status: String,
     /// optional error provided by the router
     pub router_error: Option<String>,
-    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant)
-    /// instead.
+    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     #[schema(value_type = GsmDecision)]
     pub decision: api_enums::GsmDecision,
@@ -186,8 +181,7 @@ pub struct GsmResponse {
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
-    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`
-    /// variant) instead.
+    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub clear_pan_possible: bool,
     /// Indicates the GSM feature associated with the request,

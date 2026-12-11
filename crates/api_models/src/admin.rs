@@ -374,10 +374,7 @@ pub struct CardBlockingConfig {
 /// Wallet-specific blocking configuration for Apple Pay and Google Pay
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct WalletBlockingConfig {
-    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated:
-    /// this applies one rule to every wallet, so a card type can't be blocked on Apple Pay without
-    /// also blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types`
-    /// instead, which are evaluated per wallet against that wallet's decrypted card.
+    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated: this applies one rule to every wallet, so a card type can't be blocked on Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.
     #[schema(value_type = Option<Vec<CardType>>, deprecated)]
     pub card_types: Option<HashSet<common_enums::CardType>>,
     /// Apple Pay-specific blocking configuration
@@ -2300,7 +2297,7 @@ pub struct FrmPaymentMethod {
     ///payment methods(card, wallet, etc) that can be used in the payment
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: Option<common_enums::PaymentMethod>,
-    /// Payment method types (for example credit or debit) that can be used in the payment.
+    /// Payment method types (for example credit or debit) that can be used in the payment. Deprecated. It has not been removed, for backward compatibility.
     #[schema(deprecated)]
     pub payment_method_types: Option<Vec<FrmPaymentMethodType>>,
     ///frm flow type to be used, can be pre/post
@@ -2506,7 +2503,7 @@ pub struct MerchantConnectorDetailsWrap {
 #[derive(Debug, Clone, Deserialize, Serialize, SmithyModel, ToSchema)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct MerchantConnectorDetails {
-    /// Account details of the Connector.
+    /// The processor account credentials, for example the auth type and API key.
     #[schema(value_type = Option<Object>,example = json!({ "auth_type": "HeaderKey","api_key": "Basic MyVerySecretApiKey" }))]
     #[smithy(value_type = "Option<Object>")]
     pub connector_account_details: pii::SecretSerdeValue,

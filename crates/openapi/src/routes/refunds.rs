@@ -2,8 +2,7 @@
 ///
 /// Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded
 ///
-/// The payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns
-/// a `400` error with code `IR_14`. Other errors include:
+/// The payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:
 ///
 /// - `400` `IR_13`: "The refund amount exceeds the amount captured"
 /// - `400` `IR_12`: "Reached maximum refund attempts"

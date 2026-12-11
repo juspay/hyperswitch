@@ -18,7 +18,7 @@ use crate::{admin::MerchantConnectorInfo, enums};
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct RefundRequest {
-    /// The payment id against which refund is to be initiated
+    /// The payment id against which refund is to be initiated. Generated IDs are 24 characters; IDs you set can be 1–64.
     #[schema(
         max_length = 64,
         min_length = 1,

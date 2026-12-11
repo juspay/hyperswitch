@@ -19,8 +19,7 @@ use utoipa::ToSchema;
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Split settings for Adyen for Platforms: the store and the list of split items that say how the
-/// payment is divided.
+/// Split settings for Adyen for Platforms: the store and the list of split items that say how the payment is divided.
 pub struct AdyenSplitData {
     /// The Adyen store ID to process the payment under.
     #[smithy(value_type = "Option<String>")]

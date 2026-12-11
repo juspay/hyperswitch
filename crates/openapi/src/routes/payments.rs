@@ -1,10 +1,7 @@
 /// Payments - Create
 ///
 /// Creates a payment resource, which represents a customer's intent to pay.
-/// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments,
-/// manual capture, saving a card, setting up mandates, recurring payments and split payments.
-/// Send `confirm: true` with payment method details to create and authorize the payment in one
-/// call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
+/// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
 ///
 #[utoipa::path(
     post,
@@ -671,12 +668,9 @@ pub fn payments_create() {}
 
 /// Payments - Retrieve
 ///
-/// Retrieves a payment by its ID. Use it to check the payment's status and any `next_action`
-/// the customer still has to complete.
+/// Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.
 ///
-/// After a payment that saves the customer's payment method, the response has the IDs you need
-/// to charge it later without the customer: `mandate_id`, `payment_method_id` and
-/// `network_transaction_id`.
+/// After a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.
 #[utoipa::path(
     get,
     path = "/payments/{payment_id}",
@@ -706,11 +700,9 @@ pub fn payments_retrieve() {}
 
 /// Payments - Update
 ///
-/// Updates the properties of a payment after it's created. This may include attaching a payment
-/// method, a customer object or metadata fields.
+/// Updates the properties of a payment after it's created. This may include attaching a payment method, a customer object or metadata fields.
 ///
-/// You can update a payment only while its status is `requires_payment_method`,
-/// `requires_confirmation` or `requires_customer_action`.
+/// You can update a payment only while its status is `requires_payment_method`, `requires_confirmation` or `requires_customer_action`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}",
@@ -858,11 +850,9 @@ pub fn payments_update() {}
 
 /// Payments - Confirm
 ///
-/// Confirms a payment that was created with `confirm: false`, and sends it to the processor
-/// for authorization.
+/// Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.
 ///
-/// To save the customer's payment method for later payments, send `customer_acceptance` and
-/// `setup_future_usage: off_session` here if you didn't send them when you created the payment.
+/// To save the customer's payment method for later payments, send `customer_acceptance` and `setup_future_usage: off_session` here if you didn't send them when you created the payment.
 ///
 /// The payment's status after confirmation:
 /// - `succeeded`: authorization succeeded and `capture_method` is `automatic`.
@@ -927,19 +917,13 @@ pub fn payments_confirm() {}
 
 /// Payments - Capture
 ///
-/// Captures the funds for a payment that was authorized with `capture_method: manual` and is
-/// in `requires_capture` status.
+/// Captures the funds for a payment that was authorized with `capture_method: manual` and is in `requires_capture` status.
 ///
-/// Send `amount_to_capture` to capture part of the amount. It can't be more than the payment's
-/// `amount_capturable`. Leave it out to capture the full capturable amount.
+/// Send `amount_to_capture` to capture part of the amount. It can't be more than the payment's `amount_capturable`. Leave it out to capture the full capturable amount.
 ///
-/// After a successful capture, the payment's status is usually `succeeded`. Capturing a payment
-/// that can't be captured, such as one that is already fully captured, returns an error.
+/// After a successful capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.
 ///
-/// When authentication restricts access to a profile, the payment must belong to that profile.
-/// This profile check happens before a capture record is created, including for multiple
-/// captures. Payments outside the authenticated merchant or profile scope are treated as not
-/// found and return `404`.
+/// When authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/capture",
@@ -1022,11 +1006,9 @@ pub fn payments_connector_session() {}
 ///
 /// Cancels a payment before it's captured, and voids the authorization with the processor.
 ///
-/// You can cancel a payment when its status is `requires_payment_method`, `requires_capture`,
-/// `requires_confirmation` or `requires_customer_action`.
+/// You can cancel a payment when its status is `requires_payment_method`, `requires_capture`, `requires_confirmation` or `requires_customer_action`.
 ///
-/// With a profile-level API key, you can cancel only payments in that profile. Other payments
-/// return `404`.
+/// With a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/cancel",
@@ -1197,12 +1179,9 @@ pub async fn profile_payments_list() {}
 
 /// Payments - Incremental Authorization
 ///
-/// Increases the authorized amount of a payment in `requires_capture` status, for example when
-/// the final amount turns out higher than the amount first authorized.
+/// Increases the authorized amount of a payment in `requires_capture` status, for example when the final amount turns out higher than the amount first authorized.
 ///
-/// Send the new total amount, which must be more than the amount already authorized. The payment
-/// must allow incremental authorization: request it with `request_incremental_authorization`
-/// when you create the payment.
+/// Send the new total amount, which must be more than the amount already authorized. The payment must allow incremental authorization: request it with `request_incremental_authorization` when you create the payment.
 #[utoipa::path(
   post,
   path = "/payments/{payment_id}/incremental_authorization",
@@ -1240,8 +1219,7 @@ pub fn payments_incremental_authorization() {}
 ///
 /// Extends how long the authorization on a payment stays valid, so you can capture it later.
 ///
-/// The payment must be in `requires_capture` or `partially_authorized_and_requires_capture`
-/// status.
+/// The payment must be in `requires_capture` or `partially_authorized_and_requires_capture` status.
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/extend_authorization",
@@ -1267,9 +1245,7 @@ pub fn payments_extend_authorization() {}
 
 /// Payments - External 3DS Authentication
 ///
-/// Runs 3DS authentication for a payment through an external 3DS server. The response says
-/// whether the customer must complete a challenge and, if so, where to send it (`acs_url` and
-/// `challenge_request`).
+/// Runs 3DS authentication for a payment through an external 3DS server. The response says whether the customer must complete a challenge and, if so, where to send it (`acs_url` and `challenge_request`).
 ///
 /// Call it from the client with a publishable key.
 #[utoipa::path(
@@ -1291,12 +1267,9 @@ pub fn payments_external_authentication() {}
 
 /// Payments - Complete Authorize
 ///
-/// Completes the authorization of a payment that was waiting on the customer, for example after
-/// the 3DS method step. Send `threeds_method_comp_ind` to say whether the 3DS method step
-/// completed.
+/// Completes the authorization of a payment that was waiting on the customer, for example after the 3DS method step. Send `threeds_method_comp_ind` to say whether the 3DS method step completed.
 ///
-/// Call it from the client with a publishable key and the payment's `client_secret`. You can't
-/// complete a payment whose status is `succeeded`, `failed` or `review`.
+/// Call it from the client with a publishable key and the payment's `client_secret`. You can't complete a payment whose status is `succeeded`, `failed` or `review`.
 #[utoipa::path(
   post,
   path = "/payments/{payment_id}/complete_authorize",

@@ -2,8 +2,7 @@
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
 ///
-/// If the customer already exists, the API returns a `400` error with code `IR_12`:
-/// "Customer with the given `customer_id` already exists".
+/// If the customer already exists, the API returns a `400` error with code `IR_12`: "Customer with the given `customer_id` already exists".
 #[utoipa::path(
     post,
     path = "/customers",
@@ -78,11 +77,9 @@ pub async fn customers_update() {}
 
 /// Customers - Delete
 ///
-/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone
-/// number, address and other personal details are replaced with `Redacted`.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.
 ///
-/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`:
-/// "Customer has active mandate/subsciption".
+/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`: "Customer has active mandate/subsciption".
 #[utoipa::path(
     delete,
     path = "/customers/{customer_id}",
@@ -125,11 +122,9 @@ pub async fn customers_list() {}
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
 ///
-/// If the customer already exists, the API returns a `400` error with code `IR_12`:
-/// "Customer with the given `customer_id` already exists".
+/// If the customer already exists, the API returns a `400` error with code `IR_12`: "Customer with the given `customer_id` already exists".
 ///
-/// `document_details` is validated, but this API version doesn't save it yet, so responses
-/// return it as `null`.
+/// `document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.
 #[utoipa::path(
     post,
     path = "/v2/customers",
@@ -165,11 +160,9 @@ pub async fn customers_create() {}
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
 ///
-/// If the customer already exists, the API returns a `400` error with code `IR_12`:
-/// "Customer with the given `customer_id` already exists".
+/// If the customer already exists, the API returns a `400` error with code `IR_12`: "Customer with the given `customer_id` already exists".
 ///
-/// `document_details` is validated, but this API version doesn't save it yet, so responses
-/// return it as `null`.
+/// `document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.
 #[utoipa::path(
     post,
     path = "/v1/customers",
@@ -377,11 +370,9 @@ pub async fn customers_update_v1() {}
 
 /// Customers - Delete
 ///
-/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone
-/// number, address and other personal details are replaced with `Redacted`.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.
 ///
-/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`:
-/// "Customer has active mandate/subsciption".
+/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`: "Customer has active mandate/subsciption".
 #[utoipa::path(
     delete,
     path = "/v2/customers/{id}",
@@ -407,11 +398,9 @@ pub async fn customers_delete() {}
 
 /// Customers - Delete
 ///
-/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone
-/// number, address and other personal details are replaced with `Redacted`.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.
 ///
-/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`:
-/// "Customer has active mandate/subsciption".
+/// If the customer has an active mandate, the API returns a `400` error with code `IR_10`: "Customer has active mandate/subsciption".
 #[utoipa::path(
     delete,
     path = "/v1/customers/{id}",

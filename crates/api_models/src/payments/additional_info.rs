@@ -240,28 +240,28 @@ pub struct GiropayBankRedirectAdditionalData {
     pub country: Option<api_enums::CountryAlpha2>,
 }
 
-/// Details of the account that sent the SEPA transfer.
+/// Details of the debtor, the account that sent the SEPA transfer.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct SepaBankTransferPaymentAdditionalData {
-    /// The IBAN of the account that sent the transfer.
+    /// The debtor's IBAN.
     #[schema(value_type = Option<String>, example =  "DE89370400440532013000")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_iban: Option<Secret<String>>,
 
-    /// The BIC of the account that sent the transfer.
+    /// The debtor's BIC.
     #[schema(value_type = Option<String>, example = "MARKDEF1100")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_bic: Option<Secret<String>>,
 
-    /// The name of the account holder who sent the transfer.
+    /// The debtor's account holder name.
     #[schema(value_type = Option<String>, example = "John Doe")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_name: Option<Secret<String>>,
 
-    /// The email address of the account holder who sent the transfer.
+    /// The debtor's email address.
     #[schema(value_type = Option<String>, example = "johndoe@example.com")]
     #[smithy(value_type = "Option<String>")]
     pub debitor_email: Option<Secret<String>>,
@@ -412,8 +412,7 @@ pub struct PixBankTransferAdditionalData {
     #[smithy(value_type = "Option<String>")]
     pub source_bank_account_id: Option<MaskedBankAccount>,
 
-    /// Partially masked destination bank account number. Deprecated: it will be removed in the
-    /// next stable release.
+    /// Partially masked destination bank account number. Deprecated.
     #[schema(value_type = Option<String>, example = "********-****-460b-****-f23b4e71c97b", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub destination_bank_account_id: Option<MaskedBankAccount>,
@@ -554,7 +553,7 @@ pub struct WalletAdditionalDataForCard {
     /// Last 4 digits of the card number
     #[smithy(value_type = "Option<String>")]
     pub last4: Option<String>,
-    /// The BIN of the card in the wallet.
+    /// The BIN of the underlying card.
     #[schema(value_type = Option<String>, example = "411111")]
     pub card_bin: Option<String>,
     /// Bin of the DPAN (device PAN) obtained from decrypting the wallet payment data.

@@ -92,10 +92,7 @@ pub struct PaymentMethodCreate {
     #[schema(value_type = Option<Wallet>)]
     pub wallet: Option<payouts::Wallet>,
 
-    /// For client-based calls, the SDK uses the client_secret
-    /// to call /payment_methods.
-    /// A client secret is generated whenever a new
-    /// payment method is created.
+    /// For client-based calls, the SDK uses the client_secret to call /payment_methods. A client secret is generated whenever a new payment method is created.
     pub client_secret: Option<String>,
 
     /// Payment method data to be passed in the client-based flow.
@@ -3664,8 +3661,7 @@ pub struct ClientPaymentMethodsListResponse {
     pub intent_data: PaymentMethodListIntentData,
 }
 
-/// The payment methods available for this payment, or the error that prevented the list from
-/// being built. On success this is the list itself; on failure it is `{ "error": {...} }`.
+/// The payment methods available for this payment, or the error that prevented the list from being built. On success this is the list itself; on failure it is `{ "error": {...} }`.
 // Serialized untagged: a success is the listing object itself, a failure is `{ "error": {...} }`.
 // Gated on `errors` as well as `v1`: it holds [`crate::errors::types::ErrorResponse`], which
 // lives behind that feature because it pulls in `reqwest`. `euclid_wasm` builds

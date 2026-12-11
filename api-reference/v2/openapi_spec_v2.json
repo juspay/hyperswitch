@@ -1594,7 +1594,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses\nreturn it as `null`.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1654,7 +1654,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses\nreturn it as `null`.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1830,7 +1830,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone\nnumber, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`:\n\"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -2051,7 +2051,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone\nnumber, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`:\n\"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -6311,7 +6311,7 @@
       },
       "AdyenSplitData": {
         "type": "object",
-        "description": "Split settings for Adyen for Platforms: the store and the list of split items that say how the\npayment is divided.",
+        "description": "Split settings for Adyen for Platforms: the store and the list of split items that say how the payment is divided.",
         "required": [
           "split_items"
         ],
@@ -10732,7 +10732,7 @@
                   },
                   "destination_bank_account_id": {
                     "type": "string",
-                    "description": "Partially masked destination bank account number. Deprecated: it will be removed in the\nnext stable release.",
+                    "description": "Partially masked destination bank account number. Deprecated.",
                     "deprecated": true,
                     "example": "********-****-460b-****-f23b4e71c97b",
                     "nullable": true
@@ -11212,7 +11212,7 @@
       },
       "BlocklistDataKind": {
         "type": "string",
-        "description": "The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of\n`card_bin` (6 digits) or `extended_card_bin` (8 digits).",
+        "description": "The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of `card_bin` (6 digits) or `extended_card_bin` (8 digits).",
         "enum": [
           "payment_method",
           "card_bin",
@@ -11999,7 +11999,7 @@
           },
           "card_issuing_country_code": {
             "type": "string",
-            "description": "The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for\nexample `IN`.",
+            "description": "The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for example `IN`.",
             "example": "IN",
             "nullable": true
           },
@@ -14716,7 +14716,7 @@
       },
       "CtpServiceDetails": {
         "type": "object",
-        "description": "Details of a Click to Pay session, for payments authenticated through a Click to Pay\nprovider such as Visa or Mastercard.",
+        "description": "Details of a Click to Pay session, for payments authenticated through a Click to Pay provider such as Visa or Mastercard.",
         "properties": {
           "merchant_transaction_id": {
             "type": "string",
@@ -14758,7 +14758,7 @@
       },
       "Currency": {
         "type": "string",
-        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory\nfor creating a payment.",
+        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory for creating a payment.",
         "enum": [
           "AED",
           "AFN",
@@ -14991,7 +14991,7 @@
       },
       "CustomerAcceptance": {
         "type": "object",
-        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was\ngiven (online or offline), when, and from which device. Usually sent by the SDK or client.",
+        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.",
         "required": [
           "acceptance_type"
         ],
@@ -15002,7 +15002,7 @@
           "accepted_at": {
             "type": "string",
             "format": "date-time",
-            "description": "When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an\noffset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are\noptional. Responses always return the time in UTC with milliseconds.",
+            "description": "When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an offset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are optional. Responses always return the time in UTC with milliseconds.",
             "example": "2026-12-01T10:00:00.000Z",
             "nullable": true
           },
@@ -15199,7 +15199,7 @@
       },
       "CustomerDocumentDetails": {
         "type": "object",
-        "description": "A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax\npurposes.",
+        "description": "A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax purposes.",
         "required": [
           "document_type",
           "document_number"
@@ -15210,7 +15210,7 @@
           },
           "document_number": {
             "type": "string",
-            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
+            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid Brazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type `other` aren't checked.",
             "example": "12345678911",
             "maxLength": 255
           }
@@ -17770,7 +17770,7 @@
             "items": {
               "$ref": "#/components/schemas/FrmPaymentMethodType"
             },
-            "description": "Payment method types (for example credit or debit) that can be used in the payment.",
+            "description": "Payment method types (for example credit or debit) that can be used in the payment. Deprecated. It has not been removed, for backward compatibility.",
             "deprecated": true,
             "nullable": true
           },
@@ -18819,7 +18819,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true
           },
           "feature": {
@@ -19023,7 +19023,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true
           },
           "feature": {
@@ -19157,7 +19157,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -19952,7 +19952,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed\nby the server.",
+        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -20125,7 +20125,7 @@
             }
           }
         ],
-        "description": "Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the\namount and validity period it allows."
+        "description": "Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the amount and validity period it allows."
       },
       "MaskedBankDetails": {
         "type": "object",
@@ -21082,7 +21082,7 @@
         "properties": {
           "connector_account_details": {
             "type": "object",
-            "description": "Account details of the Connector.",
+            "description": "The processor account credentials, for example the auth type and API key.",
             "nullable": true
           },
           "metadata": {
@@ -31931,7 +31931,7 @@
           },
           "destination_bank_account_id": {
             "type": "string",
-            "description": "Partially masked destination bank account number. Deprecated: it will be removed in the\nnext stable release.",
+            "description": "Partially masked destination bank account number. Deprecated.",
             "deprecated": true,
             "example": "********-****-460b-****-f23b4e71c97b",
             "nullable": true
@@ -34591,7 +34591,7 @@
             }
           }
         ],
-        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference:\na mandate, a saved payment method, a processor token, or a network transaction ID with the\ncard, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or\n`payment_token`.",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -37071,29 +37071,29 @@
       },
       "SepaBankTransferPaymentAdditionalData": {
         "type": "object",
-        "description": "Details of the account that sent the SEPA transfer.",
+        "description": "Details of the debtor, the account that sent the SEPA transfer.",
         "properties": {
           "debitor_iban": {
             "type": "string",
-            "description": "The IBAN of the account that sent the transfer.",
+            "description": "The debtor's IBAN.",
             "example": "DE89370400440532013000",
             "nullable": true
           },
           "debitor_bic": {
             "type": "string",
-            "description": "The BIC of the account that sent the transfer.",
+            "description": "The debtor's BIC.",
             "example": "MARKDEF1100",
             "nullable": true
           },
           "debitor_name": {
             "type": "string",
-            "description": "The name of the account holder who sent the transfer.",
+            "description": "The debtor's account holder name.",
             "example": "John Doe",
             "nullable": true
           },
           "debitor_email": {
             "type": "string",
-            "description": "The email address of the account holder who sent the transfer.",
+            "description": "The debtor's email address.",
             "example": "johndoe@example.com",
             "nullable": true
           }
@@ -37495,7 +37495,7 @@
             }
           }
         ],
-        "description": "Splits the payment between your platform and one or more connected accounts. Send exactly one\nprovider object, matching the connector that processes the payment."
+        "description": "Splits the payment between your platform and one or more connected accounts. Send exactly one provider object, matching the connector that processes the payment."
       },
       "SplitRefund": {
         "oneOf": [
@@ -37777,7 +37777,7 @@
             }
           }
         ],
-        "description": "Chooses the processor for this payment directly, in place of the routing rules configured\non the profile: one processor (`single`), processors in order of preference (`priority`), or\na percentage split between processors (`volume_split`).",
+        "description": "Chooses the processor for this payment directly, in place of the routing rules configured on the profile: one processor (`single`), processors in order of preference (`priority`), or a percentage split between processors (`volume_split`).",
         "discriminator": {
           "propertyName": "type"
         }
@@ -37805,7 +37805,7 @@
           "application_fees": {
             "type": "integer",
             "format": "int64",
-            "description": "The fee your platform kept from this payment, in the smallest currency unit (for example,\ncents for USD).",
+            "description": "The fee your platform kept from this payment, in the smallest currency unit (for example, cents for USD).",
             "example": 6540,
             "nullable": true
           },
@@ -37842,7 +37842,7 @@
       },
       "StripeSplitPaymentRequest": {
         "type": "object",
-        "description": "Split settings for Stripe Connect: how the charge is created, which connected account receives\nthe funds, and the fee your platform keeps.",
+        "description": "Split settings for Stripe Connect: how the charge is created, which connected account receives the funds, and the fee your platform keeps.",
         "required": [
           "charge_type",
           "transfer_account_id"
@@ -37854,7 +37854,7 @@
           "application_fees": {
             "type": "integer",
             "format": "int64",
-            "description": "The fee your platform keeps from this payment, in the smallest currency unit (for example,\ncents for USD).",
+            "description": "The fee your platform keeps from this payment, in the smallest currency unit (for example, cents for USD).",
             "example": 6540,
             "nullable": true
           },
@@ -38192,7 +38192,7 @@
       },
       "TaxStatus": {
         "type": "string",
-        "description": "Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 /\nLevel 3 card data.",
+        "description": "Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 / Level 3 card data.",
         "enum": [
           "taxable",
           "exempt"
@@ -39781,7 +39781,7 @@
           },
           "card_bin": {
             "type": "string",
-            "description": "The BIN of the card in the wallet.",
+            "description": "The BIN of the underlying card.",
             "example": "411111",
             "nullable": true
           },
@@ -41118,7 +41118,7 @@
             }
           }
         ],
-        "description": "Split settings for Xendit. Send `multiple_splits` to split the payment across several\naccounts, or `single_split` to make the payment on behalf of one sub-account."
+        "description": "Split settings for Xendit. Send `multiple_splits` to split the payment across several accounts, or `single_split` to make the payment on behalf of one sub-account."
       },
       "XenditSplitRoute": {
         "type": "object",

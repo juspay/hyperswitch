@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments,\nmanual capture, saving a card, setting up mandates, recurring payments and split payments.\nSend `confirm: true` with payment method details to create and authorize the payment in one\ncall; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -760,7 +760,7 @@
           "Payments"
         ],
         "summary": "Payments - Update",
-        "description": "Updates the properties of a payment after it's created. This may include attaching a payment\nmethod, a customer object or metadata fields.\n\nYou can update a payment only while its status is `requires_payment_method`,\n`requires_confirmation` or `requires_customer_action`.",
+        "description": "Updates the properties of a payment after it's created. This may include attaching a payment method, a customer object or metadata fields.\n\nYou can update a payment only while its status is `requires_payment_method`, `requires_confirmation` or `requires_customer_action`.",
         "operationId": "Update a Payment",
         "parameters": [
           {
@@ -955,7 +955,7 @@
           "Payments"
         ],
         "summary": "Payments - Retrieve",
-        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action`\nthe customer still has to complete.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need\nto charge it later without the customer: `mandate_id`, `payment_method_id` and\n`network_transaction_id`.",
+        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.",
         "operationId": "Retrieve a Payment",
         "parameters": [
           {
@@ -1057,7 +1057,7 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor\nfor authorization.\n\nTo save the customer's payment method for later payments, send `customer_acceptance` and\n`setup_future_usage: off_session` here if you didn't send them when you created the payment.\n\nThe payment's status after confirmation:\n- `succeeded`: authorization succeeded and `capture_method` is `automatic`.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nTo save the customer's payment method for later payments, send `customer_acceptance` and `setup_future_usage: off_session` here if you didn't send them when you created the payment.\n\nThe payment's status after confirmation:\n- `succeeded`: authorization succeeded and `capture_method` is `automatic`.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
@@ -1154,7 +1154,7 @@
           "Payments"
         ],
         "summary": "Payments - Capture",
-        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is\nin `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's\n`amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment\nthat can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile.\nThis profile check happens before a capture record is created, including for multiple\ncaptures. Payments outside the authenticated merchant or profile scope are treated as not\nfound and return `404`.",
+        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is in `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's `amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.",
         "operationId": "Capture a Payment",
         "parameters": [
           {
@@ -1290,7 +1290,7 @@
           "Payments"
         ],
         "summary": "Payments - Cancel",
-        "description": "Cancels a payment before it's captured, and voids the authorization with the processor.\n\nYou can cancel a payment when its status is `requires_payment_method`, `requires_capture`,\n`requires_confirmation` or `requires_customer_action`.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments\nreturn `404`.",
+        "description": "Cancels a payment before it's captured, and voids the authorization with the processor.\n\nYou can cancel a payment when its status is `requires_payment_method`, `requires_capture`, `requires_confirmation` or `requires_customer_action`.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.",
         "operationId": "Cancel a Payment",
         "parameters": [
           {
@@ -1515,7 +1515,7 @@
           "Payments"
         ],
         "summary": "Payments - Extended Authorization",
-        "description": "Extends how long the authorization on a payment stays valid, so you can capture it later.\n\nThe payment must be in `requires_capture` or `partially_authorized_and_requires_capture`\nstatus.",
+        "description": "Extends how long the authorization on a payment stays valid, so you can capture it later.\n\nThe payment must be in `requires_capture` or `partially_authorized_and_requires_capture` status.",
         "operationId": "Extend authorization period for a Payment",
         "parameters": [
           {
@@ -1716,7 +1716,7 @@
           "Payments"
         ],
         "summary": "Payments - Incremental Authorization",
-        "description": "Increases the authorized amount of a payment in `requires_capture` status, for example when\nthe final amount turns out higher than the amount first authorized.\n\nSend the new total amount, which must be more than the amount already authorized. The payment\nmust allow incremental authorization: request it with `request_incremental_authorization`\nwhen you create the payment.",
+        "description": "Increases the authorized amount of a payment in `requires_capture` status, for example when the final amount turns out higher than the amount first authorized.\n\nSend the new total amount, which must be more than the amount already authorized. The payment must allow incremental authorization: request it with `request_incremental_authorization` when you create the payment.",
         "operationId": "Increment authorized amount for a Payment",
         "parameters": [
           {
@@ -2007,7 +2007,7 @@
           "Payments"
         ],
         "summary": "Payments - External 3DS Authentication",
-        "description": "Runs 3DS authentication for a payment through an external 3DS server. The response says\nwhether the customer must complete a challenge and, if so, where to send it (`acs_url` and\n`challenge_request`).\n\nCall it from the client with a publishable key.",
+        "description": "Runs 3DS authentication for a payment through an external 3DS server. The response says whether the customer must complete a challenge and, if so, where to send it (`acs_url` and `challenge_request`).\n\nCall it from the client with a publishable key.",
         "operationId": "Initiate external authentication for a Payment",
         "parameters": [
           {
@@ -2065,7 +2065,7 @@
           "Payments"
         ],
         "summary": "Payments - Complete Authorize",
-        "description": "Completes the authorization of a payment that was waiting on the customer, for example after\nthe 3DS method step. Send `threeds_method_comp_ind` to say whether the 3DS method step\ncompleted.\n\nCall it from the client with a publishable key and the payment's `client_secret`. You can't\ncomplete a payment whose status is `succeeded`, `failed` or `review`.",
+        "description": "Completes the authorization of a payment that was waiting on the customer, for example after the 3DS method step. Send `threeds_method_comp_ind` to say whether the 3DS method step completed.\n\nCall it from the client with a publishable key and the payment's `client_secret`. You can't complete a payment whose status is `succeeded`, `failed` or `review`.",
         "operationId": "Complete Authorize a Payment",
         "parameters": [
           {
@@ -2520,7 +2520,7 @@
           "Refunds"
         ],
         "summary": "Refunds - Create",
-        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns\na `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
+        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
         "operationId": "Create a Refund",
         "parameters": [
           {
@@ -3917,7 +3917,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`:\n\"Customer with the given `customer_id` already exists\".",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".",
         "operationId": "Create a Customer",
         "requestBody": {
           "content": {
@@ -4064,7 +4064,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone\nnumber, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`:\n\"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -4294,7 +4294,7 @@
           "Payment Methods"
         ],
         "summary": "List payment methods for a Merchant",
-        "description": "Lists the applicable payment methods for a particular Merchant ID.\nUse the client secret and publishable key authorization to list all relevant payment methods of the merchant for the payment corresponding to the client secret.\n\nWith an API key, don't send `client_secret` (the API returns `422` `IR_06`: \"client_secret is not a valid parameter\"),\nand send the `X-Profile-Id` header (otherwise the API returns `404` `IR_37`: \"Profile id not found\").",
+        "description": "Lists the applicable payment methods for a particular Merchant ID.\nUse the client secret and publishable key authorization to list all relevant payment methods of the merchant for the payment corresponding to the client secret.\n\nWith an API key, don't send `client_secret` (the API returns `422` `IR_06`: \"client_secret is not a valid parameter\"), and send the `X-Profile-Id` header (otherwise the API returns `404` `IR_37`: \"Profile id not found\").",
         "operationId": "List all Payment Methods for a Merchant",
         "parameters": [
           {
@@ -5000,7 +5000,7 @@
           "Payment Methods"
         ],
         "summary": "Payment Method - Update",
-        "description": "Updates an existing payment method of a customer.\nThis API is useful for use cases such as updating the expiry date of a card to prevent discontinuity in recurring payments.\nThe card number can't be changed.",
+        "description": "Updates an existing payment method of a customer. This API is useful for use cases such as updating the expiry date of a card to prevent discontinuity in recurring payments. The card number can't be changed.",
         "operationId": "Update a Payment method",
         "parameters": [
           {
@@ -11745,7 +11745,7 @@
       },
       "AdyenSplitData": {
         "type": "object",
-        "description": "Split settings for Adyen for Platforms: the store and the list of split items that say how the\npayment is divided.",
+        "description": "Split settings for Adyen for Platforms: the store and the list of split items that say how the payment is divided.",
         "required": [
           "split_items"
         ],
@@ -17042,7 +17042,7 @@
                   },
                   "destination_bank_account_id": {
                     "type": "string",
-                    "description": "Partially masked destination bank account number. Deprecated: it will be removed in the\nnext stable release.",
+                    "description": "Partially masked destination bank account number. Deprecated.",
                     "deprecated": true,
                     "example": "********-****-460b-****-f23b4e71c97b",
                     "nullable": true
@@ -17685,7 +17685,7 @@
       },
       "BlocklistDataKind": {
         "type": "string",
-        "description": "The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of\n`card_bin` (6 digits) or `extended_card_bin` (8 digits).",
+        "description": "The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of `card_bin` (6 digits) or `extended_card_bin` (8 digits).",
         "enum": [
           "payment_method",
           "card_bin",
@@ -18773,7 +18773,7 @@
           },
           "card_issuing_country_code": {
             "type": "string",
-            "description": "The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for\nexample `IN`.",
+            "description": "The two-letter code (ISO 3166-1 alpha-2) of the country where the card was issued, for example `IN`.",
             "example": "IN",
             "nullable": true
           },
@@ -22409,7 +22409,7 @@
       },
       "CtpServiceDetails": {
         "type": "object",
-        "description": "Details of a Click to Pay session, for payments authenticated through a Click to Pay\nprovider such as Visa or Mastercard.",
+        "description": "Details of a Click to Pay session, for payments authenticated through a Click to Pay provider such as Visa or Mastercard.",
         "properties": {
           "merchant_transaction_id": {
             "type": "string",
@@ -22451,7 +22451,7 @@
       },
       "Currency": {
         "type": "string",
-        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory\nfor creating a payment.",
+        "description": "The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory for creating a payment.",
         "enum": [
           "AED",
           "AFN",
@@ -22667,7 +22667,7 @@
       },
       "CustomerAcceptance": {
         "type": "object",
-        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was\ngiven (online or offline), when, and from which device. Usually sent by the SDK or client.",
+        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.",
         "required": [
           "acceptance_type"
         ],
@@ -22678,7 +22678,7 @@
           "accepted_at": {
             "type": "string",
             "format": "date-time",
-            "description": "When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an\noffset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are\noptional. Responses always return the time in UTC with milliseconds.",
+            "description": "When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an offset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are optional. Responses always return the time in UTC with milliseconds.",
             "example": "2026-12-01T10:00:00.000Z",
             "nullable": true
           },
@@ -22956,7 +22956,7 @@
       },
       "CustomerDocumentDetails": {
         "type": "object",
-        "description": "A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax\npurposes.",
+        "description": "A customer's identity document, such as a Brazilian CPF or CNPJ, used for regulatory or tax purposes.",
         "required": [
           "document_type",
           "document_number"
@@ -22967,7 +22967,7 @@
           },
           "document_number": {
             "type": "string",
-            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid\nBrazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type\n`other` aren't checked.",
+            "description": "The document number. It's checked against `document_type`: a CPF or CNPJ must be a valid Brazilian number (typically 11 or 14 digits), and a PSN must be exactly 12 digits. Numbers of type `other` aren't checked.",
             "example": "12345678911",
             "maxLength": 255
           }
@@ -26407,7 +26407,7 @@
             "items": {
               "$ref": "#/components/schemas/FrmPaymentMethodType"
             },
-            "description": "Payment method types (for example credit or debit) that can be used in the payment.",
+            "description": "Payment method types (for example credit or debit) that can be used in the payment. Deprecated. It has not been removed, for backward compatibility.",
             "deprecated": true,
             "nullable": true
           },
@@ -27389,7 +27389,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true
           },
           "feature": {
@@ -27593,7 +27593,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true
           },
           "feature": {
@@ -27727,7 +27727,7 @@
           },
           "clear_pan_possible": {
             "type": "boolean",
-            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry`\nvariant) instead.",
+            "description": "Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -28693,7 +28693,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed\nby the server.",
+        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -28866,7 +28866,7 @@
             }
           }
         ],
-        "description": "Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the\namount and validity period it allows."
+        "description": "Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the amount and validity period it allows."
       },
       "MaskedBankDetails": {
         "type": "object",
@@ -30264,7 +30264,7 @@
         "properties": {
           "connector_account_details": {
             "type": "object",
-            "description": "Account details of the Connector.",
+            "description": "The processor account credentials, for example the auth type and API key.",
             "nullable": true
           },
           "metadata": {
@@ -33676,7 +33676,7 @@
             }
           }
         ],
-        "description": "Describes the channel through which the payment was initiated: `ecommerce`, `mail_order`,\n`telephone_order`, or any other channel name sent as a plain string."
+        "description": "Describes the channel through which the payment was initiated: `ecommerce`, `mail_order`, `telephone_order`, or any other channel name sent as a plain string."
       },
       "PaymentChargeType": {
         "oneOf": [
@@ -34862,7 +34862,7 @@
           },
           "client_secret": {
             "type": "string",
-            "description": "For client-based calls, the SDK uses the client_secret\nto call /payment_methods.\nA client secret is generated whenever a new\npayment method is created.",
+            "description": "For client-based calls, the SDK uses the client_secret to call /payment_methods. A client secret is generated whenever a new payment method is created.",
             "nullable": true
           },
           "payment_method_data": {
@@ -35925,7 +35925,7 @@
             }
           }
         ],
-        "description": "The payment methods available for this payment, or the error that prevented the list from\nbeing built. On success this is the list itself; on failure it is `{ \"error\": {...} }`."
+        "description": "The payment methods available for this payment, or the error that prevented the list from being built. On success this is the list itself; on failure it is `{ \"error\": {...} }`."
       },
       "PaymentMethodMetaData": {
         "type": "object",
@@ -36686,7 +36686,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "A dynamic suffix that appears on your customer's credit card statement. This is concatenated\nwith the (shortened) descriptor prefix set on your account to form the complete statement\ndescriptor. The combined length should not exceed connector-specific limits (typically 22\ncharacters). Use `billing_descriptor` instead.",
+            "description": "A dynamic suffix that appears on your customer's credit card statement. This is concatenated with the (shortened) descriptor prefix set on your account to form the complete statement descriptor. The combined length should not exceed connector-specific limits (typically 22 characters). Use `billing_descriptor` instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -36928,7 +36928,7 @@
           },
           "statement_descriptor_name": {
             "type": "string",
-            "description": "For non-card charges, you can use this value as the complete description that appears on\nyour customers’ statements. Must contain at least one letter, maximum 22 characters. Use\n`billing_descriptor` instead.",
+            "description": "For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Hyperswitch Router",
             "nullable": true,
@@ -36936,7 +36936,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "Provides information about a card payment that customers see on their statements.\nConcatenated with the prefix (shortened descriptor) or statement descriptor that’s set on\nthe account to form the complete statement descriptor. Maximum 22 characters for the\nconcatenated descriptor. Use `billing_descriptor` instead.",
+            "description": "Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 22 characters for the concatenated descriptor. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Payment for shoes purchase",
             "nullable": true,
@@ -36975,7 +36975,7 @@
           },
           "mandate_id": {
             "type": "string",
-            "description": "The ID of an existing mandate to charge for this payment. Use `recurring_details` with\n`type: mandate_id` instead.",
+            "description": "The ID of an existing mandate to charge for this payment. Use `recurring_details` with `type: mandate_id` instead.",
             "deprecated": true,
             "example": "mandate_iwer89rnjef349dni3",
             "nullable": true,
@@ -37162,7 +37162,7 @@
           },
           "force_3ds_challenge": {
             "type": "boolean",
-            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's\n`force_3ds_challenge` setting is used.",
+            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's `force_3ds_challenge` setting is used.",
             "nullable": true
           },
           "threeds_method_comp_ind": {
@@ -37185,7 +37185,7 @@
           },
           "payment_channel": {
             "type": "string",
-            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.",
             "example": "ecommerce",
             "nullable": true
           },
@@ -37247,7 +37247,7 @@
           "order_date": {
             "type": "string",
             "format": "date-time",
-            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example\n`2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
+            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
             "nullable": true
           },
           "enable_partial_authorization": {
@@ -37519,7 +37519,7 @@
           },
           "statement_descriptor_name": {
             "type": "string",
-            "description": "For non-card charges, you can use this value as the complete description that appears on\nyour customers’ statements. Must contain at least one letter, maximum 22 characters. Use\n`billing_descriptor` instead.",
+            "description": "For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Hyperswitch Router",
             "nullable": true,
@@ -37527,7 +37527,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "Provides information about a card payment that customers see on their statements.\nConcatenated with the prefix (shortened descriptor) or statement descriptor that’s set on\nthe account to form the complete statement descriptor. Maximum 22 characters for the\nconcatenated descriptor. Use `billing_descriptor` instead.",
+            "description": "Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 22 characters for the concatenated descriptor. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Payment for shoes purchase",
             "nullable": true,
@@ -37560,7 +37560,7 @@
           },
           "mandate_id": {
             "type": "string",
-            "description": "The ID of an existing mandate to charge for this payment. Use `recurring_details` with\n`type: mandate_id` instead.",
+            "description": "The ID of an existing mandate to charge for this payment. Use `recurring_details` with `type: mandate_id` instead.",
             "deprecated": true,
             "example": "mandate_iwer89rnjef349dni3",
             "nullable": true,
@@ -37767,7 +37767,7 @@
           },
           "force_3ds_challenge": {
             "type": "boolean",
-            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's\n`force_3ds_challenge` setting is used.",
+            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's `force_3ds_challenge` setting is used.",
             "nullable": true
           },
           "threeds_method_comp_ind": {
@@ -37790,7 +37790,7 @@
           },
           "payment_channel": {
             "type": "string",
-            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.",
             "example": "ecommerce",
             "nullable": true
           },
@@ -37852,7 +37852,7 @@
           "order_date": {
             "type": "string",
             "format": "date-time",
-            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example\n`2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
+            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
             "nullable": true
           },
           "enable_partial_authorization": {
@@ -38176,7 +38176,7 @@
           },
           "mandate_id": {
             "type": "string",
-            "description": "A unique identifier to link the payment to a mandate. Can be used instead of\n`payment_method_data` when setting up recurring payments.",
+            "description": "A unique identifier to link the payment to a mandate. Can be used instead of `payment_method_data` when setting up recurring payments.",
             "deprecated": true,
             "example": "mandate_iwer89rnjef349dni3",
             "nullable": true,
@@ -38311,7 +38311,7 @@
           },
           "statement_descriptor_name": {
             "type": "string",
-            "description": "For non-card charges, you can use this value as the complete description that appears on\nyour customers’ statements. Must contain at least one letter, maximum 22 characters. Use\n`billing_descriptor` instead.",
+            "description": "For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Hyperswitch Router",
             "nullable": true,
@@ -38319,7 +38319,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "Provides information about a card payment that customers see on their statements.\nConcatenated with the prefix (shortened descriptor) or statement descriptor that’s set on\nthe account to form the complete statement descriptor. Maximum 255 characters for the\nconcatenated descriptor. Use `billing_descriptor` instead.",
+            "description": "Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 255 characters for the concatenated descriptor. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Payment for shoes purchase",
             "nullable": true,
@@ -38390,13 +38390,13 @@
           },
           "business_label": {
             "type": "string",
-            "description": "The label identifying the specific business unit or profile under which this payment was\nprocessed by the merchant. Use `profile_id` instead.",
+            "description": "The label identifying the specific business unit or profile under which this payment was processed by the merchant. Use `profile_id` instead.",
             "deprecated": true,
             "nullable": true
           },
           "business_sub_label": {
             "type": "string",
-            "description": "An optional sub-label for further categorization of the business unit or profile used for\nthis payment. Use `profile_id` instead.",
+            "description": "An optional sub-label for further categorization of the business unit or profile used for this payment. Use `profile_id` instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -38568,7 +38568,7 @@
           },
           "payment_channel": {
             "type": "string",
-            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.",
             "example": "ecommerce",
             "nullable": true
           },
@@ -39366,7 +39366,7 @@
           },
           "phone_country_code": {
             "type": "string",
-            "description": "The country calling code of the customer's phone number. Use `customer.phone_country_code`\ninstead.",
+            "description": "The country calling code of the customer's phone number. Use `customer.phone_country_code` instead.",
             "deprecated": true,
             "example": "+1",
             "nullable": true,
@@ -39423,7 +39423,7 @@
           },
           "card_cvc": {
             "type": "string",
-            "description": "The card's CVC, sent with `payment_token` when paying with a saved card. Use\n`payment_method_data.card_token.card_cvc` instead.",
+            "description": "The card's CVC, sent with `payment_token` when paying with a saved card. Use `payment_method_data.card_token.card_cvc` instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -39437,7 +39437,7 @@
           },
           "statement_descriptor_name": {
             "type": "string",
-            "description": "For non-card charges, you can use this value as the complete description that appears on\nyour customers’ statements. Must contain at least one letter, maximum 22 characters. Use\n`billing_descriptor` instead.",
+            "description": "For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Hyperswitch Router",
             "nullable": true,
@@ -39445,7 +39445,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "Provides information about a card payment that customers see on their statements.\nConcatenated with the prefix (shortened descriptor) or statement descriptor that’s set on\nthe account to form the complete statement descriptor. Maximum 22 characters for the\nconcatenated descriptor. Use `billing_descriptor` instead.",
+            "description": "Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 22 characters for the concatenated descriptor. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Payment for shoes purchase",
             "nullable": true,
@@ -39484,7 +39484,7 @@
           },
           "mandate_id": {
             "type": "string",
-            "description": "The ID of an existing mandate to charge for this payment. Use `recurring_details` with\n`type: mandate_id` instead.",
+            "description": "The ID of an existing mandate to charge for this payment. Use `recurring_details` with `type: mandate_id` instead.",
             "deprecated": true,
             "example": "mandate_iwer89rnjef349dni3",
             "nullable": true,
@@ -39713,7 +39713,7 @@
           },
           "force_3ds_challenge": {
             "type": "boolean",
-            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's\n`force_3ds_challenge` setting is used.",
+            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's `force_3ds_challenge` setting is used.",
             "nullable": true
           },
           "threeds_method_comp_ind": {
@@ -39736,7 +39736,7 @@
           },
           "payment_channel": {
             "type": "string",
-            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.",
             "example": "ecommerce",
             "nullable": true
           },
@@ -39798,7 +39798,7 @@
           "order_date": {
             "type": "string",
             "format": "date-time",
-            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example\n`2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
+            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
             "nullable": true
           },
           "enable_partial_authorization": {
@@ -40131,7 +40131,7 @@
           },
           "mandate_id": {
             "type": "string",
-            "description": "A unique identifier to link the payment to a mandate. Can be used instead of\n`payment_method_data` when setting up recurring payments.",
+            "description": "A unique identifier to link the payment to a mandate. Can be used instead of `payment_method_data` when setting up recurring payments.",
             "deprecated": true,
             "example": "mandate_iwer89rnjef349dni3",
             "nullable": true,
@@ -40273,7 +40273,7 @@
           },
           "statement_descriptor_name": {
             "type": "string",
-            "description": "For non-card charges, you can use this value as the complete description that appears on\nyour customers’ statements. Must contain at least one letter, maximum 22 characters. Use\n`billing_descriptor` instead.",
+            "description": "For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Hyperswitch Router",
             "nullable": true,
@@ -40281,7 +40281,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "Provides information about a card payment that customers see on their statements.\nConcatenated with the prefix (shortened descriptor) or statement descriptor that’s set on\nthe account to form the complete statement descriptor. Maximum 255 characters for the\nconcatenated descriptor. Use `billing_descriptor` instead.",
+            "description": "Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 255 characters for the concatenated descriptor. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Payment for shoes purchase",
             "nullable": true,
@@ -40362,13 +40362,13 @@
           },
           "business_label": {
             "type": "string",
-            "description": "The label identifying the specific business unit or profile under which this payment was\nprocessed by the merchant. Use `profile_id` instead.",
+            "description": "The label identifying the specific business unit or profile under which this payment was processed by the merchant. Use `profile_id` instead.",
             "deprecated": true,
             "nullable": true
           },
           "business_sub_label": {
             "type": "string",
-            "description": "An optional sub-label for further categorization of the business unit or profile used for\nthis payment. Use `profile_id` instead.",
+            "description": "An optional sub-label for further categorization of the business unit or profile used for this payment. Use `profile_id` instead.",
             "deprecated": true,
             "nullable": true
           },
@@ -40540,7 +40540,7 @@
           },
           "payment_channel": {
             "type": "string",
-            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.",
             "example": "ecommerce",
             "nullable": true
           },
@@ -41210,7 +41210,7 @@
           },
           "statement_descriptor_name": {
             "type": "string",
-            "description": "For non-card charges, you can use this value as the complete description that appears on\nyour customers’ statements. Must contain at least one letter, maximum 22 characters. Use\n`billing_descriptor` instead.",
+            "description": "For non-card charges, you can use this value as the complete description that appears on your customers’ statements. Must contain at least one letter, maximum 22 characters. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Hyperswitch Router",
             "nullable": true,
@@ -41218,7 +41218,7 @@
           },
           "statement_descriptor_suffix": {
             "type": "string",
-            "description": "Provides information about a card payment that customers see on their statements.\nConcatenated with the prefix (shortened descriptor) or statement descriptor that’s set on\nthe account to form the complete statement descriptor. Maximum 22 characters for the\nconcatenated descriptor. Use `billing_descriptor` instead.",
+            "description": "Provides information about a card payment that customers see on their statements. Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor. Maximum 22 characters for the concatenated descriptor. Use `billing_descriptor` instead.",
             "deprecated": true,
             "example": "Payment for shoes purchase",
             "nullable": true,
@@ -41438,7 +41438,7 @@
           },
           "force_3ds_challenge": {
             "type": "boolean",
-            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's\n`force_3ds_challenge` setting is used.",
+            "description": "Set to `true` to require a 3DS challenge for this payment. If not sent, the profile's `force_3ds_challenge` setting is used.",
             "nullable": true
           },
           "threeds_method_comp_ind": {
@@ -41461,7 +41461,7 @@
           },
           "payment_channel": {
             "type": "string",
-            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`.\nAny other value is accepted as a custom channel name, for example `pos`.",
+            "description": "How the payment was initiated: `ecommerce`, `mail_order` or `telephone_order`. Any other value is accepted as a custom channel name, for example `pos`.",
             "example": "ecommerce",
             "nullable": true
           },
@@ -41523,7 +41523,7 @@
           "order_date": {
             "type": "string",
             "format": "date-time",
-            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example\n`2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
+            "description": "When the customer placed the order, as an ISO 8601 date-time with a time zone, for example `2026-12-01T10:00:00.000Z`. Sent to the processor as part of Level 2 / Level 3 card data.",
             "nullable": true
           },
           "enable_partial_authorization": {
@@ -44443,7 +44443,7 @@
           },
           "destination_bank_account_id": {
             "type": "string",
-            "description": "Partially masked destination bank account number. Deprecated: it will be removed in the\nnext stable release.",
+            "description": "Partially masked destination bank account number. Deprecated.",
             "deprecated": true,
             "example": "********-****-460b-****-f23b4e71c97b",
             "nullable": true
@@ -46677,7 +46677,7 @@
             }
           }
         ],
-        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference:\na mandate, a saved payment method, a processor token, or a network transaction ID with the\ncard, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or\n`payment_token`.",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -46842,7 +46842,7 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "The payment id against which refund is to be initiated",
+            "description": "The payment id against which refund is to be initiated. Generated IDs are 24 characters; IDs you set can be 1–64.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "maxLength": 64,
             "minLength": 1
@@ -49741,29 +49741,29 @@
       },
       "SepaBankTransferPaymentAdditionalData": {
         "type": "object",
-        "description": "Details of the account that sent the SEPA transfer.",
+        "description": "Details of the debtor, the account that sent the SEPA transfer.",
         "properties": {
           "debitor_iban": {
             "type": "string",
-            "description": "The IBAN of the account that sent the transfer.",
+            "description": "The debtor's IBAN.",
             "example": "DE89370400440532013000",
             "nullable": true
           },
           "debitor_bic": {
             "type": "string",
-            "description": "The BIC of the account that sent the transfer.",
+            "description": "The debtor's BIC.",
             "example": "MARKDEF1100",
             "nullable": true
           },
           "debitor_name": {
             "type": "string",
-            "description": "The name of the account holder who sent the transfer.",
+            "description": "The debtor's account holder name.",
             "example": "John Doe",
             "nullable": true
           },
           "debitor_email": {
             "type": "string",
-            "description": "The email address of the account holder who sent the transfer.",
+            "description": "The debtor's email address.",
             "example": "johndoe@example.com",
             "nullable": true
           }
@@ -50074,7 +50074,7 @@
             }
           }
         ],
-        "description": "Wallet session tokens for this payment, or the error that prevented them from being created.\nOn success this is the session tokens object; on failure it is `{ \"error\": {...} }`."
+        "description": "Wallet session tokens for this payment, or the error that prevented them from being created. On success this is the session tokens object; on failure it is `{ \"error\": {...} }`."
       },
       "SizeVariants": {
         "type": "string",
@@ -50151,7 +50151,7 @@
             }
           }
         ],
-        "description": "Splits the payment between your platform and one or more connected accounts. Send exactly one\nprovider object, matching the connector that processes the payment."
+        "description": "Splits the payment between your platform and one or more connected accounts. Send exactly one provider object, matching the connector that processes the payment."
       },
       "SplitRefund": {
         "oneOf": [
@@ -50419,7 +50419,7 @@
             }
           }
         ],
-        "description": "Chooses the processor for this payment directly, in place of the routing rules configured\non the profile: one processor (`single`), processors in order of preference (`priority`), or\na percentage split between processors (`volume_split`).",
+        "description": "Chooses the processor for this payment directly, in place of the routing rules configured on the profile: one processor (`single`), processors in order of preference (`priority`), or a percentage split between processors (`volume_split`).",
         "discriminator": {
           "propertyName": "type"
         }
@@ -50447,7 +50447,7 @@
           "application_fees": {
             "type": "integer",
             "format": "int64",
-            "description": "The fee your platform kept from this payment, in the smallest currency unit (for example,\ncents for USD).",
+            "description": "The fee your platform kept from this payment, in the smallest currency unit (for example, cents for USD).",
             "example": 6540,
             "nullable": true
           },
@@ -50484,7 +50484,7 @@
       },
       "StripeSplitPaymentRequest": {
         "type": "object",
-        "description": "Split settings for Stripe Connect: how the charge is created, which connected account receives\nthe funds, and the fee your platform keeps.",
+        "description": "Split settings for Stripe Connect: how the charge is created, which connected account receives the funds, and the fee your platform keeps.",
         "required": [
           "charge_type",
           "transfer_account_id"
@@ -50496,7 +50496,7 @@
           "application_fees": {
             "type": "integer",
             "format": "int64",
-            "description": "The fee your platform keeps from this payment, in the smallest currency unit (for example,\ncents for USD).",
+            "description": "The fee your platform keeps from this payment, in the smallest currency unit (for example, cents for USD).",
             "example": 6540,
             "nullable": true
           },
@@ -51147,7 +51147,7 @@
       },
       "TaxStatus": {
         "type": "string",
-        "description": "Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 /\nLevel 3 card data.",
+        "description": "Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 / Level 3 card data.",
         "enum": [
           "taxable",
           "exempt"
@@ -53131,7 +53131,7 @@
           },
           "card_bin": {
             "type": "string",
-            "description": "The BIN of the card in the wallet.",
+            "description": "The BIN of the underlying card.",
             "example": "411111",
             "nullable": true
           },
@@ -53193,7 +53193,7 @@
             "items": {
               "$ref": "#/components/schemas/CardType"
             },
-            "description": "Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated:\nthis applies one rule to every wallet, so a card type can't be blocked on Apple Pay without\nalso blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types`\ninstead, which are evaluated per wallet against that wallet's decrypted card.",
+            "description": "Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated: this applies one rule to every wallet, so a card type can't be blocked on Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.",
             "deprecated": true,
             "nullable": true
           },
@@ -54489,7 +54489,7 @@
             }
           }
         ],
-        "description": "Split settings for Xendit. Send `multiple_splits` to split the payment across several\naccounts, or `single_split` to make the payment on behalf of one sub-account."
+        "description": "Split settings for Xendit. Send `multiple_splits` to split the payment across several accounts, or `single_split` to make the payment on behalf of one sub-account."
       },
       "XenditSplitRoute": {
         "type": "object",

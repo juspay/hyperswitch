@@ -106,8 +106,7 @@ impl_to_sql_from_sql_json!(CaptureFeatureMetadata);
 #[serde(rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Splits the payment between your platform and one or more connected accounts. Send exactly one
-/// provider object, matching the connector that processes the payment.
+/// Splits the payment between your platform and one or more connected accounts. Send exactly one provider object, matching the connector that processes the payment.
 pub enum SplitPaymentsRequest {
     /// StripeSplitPayment
     #[schema(title = "Stripe")]
@@ -133,16 +132,14 @@ impl_to_sql_from_sql_json!(SplitPaymentsRequest);
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Split settings for Stripe Connect: how the charge is created, which connected account receives
-/// the funds, and the fee your platform keeps.
+/// Split settings for Stripe Connect: how the charge is created, which connected account receives the funds, and the fee your platform keeps.
 pub struct StripeSplitPaymentRequest {
     /// Stripe's charge type
     #[schema(value_type = StripeChargeType, example = "direct")]
     #[smithy(value_type = "PaymentChargeType")]
     pub charge_type: enums::PaymentChargeType,
 
-    /// The fee your platform keeps from this payment, in the smallest currency unit (for example,
-    /// cents for USD).
+    /// The fee your platform keeps from this payment, in the smallest currency unit (for example, cents for USD).
     #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub application_fees: Option<MinorUnit>,
@@ -305,8 +302,7 @@ impl EuclidDirFilter for ConditionalConfigs {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(ConditionalConfigs);
 
-/// Records the customer's consent to save their payment method or set up a mandate: how it was
-/// given (online or offline), when, and from which device. Usually sent by the SDK or client.
+/// Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.
 #[derive(
     Default,
     Eq,
@@ -327,9 +323,7 @@ pub struct CustomerAcceptance {
     #[schema(example = "online")]
     #[smithy(value_type = "AcceptanceType")]
     pub acceptance_type: AcceptanceType,
-    /// When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an
-    /// offset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are
-    /// optional. Responses always return the time in UTC with milliseconds.
+    /// When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an offset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are optional. Responses always return the time in UTC with milliseconds.
     #[schema(example = "2026-12-01T10:00:00.000Z")]
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     #[smithy(value_type = "Option<PrimitiveDateTime>")]
@@ -454,8 +448,7 @@ pub struct StripeChargeResponseData {
     #[smithy(value_type = "PaymentChargeType")]
     pub charge_type: enums::PaymentChargeType,
 
-    /// The fee your platform kept from this payment, in the smallest currency unit (for example,
-    /// cents for USD).
+    /// The fee your platform kept from this payment, in the smallest currency unit (for example, cents for USD).
     #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub application_fees: Option<MinorUnit>,
@@ -551,8 +544,7 @@ pub struct XenditMultipleSplitRequest {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditMultipleSplitRequest);
 
-/// Split settings for Xendit. Send `multiple_splits` to split the payment across several
-/// accounts, or `single_split` to make the payment on behalf of one sub-account.
+/// Split settings for Xendit. Send `multiple_splits` to split the payment across several accounts, or `single_split` to make the payment on behalf of one sub-account.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]

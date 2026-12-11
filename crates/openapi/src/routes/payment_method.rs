@@ -42,8 +42,7 @@ pub async fn create_payment_method_api() {}
 /// Lists the applicable payment methods for a particular Merchant ID.
 /// Use the client secret and publishable key authorization to list all relevant payment methods of the merchant for the payment corresponding to the client secret.
 ///
-/// With an API key, don't send `client_secret` (the API returns `422` `IR_06`: "client_secret is not a valid parameter"),
-/// and send the `X-Profile-Id` header (otherwise the API returns `404` `IR_37`: "Profile id not found").
+/// With an API key, don't send `client_secret` (the API returns `422` `IR_06`: "client_secret is not a valid parameter"), and send the `X-Profile-Id` header (otherwise the API returns `404` `IR_37`: "Profile id not found").
 #[utoipa::path(
     get,
     path = "/account/payment_methods",
@@ -187,9 +186,7 @@ pub async fn payment_method_retrieve_api() {}
 
 /// Payment Method - Update
 ///
-/// Updates an existing payment method of a customer.
-/// This API is useful for use cases such as updating the expiry date of a card to prevent discontinuity in recurring payments.
-/// The card number can't be changed.
+/// Updates an existing payment method of a customer. This API is useful for use cases such as updating the expiry date of a card to prevent discontinuity in recurring payments. The card number can't be changed.
 #[utoipa::path(
     post,
     path = "/payment_methods/{method_id}/update",
