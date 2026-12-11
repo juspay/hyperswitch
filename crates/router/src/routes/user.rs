@@ -162,6 +162,35 @@ pub async fn user_connect_account(
     .await
 }
 
+#[cfg(feature = "email")]
+pub async fn user_connect_account_v2(
+    state: web::Data<AppState>,
+    http_req: HttpRequest,
+    json_payload: web::Json<user_api::ConnectAccountRequest>,
+    query: web::Query<user_api::ConnectAccountV2QueryParam>,
+) -> HttpResponse {
+    let flow = Flow::UserConnectAccountV2;
+    let req_payload = json_payload.into_inner();
+    let query_params = query.into_inner();
+    Box::pin(api::server_wrap(
+        flow.clone(),
+        state,
+        &http_req,
+        req_payload.clone(),
+        |state, _: (), req_body, _| {
+            user_core::connect_account_v2(
+                state,
+                req_body,
+                query_params.auth_owner_name.clone(),
+                query_params.theme_id.clone(),
+            )
+        },
+        &auth::NoAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn signout(state: web::Data<AppState>, http_req: HttpRequest) -> HttpResponse {
     let flow = Flow::Signout;
     Box::pin(api::server_wrap(
@@ -913,6 +942,51 @@ pub async fn sso_sign(
     .await
 }
 
+#[cfg(feature = "v1")]
+pub async fn get_sso_auth_url_v2(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    query: web::Query<user_api::user_auth::GetSsoAuthUrlV2Request>,
+) -> HttpResponse {
+    let flow = Flow::GetSsoAuthUrlV2;
+    let payload = query.into_inner();
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        payload,
+        |state, _: (), req, _| user_core::get_sso_auth_url_v2(state, req),
+        &auth::NoAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn sso_signin_v2(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    json_payload: web::Json<user_api::SsoSignInRequest>,
+) -> HttpResponse {
+    let flow = Flow::SignInWithSsoV2;
+    let payload = json_payload.into_inner();
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        payload,
+        |state, user: Option<auth::UserFromSinglePurposeToken>, payload, _| {
+            user_core::sso_signin_v2(state, payload, user)
+        },
+        auth::auth_type(
+            &auth::NoAuth,
+            &auth::SinglePurposeJWTAuth(TokenPurpose::SSO),
+            req.headers(),
+        ),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn create_user_authentication_method(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -1083,6 +1157,25 @@ pub async fn terminate_auth_select(
         &req,
         json_payload.into_inner(),
         |state, user, req, _| user_core::terminate_auth_select(state, user, req),
+        &auth::SinglePurposeJWTAuth(TokenPurpose::AuthSelect),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn terminate_auth_select_v2(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    json_payload: web::Json<user_api::user_auth::AuthSelectV2Request>,
+) -> HttpResponse {
+    let flow = Flow::AuthSelectV2;
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        json_payload.into_inner(),
+        |state, user, req, _| user_core::terminate_auth_select_v2(state, user, req),
         &auth::SinglePurposeJWTAuth(TokenPurpose::AuthSelect),
         api_locking::LockAction::NotApplicable,
     ))

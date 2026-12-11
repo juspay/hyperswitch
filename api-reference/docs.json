@@ -116,65 +116,6 @@
                 ]
               }
             ]
-          },
-          {
-            "group": "Account Management",
-            "pages": [
-              {
-                "group": "Platform Account",
-                "pages": [
-                  "v1/platform/platform--create"
-                ]
-              },
-              {
-                "group": "Organisation",
-                "pages": [
-                  "v1/organization/organization--create",
-                  "v1/organization/organization--retrieve",
-                  "v1/organization/organization--update"
-                ]
-              },
-              {
-                "group": "Merchant Account",
-                "pages": [
-                  "v1/merchant-account/merchant-account--create",
-                  "v1/merchant-account/merchant-account--retrieve",
-                  "v1/merchant-account/merchant-account--update",
-                  "v1/merchant-account/merchant-account--delete",
-                  "v1/merchant-account/merchant-account--kv-status"
-                ]
-              },
-              {
-                "group": "Business Profile",
-                "pages": [
-                  "v1/business-profile/business-profile--create",
-                  "v1/business-profile/business-profile--update",
-                  "v1/business-profile/business-profile--retrieve",
-                  "v1/business-profile/business-profile--delete",
-                  "v1/business-profile/business-profile--list"
-                ]
-              },
-              {
-                "group": "Merchant Connector Account",
-                "pages": [
-                  "v1/merchant-connector-account/merchant-connector--create",
-                  "v1/merchant-connector-account/merchant-connector--retrieve",
-                  "v1/merchant-connector-account/merchant-connector--update",
-                  "v1/merchant-connector-account/merchant-connector--delete",
-                  "v1/merchant-connector-account/merchant-connector--list"
-                ]
-              },
-              {
-                "group": "API key",
-                "pages": [
-                  "v1/api-key/api-key--create",
-                  "v1/api-key/api-key--retrieve",
-                  "v1/api-key/api-key--update",
-                  "v1/api-key/api-key--revoke",
-                  "v1/api-key/api-key--list"
-                ]
-              }
-            ]
           }
         ]
       },
@@ -244,7 +185,7 @@
         ]
       },
       {
-        "tab": "Additional Payment Products",
+        "tab": "Additional Products",
         "groups": [
           {
             "group": "Disputes",
@@ -560,6 +501,65 @@
                   "v1/blocklist/blocklist--batch-status",
                   "v1/blocklist/blocklist--export-create",
                   "v1/blocklist/blocklist--clone"
+                ]
+              }
+            ]
+          },
+          {
+            "group": "Account Management",
+            "pages": [
+              {
+                "group": "Platform Account",
+                "pages": [
+                  "v1/platform/platform--create"
+                ]
+              },
+              {
+                "group": "Organisation",
+                "pages": [
+                  "v1/organization/organization--create",
+                  "v1/organization/organization--retrieve",
+                  "v1/organization/organization--update"
+                ]
+              },
+              {
+                "group": "Merchant Account",
+                "pages": [
+                  "v1/merchant-account/merchant-account--create",
+                  "v1/merchant-account/merchant-account--retrieve",
+                  "v1/merchant-account/merchant-account--update",
+                  "v1/merchant-account/merchant-account--delete",
+                  "v1/merchant-account/merchant-account--kv-status"
+                ]
+              },
+              {
+                "group": "Business Profile",
+                "pages": [
+                  "v1/business-profile/business-profile--create",
+                  "v1/business-profile/business-profile--update",
+                  "v1/business-profile/business-profile--retrieve",
+                  "v1/business-profile/business-profile--delete",
+                  "v1/business-profile/business-profile--list"
+                ]
+              },
+              {
+                "group": "Merchant Connector Account",
+                "pages": [
+                  "v1/merchant-connector-account/merchant-connector--create",
+                  "v1/merchant-connector-account/merchant-connector--retrieve",
+                  "v1/merchant-connector-account/merchant-connector--update",
+                  "v1/merchant-connector-account/merchant-connector--delete",
+                  "v1/merchant-connector-account/merchant-connector--list"
+                ]
+              },
+              {
+                "group": "API key",
+                "pages": [
+                  "v1/api-key/api-key--create",
+                  "v1/api-key/api-key--retrieve",
+                  "v1/api-key/api-key--update",
+                  "v1/api-key/api-key--revoke",
+                  "v1/api-key/api-key--list"
                 ]
               }
             ]

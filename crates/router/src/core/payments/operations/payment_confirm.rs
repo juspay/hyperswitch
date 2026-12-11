@@ -114,7 +114,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_merchant_id = processor_merchant_id.clone();
 
         // Parallel calls - level 0
-        let mut payment_intent = match prefetched_payment_intent.or(pre_fetched_intent) {
+        let mut payment_intent = match pre_fetched_intent.or(prefetched_payment_intent) {
             Some(payment_intent) => {
                 helpers::validate_payment_profile(
                     profile_id_from_auth_layer,
@@ -737,6 +737,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             recurring_mandate_payment_data,
             mandate_connector,
             payment_method_info,
+            fetched_mandate: _,
         } = mandate_details;
 
         let token = token.or_else(|| payment_attempt.payment_token.clone());
@@ -1405,6 +1406,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         platform: &domain::Platform,
         feature_config: &core_utils::FeatureConfig,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
+        payment_pre_fetched_info: Option<&operations::PaymentPreFetchedInformation>,
     ) -> RouterResult<operations::PaymentMethodFetchData> {
         let payment_id = req
             .payment_id
@@ -1412,16 +1414,27 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             .get_required_value("payment_id")?
             .get_payment_intent_id()
             .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
-        let payment_intent = helpers::find_payment_intent(
-            state.store.as_ref(),
-            &payment_id,
-            &platform.get_processor().get_processor_merchant_id(),
-            platform.get_processor().get_key_store(),
-            platform.get_processor().get_storage_scheme(),
-            profile_id_from_auth_layer,
-        )
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+        let payment_intent = match payment_pre_fetched_info
+            .filter(|info| info.payment_intent.payment_id == payment_id)
+        {
+            Some(info) => {
+                helpers::validate_payment_profile(
+                    profile_id_from_auth_layer,
+                    info.payment_intent.profile_id.as_ref(),
+                )?;
+                info.payment_intent.clone()
+            }
+            None => helpers::find_payment_intent(
+                state.store.as_ref(),
+                &payment_id,
+                &platform.get_processor().get_processor_merchant_id(),
+                platform.get_processor().get_key_store(),
+                platform.get_processor().get_storage_scheme(),
+                profile_id_from_auth_layer,
+            )
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
+        };
         let profile_id = payment_intent
             .profile_id
             .as_ref()
@@ -2108,7 +2121,8 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                             None,
                             None,
                             None,
-                            None
+                            None,
+                            None,
                         )
                         .await?;
 
@@ -2229,7 +2243,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed to parse browser_info")?;
 
-            let email  = payment_data.payment_intent.customer_details
+            let customer_data = payment_data.payment_intent.customer_details
                 .clone()
                 .map(|customer_details_encrypted| {
                     customer_details_encrypted
@@ -2240,7 +2254,20 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .transpose()
                 .change_context(errors::StorageError::DeserializationFailed)
                 .attach_printable("Failed to parse customer data from payment intent")
-                .change_context(errors::ApiErrorResponse::InternalServerError)?.and_then(|cust| cust.email);
+                .change_context(errors::ApiErrorResponse::InternalServerError)?;
+
+            let email = customer_data.as_ref().and_then(|cust| cust.email.clone());
+
+            let customer_details = customer_data.map(|cust| api_models::payments::CustomerDetails {
+                id: payment_data.payment_intent.customer_id.clone(),
+                name: cust.name,
+                email: cust.email,
+                phone: cust.phone,
+                phone_country_code: cust.phone_country_code,
+                tax_registration_id: cust.tax_registration_id,
+                document_details: cust.customer_document_details,
+                date_of_birth: cust.date_of_birth,
+            });
 
             let authentication_acquirer_details = api_models::authentication::AcquirerDetails {
                 merchant_country_code: acquirer_details.as_ref().and_then(|details| details.acquirer_country_code.clone()),
@@ -2265,7 +2292,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         psd2_sca_exemption_type: payment_data.payment_intent.psd2_sca_exemption_type,
                         profile_acquirer_id: None,
                         acquirer_details: Some(authentication_acquirer_details),
-                        customer_details: None,
+                        customer_details,
                     };
 
                 let pm_data: api_models::payments::PaymentMethodData = match payment_data.payment_method_data.clone() {
@@ -2318,6 +2345,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                     shipping,
                     browser_information: browser_info.clone(),
                     email: email.clone(),
+                    merchant_name: auth_config.as_ref().map(|_| business_profile.profile_name.clone()),
                 };
 
                 // If micro service is enabled we do api call else do internal function call
@@ -2457,10 +2485,16 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to create auth client")?;
 
+                        let merchant_id = if auth_config.merchant_name.is_empty() {
+                            business_profile.merchant_id.get_string_repr().to_owned()
+                        } else {
+                            auth_config.merchant_name.clone()
+                        };
+
                         crate::core::authentication_client::AuthenticationSyncFlow::call(
                             state,
                             &client,
-                            (sync_req, business_profile.merchant_id.get_string_repr().to_owned()),
+                            (sync_req, merchant_id),
                         ).await
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to call authentication sync flow")?
