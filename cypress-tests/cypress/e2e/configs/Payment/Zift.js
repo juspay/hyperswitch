@@ -252,6 +252,29 @@ export const connectorDetails = {
         },
       },
     },
+    No3DSAmountTriggeredFailure: {
+      Request: {
+        amount: 9499,
+        payment_method: "card",
+        payment_method_data: {
+          // Zift triggers sandbox failures by amount, not a failure-only PAN.
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "failed",
+          error_code: "D05",
+          error_message: "Invalid card number",
+          attempt_count: 1,
+          payment_method_status: null,
+        },
+      },
+    },
     Capture: {
       Request: {
         amount_to_capture: 6000,

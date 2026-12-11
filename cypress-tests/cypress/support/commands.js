@@ -3071,7 +3071,8 @@ Cypress.Commands.add(
     capture_method,
     globalState,
     connectedMerchantId,
-    integrationTypeHeader
+    integrationTypeHeader,
+    expectedCustomerId
   ) => {
     const {
       Configs: configs = {},
@@ -3194,9 +3195,11 @@ Cypress.Commands.add(
             response.body.customer.email
           );
           if (body.customer_id !== undefined) {
-            expect(body.customer_id, "customer.id").to.equal(
-              response.body.customer.id
-            );
+            // A merchant reference ID can resolve to a distinct global customer ID.
+            expect(
+              expectedCustomerId ?? body.customer_id,
+              "resolved customer.id"
+            ).to.equal(response.body.customer.id);
           } else {
             expect(response.body.customer.id, "customer.id").to.be.null;
           }
@@ -3864,10 +3867,19 @@ Cypress.Commands.add(
 
 Cypress.Commands.add(
   "confirmCallAutoRetryTest",
-  (confirmBody, data, confirm, globalState) => {
+  (
+    confirmBody,
+    data,
+    confirm,
+    globalState,
+    { integrationTypeHeader, expectedCustomerId, expectedIntentStatus } = {}
+  ) => {
     const { Request: reqData = {}, Response: resData = {} } = data || {};
 
-    const apiKey = globalState.get("publishableKey");
+    const useServerIntegration = integrationTypeHeader === "server";
+    const apiKey = globalState.get(
+      useServerIntegration ? "apiKey" : "publishableKey"
+    );
     const baseUrl = globalState.get("baseUrl");
 
     const paymentIntentID = globalState.get("paymentID");
@@ -3878,6 +3890,14 @@ Cypress.Commands.add(
     const secondaryConnector = globalState.get("secondaryConnector");
 
     const url = `${baseUrl}/payments/${paymentIntentID}/confirm`;
+    const headers = {
+      "Content-Type": "application/json",
+      "api-key": apiKey,
+    };
+
+    if (integrationTypeHeader !== undefined) {
+      headers["X-Integration-Type"] = integrationTypeHeader;
+    }
 
     confirmBody.client_secret = globalState.get("clientSecret");
     confirmBody.confirm = confirm;
@@ -3887,13 +3907,16 @@ Cypress.Commands.add(
       confirmBody[key] = reqData[key];
     }
 
+    if (useServerIntegration) {
+      // Merchant-authenticated server confirmations must not use client_secret.
+      delete confirmBody.client_secret;
+      confirmBody.customer_id = globalState.get("customerId");
+    }
+
     cy.request({
       method: "POST",
       url,
-      headers: {
-        "Content-Type": "application/json",
-        "api-key": apiKey,
-      },
+      headers,
       failOnStatusCode: false,
       body: confirmBody,
     }).then((response) => {
@@ -3912,6 +3935,18 @@ Cypress.Commands.add(
         } else {
           // If retries are enabled, it should have fallen back to the secondary connector
           expect(response.body.connector).to.equal(secondaryConnector);
+        }
+
+        if (expectedCustomerId !== undefined) {
+          expect(response.body.customer?.id, "resolved customer ID").to.equal(
+            expectedCustomerId
+          );
+        }
+
+        if (expectedIntentStatus !== undefined) {
+          expect(response.body.status, "payment status").to.equal(
+            expectedIntentStatus
+          );
         }
 
         globalState.set("paymentIntentStatus", response.body.status);
@@ -5099,6 +5134,11 @@ Cypress.Commands.add(
     autoretries = false,
     attempt = 1,
     expectedIntentStatus,
+    expectedConnectorOverride,
+    expectedMerchantConnectorIdOverride,
+    expectedAttemptConnectors,
+    expectedPaymentError,
+    expectedPaymentMethodStatus,
     connectedMerchantId,
     unconfirmedPayment = false,
     allKeysRequired = false,
@@ -5225,6 +5265,12 @@ Cypress.Commands.add(
             ).to.equal(expectedIntentStatus);
           }
 
+          if (expectedPaymentError) {
+            for (const [key, value] of Object.entries(expectedPaymentError)) {
+              expect(response.body[key], key).to.equal(value);
+            }
+          }
+
           if (allKeysRequired) {
             // Proves a real connector round-trip happened (not a cached DB
             // read) — the field is only populated from a fresh connector call.
@@ -5284,9 +5330,9 @@ Cypress.Commands.add(
               response.body.status
             )
           ) {
-            const expectedConnector = getOriginalConnectorName(
-              globalState.get("connectorId")
-            );
+            const expectedConnector =
+              expectedConnectorOverride ??
+              getOriginalConnectorName(globalState.get("connectorId"));
             expect(response.body.connector, "connector").to.equal(
               expectedConnector
             );
@@ -5295,16 +5341,17 @@ Cypress.Commands.add(
             expect(response.body.payment_method, "payment_method").to.not.be
               .null;
             if (!configs.skipConnectorIdAssertion) {
-              expect(
-                response.body.merchant_connector_id,
-                "connector_id"
-              ).to.equal(
+              const expectedMerchantConnectorId =
+                expectedMerchantConnectorIdOverride ??
                 getExpectedMerchantConnectorId(
                   globalState,
                   configInfo.merchantConnectorPrefix,
                   response.body
-                )
-              );
+                );
+              expect(
+                response.body.merchant_connector_id,
+                "connector_id"
+              ).to.equal(expectedMerchantConnectorId);
             }
           }
 
@@ -5341,11 +5388,17 @@ Cypress.Commands.add(
               allowedActiveStatuses.push("processing");
             }
 
-            const expectedStatus = allowedActiveStatuses.includes(
-              response.body.status
-            )
-              ? "active"
-              : "inactive";
+            // Allow an explicit null expectation. Only derive a status from
+            // the payment status when the caller did not provide an override.
+            let expectedStatus = expectedPaymentMethodStatus;
+
+            if (expectedStatus === undefined) {
+              expectedStatus = allowedActiveStatuses.includes(
+                response.body.status
+              )
+                ? "active"
+                : "inactive";
+            }
 
             // Validate the status
             if (!configs.skipPaymentMethodStatusAssertion) {
@@ -5363,6 +5416,32 @@ Cypress.Commands.add(
             expect(response.body.attempts[0].attempt_id).to.include(
               `${payment_id}_`
             );
+
+            if (expectedAttemptConnectors) {
+              expect(response.body.attempts.length, "attempt count").to.equal(
+                expectedAttemptConnectors.length
+              );
+              expect(
+                response.body.attempt_count,
+                "payment attempt count"
+              ).to.equal(expectedAttemptConnectors.length);
+
+              expectedAttemptConnectors.forEach(
+                (expectedAttemptConnector, index) => {
+                  const expectedAttemptId = `${payment_id}_${index + 1}`;
+                  const attempt = response.body.attempts.find(
+                    ({ attempt_id }) => attempt_id === expectedAttemptId
+                  );
+
+                  expect(attempt, expectedAttemptId).to.not.be.undefined;
+                  expect(
+                    attempt.connector,
+                    `${expectedAttemptId} connector`
+                  ).to.equal(expectedAttemptConnector);
+                }
+              );
+            }
+
             for (const key in response.body.attempts) {
               if (
                 response.body.attempts[key].attempt_id ===
@@ -10322,7 +10401,22 @@ Cypress.Commands.add("listSavedPMCall", (globalState) => {
   });
 });
 
-// Payment Method Session Commands (v2 code - port 8082)
+const getPaymentMethodSessionUrl = (globalState) => {
+  const serviceUrl = globalState.get("pmServiceUrl");
+  const configuredApiVersion =
+    globalState.get("pmServiceApiVersion") ||
+    Cypress.env("PM_SERVICE_API_VERSION");
+  const isLocalhost = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(
+    new URL(serviceUrl).hostname
+  );
+
+  // Local modular PM service endpoints use v2, while the hosted API gateway
+  // exposes the same session routes as v1. Tests can override either default.
+  const apiVersion = configuredApiVersion || (isLocalhost ? "v2" : "v1");
+  return `${serviceUrl}/${apiVersion}/payment-method-sessions`;
+};
+
+// Payment Method Session Commands
 Cypress.Commands.add("pmSessionCreateCall", (globalState, sessionData) => {
   const apiKey = globalState.get("apiKey");
   const profileId = globalState.get("profileId");
@@ -10330,12 +10424,14 @@ Cypress.Commands.add("pmSessionCreateCall", (globalState, sessionData) => {
 
   const requestBody = {
     ...sessionData,
-    customer_id: customerId,
+    // Modular PM sessions use the resolved global customer ID. Keep the
+    // legacy globalState fallback for callers that do not provide one.
+    customer_id: sessionData.customer_id ?? customerId,
   };
 
   cy.request({
     method: "POST",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions`,
+    url: `${getPaymentMethodSessionUrl(globalState)}`,
     headers: {
       "Content-Type": "application/json",
       "x-profile-id": profileId,
@@ -10347,6 +10443,16 @@ Cypress.Commands.add("pmSessionCreateCall", (globalState, sessionData) => {
     if (response.status === 200) {
       globalState.set("paymentMethodSessionId", response.body.id);
       globalState.set("clientSecret", response.body.client_secret);
+      globalState.set(
+        "paymentMethodSessionAuthorization",
+        response.body.sdk_authorization || null
+      );
+      if (response.body.customer_id) {
+        globalState.set(
+          "paymentMethodSessionCustomerId",
+          response.body.customer_id
+        );
+      }
       expect(response.body).to.have.property("id");
       expect(response.body).to.have.property("client_secret");
     } else {
@@ -10365,10 +10471,12 @@ Cypress.Commands.add("pmSessionRetrieveCall", (globalState) => {
 
   cy.request({
     method: "GET",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${sessionId}`,
+    url: `${getPaymentMethodSessionUrl(globalState)}/${sessionId}`,
     headers: {
       "x-profile-id": profileId,
-      Authorization: `publishable-key=${publishableKey},client-secret=${clientSecret}`,
+      Authorization:
+        globalState.get("paymentMethodSessionAuthorization") ||
+        `publishable-key=${publishableKey},client-secret=${clientSecret}`,
     },
     failOnStatusCode: false,
   }).then((response) => {
@@ -10390,10 +10498,12 @@ Cypress.Commands.add("pmSessionListPMCall", (globalState) => {
 
   cy.request({
     method: "GET",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${sessionId}/list-payment-methods`,
+    url: `${getPaymentMethodSessionUrl(globalState)}/${sessionId}/list-payment-methods`,
     headers: {
       "x-profile-id": profileId,
-      Authorization: `publishable-key=${publishableKey},client-secret=${clientSecret}`,
+      Authorization:
+        globalState.get("paymentMethodSessionAuthorization") ||
+        `publishable-key=${publishableKey},client-secret=${clientSecret}`,
     },
     failOnStatusCode: false,
   }).then((response) => {
@@ -10429,11 +10539,13 @@ Cypress.Commands.add("pmSessionUpdatePMCall", (globalState, updateData) => {
 
   cy.request({
     method: "PUT",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${sessionId}/update-saved-payment-method`,
+    url: `${getPaymentMethodSessionUrl(globalState)}/${sessionId}/update-saved-payment-method`,
     headers: {
       "Content-Type": "application/json",
       "x-profile-id": profileId,
-      Authorization: `publishable-key=${publishableKey},client-secret=${clientSecret}`,
+      Authorization:
+        globalState.get("paymentMethodSessionAuthorization") ||
+        `publishable-key=${publishableKey},client-secret=${clientSecret}`,
     },
     body: req_body,
     failOnStatusCode: false,
@@ -10448,36 +10560,68 @@ Cypress.Commands.add("pmSessionUpdatePMCall", (globalState, updateData) => {
   });
 });
 
-Cypress.Commands.add("pmSessionConfirmCall", (globalState, confirmData) => {
-  const profileId = globalState.get("profileId");
-  const sessionId = globalState.get("paymentMethodSessionId");
-  const publishableKey = globalState.get("publishableKey");
-  const clientSecret = globalState.get("clientSecret");
+Cypress.Commands.add(
+  "pmSessionConfirmCall",
+  (
+    globalState,
+    confirmData,
+    { useSessionAuthorization = false, expectCardCVCStored = false } = {}
+  ) => {
+    const profileId = globalState.get("profileId");
+    const sessionId = globalState.get("paymentMethodSessionId");
+    const publishableKey = globalState.get("publishableKey");
+    const clientSecret = globalState.get("clientSecret");
+    const customerId =
+      globalState.get("paymentMethodSessionCustomerId") ||
+      globalState.get("globalCustomerId") ||
+      globalState.get("customerId");
 
-  cy.request({
-    method: "POST",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${sessionId}/confirm`,
-    headers: {
-      "Content-Type": "application/json",
-      "x-profile-id": profileId,
-      Authorization: `publishable-key=${publishableKey},client-secret=${clientSecret}`,
-    },
-    body: confirmData,
-    failOnStatusCode: false,
-  }).then((response) => {
-    if (response.status === 200) {
-      globalState.set(
-        "paymentMethodToken",
-        response.body.associated_payment_methods[0].payment_method_token.data
-      );
-      expect(response.body).to.have.property("id");
-    } else {
-      throw new Error(
-        `PM session confirm failed with status ${response.status}: ${JSON.stringify(response.body)}`
-      );
-    }
-  });
-});
+    const authorization = useSessionAuthorization
+      ? globalState.get("paymentMethodSessionAuthorization") ||
+        btoa(
+          `profile_id=${profileId},publishable_key=${publishableKey},client_secret=${clientSecret},customer_id=${customerId},payment_method_session_id=${sessionId}`
+        )
+      : `publishable-key=${publishableKey},client-secret=${clientSecret}`;
+
+    cy.request({
+      method: "POST",
+      url: `${getPaymentMethodSessionUrl(globalState)}/${sessionId}/confirm`,
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "x-profile-id": profileId,
+        Authorization: authorization,
+      },
+      body: confirmData,
+      failOnStatusCode: false,
+    }).then((response) => {
+      if (response.status === 200) {
+        const [associatedPaymentMethod] =
+          response.body.associated_payment_methods || [];
+        const paymentMethodToken =
+          associatedPaymentMethod?.payment_method_token?.data;
+
+        expect(response.body).to.have.property("id");
+        expect(paymentMethodToken, "payment method session token").to.be.a(
+          "string"
+        ).and.not.be.empty;
+
+        if (expectCardCVCStored) {
+          expect(
+            response.body.card_cvc_token_storage?.is_stored,
+            "card CVC token storage"
+          ).to.equal(true);
+        }
+
+        globalState.set("paymentMethodToken", paymentMethodToken);
+      } else {
+        throw new Error(
+          `PM session confirm failed with status ${response.status}: ${JSON.stringify(response.body)}`
+        );
+      }
+    });
+  }
+);
 
 Cypress.Commands.add("getPMFromTokenCall", (globalState) => {
   const apiKey = globalState.get("apiKey");
@@ -10506,10 +10650,17 @@ Cypress.Commands.add("getPMFromTokenCall", (globalState) => {
 
 Cypress.Commands.add(
   "paymentWithSavedPMCall",
-  (globalState, paymentData, useToken = false) => {
+  (
+    globalState,
+    paymentData,
+    useToken = false,
+    integrationTypeHeader,
+    resolvedCustomerId,
+    includePaymentToken = true
+  ) => {
     const baseUrl = globalState.get("baseUrl");
     const apiKey = globalState.get("apiKey");
-    const customerId = globalState.get("customerId");
+    const customerId = resolvedCustomerId || globalState.get("customerId");
     const profileId = globalState.get("profileId");
 
     // `paymentMethodToken` comes from the payment method session flow, while
@@ -10531,16 +10682,26 @@ Cypress.Commands.add(
       ...paymentData,
       customer_id: customerId,
       profile_id: profileId,
-      payment_token: paymentToken,
     };
+
+    // Pay-then-vault creates the intent without a token so that the accepted
+    // PM Session token can be consumed by payment confirmation instead.
+    if (includePaymentToken) {
+      requestBody.payment_token = paymentToken;
+    }
+    const headers = {
+      "Content-Type": "application/json",
+      "api-key": apiKey,
+    };
+
+    if (integrationTypeHeader !== undefined) {
+      headers["X-Integration-Type"] = integrationTypeHeader;
+    }
 
     cy.request({
       method: "POST",
       url: `${baseUrl}/payments`,
-      headers: {
-        "Content-Type": "application/json",
-        "api-key": apiKey,
-      },
+      headers,
       body: requestBody,
       failOnStatusCode: false,
     }).then((response) => {
@@ -10563,15 +10724,21 @@ Cypress.Commands.add(
 
 Cypress.Commands.add(
   "confirmWithSavedPMCall",
-  (globalState, confirmData, useToken = false) => {
+  (
+    globalState,
+    confirmData,
+    useToken = false,
+    integrationTypeHeader,
+    resolvedCustomerId
+  ) => {
     const baseUrl = globalState.get("baseUrl");
     const apiKey = globalState.get("apiKey");
-    const customerId = globalState.get("customerId");
+    const customerId = resolvedCustomerId || globalState.get("customerId");
     const profileId = globalState.get("profileId");
     const paymentIntentId = globalState.get("paymentID");
 
-    // Same token resolution as paymentWithSavedPMCall — the payment being
-    // confirmed was created against this token.
+    // Use the same token selection as paymentWithSavedPMCall. Pay-then-vault
+    // intents omit the token at creation, so confirmation supplies it explicitly.
     const paymentToken = useToken
       ? globalState.get("paymentMethodToken") || globalState.get("paymentToken")
       : globalState.get("paymentMethodId");
@@ -10595,14 +10762,19 @@ Cypress.Commands.add(
       profile_id: profileId,
       payment_token: paymentToken,
     };
+    const headers = {
+      "Content-Type": "application/json",
+      "api-key": apiKey,
+    };
+
+    if (integrationTypeHeader !== undefined) {
+      headers["X-Integration-Type"] = integrationTypeHeader;
+    }
 
     cy.request({
       method: "POST",
       url: `${baseUrl}/payments/${paymentIntentId}/confirm`,
-      headers: {
-        "Content-Type": "application/json",
-        "api-key": apiKey,
-      },
+      headers,
       body: requestBody,
       failOnStatusCode: false,
     }).then((response) => {
@@ -10617,6 +10789,154 @@ Cypress.Commands.add(
         throw new Error(
           `Confirm with saved PM failed with status ${response.status}: ${JSON.stringify(response.body)}`
         );
+      }
+    });
+  }
+);
+
+Cypress.Commands.add(
+  "confirmNo3DsCardPaymentWithServerIntegration",
+  (confirmBody, data, globalState) => {
+    cy.then(() => {
+      // The intent command above is queued. Read its ID and client state only
+      // after that command has completed, not while the test is being declared.
+      const paymentIntentId = globalState.get("paymentID");
+      const requestBody = {
+        ...Cypress._.cloneDeep(confirmBody),
+        ...Cypress._.cloneDeep(data.Request),
+        customer_id: globalState.get("customerId"),
+        confirm: true,
+        profile_id: globalState.get("profileId"),
+      };
+
+      // Server-integrated API-key requests do not accept client_secret.
+      delete requestBody.client_secret;
+
+      // Saving against an existing merchant-reference customer requires the
+      // merchant API key. The general confirm helper uses the publishable key,
+      // which receives IR_18 while updating this existing customer.
+      return cy
+        .request({
+          method: "POST",
+          url: `${globalState.get("baseUrl")}/payments/${paymentIntentId}/confirm`,
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "api-key": globalState.get("apiKey"),
+            "X-Integration-Type": "server",
+          },
+          body: requestBody,
+          failOnStatusCode: false,
+        })
+        .then((response) => {
+          expect(response.status, JSON.stringify(response.body)).to.equal(200);
+          expect(response.body.payment_id).to.equal(paymentIntentId);
+          expect(response.body.status).to.equal(data.Response.body.status);
+          for (const key of [
+            "error_code",
+            "error_message",
+            "payment_method_status",
+          ]) {
+            if (Object.prototype.hasOwnProperty.call(data.Response.body, key)) {
+              expect(response.body[key], key).to.equal(data.Response.body[key]);
+            }
+          }
+          expect(response.body.connector, "connector").to.equal(
+            globalState.get("connectorId")
+          );
+          expect(response.body.merchant_connector_id, "connector_id").to.equal(
+            globalState.get("merchantConnectorId")
+          );
+          expect(response.body.customer?.id, "resolved customer ID").to.equal(
+            globalState.get("globalCustomerId")
+          );
+          expect(response.body.payment_method_data, "payment_method_data").not
+            .to.be.empty;
+
+          globalState.set("paymentID", response.body.payment_id);
+          globalState.set("paymentId", response.body.payment_id);
+        });
+    });
+  }
+);
+
+Cypress.Commands.add("createCustomerWithReferenceId", (globalState) => {
+  const timestamp = Date.now();
+  const merchantReferenceId = `pm_modular_customer_${timestamp}`;
+  const requestBody = {
+    merchant_reference_id: merchantReferenceId,
+    name: "PM Modular Customer",
+    email: `pm-modular-${timestamp}@example.com`,
+    phone: "9999999999",
+    phone_country_code: "+1",
+    description: "Customer for PM modular verification",
+    metadata: { collection: "pm_modular_verification" },
+  };
+
+  cy.request({
+    method: "POST",
+    url: new URL("/v1/customers", globalState.get("baseUrl")).toString(),
+    headers: {
+      "Content-Type": "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      "X-Integration-Type": "server",
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+      "api-key": globalState.get("apiKey"),
+    },
+    body: requestBody,
+    failOnStatusCode: false,
+  }).then((response) => {
+    expect(response.status).to.equal(200);
+    expect(response.body.id, "global customer ID").to.not.be.empty;
+    expect(
+      response.body.merchant_reference_id,
+      "merchant reference ID"
+    ).to.equal(merchantReferenceId);
+
+    // Payments accept this external reference when the corresponding
+    // Superposition merchant override is enabled and return the global ID.
+    globalState.set("customerId", merchantReferenceId);
+    globalState.set("globalCustomerId", response.body.id);
+  });
+});
+
+Cypress.Commands.add(
+  "listCustomerPaymentMethods",
+  (globalState, onPaymentMethodsListed) => {
+    // With the merchant-reference override enabled, PML resolves this path value
+    // as a merchant reference before converting it to the global customer ID.
+    const customerId = globalState.get("customerId");
+
+    // The modular service forbids the legacy /customers/:id/payment_methods
+    // route with API-key authentication, including through the router gateway.
+    cy.request({
+      method: "GET",
+      url: `${globalState.get("baseUrl")}/v1/customers/${customerId}/saved-payment-methods`,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Profile-Id": globalState.get("profileId"),
+        Authorization: `api-key=${globalState.get("apiKey")}`,
+      },
+      failOnStatusCode: false,
+    }).then((response) => {
+      expect(
+        response.status,
+        `customer PML status: ${JSON.stringify(response.body)}`
+      ).to.equal(200);
+      expect(
+        response.body.customer_payment_methods,
+        "saved payment methods"
+      ).to.be.an("array").and.not.be.empty;
+
+      const [savedPaymentMethod] = response.body.customer_payment_methods;
+      expect(savedPaymentMethod.id, "customer PML payment method ID").to.not.be
+        .empty;
+
+      globalState.set("paymentMethodId", savedPaymentMethod.id);
+
+      if (onPaymentMethodsListed) {
+        onPaymentMethodsListed(response.body.customer_payment_methods);
       }
     });
   }
