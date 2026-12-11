@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use common_enums::{connector_enums::Connector, ConnectorType};
 use common_utils::{consts as common_utils_consts, errors::CustomResult, types::Url};
 use error_stack::ResultExt;
+pub use grpc_api_types::dependency_health;
 pub use hyperswitch_interfaces::unified_connector_service::transformers::UnifiedConnectorServiceError;
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
@@ -22,8 +23,6 @@ use crate::{
     grpc_client::{GrpcClientSettings, GrpcHeadersUcs},
     utils::deserialize_hashset,
 };
-
-pub use grpc_api_types::dependency_health;
 
 const DEPENDENCY_HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 
