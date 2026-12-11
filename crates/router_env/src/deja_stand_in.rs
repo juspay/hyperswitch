@@ -80,6 +80,23 @@ fn document_hash(document: &Value) -> u64 {
 const MIN_KNOWN_LEN: usize = 3;
 const MIN_KNOWN_INSIDE_LEN: usize = 6;
 
+/// The shortest value inside a secret document that is taken for a secret.
+const MIN_DOCUMENT_SECRET_LEN: usize = 8;
+
+/// Whether `text`, a value inside a secret document, is taken for a secret.
+fn is_document_secret(text: &str) -> bool {
+    let is_date = matches!(
+        text.as_bytes(),
+        [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2, ..]
+            if [y1, y2, y3, y4, m1, m2, d1, d2].iter().all(|b| b.is_ascii_digit())
+    );
+    text.len() >= MIN_DOCUMENT_SECRET_LEN
+        && !text.bytes().all(|b| b.is_ascii_alphabetic())
+        && !is_date
+        && !text.starts_with("http://")
+        && !text.starts_with("https://")
+}
+
 /// Random stand-ins given to values too short for FF1: each value's stand-in, and the stand-ins
 /// already given, by radix.
 #[derive(Default)]
@@ -389,12 +406,8 @@ impl RequestKey {
             .unwrap_or_else(|_| serde_json::Number::from(0_u8))
     }
 
-    /// Replaces everything inside `value`, which is a secret: text, numbers and bytes. Keys,
-    /// booleans and nulls are kept, so secret JSON keeps its structure.
-    ///
-    /// A secret that is one text or one run of bytes is also remembered, so its plain copies
-    /// can be found. The values inside a secret document are not: the document as a whole is
-    /// the secret, and a word in it (`USD`, `card`) says nothing about the same word elsewhere.
+    /// Replaces `value`, which is a secret, and remembers it so that its plain copies can be
+    /// found: one text, one run of bytes, or a document (see [`Self::inside`]).
     fn secret(&self, value: &mut Value) {
         match value {
             Value::String(text) => *text = self.learn_text(text),
@@ -411,6 +424,8 @@ impl RequestKey {
                     items.iter_mut().for_each(|item| self.inside(item));
                 }
             },
+            // A number that is itself the secret, not one inside a secret document.
+            Value::Number(number) => *number = self.number(number),
             other => {
                 if other.is_object() {
                     self.learn_document(other);
@@ -426,19 +441,34 @@ impl RequestKey {
         }
     }
 
-    /// Replaces everything inside a secret document, remembering none of it.
+    /// A secret document: JSON that is marked secret as a whole, with no type for its parts.
+    ///
+    /// The same values usually travel elsewhere in the request as plain data (a card's first
+    /// six digits, `online`, a timestamp), so replacing all of them here only would make the
+    /// recording disagree with itself. Instead the values in it that look like data someone
+    /// entered or was issued are remembered as secrets, and so are replaced everywhere the
+    /// request recorded them. The rest is kept: single words, short values, dates and
+    /// addresses of web pages, which code also branches on or parses.
     fn inside(&self, value: &mut Value) {
         match value {
-            Value::String(text) => *text = self.text(text),
-            Value::Number(number) => *number = self.number(number),
-            Value::Array(items) => match as_bytes(items) {
-                Some(bytes) => {
-                    *items = self.bytes(&bytes).into_iter().map(Value::from).collect();
+            Value::String(text) => {
+                if is_document_secret(text) {
+                    *text = self.learn_text(text);
                 }
+            }
+            Value::Array(items) => match as_bytes(items) {
+                Some(bytes) if bytes.len() >= MIN_DOCUMENT_SECRET_LEN => {
+                    *items = self
+                        .learn_bytes(&bytes)
+                        .into_iter()
+                        .map(Value::from)
+                        .collect();
+                }
+                Some(_) => {}
                 None => items.iter_mut().for_each(|item| self.inside(item)),
             },
             Value::Object(fields) => fields.values_mut().for_each(|field| self.inside(field)),
-            Value::Bool(_) | Value::Null => {}
+            Value::Number(_) | Value::Bool(_) | Value::Null => {}
         }
     }
 
@@ -840,6 +870,16 @@ impl RequestKey {
             return stand_in;
         }
         let stand_in = self.text(real);
+        // The part of an email address after the `@` is also used on its own.
+        if let (Some((_, real)), Some((_, stand_in))) =
+            (real.split_once('@'), stand_in.split_once('@'))
+        {
+            if real.len() >= MIN_KNOWN_INSIDE_LEN && real != stand_in {
+                if let Ok(mut known) = self.known.lock() {
+                    known.texts.insert(real.to_owned(), stand_in.to_owned());
+                }
+            }
+        }
         // Short runs of digits (a CVC, an expiry) match unrelated numbers by chance.
         let long_enough = if real.bytes().all(|b| b.is_ascii_digit()) {
             real.len() >= MIN_KNOWN_INSIDE_LEN
@@ -917,7 +957,10 @@ impl RequestKey {
 fn sweep_with(known: &Known, value: &mut Value) {
     match value {
         Value::String(text) => {
-            if let Some(swept) = sweep_text(known, text).or_else(|| sweep_hex(known, text)) {
+            if let Some(swept) = sweep_text(known, text)
+                .or_else(|| sweep_hex(known, text))
+                .or_else(|| sweep_base64(known, text))
+            {
                 *text = swept;
             }
         }
@@ -966,16 +1009,41 @@ fn sweep_hex(known: &Known, hex: &str) -> Option<String> {
     Some(swept.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// `encoded`, base64 of text, with every known secret in that text replaced. `None` when it
+/// is not base64 of text or holds none.
+fn sweep_base64(known: &Known, encoded: &str) -> Option<String> {
+    use base64::Engine;
+    if encoded.len() < 2 * MIN_KNOWN_INSIDE_LEN {
+        return None;
+    }
+    [
+        base64::engine::general_purpose::STANDARD,
+        base64::engine::general_purpose::STANDARD_NO_PAD,
+        base64::engine::general_purpose::URL_SAFE,
+        base64::engine::general_purpose::URL_SAFE_NO_PAD,
+    ]
+    .iter()
+    .find_map(|engine| {
+        let bytes = engine.decode(encoded).ok()?;
+        let swept = sweep_text(known, std::str::from_utf8(&bytes).ok()?)?;
+        Some(engine.encode(swept))
+    })
+}
+
 /// `text` with every known secret in it replaced, or `None` when it holds none.
 fn sweep_text(known: &Known, text: &str) -> Option<String> {
     if let Some(stand_in) = known.texts.get(text) {
         return Some(stand_in.clone());
     }
+    // Longest first: a secret can hold another (an email address holds its domain).
+    let mut inside: Vec<(&String, &String)> = known
+        .texts
+        .iter()
+        .filter(|(real, _)| real.len() >= MIN_KNOWN_INSIDE_LEN && real.len() < text.len())
+        .collect();
+    inside.sort_by(|(a, _), (b, _)| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     let mut swept: Option<String> = None;
-    for (real, stand_in) in &known.texts {
-        if real.len() < MIN_KNOWN_INSIDE_LEN || real.len() >= text.len() {
-            continue;
-        }
+    for (real, stand_in) in inside {
         let current = swept.as_deref().unwrap_or(text);
         if !current.contains(real.as_str()) {
             continue;
@@ -986,11 +1054,10 @@ fn sweep_text(known: &Known, text: &str) -> Option<String> {
         while let Some(at) = rest.find(real.as_str()) {
             let (before, after) = rest.split_at(at);
             let after = after.get(real.len()..).unwrap_or_default();
-            let alone = !before
-                .chars()
-                .next_back()
-                .is_some_and(char::is_alphanumeric)
-                && !after.chars().next().is_some_and(char::is_alphanumeric);
+            // Not inside a longer word or name (`totp_secret` does not hold `secret`).
+            let in_word = |c: char| c.is_alphanumeric() || c == '_';
+            let alone = !before.chars().next_back().is_some_and(in_word)
+                && !after.chars().next().is_some_and(in_word);
             out.push_str(before);
             out.push_str(if alone { stand_in } else { real });
             rest = after;
@@ -1384,9 +1451,10 @@ mod tests {
             email: Secret::new("Jane.Carter@Example.com".into()),
             cvc: Secret::new(737),
             key: Secret::new(vec![7; 32]),
-            metadata: Secret::new(
-                serde_json::json!({ "name": "Jane Carter", "vip": true, "age": 41 }),
-            ),
+            metadata: Secret::new(serde_json::json!({
+                "name": "Jane Carter", "vip": true, "age": 41, "kind": "HeaderKey",
+                "last4": "4242", "at": "2026-12-01T00:00:00.000Z",
+            })),
             absent: None,
             inner: Inner {
                 token: Secret::new("tok_9Kf2LmQx7T".into()),
@@ -1438,16 +1506,21 @@ mod tests {
         ] {
             assert_ne!(recorded.pointer(path), plain.pointer(path), "{path}");
         }
-        // Secret JSON keeps its keys and its booleans; its text and numbers are replaced.
-        assert_eq!(recorded.pointer("/metadata/vip"), Some(&Value::Bool(true)));
+        // A secret document: what looks entered or issued is replaced; single words, short
+        // values, numbers, booleans and dates are kept, as the same values are plain elsewhere.
         assert_ne!(
             recorded.pointer("/metadata/name"),
             plain.pointer("/metadata/name")
         );
-        assert_ne!(
-            recorded.pointer("/metadata/age"),
-            plain.pointer("/metadata/age")
-        );
+        for path in [
+            "/metadata/vip",
+            "/metadata/age",
+            "/metadata/kind",
+            "/metadata/last4",
+            "/metadata/at",
+        ] {
+            assert_eq!(recorded.pointer(path), plain.pointer(path), "{path}");
+        }
         assert!(!recorded.to_string().contains("Carter"));
         assert!(!recorded.to_string().contains("4000056655665556"));
     }
@@ -1514,7 +1587,7 @@ mod tests {
         let stand_in = key.learn_text("jane.doe@example.com");
         let hex = |text: &str| -> String { text.bytes().map(|b| format!("{b:02x}")).collect() };
         let mut recorded = json!({
-            "url": "https://example.com/customers?email=jane.doe@example.com",
+            "url": "https://api.test/customers?email=jane.doe@example.com",
             "row": [{ "name": "email", "bytes": hex("jane.doe@example.com") }],
             "document": hex("\u{1}{\"email\":\"jane.doe@example.com\"}"),
             "other": "jane.doe@example.community",
@@ -1523,7 +1596,7 @@ mod tests {
         assert_eq!(
             recorded,
             json!({
-                "url": format!("https://example.com/customers?email={stand_in}"),
+                "url": format!("https://api.test/customers?email={stand_in}"),
                 "row": [{ "name": "email", "bytes": hex(&stand_in) }],
                 "document": hex(&format!("\u{1}{{\"email\":\"{stand_in}\"}}")),
                 "other": "jane.doe@example.community",

@@ -49,6 +49,7 @@ impl settings::ApiKeys {
 pub struct PlaintextApiKey(StrongSecret<String>);
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 pub struct HashedApiKey(String);
 
 impl PlaintextApiKey {
@@ -79,7 +80,26 @@ impl PlaintextApiKey {
         self.0.peek_secret()
     }
 
+    // deja: a recording holds an API key as its stand-in, and the hash of a stand-in is not
+    // the hash the database holds. Replay is given the hash the real key gave. A key the
+    // recording has no answer for is hashed as it is.
+    #[cfg_attr(
+        feature = "deja",
+        deja::instrument(
+            component = "router::api_keys",
+            operation = "keyed_hash",
+            codec = SerdeCodec,
+            args = serde_json::json!({
+                "api_key": router_env::deja_stand_in::capture(&self.0),
+            }),
+            on_miss = self.keyed_hash_inner(key),
+        )
+    )]
     pub fn keyed_hash(&self, key: &[u8; Self::HASH_KEY_LEN]) -> HashedApiKey {
+        self.keyed_hash_inner(key)
+    }
+
+    fn keyed_hash_inner(&self, key: &[u8; Self::HASH_KEY_LEN]) -> HashedApiKey {
         /*
         Decisions regarding API key hashing algorithm chosen:
 

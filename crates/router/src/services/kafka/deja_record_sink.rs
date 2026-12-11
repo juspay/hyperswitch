@@ -166,6 +166,9 @@ const PAYLOADS: [&str; 8] = [
     "raw_draw",
 ];
 
+/// The part of a database call that holds its statement text.
+const STATEMENT: &str = "sql";
+
 impl HyperswitchKafkaRecordSink {
     /// Build the sink with its own hardened producer from the broker list of
     /// Hyperswitch's events config (the brokers are shared; the producer and
@@ -258,7 +261,16 @@ impl HyperswitchKafkaRecordSink {
             if let Some(event) = envelope.get_mut("event") {
                 for payload in PAYLOADS {
                     if let Some(payload) = event.get_mut(payload) {
+                        // The statement of a database call has placeholders, never values.
+                        let statement = payload
+                            .as_object_mut()
+                            .and_then(|payload| payload.remove(STATEMENT));
                         swap.apply(payload);
+                        if let (Some(statement), Some(payload)) =
+                            (statement, payload.as_object_mut())
+                        {
+                            payload.insert(STATEMENT.to_owned(), statement);
+                        }
                     }
                 }
             }
