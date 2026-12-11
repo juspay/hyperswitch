@@ -820,8 +820,7 @@ impl Health {
 
         #[cfg(feature = "olap")]
         {
-            route =
-                route.service(web::resource("/olap").route(web::get().to(olap_health_check)));
+            route = route.service(web::resource("/olap").route(web::get().to(olap_health_check)));
         }
 
         route
@@ -839,8 +838,7 @@ impl Health {
 
         #[cfg(feature = "olap")]
         {
-            route =
-                route.service(web::resource("/olap").route(web::get().to(olap_health_check)));
+            route = route.service(web::resource("/olap").route(web::get().to(olap_health_check)));
         }
 
         route

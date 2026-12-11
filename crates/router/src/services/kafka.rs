@@ -359,7 +359,10 @@ impl KafkaProducer {
         let producer = Arc::clone(&self.producer);
         let topic = self.api_logs_topic.clone();
         let metadata = tokio::task::spawn_blocking(move || {
-            producer.0.client().fetch_metadata(Some(topic.as_str()), timeout)
+            producer
+                .0
+                .client()
+                .fetch_metadata(Some(topic.as_str()), timeout)
         })
         .await
         .change_context(KafkaError::HealthCheckFailed)?
