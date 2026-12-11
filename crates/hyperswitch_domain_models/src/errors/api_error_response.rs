@@ -243,8 +243,6 @@ pub enum ApiErrorResponse {
     MissingRequiredFields { field_names: Vec<Cow<'static, str>> },
     #[error(error_type = ErrorType::InvalidRequestError, code = "IR_22", message = "Access forbidden. Not authorized to access this resource {resource}")]
     AccessForbidden { resource: String },
-    #[error(error_type = ErrorType::InvalidRequestError, code = "IR_22", message = "Saved payment methods are unavailable for open payment links")]
-    SavedPaymentMethodsNotAllowedForOpenPaymentLink,
     #[error(error_type = ErrorType::InvalidRequestError, code = "IR_23", message = "{message}")]
     FileProviderNotSupported { message: String },
     #[error(
@@ -644,9 +642,6 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
             ),
             Self::AccessForbidden {resource} => {
                 AER::ForbiddenCommonResource(ApiError::new("IR", 22, format!("Access forbidden. Not authorized to access this resource {resource}"), None))
-            },
-            Self::SavedPaymentMethodsNotAllowedForOpenPaymentLink => {
-                AER::ForbiddenCommonResource(ApiError::new("IR", 22, "Saved payment methods are unavailable for open payment links", None))
             },
             Self::FileProviderNotSupported { message } => {
                 AER::BadRequest(ApiError::new("IR", 23, message.to_string(), None))
