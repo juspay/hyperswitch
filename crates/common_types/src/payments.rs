@@ -1157,9 +1157,11 @@ pub enum RecoveryNoRetryReason {
     /// The grace period of the invoice is over, or would be over by the time of the next retry.
     #[serde(alias = "grace_period_exceeded")]
     GracePeriodExpired,
-    /// The card was hard declined, and the retries the profile allows after that are used up.
-    #[serde(alias = "hard_decline")]
-    HardDeclined,
+    /// The invoice has more merchant-initiated hard declined transactions than the
+    /// `max_hard_decline_retries` of the profile allows. Saved states with the earlier per-card
+    /// reason read as this one.
+    #[serde(alias = "hard_declined", alias = "hard_decline")]
+    HardDeclineLimitExceeded,
     /// The retry algorithm of the profile is `monitoring`, so transactions are only recorded.
     Monitoring,
     /// The invoice is cancelled.
@@ -1212,10 +1214,6 @@ impl RecoveryNextRetry {
 pub struct ExternalTriggerState {
     /// Positions of the static retry ladder the invoice has used.
     pub consumed_ladder_rungs: u32,
-    /// Retries made with the card of the invoice since it was first hard declined. Absent while it
-    /// has not been.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retries_after_hard_decline: Option<u16>,
     /// What the merchant was last told to do.
     pub next_retry: RecoveryNextRetry,
     /// Id of the recovery request this state was last saved for, so a re-run of that request is

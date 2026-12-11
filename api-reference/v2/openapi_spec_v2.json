@@ -16438,13 +16438,6 @@
             "description": "Positions of the static retry ladder the invoice has used.",
             "minimum": 0
           },
-          "retries_after_hard_decline": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Retries made with the card of the invoice since it was first hard declined. Absent while it\nhas not been.",
-            "nullable": true,
-            "minimum": 0
-          },
           "next_retry": {
             "$ref": "#/components/schemas/RecoveryNextRetry"
           },
@@ -26870,6 +26863,13 @@
               }
             ],
             "nullable": true
+          },
+          "total_hard_decline_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of merchant-initiated hard declined transactions recorded on the invoice.",
+            "example": "0",
+            "minimum": 0
           }
         }
       },
@@ -33146,7 +33146,7 @@
           "recovered",
           "retries_exhausted",
           "grace_period_expired",
-          "hard_declined",
+          "hard_decline_limit_exceeded",
           "monitoring",
           "cancelled",
           "below_retry_threshold"
@@ -34471,7 +34471,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0
@@ -34525,7 +34525,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0

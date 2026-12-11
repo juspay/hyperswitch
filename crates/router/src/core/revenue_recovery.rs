@@ -2141,7 +2141,7 @@ fn map_external_trigger_recovery_status(
             }
             RecoveryNoRetryReason::RetriesExhausted
             | RecoveryNoRetryReason::GracePeriodExpired
-            | RecoveryNoRetryReason::HardDeclined
+            | RecoveryNoRetryReason::HardDeclineLimitExceeded
             | RecoveryNoRetryReason::Cancelled => RecoveryStatus::Terminated,
         },
     }
