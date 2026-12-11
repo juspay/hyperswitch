@@ -290,6 +290,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::GsmRuleDelete => Self::Gsm,
             Flow::ApplePayCertificatesMigration => Self::ApplePayCertificatesMigration,
             Flow::UserConnectAccount
+            | Flow::UserConnectAccountV2
             | Flow::UserSignUp
             | Flow::UserSignIn
             | Flow::Signout
@@ -337,7 +338,9 @@ impl From<Flow> for ApiIdentifier {
             | Flow::UpdateAuthConfig
             | Flow::UserTransferKey
             | Flow::GetSsoAuthUrl
+            | Flow::GetSsoAuthUrlV2
             | Flow::SignInWithSso
+            | Flow::SignInWithSsoV2
             | Flow::OidcDiscovery
             | Flow::OidcJwks
             | Flow::OidcAuthorize
@@ -348,6 +351,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::ListProfileForUserInOrgAndMerchant
             | Flow::ListInvitationsForUser
             | Flow::AuthSelect
+            | Flow::AuthSelectV2
             | Flow::GetThemeUsingLineage
             | Flow::GetThemeUsingThemeId
             | Flow::UploadFileToThemeStorage

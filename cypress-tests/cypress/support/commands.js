@@ -2802,6 +2802,10 @@ Cypress.Commands.add(
               "Customer with the given `customer_id` already exists"
             );
           }
+        } else {
+          throw new Error(
+            `Customer Create Call Failed with status ${response.status}: ${JSON.stringify(response.body)}`
+          );
         }
       });
     });
