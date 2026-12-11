@@ -12,8 +12,10 @@
 //! token, and a bounded number of candidate tokens. Rotation is a two-phase
 //! handoff:
 //!
-//! 1. [`rotate_token_set`] mints a **candidate** token; the active token is
-//!    untouched, so nothing breaks if the counterparty never adopts it.
+//! 1. [`mint_token`] mints a **candidate** token; the active token is
+//!    untouched, so nothing breaks if the counterparty never adopts it. A
+//!    candidate not promoted within [`TokenSetStore::CANDIDATE_TTL`] stops
+//!    verifying on its own.
 //! 2. Once the candidate is seen working — the counterparty presents it and
 //!    [`TokenSet::verify`] reports [`VerifyOutcome::MatchedCandidate`] —
 //!    [`promote_candidate_token_set`] promotes it to active. The previously
@@ -23,6 +25,8 @@
 //!    are dropped.
 //! 3. [`revoke_retiring_token_set`] drops the retiring token once the
 //!    counterparty has fully switched over.
+
+use std::num::NonZeroUsize;
 
 use hyperswitch_masking::{PeekInterface, Secret};
 use subtle::ConstantTimeEq;
@@ -58,11 +62,13 @@ impl ClosedLoopToken {
     }
 }
 
-/// One token together with its lifecycle metadata.
+/// The active token together with its lifecycle metadata.
 ///
 /// A record carries no status field: whether a token is active, retiring, or
 /// a candidate is positional — it depends on which field of the owning
-/// [`TokenSet`] holds it.
+/// [`TokenSet`] holds it. The record shapes differ by position too: the
+/// active token cannot expire, so only [`ExpirableTokenRecord`] (candidates
+/// and the retiring token) carries an expiry.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TokenRecord {
     /// The token value.
@@ -70,9 +76,22 @@ pub struct TokenRecord {
     /// When this token was minted.
     #[serde(with = "crate::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,
-    /// Hard cutoff after which this token stops verifying. `None` means the
-    /// token never expires on its own (it only dies by revocation or
-    /// eviction).
+}
+
+/// A candidate or retiring token together with its lifecycle metadata: the
+/// positions that may carry an expiry.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ExpirableTokenRecord {
+    /// The token value.
+    pub token: ClosedLoopToken,
+    /// When this token was minted.
+    #[serde(with = "crate::custom_serde::iso8601")]
+    pub created_at: PrimitiveDateTime,
+    /// Hard cutoff after which this token stops verifying (and, for a
+    /// candidate, stops being promotable). `None` means the token never
+    /// expires on its own: a candidate then only dies by eviction or by a
+    /// sibling's promotion, and the retiring token by revocation or by being
+    /// replaced at the next promotion.
     #[serde(
         default,
         with = "crate::custom_serde::iso8601::option",
@@ -81,7 +100,7 @@ pub struct TokenRecord {
     pub expires_at: Option<PrimitiveDateTime>,
 }
 
-impl TokenRecord {
+impl ExpirableTokenRecord {
     /// Whether this token is still alive (not expired) at `now`.
     fn is_live(&self, now: PrimitiveDateTime) -> bool {
         self.expires_at.is_none_or(|expires_at| now < expires_at)
@@ -119,12 +138,12 @@ impl VerifyOutcome {
 ///
 /// The shape encodes the invariants: a set always holds exactly one active
 /// record and at most one retiring record, and the transition methods keep
-/// `candidates` within the bound passed to the last rotation. A payload with
+/// `candidates` within the bound passed to the last mint. A payload with
 /// no active token (or more than one of anything singular) cannot even be
 /// deserialized.
 ///
 /// Sets are created and transitioned exclusively through the [`TokenSetStore`]
-/// orchestration functions ([`rotate_token_set`],
+/// orchestration functions ([`mint_token`],
 /// [`promote_candidate_token_set`], [`revoke_retiring_token_set`]); the
 /// constructor and the transition methods are private to this module.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -134,17 +153,17 @@ pub struct TokenSet {
     /// The token demoted by the last promotion, still accepted during the
     /// rotation grace period.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    retiring: Option<TokenRecord>,
+    retiring: Option<ExpirableTokenRecord>,
     /// Freshly minted tokens advertised to the counterparty but not yet seen
     /// working; promotion swaps one of these in as the active token.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    candidates: Vec<TokenRecord>,
+    candidates: Vec<ExpirableTokenRecord>,
 }
 
 impl TokenSet {
     /// Creates a set holding a single active token minted at `now` (no
     /// retiring token, no candidates). Private: public creation goes through
-    /// [`rotate_token_set`].
+    /// [`mint_token`].
     // The transition methods are only reachable through the `async_ext`-gated
     // orchestration functions (and the tests), so an `async_ext`-less build
     // sees them as dead code.
@@ -154,7 +173,6 @@ impl TokenSet {
             active: TokenRecord {
                 token,
                 created_at: now,
-                expires_at: None,
             },
             retiring: None,
             candidates: Vec::new(),
@@ -163,21 +181,31 @@ impl TokenSet {
 
     /// Adds a candidate token minted at `now`. The active and retiring tokens
     /// are untouched. Candidates beyond `max_candidate_tokens` are evicted
-    /// oldest-first and stop verifying immediately.
+    /// oldest-minted-first and stop verifying immediately; with a
+    /// `candidate_ttl`, a candidate that is not promoted within the window
+    /// also stops verifying (and being promotable) on its own.
     #[allow(dead_code)]
     fn add_candidate(
         mut self,
         token: ClosedLoopToken,
         now: PrimitiveDateTime,
-        max_candidate_tokens: usize,
+        max_candidate_tokens: NonZeroUsize,
+        candidate_ttl: Option<Duration>,
     ) -> Self {
-        self.candidates.push(TokenRecord {
+        self.candidates.push(ExpirableTokenRecord {
             token,
             created_at: now,
-            expires_at: None,
+            expires_at: candidate_ttl.map(|ttl| now + ttl),
         });
-        self.candidates.sort_by_key(|record| record.created_at);
-        let excess = self.candidates.len().saturating_sub(max_candidate_tokens);
+        // Candidates are kept in mint order and evicted from the front: the
+        // just-minted token (the one being returned to the caller) is never
+        // the one evicted, even if the wall clock steps backwards between
+        // mints — which sorting by `created_at` would not guarantee. The
+        // nonzero bound makes this structural.
+        let excess = self
+            .candidates
+            .len()
+            .saturating_sub(max_candidate_tokens.get());
         self.candidates.drain(..excess);
         self
     }
@@ -203,11 +231,18 @@ impl TokenSet {
             .iter()
             .position(|record| record.token.ct_matches(presented) && record.is_live(now))?;
         let promoted = self.candidates.swap_remove(index);
-        let mut demoted = self.active;
-        demoted.expires_at = retiring_grace_period.map(|grace| now + grace);
         Some(Self {
-            active: promoted,
-            retiring: Some(demoted),
+            // The promoted token sheds any candidate TTL: active tokens never
+            // expire.
+            active: TokenRecord {
+                token: promoted.token,
+                created_at: promoted.created_at,
+            },
+            retiring: Some(ExpirableTokenRecord {
+                token: self.active.token,
+                created_at: self.active.created_at,
+                expires_at: retiring_grace_period.map(|grace| now + grace),
+            }),
             candidates: Vec::new(),
         })
     }
@@ -229,9 +264,11 @@ impl TokenSet {
     /// match takes precedence over a candidate match, which takes precedence
     /// over a retiring match.
     pub fn verify(&self, presented: &str, now: PrimitiveDateTime) -> VerifyOutcome {
-        let check =
-            |record: &TokenRecord| record.token.ct_matches(presented) && record.is_live(now);
-        let matched_active = check(&self.active);
+        let check = |record: &ExpirableTokenRecord| {
+            record.token.ct_matches(presented) && record.is_live(now)
+        };
+        // The active token cannot expire, so it is checked by comparison alone.
+        let matched_active = self.active.token.ct_matches(presented);
         let mut matched_retiring = false;
         if let Some(record) = &self.retiring {
             matched_retiring = check(record);
@@ -273,7 +310,7 @@ impl TokenSet {
 /// The framework never talks to storage itself; each purpose implements this
 /// trait over wherever its token set lives (e.g. the connector webhook purpose
 /// stores it as an encrypted column on the merchant connector account), and the
-/// lifecycle orchestration functions ([`rotate_token_set`],
+/// lifecycle orchestration functions ([`mint_token`],
 /// [`promote_candidate_token_set`], [`revoke_retiring_token_set`]) read and
 /// write exclusively through it.
 #[cfg(feature = "async_ext")]
@@ -285,9 +322,16 @@ pub trait TokenSetStore {
     type Error;
 
     /// Maximum number of unverified candidate tokens this store keeps in a
-    /// set; rotating beyond this bound evicts the oldest candidate, which
-    /// stops verifying immediately.
-    const MAX_CANDIDATE_TOKENS: usize;
+    /// set; minting beyond this bound evicts the oldest candidate, which
+    /// stops verifying immediately. Nonzero by type: with a bound of zero,
+    /// minting into an existing set would evict the just-minted token and
+    /// hand the caller a token that can never verify or be promoted.
+    const MAX_CANDIDATE_TOKENS: NonZeroUsize;
+
+    /// How long a candidate may wait to be verified and promoted. `None` (the
+    /// default) means candidates only die by eviction or by a sibling's
+    /// promotion.
+    const CANDIDATE_TTL: Option<Duration> = None;
 
     /// How long the demoted token keeps verifying after the promotion that
     /// demoted it. `None` (the default) means the retiring token only dies by
@@ -301,7 +345,7 @@ pub trait TokenSetStore {
     }
 
     /// Reads the owner's current token set, if one is configured.
-    fn token_set(&self, owner: &Self::Owner) -> Option<TokenSet>;
+    fn load_token_set(&self, owner: &Self::Owner) -> Option<TokenSet>;
 
     /// Persists the token set on the owner, returning the updated owner.
     async fn store_token_set(
@@ -311,10 +355,10 @@ pub trait TokenSetStore {
     ) -> Result<Self::Owner, Self::Error>;
 }
 
-/// The result of [`rotate_token_set`].
+/// The result of [`mint_token`].
 #[cfg(feature = "async_ext")]
 #[derive(Debug)]
-pub struct RotateOutcome<Owner> {
+pub struct MintTokenOutcome<Owner> {
     /// The updated owner.
     pub owner: Owner,
     /// The freshly minted token, ready to advertise to the counterparty: the
@@ -326,31 +370,31 @@ pub struct RotateOutcome<Owner> {
     pub pending_verification: bool,
 }
 
-/// Rotates the owner's token set and persists it: generates a token via
-/// [`TokenSetStore::generate_token`] and adds it as a candidate — the active
-/// token is untouched until the candidate is verified and promoted via
-/// [`promote_candidate_token_set`]. When the owner has no set configured, the
-/// generated token directly becomes the active token of a fresh set.
+/// Mints a new token into the owner's token set and persists it: generates a
+/// value via [`TokenSetStore::generate_token`] and adds it as a candidate —
+/// the active token is untouched until the candidate is verified and promoted
+/// via [`promote_candidate_token_set`]. When the owner has no set configured,
+/// the generated token directly becomes the active token of a fresh set.
 #[cfg(feature = "async_ext")]
-pub async fn rotate_token_set<S>(
+pub async fn mint_token<S>(
     store: &S,
     owner: S::Owner,
-) -> Result<RotateOutcome<S::Owner>, S::Error>
+) -> Result<MintTokenOutcome<S::Owner>, S::Error>
 where
     S: TokenSetStore + Sync,
 {
     let now = crate::date_time::now();
     let generated = store.generate_token();
     let new_token = generated.clone();
-    let (token_set, pending_verification) = match store.token_set(&owner) {
+    let (token_set, pending_verification) = match store.load_token_set(&owner) {
         Some(existing) => (
-            existing.add_candidate(generated, now, S::MAX_CANDIDATE_TOKENS),
+            existing.add_candidate(generated, now, S::MAX_CANDIDATE_TOKENS, S::CANDIDATE_TTL),
             true,
         ),
         None => (TokenSet::mint(generated, now), false),
     };
     let owner = store.store_token_set(owner, token_set).await?;
-    Ok(RotateOutcome {
+    Ok(MintTokenOutcome {
         owner,
         new_token,
         pending_verification,
@@ -381,7 +425,7 @@ where
     S: TokenSetStore + Sync,
 {
     let now = crate::date_time::now();
-    let Some(token_set) = store.token_set(&owner) else {
+    let Some(token_set) = store.load_token_set(&owner) else {
         return Ok(None);
     };
     let Some(promoted) = token_set.promote_candidate(presented, now, S::RETIRING_GRACE_PERIOD)
@@ -413,7 +457,7 @@ pub async fn revoke_retiring_token_set<S>(
 where
     S: TokenSetStore + Sync,
 {
-    let Some(token_set) = store.token_set(&owner) else {
+    let Some(token_set) = store.load_token_set(&owner) else {
         return Ok(None);
     };
     let revoked = token_set.has_retiring();

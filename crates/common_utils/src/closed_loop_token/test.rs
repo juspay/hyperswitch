@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::num::NonZeroUsize;
+
 use time::macros::datetime;
 
 use super::*;
@@ -8,7 +10,7 @@ const NOW: PrimitiveDateTime = datetime!(2026-01-10 12:00);
 const LATER: PrimitiveDateTime = datetime!(2026-01-11 12:00);
 
 /// Candidate-token bound used throughout the pure state-machine tests.
-const MAX_CANDIDATE_TOKENS: usize = 2;
+const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
 
 fn token(value: &str) -> ClosedLoopToken {
     ClosedLoopToken::new(value.to_string())
@@ -16,8 +18,12 @@ fn token(value: &str) -> ClosedLoopToken {
 
 #[test]
 fn rotate_adds_a_candidate_and_leaves_the_active_token_untouched() {
-    let set =
-        TokenSet::mint(token("old"), NOW).add_candidate(token("new"), LATER, MAX_CANDIDATE_TOKENS);
+    let set = TokenSet::mint(token("old"), NOW).add_candidate(
+        token("new"),
+        LATER,
+        MAX_CANDIDATE_TOKENS,
+        None,
+    );
     assert_eq!(set.active_token().peek(), "old");
     assert!(!set.has_retiring());
     assert_eq!(set.candidate_count(), 1);
@@ -35,10 +41,27 @@ fn rotate_evicts_the_oldest_candidate_beyond_the_bound() {
         ("c2", datetime!(2026-01-03 0:00)),
         ("c3", datetime!(2026-01-04 0:00)),
     ] {
-        set = set.add_candidate(token(value), minted_at, MAX_CANDIDATE_TOKENS);
+        set = set.add_candidate(token(value), minted_at, MAX_CANDIDATE_TOKENS, None);
     }
     assert_eq!(set.active_token().peek(), "t1");
-    assert_eq!(set.candidate_count(), MAX_CANDIDATE_TOKENS);
+    assert_eq!(set.candidate_count(), MAX_CANDIDATE_TOKENS.get());
+    assert_eq!(set.verify("c1", LATER), VerifyOutcome::NoMatch);
+    assert_eq!(set.verify("c2", LATER), VerifyOutcome::MatchedCandidate);
+    assert_eq!(set.verify("c3", LATER), VerifyOutcome::MatchedCandidate);
+}
+
+#[test]
+fn eviction_is_by_mint_order_even_when_the_clock_steps_backwards() {
+    let set = TokenSet::mint(token("t1"), NOW)
+        .add_candidate(token("c1"), NOW, MAX_CANDIDATE_TOKENS, None)
+        .add_candidate(token("c2"), NOW, MAX_CANDIDATE_TOKENS, None)
+        // The clock steps backwards; the just-minted candidate must survive.
+        .add_candidate(
+            token("c3"),
+            NOW - Duration::hours(1),
+            MAX_CANDIDATE_TOKENS,
+            None,
+        );
     assert_eq!(set.verify("c1", LATER), VerifyOutcome::NoMatch);
     assert_eq!(set.verify("c2", LATER), VerifyOutcome::MatchedCandidate);
     assert_eq!(set.verify("c3", LATER), VerifyOutcome::MatchedCandidate);
@@ -47,8 +70,8 @@ fn rotate_evicts_the_oldest_candidate_beyond_the_bound() {
 #[test]
 fn promotion_swaps_the_verified_candidate_in_and_drops_the_rest() {
     let set = TokenSet::mint(token("old"), NOW)
-        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS)
-        .add_candidate(token("stale"), NOW, MAX_CANDIDATE_TOKENS);
+        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS, None)
+        .add_candidate(token("stale"), NOW, MAX_CANDIDATE_TOKENS, None);
 
     let promoted = set.promote_candidate("new", NOW, None).unwrap();
     assert_eq!(promoted.active_token().peek(), "new");
@@ -66,8 +89,12 @@ fn promotion_swaps_the_verified_candidate_in_and_drops_the_rest() {
 
 #[test]
 fn promotion_requires_a_matching_live_candidate() {
-    let set =
-        TokenSet::mint(token("old"), NOW).add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS);
+    let set = TokenSet::mint(token("old"), NOW).add_candidate(
+        token("new"),
+        NOW,
+        MAX_CANDIDATE_TOKENS,
+        None,
+    );
     // Only candidates are promotable: not the active token, not unknown values.
     assert!(set.clone().promote_candidate("old", NOW, None).is_none());
     assert!(set.clone().promote_candidate("wrong", NOW, None).is_none());
@@ -77,37 +104,40 @@ fn promotion_requires_a_matching_live_candidate() {
     let set = set
         .promote_candidate("new", NOW, None)
         .unwrap()
-        .add_candidate(token("next"), NOW, MAX_CANDIDATE_TOKENS);
+        .add_candidate(token("next"), NOW, MAX_CANDIDATE_TOKENS, None);
     assert!(set.promote_candidate("old", NOW, None).is_none());
 }
 
 #[test]
 fn an_expired_candidate_neither_verifies_nor_promotes() {
-    // Candidate expiry is not set by the transition methods today, but the
-    // wire format carries it; a stored expiry must be honored.
-    let set: TokenSet = serde_json::from_value(serde_json::json!({
-        "active": { "token": "t1", "created_at": "2026-01-10T12:00:00.000Z" },
-        "candidates": [{
-            "token": "c1",
-            "created_at": "2026-01-10T12:00:00.000Z",
-            "expires_at": "2026-01-11T12:00:00.000Z",
-        }],
-    }))
-    .unwrap();
+    const TTL: Duration = Duration::hours(2);
+
+    let set = TokenSet::mint(token("t1"), NOW).add_candidate(
+        token("c1"),
+        NOW,
+        MAX_CANDIDATE_TOKENS,
+        Some(TTL),
+    );
     // Live strictly before the cutoff, dead at/after.
-    assert_eq!(set.verify("c1", NOW), VerifyOutcome::MatchedCandidate);
-    assert_eq!(set.verify("c1", LATER), VerifyOutcome::NoMatch);
-    assert!(set.clone().promote_candidate("c1", LATER, None).is_none());
+    assert_eq!(
+        set.verify("c1", NOW + Duration::hours(1)),
+        VerifyOutcome::MatchedCandidate
+    );
+    assert_eq!(set.verify("c1", NOW + TTL), VerifyOutcome::NoMatch);
+    assert!(set
+        .clone()
+        .promote_candidate("c1", NOW + TTL, None)
+        .is_none());
     assert!(set.promote_candidate("c1", NOW, None).is_some());
 }
 
 #[test]
 fn promotion_replaces_the_previous_retiring_token() {
     let set = TokenSet::mint(token("t1"), NOW)
-        .add_candidate(token("t2"), NOW, MAX_CANDIDATE_TOKENS)
+        .add_candidate(token("t2"), NOW, MAX_CANDIDATE_TOKENS, None)
         .promote_candidate("t2", NOW, None)
         .unwrap()
-        .add_candidate(token("t3"), NOW, MAX_CANDIDATE_TOKENS)
+        .add_candidate(token("t3"), NOW, MAX_CANDIDATE_TOKENS, None)
         .promote_candidate("t3", NOW, None)
         .unwrap();
     assert_eq!(set.active_token().peek(), "t3");
@@ -121,7 +151,7 @@ fn promotion_grace_period_expires_the_demoted_token() {
     const GRACE: Duration = Duration::hours(2);
 
     let set = TokenSet::mint(token("old"), NOW)
-        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS)
+        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS, None)
         .promote_candidate("new", NOW, Some(GRACE))
         .unwrap();
     // Live strictly before the cutoff, dead at/after.
@@ -137,11 +167,11 @@ fn promotion_grace_period_expires_the_demoted_token() {
 #[test]
 fn revoke_retiring_drops_only_the_retiring_token_and_is_idempotent() {
     let set = TokenSet::mint(token("old"), NOW)
-        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS)
-        .add_candidate(token("pending"), NOW, MAX_CANDIDATE_TOKENS)
+        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS, None)
+        .add_candidate(token("pending"), NOW, MAX_CANDIDATE_TOKENS, None)
         .promote_candidate("new", NOW, None)
         .unwrap()
-        .add_candidate(token("pending"), NOW, MAX_CANDIDATE_TOKENS)
+        .add_candidate(token("pending"), NOW, MAX_CANDIDATE_TOKENS, None)
         .revoke_retiring()
         .revoke_retiring();
     assert!(!set.has_retiring());
@@ -161,7 +191,7 @@ fn a_payload_without_an_active_token_is_rejected() {
 #[test]
 fn serialization_round_trips_through_the_object_shape() {
     let set = TokenSet::mint(token("old"), NOW)
-        .add_candidate(token("new"), LATER, MAX_CANDIDATE_TOKENS)
+        .add_candidate(token("new"), LATER, MAX_CANDIDATE_TOKENS, None)
         .promote_candidate("new", LATER, None)
         .unwrap();
     let value = serde_json::to_value(&set).unwrap();
@@ -232,14 +262,14 @@ mod store {
         type Owner = u32;
         type Error = std::convert::Infallible;
 
-        const MAX_CANDIDATE_TOKENS: usize = 2;
+        const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
 
         fn generate_token(&self) -> ClosedLoopToken {
             let count = self.minted.fetch_add(1, Ordering::Relaxed) + 1;
             token(&format!("minted-{count}"))
         }
 
-        fn token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
+        fn load_token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
             self.set.lock().unwrap().clone()
         }
 
@@ -262,9 +292,9 @@ mod store {
             type Owner = ();
             type Error = std::convert::Infallible;
 
-            const MAX_CANDIDATE_TOKENS: usize = 2;
+            const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
 
-            fn token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
+            fn load_token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
                 None
             }
 
@@ -287,19 +317,19 @@ mod store {
         futures::executor::block_on(async {
             let store = MemStore::new();
 
-            let outcome = rotate_token_set(&store, 0).await.unwrap();
+            let outcome = mint_token(&store, 0).await.unwrap();
             assert_eq!(outcome.owner, 1);
             assert_eq!(outcome.new_token.peek(), "minted-1");
             assert!(!outcome.pending_verification);
-            let set = store.token_set(&0).unwrap();
+            let set = store.load_token_set(&0).unwrap();
             assert_eq!(set.active_token().peek(), "minted-1");
             assert_eq!(set.candidate_count(), 0);
 
-            let outcome = rotate_token_set(&store, outcome.owner).await.unwrap();
+            let outcome = mint_token(&store, outcome.owner).await.unwrap();
             assert_eq!(outcome.owner, 2);
             assert_eq!(outcome.new_token.peek(), "minted-2");
             assert!(outcome.pending_verification);
-            let set = store.token_set(&0).unwrap();
+            let set = store.load_token_set(&0).unwrap();
             // The active token is untouched until the candidate is promoted.
             assert_eq!(set.active_token().peek(), "minted-1");
             assert_eq!(
@@ -319,8 +349,8 @@ mod store {
                 .unwrap()
                 .is_none());
 
-            rotate_token_set(&store, 0).await.unwrap();
-            rotate_token_set(&store, 1).await.unwrap();
+            mint_token(&store, 0).await.unwrap();
+            mint_token(&store, 1).await.unwrap();
 
             // A non-candidate value does not promote.
             assert!(promote_candidate_token_set(&store, 2, "minted-1")
@@ -333,7 +363,7 @@ mod store {
                 .unwrap()
                 .unwrap();
             assert_eq!(outcome.owner, 3);
-            let set = store.token_set(&0).unwrap();
+            let set = store.load_token_set(&0).unwrap();
             assert_eq!(set.active_token().peek(), "minted-2");
             assert_eq!(
                 set.verify("minted-1", LATER),
@@ -351,12 +381,12 @@ mod store {
                 .unwrap()
                 .is_none());
 
-            rotate_token_set(&store, 0).await.unwrap();
+            mint_token(&store, 0).await.unwrap();
             // Nothing retiring yet: the write happens but revokes nothing.
             let outcome = revoke_retiring_token_set(&store, 1).await.unwrap().unwrap();
             assert!(!outcome.revoked);
 
-            rotate_token_set(&store, 2).await.unwrap();
+            mint_token(&store, 2).await.unwrap();
             promote_candidate_token_set(&store, 3, "minted-2")
                 .await
                 .unwrap()
@@ -364,7 +394,7 @@ mod store {
             let outcome = revoke_retiring_token_set(&store, 4).await.unwrap().unwrap();
             assert_eq!(outcome.owner, 5);
             assert!(outcome.revoked);
-            let set = store.token_set(&0).unwrap();
+            let set = store.load_token_set(&0).unwrap();
             assert_eq!(set.verify("minted-1", LATER), VerifyOutcome::NoMatch);
             assert_eq!(set.verify("minted-2", LATER), VerifyOutcome::MatchedActive);
         });
