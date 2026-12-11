@@ -3,10 +3,15 @@
 
 use api_models::routing::RoutableConnectorChoice;
 use chrono::{DateTime, Datelike, Duration, Utc};
+use common_utils::id_type;
 use euclid::enums::RoutableConnectors;
 use serde::Serialize;
 
-use crate::configs::settings::{MaintenanceWindow, MaintenanceWindowsConfig};
+use crate::{
+    configs::settings::{MaintenanceWindow, MaintenanceWindowsConfig},
+    core::routing::format_connectors_for_logging,
+    logger,
+};
 
 /// Ordered by severity: `Available < Preempt < InWindow`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -31,6 +36,41 @@ pub struct MaintenanceTrace {
     pub statuses: Vec<ConnectorMaintenanceStatus>,
     pub all_in_maintenance: bool,
     pub reordered: bool,
+}
+
+/// Applies the rule to the routed list and logs the decision trace. No-op when disabled.
+/// The trace holds connector names, statuses and the payment id only: no card, IP or
+/// device data.
+pub fn apply_and_log(
+    connectors: Vec<RoutableConnectorChoice>,
+    config: &MaintenanceWindowsConfig,
+    payment_id: &id_type::PaymentId,
+) -> Vec<RoutableConnectorChoice> {
+    if !config.enabled {
+        return connectors;
+    }
+    let original_order = format_connectors_for_logging(&connectors);
+    let (connectors, trace) = apply_maintenance_windows(connectors, config);
+
+    if trace.reordered || trace.all_in_maintenance {
+        let final_order = format_connectors_for_logging(&connectors);
+        logger::info!(
+            payment_id = %payment_id.get_string_repr(),
+            now_utc = %trace.now_utc,
+            original_order = ?original_order,
+            final_order = ?final_order,
+            chosen_connector = ?final_order.first(),
+            all_in_maintenance = trace.all_in_maintenance,
+            statuses = ?trace.statuses,
+            "maintenance_routing_decision"
+        );
+    } else {
+        logger::debug!(
+            payment_id = %payment_id.get_string_repr(),
+            "maintenance_routing_decision: no connector in or near a maintenance window"
+        );
+    }
+    connectors
 }
 
 /// Reorders `connectors` so those in (or about to enter) maintenance go last.

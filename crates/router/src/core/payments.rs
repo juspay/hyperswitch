@@ -12972,6 +12972,12 @@ where
         _ => connectors,
     };
 
+    let final_connectors = routing::maintenance_window::apply_and_log(
+        final_connectors,
+        &state.conf.maintenance_windows,
+        payment_data.get_payment_intent().get_id(),
+    );
+
     core_routing::log_connectors("eligibility", &final_connectors);
 
     let connector_data = final_connectors
