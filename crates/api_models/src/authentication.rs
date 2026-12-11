@@ -249,6 +249,10 @@ pub struct AuthenticationEligibilityRequest {
     /// Used for customer identification, communication, and possibly for 3DS or fraud checks.
     #[schema(value_type = Option<String>)]
     pub email: Option<common_utils::pii::Email>,
+
+    /// Merchant Name to be sent to ACS
+    #[schema(value_type = Option<String>)]
+    pub merchant_name: Option<String>,
 }
 
 #[cfg(feature = "v1")]
