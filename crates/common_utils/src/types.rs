@@ -409,6 +409,90 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
+/// How a connector writes amounts of each currency in minor units. The defaults follow core
+/// (`Currency::number_of_digits_after_decimal_point`), so a connector overrides only the currencies
+/// it writes differently
+pub trait ConnectorCurrencyDecimals {
+    /// Digits after the decimal point in the connector's minor-unit amounts of `currency`
+    fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
+        currency.number_of_digits_after_decimal_point()
+    }
+
+    /// Whether the connector accepts only whole units of `currency` (no fractional amount)
+    fn is_whole_units_only(&self, _currency: enums::Currency) -> bool {
+        false
+    }
+}
+
+/// Connector required amount in minor units, written with the decimal digits of the connector's
+/// `ConnectorCurrencyDecimals` and rejecting fractional amounts where it accepts only whole units
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MinorUnitInConnectorDecimals<T>(T);
+
+impl<T> MinorUnitInConnectorDecimals<T> {
+    /// Convertor applying the currency decimals of `decimals`
+    pub const fn new(decimals: T) -> Self {
+        Self(decimals)
+    }
+
+    /// Rewrites `amount` from `from_digits` to `to_digits` digits after the decimal point
+    fn rescale(
+        amount: MinorUnit,
+        from_digits: u8,
+        to_digits: u8,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let factor = 10_i64
+            .checked_pow(u32::from(from_digits.abs_diff(to_digits)))
+            .ok_or(ParsingError::IntegerOverflow)?;
+        if to_digits >= from_digits {
+            amount
+                .0
+                .checked_mul(factor)
+                .map(MinorUnit)
+                .ok_or_else(|| report!(ParsingError::IntegerOverflow))
+        } else if amount.0.checked_rem(factor) == Some(0) {
+            amount
+                .0
+                .checked_div(factor)
+                .map(MinorUnit)
+                .ok_or_else(|| report!(ParsingError::IntegerOverflow))
+        } else {
+            Err(report!(ParsingError::FractionalAmountNotSupported))
+        }
+    }
+}
+
+impl<T: ConnectorCurrencyDecimals + Send> AmountConvertor for MinorUnitInConnectorDecimals<T> {
+    type Output = MinorUnit;
+    fn convert(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<Self::Output, error_stack::Report<ParsingError>> {
+        let digits = currency.number_of_digits_after_decimal_point();
+        if self.0.is_whole_units_only(currency) {
+            // Dropping the decimals fails if there are any
+            Self::rescale(amount, digits, 0)?;
+        }
+        Self::rescale(
+            amount,
+            digits,
+            self.0.number_of_digits_after_decimal_point(currency),
+        )
+    }
+    fn convert_back(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        Self::rescale(
+            amount,
+            self.0.number_of_digits_after_decimal_point(currency),
+            currency.number_of_digits_after_decimal_point(),
+        )
+    }
+}
+
 /// This Unit struct represents MinorUnit in which core amount works
 #[derive(
     Default,
@@ -926,6 +1010,77 @@ mod amount_conversion_tests {
             .convert_back(converted_amount, currency)
             .unwrap();
         assert_eq!(converted_back_amount, request_amount);
+    }
+
+    #[test]
+    fn amount_conversion_in_connector_decimals() {
+        /// Keeps every default
+        struct DefaultDecimals;
+        impl ConnectorCurrencyDecimals for DefaultDecimals {}
+
+        /// Writes UGX with two decimals and accepts only whole units of UGX and ISK
+        struct OverriddenDecimals;
+        impl ConnectorCurrencyDecimals for OverriddenDecimals {
+            fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
+                match currency {
+                    enums::Currency::UGX => 2,
+                    _ => currency.number_of_digits_after_decimal_point(),
+                }
+            }
+            fn is_whole_units_only(&self, currency: enums::Currency) -> bool {
+                matches!(currency, enums::Currency::UGX | enums::Currency::ISK)
+            }
+        }
+
+        let overridden = MinorUnitInConnectorDecimals::new(OverriddenDecimals);
+
+        // UGX is rescaled from zero to two decimals and back
+        let ugx = overridden
+            .convert(MinorUnit::new(5), enums::Currency::UGX)
+            .unwrap();
+        assert_eq!(ugx, MinorUnit::new(500));
+        assert_eq!(
+            overridden.convert_back(ugx, enums::Currency::UGX).unwrap(),
+            MinorUnit::new(5)
+        );
+        assert!(overridden
+            .convert_back(MinorUnit::new(550), enums::Currency::UGX)
+            .is_err());
+
+        // ISK keeps its digits but rejects fractional amounts
+        assert_eq!(
+            overridden
+                .convert(MinorUnit::new(1000), enums::Currency::ISK)
+                .unwrap(),
+            MinorUnit::new(1000)
+        );
+        assert!(overridden
+            .convert(MinorUnit::new(1045), enums::Currency::ISK)
+            .is_err());
+
+        // Currencies that are not overridden are unchanged
+        assert_eq!(
+            overridden
+                .convert(MinorUnit::new(1045), TWO_DECIMAL_CURRENCY)
+                .unwrap(),
+            MinorUnit::new(1045)
+        );
+
+        // The defaults leave every amount unchanged
+        let default = MinorUnitInConnectorDecimals::new(DefaultDecimals);
+        for (amount, currency) in [
+            (1045, TWO_DECIMAL_CURRENCY),
+            (5, ZERO_DECIMAL_CURRENCY),
+            (5, enums::Currency::UGX),
+            (1045, enums::Currency::ISK),
+        ] {
+            let converted = default.convert(MinorUnit::new(amount), currency).unwrap();
+            assert_eq!(converted, MinorUnit::new(amount));
+            assert_eq!(
+                default.convert_back(converted, currency).unwrap(),
+                MinorUnit::new(amount)
+            );
+        }
     }
 }
 
