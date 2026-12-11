@@ -963,7 +963,209 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
             "card_pm"
           ]["MITAutoCaptureWithErrorOnRequiresAction"];
 
+          cy.retrievePaymentCallTest({
+            globalState,
+            data: {
+              ...data,
+              Configs: { ...data.Configs, skipBillingAssertion: true },
+            },
+          });
+        });
+      });
+    }
+  );
+
+  // Validates that connector mandate details are updated on subsequent MIT
+  // payments even when the mandate is already active (fix: PR #14684).
+  // The second MIT confirms the connector_mandate_id persisted after MIT 1.
+  context(
+    "Card - NoThreeDS CIT off_session followed by consecutive MITs to verify connector mandate ID update",
+    function () {
+      before("skip unsupported connectors", function () {
+        if (
+          utils.shouldIncludeConnector(
+            globalState.get("connectorId"),
+            utils.CONNECTOR_LISTS.INCLUDE.CONNECTOR_MANDATE_ID_UPDATE
+          )
+        ) {
+          this.skip();
+        }
+      });
+
+      it("customer-create-call-test -> Create Payment Intent -> Confirm CIT -> Handle redirection -> retrieve-payment-call-test -> Confirm MIT 1 -> retrieve-payment-call-test -> Confirm MIT 2 -> retrieve-payment-call-test", () => {
+        let shouldContinue = true;
+
+        // Cybersource sandbox triggers 3DS even with no-3DS cards, so
+        // pick the right CIT config and authentication type per connector.
+        const connectorId = globalState.get("connectorId");
+        const is3DS = connectorId === "cybersource";
+        const citConfigKey = is3DS
+          ? "PaymentMethodIdMandate3DSAutoCapture"
+          : "PaymentMethodIdMandateNo3DSAutoCapture";
+        const authType = is3DS ? "three_ds" : "no_three_ds";
+
+        cy.step("customer-create-call-test", () => {
+          cy.createCustomerCallTest(fixtures.customerCreateBody, globalState);
+        });
+
+        cy.step("Create Payment Intent", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Create Payment Intent");
+            return;
+          }
+          const data =
+            getConnectorDetails(connectorId)["card_pm"][
+              "PaymentIntentOffSession"
+            ];
+
+          cy.createPaymentIntentTest(
+            fixtures.createPaymentBody,
+            data,
+            authType,
+            "automatic",
+            globalState
+          );
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        cy.step("Confirm CIT", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Confirm CIT");
+            return;
+          }
+          const data =
+            getConnectorDetails(connectorId)["card_pm"][citConfigKey];
+
+          cy.citForMandatesCallTest(
+            fixtures.citConfirmBody,
+            data,
+            true,
+            "automatic",
+            "new_mandate",
+            globalState
+          );
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        cy.step("Handle redirection", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Handle redirection");
+            return;
+          }
+          const nextActionUrl = globalState.get("nextActionUrl");
+          if (nextActionUrl) {
+            const expected_redirection = fixtures.citConfirmBody["return_url"];
+            cy.handleRedirection(globalState, expected_redirection);
+          }
+        });
+
+        cy.step("retrieve-payment-call-test", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: retrieve-payment-call-test");
+            return;
+          }
+          const data =
+            getConnectorDetails(connectorId)["card_pm"][citConfigKey];
+
           cy.retrievePaymentCallTest({ globalState, data });
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        // First MIT: mandate is already active; connector may return an
+        // updated connector_mandate_id which must be persisted.
+        cy.step("Confirm No 3DS MIT 1", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Confirm No 3DS MIT 1");
+            return;
+          }
+          const data = getConnectorDetails(globalState.get("connectorId"))[
+            "card_pm"
+          ]["MITAutoCapture"];
+
+          cy.mitUsingPMId(
+            fixtures.pmIdConfirmBody,
+            data,
+            true,
+            "automatic",
+            globalState
+          );
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        cy.step("retrieve-payment-call-test", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: retrieve-payment-call-test");
+            return;
+          }
+          const data = getConnectorDetails(globalState.get("connectorId"))[
+            "card_pm"
+          ]["MITAutoCapture"];
+
+          cy.retrievePaymentCallTest({
+            globalState,
+            data: {
+              ...data,
+              Configs: { ...data.Configs, skipBillingAssertion: true },
+            },
+          });
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        // Second MIT: uses the connector_mandate_id updated by MIT 1.
+        // Before the fix, this would use a stale ID and could fail.
+        cy.step("Confirm No 3DS MIT 2", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Confirm No 3DS MIT 2");
+            return;
+          }
+          const data = getConnectorDetails(globalState.get("connectorId"))[
+            "card_pm"
+          ]["MITAutoCapture"];
+
+          cy.mitUsingPMId(
+            fixtures.pmIdConfirmBody,
+            data,
+            true,
+            "automatic",
+            globalState
+          );
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        cy.step("retrieve-payment-call-test", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: retrieve-payment-call-test");
+            return;
+          }
+          const data = getConnectorDetails(globalState.get("connectorId"))[
+            "card_pm"
+          ]["MITAutoCapture"];
+
+          cy.retrievePaymentCallTest({
+            globalState,
+            data: {
+              ...data,
+              Configs: { ...data.Configs, skipBillingAssertion: true },
+            },
+          });
         });
       });
     }
