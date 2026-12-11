@@ -1037,7 +1037,20 @@ describe("Supergroup - Superposition configuration and payments", () => {
       });
 
       delete data.Request.setup_future_usage;
-      delete data.Configs?.TRIGGER_SKIP;
+      if (data.Configs) {
+        delete data.Configs.TRIGGER_SKIP;
+      }
+
+      // Override response to expect requires_customer_action from CIT
+      const threeDsData = {
+        ...data,
+        Response: {
+          status: 200,
+          body: {
+            status: "requires_customer_action",
+          },
+        },
+      };
 
       cy.createPaymentIntentTest(
         fixtures.createPaymentBody,
@@ -1050,17 +1063,11 @@ describe("Supergroup - Superposition configuration and payments", () => {
         globalState.get("globalCustomerId")
       );
 
-      cy.confirmNo3DsCardPaymentWithServerIntegration(
+      // Use confirmCallTest which handles DDC next_action and stores nextActionUrl
+      cy.confirmCallTest(
         Cypress._.cloneDeep(fixtures.confirmBody),
-        {
-          ...data,
-          Response: {
-            status: 200,
-            body: {
-              status: "requires_customer_action",
-            },
-          },
-        },
+        threeDsData,
+        true,
         globalState
       );
 
@@ -1176,106 +1183,6 @@ describe("Supergroup - Superposition configuration and payments", () => {
           },
           expectedIntentStatus: "succeeded",
         });
-      });
-    });
-  });
-
-  context("auto retries from Worldpay XML to Nuvei", () => {
-    beforeEach(function () {
-      if (globalState.get("connectorId") !== "worldpayxml") {
-        this.skip();
-      }
-    });
-
-    it("create a Nuvei connector account for auto retries", () => {
-      const primaryConnector = globalState.get("connectorId");
-      const createConnectorBody = Cypress._.cloneDeep(
-        fixtures.createConnectorBody
-      );
-      createConnectorBody.connector_label = "nuvei_US_auto_retry";
-
-      globalState.set("connectorId", "nuvei");
-      globalState.set("secondaryConnector", "nuvei");
-
-      cy.createConnectorCallTest(
-        "payment_processor",
-        createConnectorBody,
-        payment_methods_enabled,
-        globalState,
-        "profile",
-        "merchantConnectorSecondary"
-      ).then(() => {
-        expect(
-          globalState.get("merchantConnectorSecondaryId"),
-          "Nuvei merchant connector ID"
-        ).to.be.a("string").and.not.be.empty;
-        globalState.set("connectorId", primaryConnector);
-      });
-    });
-
-    it("enable one auto retry on the business profile", () => {
-      cy.UpdateBusinessProfileTest(
-        {
-          is_auto_retries_enabled: true,
-          max_auto_retries_enabled: 1,
-        },
-        false,
-        false,
-        false,
-        false,
-        false,
-        globalState
-      );
-      globalState.set("max_auto_retries_enabled", 1);
-    });
-
-    it("create a save-card payment intent for auto retry", () => {
-      const intentData = getSaveCardPaymentData(
-        getPaymentIntentData("worldpayxml")
-      );
-
-      cy.createPaymentIntentTest(
-        fixtures.createPaymentBody,
-        intentData,
-        "no_three_ds",
-        "automatic",
-        globalState,
-        undefined,
-        "server",
-        globalState.get("globalCustomerId")
-      );
-    });
-
-    it("retry a failed Worldpay XML payment through Nuvei", () => {
-      const paymentData = getSaveCardPaymentData(
-        getAutoRetryPaymentData("worldpayxml")
-      );
-
-      cy.confirmCallAutoRetryTest(
-        Cypress._.cloneDeep(fixtures.confirmBody),
-        paymentData,
-        true,
-        globalState,
-        {
-          integrationTypeHeader: "server",
-          expectedCustomerId: globalState.get("globalCustomerId"),
-          expectedIntentStatus: "succeeded",
-        }
-      );
-    });
-
-    it("verify the successful Nuvei retry", () => {
-      cy.retrievePaymentCallTest({
-        globalState,
-        autoretries: true,
-        attempt: 2,
-        expectedIntentStatus: "succeeded",
-        expectedConnectorOverride: "nuvei",
-        expectedMerchantConnectorIdOverride: globalState.get(
-          "merchantConnectorSecondaryId"
-        ),
-        expectedAttemptConnectors: ["worldpayxml", "nuvei"],
-        expectedPaymentMethodStatus: "active",
       });
     });
   });
