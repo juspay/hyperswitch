@@ -1291,7 +1291,7 @@ async fn apply_recovery_request_to_invoice(
                     profile,
                     invoice,
                     &RecoveryConnectorDetails::ReportedByMerchant {
-                        connector: tracking_data.connector.into(),
+                        connector: tracking_data.connector,
                     },
                     tracking_data.recovery_request_id.clone(),
                 )

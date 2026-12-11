@@ -1103,13 +1103,13 @@ impl RevenueRecoveryAttempt {
     pub(crate) async fn get_recovery_gsm_record(
         &self,
         state: &SessionState,
-        connector: common_enums::connector_enums::Connector,
+        connector: String,
     ) -> Option<GatewayStatusMap> {
         let attempt_data = &self.0;
         let error_code = attempt_data.error_code.clone()?;
         helpers::get_gsm_record(
             state,
-            connector.to_string(),
+            connector,
             REVENUE_RECOVERY,
             consts::DEFAULT_SUBFLOW_STR,
             Some(error_code),
@@ -1860,7 +1860,7 @@ impl RecoveryPaymentTuple {
                 .and_then(|info| info.card_network.as_ref()),
             card_issuer: card_info.and_then(|data| data.card_issuer.clone()),
             retry_count,
-            payment_gateway: revenue_recovery_feature_metadata.map(|data| data.connector),
+            payment_gateway: revenue_recovery_feature_metadata.map(|data| data.connector.as_str()),
         };
         state.event_handler.log_event(&event);
         Ok(())

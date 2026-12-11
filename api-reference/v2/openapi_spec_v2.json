@@ -26810,7 +26810,9 @@
             "$ref": "#/components/schemas/PaymentMethodType"
           },
           "connector": {
-            "$ref": "#/components/schemas/Connector"
+            "type": "string",
+            "description": "The name of the payment connector through which the payment attempt was made.",
+            "example": "stripe"
           },
           "billing_connector_payment_method_details": {
             "$ref": "#/components/schemas/BillingConnectorPaymentMethodDetails"
@@ -33104,7 +33106,8 @@
           "dlocal",
           "worldpay",
           "cybersource",
-          "razorpay"
+          "razorpay",
+          "yuno"
         ]
       },
       "RecoveryNextRetry": {
