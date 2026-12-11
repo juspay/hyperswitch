@@ -45,6 +45,8 @@ use api_models::payments::RevenueRecoveryGetIntentResponse;
 use api_models::{self, enums, mandates::RecurringDetails, payments as payments_api};
 pub use common_enums::enums::{CallConnectorAction, ExecutionMode, ExecutionPath, GatewaySystem};
 use common_types::payments as common_payments_types;
+#[cfg(feature = "v1")]
+use common_utils::errors::ReportSwitchExt;
 use common_utils::{
     ext_traits::{AsyncExt, StringExt},
     id_type, pii,
@@ -11254,22 +11256,7 @@ impl PaymentEligibilityData {
     ) -> CustomResult<Self, errors::ApiErrorResponse> {
         payments_eligibility_request
             .validate_payment_method_input()
-            .map_err(|err| match err.current_context() {
-                errors::ValidationError::MissingRequiredField { field_name } => {
-                    let field_name = field_name.clone();
-                    err.change_context(errors::ApiErrorResponse::MissingRequiredField {
-                        field_name: field_name.into(),
-                    })
-                }
-                errors::ValidationError::IncorrectValueProvided { field_name } => {
-                    let field_name = field_name.clone();
-                    err.change_context(errors::ApiErrorResponse::InvalidDataValue { field_name })
-                }
-                errors::ValidationError::InvalidValue { message } => {
-                    let message = message.clone();
-                    err.change_context(errors::ApiErrorResponse::InvalidRequestData { message })
-                }
-            })?;
+            .switch()?;
         let payment_intent = state
             .store
             .find_payment_intent_by_payment_id_processor_merchant_id(

@@ -14243,26 +14243,28 @@ impl PaymentsEligibilityCheckRequest {
             .and_then(|pmd| pmd.payment_method_data.as_ref())
             .is_some();
 
-        match (
-            has_payment_token,
-            is_payment_token_blank,
-            has_payment_method_data,
-        ) {
-            (true, true, _) => Err(ValidationError::IncorrectValueProvided {
-                field_name: "payment_token".into(),
-            }
-            .into()),
-            (true, false, true) => Err(ValidationError::InvalidValue {
+        common_utils::fp_utils::when(is_payment_token_blank, || {
+            Err(error_stack::report!(
+                ValidationError::IncorrectValueProvided {
+                    field_name: "payment_token".into(),
+                }
+            ))
+        })?;
+
+        common_utils::fp_utils::when(has_payment_token && has_payment_method_data, || {
+            Err(error_stack::report!(ValidationError::InvalidValue {
                 message: "Only one of payment_token or payment_method_data should be provided"
                     .to_string(),
-            }
-            .into()),
-            (false, _, false) => Err(ValidationError::MissingRequiredField {
-                field_name: "Either payment_token or payment_method_data".to_string(),
-            }
-            .into()),
-            (true, false, false) | (false, _, true) => Ok(()),
-        }
+            }))
+        })?;
+
+        common_utils::fp_utils::when(!has_payment_token && !has_payment_method_data, || {
+            Err(error_stack::report!(
+                ValidationError::MissingRequiredField {
+                    field_name: "Either payment_token or payment_method_data".to_string(),
+                }
+            ))
+        })
     }
 }
 
