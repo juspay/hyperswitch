@@ -140,6 +140,9 @@ pub trait FileStorageInterface: dyn_clone::DynClone + Sync + Send {
         expires_in: std::time::Duration,
         download_file_name: Option<&str>,
     ) -> CustomResult<url::Url, FileStorageError>;
+
+    /// Confirms the storage backend is reachable.
+    async fn health_check(&self) -> CustomResult<(), FileStorageError>;
 }
 
 dyn_clone::clone_trait_object!(FileStorageInterface);
@@ -268,4 +271,8 @@ pub enum FileStorageError {
     /// Indicates the configured backend cannot issue presigned URLs.
     #[error("Presigned URLs are not supported by the configured file storage backend")]
     PresigningNotSupported,
+
+    /// Indicates that the storage backend could not be reached.
+    #[error("Failed to reach the file storage backend")]
+    HealthCheckFailed,
 }

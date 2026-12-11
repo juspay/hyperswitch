@@ -348,6 +348,41 @@ pub enum KafkaError {
     NotImplemented,
     #[error("Kafka Initialization Error")]
     InitializationError,
+    #[error("Kafka health check failed")]
+    HealthCheckFailed,
+}
+
+impl KafkaProducer {
+    /// Fetches metadata for the API logs topic, which every request produces to: confirms a
+    /// broker answers and knows the topic.
+    pub async fn health_check(&self, timeout: std::time::Duration) -> MQResult<()> {
+        let producer = Arc::clone(&self.producer);
+        let topic = self.api_logs_topic.clone();
+        let metadata = tokio::task::spawn_blocking(move || {
+            producer
+                .0
+                .client()
+                .fetch_metadata(Some(topic.as_str()), timeout)
+        })
+        .await
+        .change_context(KafkaError::HealthCheckFailed)?
+        .change_context(KafkaError::HealthCheckFailed)?;
+
+        let topic = metadata
+            .topics()
+            .first()
+            .ok_or_else(|| report!(KafkaError::HealthCheckFailed))
+            .attach_printable("Kafka metadata did not include the health check topic")?;
+
+        // A missing topic doesn't fail the metadata request; it comes back as an error on the
+        // topic's entry
+        if let Some(error) = topic.error() {
+            return Err(report!(KafkaError::HealthCheckFailed))
+                .attach_printable(format!("Kafka topic {} returned {error:?}", topic.name()));
+        }
+
+        Ok(())
+    }
 }
 
 #[allow(unused)]

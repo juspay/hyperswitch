@@ -3,12 +3,17 @@ use analytics::health_check::HealthCheck;
 #[cfg(feature = "dynamic_routing")]
 use api_models::health_check::HealthCheckMap;
 use api_models::health_check::HealthState;
-use error_stack::ResultExt;
+use common_utils::types::keymanager::KeyManagerState;
+use error_stack::{report, ResultExt};
+#[cfg(feature = "email")]
+use external_services::email::EmailClientConfigs;
+use external_services::file_storage::FileStorageConfig;
 use router_env::logger;
 
 use crate::{
     consts,
     core::errors::{self, CustomResult},
+    events::EventsHandler,
     routes::app,
     services::api as services,
 };
@@ -44,6 +49,30 @@ pub trait HealthCheckInterface {
     async fn health_check_unified_connector_service(
         &self,
     ) -> CustomResult<HealthState, errors::HealthCheckUnifiedConnectorServiceError>;
+
+    async fn health_check_kafka(&self) -> CustomResult<HealthState, errors::HealthCheckKafkaError>;
+
+    async fn health_check_superposition(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckSuperpositionError>;
+
+    async fn health_check_encryption_service(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckEncryptionServiceError>;
+
+    async fn health_check_file_storage(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckFileStorageError>;
+
+    async fn health_check_email(&self) -> CustomResult<HealthState, errors::HealthCheckEmailError>;
+
+    async fn health_check_process_tracker(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckProcessTrackerError>;
+
+    async fn health_check_identity_provider(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckIdentityProviderError>;
 }
 
 #[async_trait::async_trait]
@@ -285,5 +314,156 @@ impl HealthCheckInterface for app::SessionState {
                 Ok(HealthState::NotApplicable)
             }
         }
+    }
+
+    async fn health_check_kafka(&self) -> CustomResult<HealthState, errors::HealthCheckKafkaError> {
+        match &self.event_handler {
+            EventsHandler::Kafka(producer) => {
+                producer
+                    .health_check(consts::DEEP_HEALTH_CHECK_TIMEOUT)
+                    .await
+                    .change_context(errors::HealthCheckKafkaError::FailedToFetchMetadata)?;
+                Ok(HealthState::Running)
+            }
+            EventsHandler::Logs(_) => Ok(HealthState::NotApplicable),
+        }
+    }
+
+    async fn health_check_superposition(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckSuperpositionError> {
+        self.superposition_service
+            .health_check()
+            .await
+            .change_context(errors::HealthCheckSuperpositionError::FailedToCallSuperposition)?;
+        Ok(HealthState::Running)
+    }
+
+    async fn health_check_encryption_service(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckEncryptionServiceError> {
+        if !self.conf.key_manager.get_inner().enabled {
+            return Ok(HealthState::NotApplicable);
+        }
+        let key_manager_state = KeyManagerState::from(self);
+        common_utils::keymanager::health_check(&key_manager_state)
+            .await
+            .change_context(
+                errors::HealthCheckEncryptionServiceError::FailedToCallEncryptionService,
+            )?;
+        Ok(HealthState::Running)
+    }
+
+    async fn health_check_file_storage(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckFileStorageError> {
+        if matches!(self.conf.file_storage, FileStorageConfig::FileSystem) {
+            return Ok(HealthState::NotApplicable);
+        }
+        self.file_storage_client
+            .health_check()
+            .await
+            .change_context(errors::HealthCheckFileStorageError::FailedToReachStorage)?;
+        Ok(HealthState::Running)
+    }
+
+    async fn health_check_email(&self) -> CustomResult<HealthState, errors::HealthCheckEmailError> {
+        // Only SES is checked; SMTP and the no-op client report not applicable
+        #[cfg(feature = "email")]
+        {
+            if !matches!(
+                self.conf.email.client_config,
+                EmailClientConfigs::Ses { .. }
+            ) {
+                return Ok(HealthState::NotApplicable);
+            }
+            self.email_client
+                .health_check(self.conf.proxy.https_url.as_ref())
+                .await
+                .change_context(errors::HealthCheckEmailError::FailedToReachEmailService)?;
+            Ok(HealthState::Running)
+        }
+
+        #[cfg(not(feature = "email"))]
+        {
+            Ok(HealthState::NotApplicable)
+        }
+    }
+
+    async fn health_check_process_tracker(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckProcessTrackerError> {
+        let config = &self.conf.health_check;
+        let targets = [
+            ("producer", config.scheduler_producer_url.as_ref()),
+            ("consumer", config.scheduler_consumer_url.as_ref()),
+        ];
+
+        let mut checked = false;
+        for (service, url) in targets {
+            let Some(url) = url else { continue };
+            call_health_endpoint(self, url, "health_check_for_scheduler")
+                .await
+                .map_err(|message| {
+                    report!(
+                        errors::HealthCheckProcessTrackerError::FailedToCallScheduler {
+                            service,
+                            message,
+                        }
+                    )
+                })?;
+            checked = true;
+        }
+
+        Ok(if checked {
+            HealthState::Running
+        } else {
+            HealthState::NotApplicable
+        })
+    }
+
+    async fn health_check_identity_provider(
+        &self,
+    ) -> CustomResult<HealthState, errors::HealthCheckIdentityProviderError> {
+        let proxy = &self.conf.proxy;
+        let Some(url) = self.conf.health_check.identity_provider_url.as_ref() else {
+            return Ok(HealthState::NotApplicable);
+        };
+        // The check is about the proxy allowing the IdP's domain, so it needs a proxy
+        if proxy.http_url.is_none() && proxy.https_url.is_none() {
+            return Ok(HealthState::NotApplicable);
+        }
+        call_health_endpoint(self, url, "health_check_for_identity_provider")
+            .await
+            .map_err(|message| {
+                report!(
+                    errors::HealthCheckIdentityProviderError::FailedToReachIdentityProvider {
+                        message
+                    }
+                )
+            })?;
+        Ok(HealthState::Running)
+    }
+}
+
+/// GETs `url` with the connector HTTP client, so `[proxy]` and `bypass_proxy_hosts` apply.
+/// Fails on a timeout, a transport error or a non-success status.
+async fn call_health_endpoint(
+    state: &app::SessionState,
+    url: &str,
+    flow: &str,
+) -> Result<(), String> {
+    let request = services::Request::new(services::Method::Get, url);
+    match services::call_connector_api(
+        state,
+        request,
+        flow,
+        Some(consts::DEEP_HEALTH_CHECK_TIMEOUT.as_secs()),
+    )
+    .await
+    {
+        Err(error) => Err(error.to_string()),
+        Ok(Err(response)) => Err(format!("status {}", response.status_code)),
+        Ok(Ok(_)) => Ok(()),
     }
 }

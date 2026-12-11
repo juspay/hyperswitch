@@ -41,6 +41,11 @@ pub trait EmailClient: Sync + Send + dyn_clone::DynClone {
     ) -> CustomResult<Self::RichText, EmailError>
     where
         Self::RichText: Send;
+
+    /// Clients with nothing remote to check succeed.
+    async fn health_check(&self, _proxy_url: Option<&String>) -> EmailResult<()> {
+        Ok(())
+    }
 }
 
 /// A super trait which is automatically implemented for all EmailClients
@@ -53,6 +58,9 @@ pub trait EmailService: Sync + Send + dyn_clone::DynClone {
         email_data: Box<dyn EmailData + Send>,
         proxy_url: Option<&String>,
     ) -> EmailResult<()>;
+
+    /// Confirms the email provider is reachable, through `proxy_url` when given.
+    async fn health_check(&self, proxy_url: Option<&String>) -> EmailResult<()>;
 }
 
 #[async_trait::async_trait]
@@ -80,6 +88,10 @@ where
 
         self.send_email(recipients, subject, rich_text_string, proxy_url)
             .await
+    }
+
+    async fn health_check(&self, proxy_url: Option<&String>) -> EmailResult<()> {
+        EmailClient::health_check(self, proxy_url).await
     }
 }
 
@@ -255,4 +267,8 @@ pub enum EmailError {
     /// An error occurred when building email content.
     #[error("Error building email content")]
     ContentBuildFailure,
+
+    /// The email provider could not be reached.
+    #[error("Email provider health check failed")]
+    HealthCheckFailure,
 }

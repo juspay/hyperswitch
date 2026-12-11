@@ -227,6 +227,11 @@ impl FileStorageInterface for FileSystem {
         ))
         .attach_printable("The file_system storage backend cannot issue presigned URLs")
     }
+
+    /// The local file system has nothing remote to reach.
+    async fn health_check(&self) -> CustomResult<(), FileStorageError> {
+        Ok(())
+    }
 }
 
 /// Represents an error that can occur during local file system storage operations.

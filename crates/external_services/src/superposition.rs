@@ -1116,6 +1116,19 @@ impl SuperpositionClient {
     pub fn configured_workspace_id(&self) -> &str {
         &self.workspace_id
     }
+
+    /// Makes one live call to Superposition.
+    pub async fn health_check(&self) -> CustomResult<(), SuperpositionError> {
+        self.sdk_client
+            .list_default_configs()
+            .org_id(self.org_id.clone())
+            .workspace_id(self.workspace_id.clone())
+            .count(1)
+            .send()
+            .await
+            .map(|_| ())
+            .map_err(|err| report!(map_sdk_error(err)))
+    }
 }
 
 /// Trait for configs that can be written to Superposition.

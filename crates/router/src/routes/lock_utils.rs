@@ -139,7 +139,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CustomersList
             | Flow::CustomersListWithConstraints => Self::Customers,
             Flow::ClientSecretCreate | Flow::ClientSecretDelete => Self::ClientSecret,
-            Flow::DeepHealthCheck | Flow::HealthCheck => Self::Health,
+            Flow::DeepHealthCheck | Flow::HealthCheck | Flow::OlapHealthCheck => Self::Health,
             Flow::OfferEngineConnectivityCheck => Self::Health,
             Flow::OfferEngineBrowseOffers => Self::OfferEngine,
             Flow::MandatesRetrieve | Flow::MandatesRevoke | Flow::MandatesList => Self::Mandates,
