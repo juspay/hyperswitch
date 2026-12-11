@@ -124,14 +124,96 @@ impl aead::NonceSequence for NonceSequence {
     }
 }
 
+/// The crypto seam.
+///
+/// Every signature, digest, check, encryption and decryption made through the traits of this
+/// module passes here, in the way every clock read passes `date_time::now`. What comes out
+/// is computed from a secret and is not a copy of it, so no stand-in for the secret leads to
+/// it: a recording holds the input as its stand-in, and the output the real input gave could
+/// never be computed again from that. So here the output is a recorded answer. While
+/// recording, the algorithm runs and its output is remembered as a secret of its own; on
+/// replay the recorded output is returned for the same input, and the algorithm does not
+/// run. With nothing recorded for an input, the algorithm runs as it is.
+mod seam {
+    use crate::errors::{self, CustomResult};
+
+    type Bytes = CustomResult<Vec<u8>, errors::CryptoError>;
+
+    /// A signature, digest, ciphertext or plaintext computed from `input` by `algorithm`.
+    #[cfg_attr(not(feature = "deja"), allow(unused_variables))]
+    #[cfg_attr(
+        feature = "deja",
+        deja::instrument(
+            component = "common_utils::crypto",
+            operation = "compute",
+            codec = deja::codec::ResultCodec::<Vec<u8>, errors::CryptoError>,
+            args = serde_json::json!({
+                "operation": operation,
+                "algorithm": algorithm,
+                "input": input,
+            }),
+            on_miss = run(),
+        )
+    )]
+    pub(super) fn bytes_out(
+        operation: &str,
+        algorithm: &str,
+        input: &[u8],
+        run: &dyn Fn() -> Bytes,
+    ) -> Bytes {
+        let output = run();
+        #[cfg(feature = "deja")]
+        if let Ok(output) = &output {
+            router_env::deja_stand_in::computed(output);
+        }
+        output
+    }
+
+    /// Whether `signature` is `algorithm`'s signature of `message`.
+    #[cfg_attr(not(feature = "deja"), allow(unused_variables))]
+    #[cfg_attr(
+        feature = "deja",
+        deja::instrument(
+            component = "common_utils::crypto",
+            operation = "verify",
+            codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
+            args = serde_json::json!({
+                "algorithm": algorithm,
+                "signature": signature,
+                "message": message,
+            }),
+            on_miss = run(),
+        )
+    )]
+    pub(super) fn verified(
+        algorithm: &str,
+        signature: &[u8],
+        message: &[u8],
+        run: &dyn Fn() -> CustomResult<bool, errors::CryptoError>,
+    ) -> CustomResult<bool, errors::CryptoError> {
+        run()
+    }
+}
+
 /// Trait for cryptographically signing messages
 pub trait SignMessage {
-    /// Takes in a secret and a message and returns the calculated signature as bytes
-    fn sign_message(
+    /// The algorithm itself. Called only by [`Self::sign_message`].
+    fn sign_message_raw(
         &self,
         _secret: &[u8],
         _msg: &[u8],
     ) -> CustomResult<Vec<u8>, errors::CryptoError>;
+
+    /// Takes in a secret and a message and returns the calculated signature as bytes
+    fn sign_message(
+        &self,
+        secret: &[u8],
+        msg: &[u8],
+    ) -> CustomResult<Vec<u8>, errors::CryptoError> {
+        seam::bytes_out("sign_message", std::any::type_name::<Self>(), msg, &|| {
+            self.sign_message_raw(secret, msg)
+        })
+    }
 }
 
 /// Trait for cryptographically verifying a message against a signature
@@ -139,6 +221,18 @@ pub trait VerifySignature {
     /// Takes in a secret, the signature and the message and verifies the message
     /// against the signature
     fn verify_signature(
+        &self,
+        secret: &[u8],
+        signature: &[u8],
+        msg: &[u8],
+    ) -> CustomResult<bool, errors::CryptoError> {
+        seam::verified(std::any::type_name::<Self>(), signature, msg, &|| {
+            self.verify_signature_raw(secret, signature, msg)
+        })
+    }
+
+    /// The algorithm itself. Called only by [`Self::verify_signature`].
+    fn verify_signature_raw(
         &self,
         _secret: &[u8],
         _signature: &[u8],
@@ -150,6 +244,20 @@ pub trait VerifySignature {
 pub trait EncodeMessage {
     /// Takes in a secret and the message and encodes it, returning bytes
     fn encode_message(
+        &self,
+        secret: &[u8],
+        msg: &[u8],
+    ) -> CustomResult<Vec<u8>, errors::CryptoError> {
+        seam::bytes_out(
+            "encode_message",
+            std::any::type_name::<Self>(),
+            msg,
+            &|| self.encode_message_raw(secret, msg),
+        )
+    }
+
+    /// The algorithm itself. Called only by [`Self::encode_message`].
+    fn encode_message_raw(
         &self,
         _secret: &[u8],
         _msg: &[u8],
@@ -166,6 +274,21 @@ pub trait DecodeMessage {
     /// Takes in a secret, an encoded messages and attempts to decode it, returning bytes
     fn decode_message(
         &self,
+        secret: &[u8],
+        msg: Secret<Vec<u8>, EncryptionStrategy>,
+    ) -> CustomResult<Vec<u8>, errors::CryptoError> {
+        let encoded = msg.peek_secret().clone();
+        seam::bytes_out(
+            "decode_message",
+            std::any::type_name::<Self>(),
+            &encoded,
+            &|| self.decode_message_raw(secret, msg.clone()),
+        )
+    }
+
+    /// The algorithm itself. Called only by [`Self::decode_message`].
+    fn decode_message_raw(
+        &self,
         _secret: &[u8],
         _msg: Secret<Vec<u8>, EncryptionStrategy>,
     ) -> CustomResult<Vec<u8>, errors::CryptoError>;
@@ -177,7 +300,7 @@ pub trait DecodeMessage {
 pub struct NoAlgorithm;
 
 impl SignMessage for NoAlgorithm {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         _secret: &[u8],
         _msg: &[u8],
@@ -187,7 +310,7 @@ impl SignMessage for NoAlgorithm {
 }
 
 impl VerifySignature for NoAlgorithm {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         _secret: &[u8],
         _signature: &[u8],
@@ -198,7 +321,7 @@ impl VerifySignature for NoAlgorithm {
 }
 
 impl EncodeMessage for NoAlgorithm {
-    fn encode_message(
+    fn encode_message_raw(
         &self,
         _secret: &[u8],
         msg: &[u8],
@@ -212,7 +335,7 @@ impl DecodeMessage for NoAlgorithm {
         false
     }
 
-    fn decode_message(
+    fn decode_message_raw(
         &self,
         _secret: &[u8],
         msg: Secret<Vec<u8>, EncryptionStrategy>,
@@ -226,7 +349,7 @@ impl DecodeMessage for NoAlgorithm {
 pub struct HmacSha1;
 
 impl SignMessage for HmacSha1 {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -237,7 +360,7 @@ impl SignMessage for HmacSha1 {
 }
 
 impl VerifySignature for HmacSha1 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         secret: &[u8],
         signature: &[u8],
@@ -254,7 +377,7 @@ impl VerifySignature for HmacSha1 {
 pub struct HmacSha256;
 
 impl SignMessage for HmacSha256 {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -265,7 +388,7 @@ impl SignMessage for HmacSha256 {
 }
 
 impl VerifySignature for HmacSha256 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         secret: &[u8],
         signature: &[u8],
@@ -282,7 +405,7 @@ impl VerifySignature for HmacSha256 {
 pub struct HmacSha512;
 
 impl SignMessage for HmacSha512 {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -293,7 +416,7 @@ impl SignMessage for HmacSha512 {
 }
 
 impl VerifySignature for HmacSha512 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         secret: &[u8],
         signature: &[u8],
@@ -317,7 +440,7 @@ impl Blake3 {
 }
 
 impl SignMessage for Blake3 {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -329,7 +452,7 @@ impl SignMessage for Blake3 {
 }
 
 impl VerifySignature for Blake3 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         secret: &[u8],
         signature: &[u8],
@@ -346,7 +469,7 @@ impl VerifySignature for Blake3 {
 pub struct GcmAes256;
 
 impl EncodeMessage for GcmAes256 {
-    fn encode_message(
+    fn encode_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -368,7 +491,7 @@ impl EncodeMessage for GcmAes256 {
 }
 
 impl DecodeMessage for GcmAes256 {
-    fn decode_message(
+    fn decode_message_raw(
         &self,
         secret: &[u8],
         msg: Secret<Vec<u8>, EncryptionStrategy>,
@@ -433,7 +556,7 @@ impl Ed25519 {
 }
 
 impl VerifySignature for Ed25519 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         public_key: &[u8],
         signature: &[u8], // ED25519 signature bytes (must be 64 bytes)
@@ -460,7 +583,7 @@ impl VerifySignature for Ed25519 {
 }
 
 impl SignMessage for Ed25519 {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -490,17 +613,27 @@ pub struct Sha256;
 /// Trait for generating a digest for SHA
 pub trait GenerateDigest {
     /// takes a message and creates a digest for it
-    fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError>;
+    fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
+        seam::bytes_out(
+            "generate_digest",
+            std::any::type_name::<Self>(),
+            message,
+            &|| self.generate_digest_raw(message),
+        )
+    }
+
+    /// The algorithm itself. Called only by [`Self::generate_digest`].
+    fn generate_digest_raw(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError>;
 }
 
 impl GenerateDigest for Sha512 {
-    fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
+    fn generate_digest_raw(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
         let digest = ring::digest::digest(&ring::digest::SHA512, message);
         Ok(digest.as_ref().to_vec())
     }
 }
 impl VerifySignature for Sha512 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         _secret: &[u8],
         signature: &[u8],
@@ -522,14 +655,14 @@ impl VerifySignature for Sha512 {
 pub struct Md5;
 
 impl GenerateDigest for Md5 {
-    fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
+    fn generate_digest_raw(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
         let digest = md5::compute(message);
         Ok(digest.as_ref().to_vec())
     }
 }
 
 impl VerifySignature for Md5 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         _secret: &[u8],
         signature: &[u8],
@@ -543,14 +676,14 @@ impl VerifySignature for Md5 {
 }
 
 impl GenerateDigest for Sha256 {
-    fn generate_digest(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
+    fn generate_digest_raw(&self, message: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
         let digest = ring::digest::digest(&ring::digest::SHA256, message);
         Ok(digest.as_ref().to_vec())
     }
 }
 
 impl VerifySignature for Sha256 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         _secret: &[u8],
         signature: &[u8],
@@ -569,7 +702,7 @@ impl VerifySignature for Sha256 {
 pub struct RsaSha256;
 
 impl VerifySignature for RsaSha256 {
-    fn verify_signature(
+    fn verify_signature_raw(
         &self,
         secret: &[u8],
         signature: &[u8],
@@ -639,7 +772,7 @@ impl TripleDesEde3CBC {
 
 #[cfg(feature = "crypto_openssl")]
 impl EncodeMessage for TripleDesEde3CBC {
-    fn encode_message(
+    fn encode_message_raw(
         &self,
         secret: &[u8],
         msg: &[u8],
@@ -1050,7 +1183,7 @@ impl RsaOaepSha256PublicKey {
 pub struct RsaPssSha256;
 
 impl SignMessage for RsaPssSha256 {
-    fn sign_message(
+    fn sign_message_raw(
         &self,
         private_key_pem_bytes: &[u8],
         msg_to_sign: &[u8],

@@ -4900,7 +4900,6 @@ dependencies = [
  "common_enums",
  "common_types",
  "common_utils",
- "deja",
  "diesel_models",
  "error-stack 0.4.1",
  "futures",

@@ -394,7 +394,18 @@ impl RequestKey {
     /// bytes. A secret document is left to [`Self::inside`].
     fn secret(&self, value: &mut Value) {
         match value {
-            Value::String(text) => *text = self.learn_text(text),
+            Value::String(text) => {
+                let stand_in = self.learn_text(text);
+                // A short run of digits (an expiry, a CVC) is left for the swap. Stand-ins
+                // that short can be the same as another secret of the request (a month's
+                // stand-in, `40`, and the real year, `40`); replaced here, it would then be
+                // replaced a second time by the swap.
+                let short_digits =
+                    text.len() < MIN_KNOWN_INSIDE_LEN && text.bytes().all(|b| b.is_ascii_digit());
+                if !short_digits {
+                    *text = stand_in;
+                }
+            }
             Value::Array(items) => match as_bytes(items) {
                 Some(bytes) => {
                     *items = self
@@ -431,62 +442,6 @@ impl RequestKey {
     /// values in it that are secrets are known from where they have a type or were opened,
     /// and every copy of those is replaced when the request ends, here included.
     fn inside(&self, _value: &mut Value) {}
-
-    /// Walks `recorded` beside `masked`: where they agree the value is not a secret and stays;
-    /// where they differ it is replaced.
-    fn replace(&self, recorded: &mut Value, masked: &Value) {
-        if recorded == masked {
-            return;
-        }
-        match (recorded, masked) {
-            (Value::Object(fields), Value::Object(masked)) => {
-                for (name, field) in fields.iter_mut() {
-                    match masked.get(name) {
-                        Some(masked) => self.replace(field, masked),
-                        // The recorder writes `Some(None)` as `{"deja:some": null}`.
-                        None if name == "deja:some" => {
-                            self.replace(field, &Value::Object(masked.clone()));
-                        }
-                        None => self.secret(field),
-                    }
-                }
-            }
-            (Value::Array(items), Value::Array(masked)) if items.len() == masked.len() => {
-                // The recorder writes a set in sorted order and the masked form does not, so
-                // an item is first paired with one equal to it; an equal item holds no secret.
-                let mut rest: Vec<&Value> = masked.iter().collect();
-                let mut unpaired = Vec::new();
-                for (index, item) in items.iter().enumerate() {
-                    match rest.iter().position(|masked| *masked == item) {
-                        Some(found) => {
-                            rest.swap_remove(found);
-                        }
-                        None => unpaired.push(index),
-                    }
-                }
-                if unpaired.len() == items.len() {
-                    rest = masked.iter().collect();
-                }
-                for (index, masked) in unpaired.into_iter().zip(rest) {
-                    if let Some(item) = items.get_mut(index) {
-                        self.replace(item, masked);
-                    }
-                }
-            }
-            (recorded @ Value::Object(_), masked) if is_some_marker(recorded) => {
-                if let Some(inner) = recorded.get_mut("deja:some") {
-                    self.replace(inner, masked);
-                }
-            }
-            (recorded, _) => self.secret(recorded),
-        }
-    }
-}
-
-fn is_some_marker(value: &Value) -> bool {
-    value
-        .as_object()
-        .is_some_and(|fields| fields.len() == 1 && fields.contains_key("deja:some"))
 }
 
 /// `items` as bytes, when every item is a whole number from 0 to 255.
@@ -638,6 +593,18 @@ pub fn opened(value: &dyn std::any::Any) {
     }
 }
 
+/// Called by the crypto seam (`common_utils::crypto`) with what an algorithm computed from a
+/// secret: a signature, a digest, a ciphertext. While the request is being recorded it is
+/// remembered as a secret of its own, in the forms code writes bytes in.
+pub fn computed(output: &[u8]) {
+    if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
+        return;
+    }
+    if let Some(key) = request_key() {
+        key.learn_computed(output);
+    }
+}
+
 /// Whether this process is replaying a recording.
 pub fn is_replaying() -> bool {
     deja::installed_runtime_hook().is_some_and(|hook| hook.is_replay())
@@ -751,32 +718,6 @@ pub fn capture<T: Serialize>(value: &T) -> Value {
         .unwrap_or_else(failed)
 }
 
-/// [`capture`] for a value held behind `dyn ErasedMaskSerialize`, which has no concrete type
-/// to hand over: `plain` is the value serialized as it is, and `masked` is what its own
-/// `masked_serialize()` returns, which is exact for a type-erased value.
-pub fn capture_erased(
-    plain: Result<Value, serde_json::Error>,
-    masked: Result<Value, serde_json::Error>,
-) -> Value {
-    let Ok(mut recorded) = plain else {
-        return failed(CaptureError::Masked);
-    };
-    if !is_recording() {
-        return recorded;
-    }
-    let done = request_key()
-        .ok_or(CaptureError::NoRequestKey)
-        .and_then(|key| {
-            let masked = masked.map_err(|_| CaptureError::Masked)?;
-            key.replace(&mut recorded, &masked);
-            Ok(())
-        });
-    match done {
-        Ok(()) => recorded,
-        Err(error) => failed(error),
-    }
-}
-
 /// [`capture`] for the content of a secret, handed over outside its wrapper. If its own type
 /// marks parts of it secret, those are replaced and the rest is kept, as [`capture`] does. If
 /// its type marks nothing (text, bytes, untyped JSON), all of it is the secret.
@@ -867,6 +808,35 @@ impl RequestKey {
             }
         }
         stand_in
+    }
+
+    /// Remembers bytes an algorithm computed, also as the hex and base64 they are written as.
+    fn learn_computed(&self, real: &[u8]) {
+        use base64::Engine;
+        if real.len() < MIN_KNOWN_INSIDE_LEN {
+            return;
+        }
+        let stand_in = self.learn_bytes(real);
+        let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+        let mut written = vec![
+            (hex(real), hex(&stand_in)),
+            (hex(real).to_uppercase(), hex(&stand_in).to_uppercase()),
+        ];
+        for engine in [
+            base64::engine::general_purpose::STANDARD,
+            base64::engine::general_purpose::STANDARD_NO_PAD,
+            base64::engine::general_purpose::URL_SAFE,
+            base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        ] {
+            written.push((engine.encode(real), engine.encode(&stand_in)));
+        }
+        if let Ok(mut known) = self.known.lock() {
+            for (real, stand_in) in written {
+                if real != stand_in {
+                    known.texts.insert(real, stand_in);
+                }
+            }
+        }
     }
 
     /// Remembers a secret that code has just opened.

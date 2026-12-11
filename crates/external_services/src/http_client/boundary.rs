@@ -277,17 +277,19 @@ fn request_body(body: &RequestContent) -> serde_json::Value {
             }
             body
         }
-        // A typed body is recorded as its value, not as the text it is sent as: the type says
-        // which parts are secret, and a recording holds those as stand-ins.
+        // A typed body is recorded as its value, not as the text it is sent as. Nothing in it
+        // is replaced here: a request is where secrets leave, and each one in it was typed or
+        // opened on its way here, so it is replaced with its other copies when the request
+        // ends. A value the code built for this body (a return URL) is not a secret the
+        // recording has met, whatever the body's type calls it, and replay builds it again.
         RequestContent::Json(typed)
         | RequestContent::FormUrlEncoded(typed)
         | RequestContent::FormData((_, typed))
         | RequestContent::Xml(typed, _) => json!({
             "kind": format!("{body:?}"),
-            "value": router_env::deja_stand_in::capture_erased(
-                serde_json::to_value(typed),
-                typed.masked_serialize(),
-            ),
+            "value": serde_json::to_value(typed).unwrap_or_else(|error| {
+                json!({ "captured": false, "error": error.to_string() })
+            }),
         }),
     }
 }
