@@ -663,15 +663,13 @@ pub async fn get_token_pm_type_mandate_details(
                             .get_customer_id()
                             .get_required_value("customer_id")?;
 
-                        verify_mandate_details_for_recurring_payments(
-                            &payment_method_info.merchant_id,
-                            platform.get_provider().get_account().get_id(),
-                            &payment_method_info
-                                .customer_id
-                                .clone()
-                                .get_required_value("customer_id")?,
+                        verify_payment_method_customer(
+                            state,
+                            platform.get_provider(),
+                            &payment_method_info,
                             customer_id,
-                        )?;
+                        )
+                        .await?;
 
                         (
                             None,
@@ -1601,6 +1599,33 @@ pub fn verify_mandate_details(
                 reason: "cross currency mandates not supported".into()
             }))
         },
+    )
+}
+
+/// A recurring payment must name the owner of the saved payment method. A modular payment method
+/// belongs to the generated customer ID, which the request may send as its merchant reference;
+/// any other payment method is compared with the ID as sent.
+#[cfg(feature = "v1")]
+pub(crate) async fn verify_payment_method_customer(
+    state: &SessionState,
+    provider: &domain::Provider,
+    payment_method: &domain::PaymentMethod,
+    request_customer_id: &id_type::CustomerId,
+) -> RouterResult<()> {
+    let customer_id = match payment_method.version {
+        common_enums::ApiVersion::V2 => {
+            resolve_request_customer_id(state, provider, request_customer_id).await
+        }
+        common_enums::ApiVersion::V1 => request_customer_id.clone(),
+    };
+    verify_mandate_details_for_recurring_payments(
+        &payment_method.merchant_id,
+        provider.get_account().get_id(),
+        &payment_method
+            .customer_id
+            .clone()
+            .get_required_value("customer_id")?,
+        &customer_id,
     )
 }
 

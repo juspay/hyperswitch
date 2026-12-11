@@ -1,6 +1,3 @@
-#[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
-use std::collections::HashMap;
-
 #[cfg(feature = "v1")]
 mod migrate;
 use ::payment_methods::{
@@ -15,8 +12,7 @@ use diesel_models::enums::IntentStatus;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     bulk_tokenization::CardNetworkTokenizeRequest, merchant_key_store::MerchantKeyStore,
-    payment_methods::PaymentMethodCustomerMigrate, sdk_auth::SdkAuthorization,
-    transformers::ForeignTryFrom,
+    sdk_auth::SdkAuthorization,
 };
 #[cfg(feature = "v1")]
 pub use migrate::modular_migrate_payment_methods;
@@ -25,13 +21,10 @@ use router_env::{instrument, logger, Flow};
 use super::app::{AppState, SessionState};
 #[cfg(feature = "v2")]
 use super::metrics;
+#[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
+use crate::core::payment_methods::{batch_retrieve, modular_customers, tokenize};
 #[cfg(feature = "v1")]
 use crate::core::utils::validate_legacy_endpoint_access;
-#[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
-use crate::core::{
-    customers,
-    payment_methods::{batch_retrieve, tokenize},
-};
 use crate::{
     core::{
         api_locking,
@@ -495,88 +488,64 @@ pub async fn migrate_payment_methods(
     MultipartForm(form): MultipartForm<migration::PaymentMethodsMigrateForm>,
 ) -> HttpResponse {
     let flow = Flow::PaymentMethodsMigrate;
-    let (merchant_id, records, merchant_connector_ids) =
-        match form.validate_and_get_payment_method_records() {
-            Ok((merchant_id, records, merchant_connector_ids)) => {
-                (merchant_id, records, merchant_connector_ids)
-            }
-            Err(e) => return api::log_and_return_error_response(e.into()),
-        };
-    Box::pin(api::server_wrap(
-        flow,
+    let customer_api_key = auth::HeaderMapStruct::new(req.headers())
+        .get_header_value_by_key(headers::X_CUSTOMER_API_KEY)
+        .map(|key| hyperswitch_masking::StrongSecret::new(key.to_string()));
+    match form.validate_and_get_payment_method_records(customer_api_key) {
+        Err(e) => api::log_and_return_error_response(e.into()),
+        Ok((merchant_id, batch, merchant_connector_ids)) => {
+            Box::pin(api::server_wrap(
+                flow,
+                state,
+                &req,
+                batch,
+                |state, _, batch, _| {
+                    let merchant_id = merchant_id.clone();
+                    let merchant_connector_ids = merchant_connector_ids.clone();
+                    async move {
+                        let (key_store, merchant_account) =
+                            get_merchant_account(&state, &merchant_id).await?;
+                        let platform = domain::Platform::new(
+                            merchant_account.clone(),
+                            key_store.clone(),
+                            merchant_account,
+                            key_store,
+                            None,
+                        );
+                        Box::pin(update_migration::migrate_payment_methods(
+                            &state,
+                            batch,
+                            &merchant_id,
+                            &platform,
+                            merchant_connector_ids,
+                        ))
+                        .await
+                    }
+                },
+                &auth::AdminApiAuth,
+                api_locking::LockAction::NotApplicable,
+            ))
+            .await
+        }
+    }
+}
+
+#[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
+/// Read-only contract discovery; no customer calls, credentials or cards are created.
+pub async fn migration_capabilities(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    api::server_wrap(
+        Flow::PaymentMethodsMigrate,
         state,
         &req,
-        records,
-        |state, _, req, _| {
-            let merchant_id = merchant_id.clone();
-            let merchant_connector_ids = merchant_connector_ids.clone();
-            async move {
-                let (key_store, merchant_account) =
-                    get_merchant_account(&state, &merchant_id).await?;
-                // Create customers if they are not already present
-                let platform = domain::Platform::new(
-                    merchant_account.clone(),
-                    key_store.clone(),
-                    merchant_account,
-                    key_store,
-                    None,
-                );
-
-                let mut mca_cache = HashMap::new();
-                // pass form-level mca id(s) so connector_customer_id is stored even when the
-                // CSV has no merchant_connector_id(s) column
-                let customers = Vec::<PaymentMethodCustomerMigrate>::foreign_try_from((
-                    &req,
-                    merchant_id.clone(),
-                    merchant_connector_ids.as_ref(),
-                ))
-                .map_err(|e| errors::ApiErrorResponse::InvalidRequestData {
-                    message: e.to_string(),
-                })?;
-
-                for record in &customers {
-                    if let Some(connector_customer_details) = &record.connector_customer_details {
-                        for connector_customer in connector_customer_details {
-                            if !mca_cache.contains_key(&connector_customer.merchant_connector_id) {
-                                let mca = state.accounts_store.find_by_merchant_connector_account_merchant_id_merchant_connector_id(
-                                &merchant_id,
-                                &connector_customer.merchant_connector_id,
-                                platform.get_processor().get_key_store(),
-                            )
-                        .await
-                        .to_not_found_response(
-                            errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
-                                id: connector_customer.merchant_connector_id.get_string_repr().to_string(),
-                            },
-                        )?;
-                                mca_cache
-                                    .insert(connector_customer.merchant_connector_id.clone(), mca);
-                            }
-                        }
-                    }
-                }
-
-                customers::migrate_customers(state.clone(), customers, platform.clone())
-                    .await
-                    .change_context(errors::ApiErrorResponse::InternalServerError)?;
-                let controller = cards::PmCards {
-                    state: &state,
-                    provider: platform.get_provider(),
-                };
-                Box::pin(migration::migrate_payment_methods(
-                    &(&state).into(),
-                    req,
-                    &merchant_id,
-                    &platform,
-                    merchant_connector_ids,
-                    &controller,
-                ))
-                .await
-            }
+        (),
+        |_state, _, (), _| async {
+            Ok::<_, error_stack::Report<errors::ApiErrorResponse>>(api::ApplicationResponse::Json(
+                modular_customers::capabilities(),
+            ))
         },
         &auth::AdminApiAuth,
         api_locking::LockAction::NotApplicable,
-    ))
+    )
     .await
 }
 

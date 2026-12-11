@@ -4554,6 +4554,191 @@ pub enum MigrationStatus {
     Failed,
 }
 
+/// Response of the batch migration API. Each flow keeps its own row format.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum PaymentMethodsMigrateResponse {
+    Legacy(Vec<PaymentMethodMigrationResponse>),
+    Modular(Vec<ModularMigrationResult>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomerCreationFlow {
+    Modular,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModularMigrationStage {
+    Input,
+    Customer,
+    Card,
+}
+
+/// Stable codes of the modular batch migration. Callers match on these strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, serde_with::SerializeDisplay)]
+pub enum ModularMigrationErrorCode {
+    #[strum(serialize = "migration_customer_input_invalid")]
+    CustomerInputInvalid,
+    #[strum(serialize = "migration_customer_key_rejected")]
+    CustomerKeyRejected,
+    #[strum(serialize = "migration_customer_key_expired")]
+    CustomerKeyExpired,
+    #[strum(serialize = "migration_customer_profile_invalid")]
+    CustomerProfileInvalid,
+    #[strum(serialize = "migration_customer_reference_ambiguous")]
+    CustomerReferenceAmbiguous,
+    #[strum(serialize = "migration_customer_response_invalid")]
+    CustomerResponseInvalid,
+    #[strum(serialize = "migration_customer_service_unavailable")]
+    CustomerServiceUnavailable,
+    #[strum(serialize = "migration_customer_creation_uncertain")]
+    CustomerCreationUncertain,
+    #[strum(serialize = "migration_customer_lock_unavailable")]
+    CustomerLockUnavailable,
+    #[strum(serialize = "migration_customer_journal_unavailable")]
+    CustomerJournalUnavailable,
+    #[strum(serialize = "migration_card_input_invalid")]
+    CardInputInvalid,
+    #[strum(serialize = "migration_card_input_unsupported")]
+    CardInputUnsupported,
+    #[strum(serialize = "migration_card_subtype_unavailable")]
+    CardSubtypeUnavailable,
+    #[strum(serialize = "migration_card_response_invalid")]
+    CardResponseInvalid,
+    #[strum(serialize = "migration_card_storage_uncertain")]
+    CardStorageUncertain,
+    #[strum(serialize = "migration_card_lock_unavailable")]
+    CardLockUnavailable,
+    #[strum(serialize = "migration_card_auth_rejected")]
+    CardAuthRejected,
+    /// Rows with a connector token need exactly one connector in the request.
+    #[strum(serialize = "migration_card_token_connector_invalid")]
+    CardTokenConnectorInvalid,
+    /// The card is stored, but its network transaction ID or connector token is not.
+    #[strum(serialize = "migration_card_connector_details_failed")]
+    CardConnectorDetailsFailed,
+}
+
+impl ModularMigrationErrorCode {
+    /// Sending the same row again is safe and may succeed.
+    pub fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            Self::CustomerServiceUnavailable
+                | Self::CustomerCreationUncertain
+                | Self::CustomerLockUnavailable
+                | Self::CustomerJournalUnavailable
+                | Self::CardSubtypeUnavailable
+                | Self::CardStorageUncertain
+                | Self::CardLockUnavailable
+                | Self::CardAuthRejected
+                | Self::CardConnectorDetailsFailed
+        )
+    }
+
+    /// The customer or card may have been stored even though the row failed.
+    pub fn is_outcome_uncertain(self) -> bool {
+        matches!(
+            self,
+            Self::CustomerCreationUncertain
+                | Self::CardStorageUncertain
+                | Self::CardResponseInvalid
+        )
+    }
+}
+
+/// Carries column names only, never the values of a row.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ModularMigrationError {
+    pub stage: ModularMigrationStage,
+    pub code: ModularMigrationErrorCode,
+    pub retryable: bool,
+    pub outcome_uncertain: bool,
+    pub fields: Vec<String>,
+}
+
+impl ModularMigrationError {
+    pub fn new(stage: ModularMigrationStage, code: ModularMigrationErrorCode) -> Self {
+        Self {
+            stage,
+            code,
+            retryable: code.is_retryable(),
+            outcome_uncertain: code.is_outcome_uncertain(),
+            fields: Vec::new(),
+        }
+    }
+
+    /// Error found in the columns of a row, before anything was sent.
+    pub fn input<F: Into<String>>(
+        code: ModularMigrationErrorCode,
+        fields: impl IntoIterator<Item = F>,
+    ) -> Self {
+        Self {
+            fields: fields.into_iter().map(Into::into).collect(),
+            ..Self::new(ModularMigrationStage::Input, code)
+        }
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ModularMigrationResult {
+    pub line_number: i64,
+    pub customer_creation_flow: CustomerCreationFlow,
+    pub merchant_reference_id: Option<id_type::CustomerId>,
+    pub customer_id: Option<id_type::GlobalCustomerId>,
+    pub profile_id: Option<id_type::ProfileId>,
+    pub payment_method_id: Option<String>,
+    pub migration_operation_id: Option<String>,
+    pub customer_created: bool,
+    pub customer_migration_status: MigrationStatus,
+    pub migration_status: MigrationStatus,
+    pub migration_error: Option<ModularMigrationErrorCode>,
+    pub errors: Vec<ModularMigrationError>,
+    pub card_migrated: bool,
+    pub payment_method_migrated: bool,
+    /// True only when the service confirmed it stored the row's network transaction ID.
+    pub network_transaction_id_migrated: bool,
+    /// True only when the service confirmed it stored the row's connector token.
+    pub connector_mandate_details_migrated: bool,
+}
+
+impl ModularMigrationResult {
+    pub fn new(
+        line_number: i64,
+        merchant_reference_id: Option<id_type::CustomerId>,
+        profile_id: Option<id_type::ProfileId>,
+    ) -> Self {
+        Self {
+            line_number,
+            customer_creation_flow: CustomerCreationFlow::Modular,
+            merchant_reference_id,
+            customer_id: None,
+            profile_id,
+            payment_method_id: None,
+            migration_operation_id: None,
+            customer_created: false,
+            customer_migration_status: MigrationStatus::Failed,
+            migration_status: MigrationStatus::Failed,
+            migration_error: None,
+            errors: Vec::new(),
+            card_migrated: false,
+            payment_method_migrated: false,
+            network_transaction_id_migrated: false,
+            connector_mandate_details_migrated: false,
+        }
+    }
+
+    pub fn with_errors(self, errors: Vec<ModularMigrationError>) -> Self {
+        Self {
+            migration_error: errors.first().map(|error| error.code),
+            errors,
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Default, serde::Serialize)]
 pub enum UpdateStatus {
     Success,
