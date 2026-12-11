@@ -565,7 +565,10 @@ async fn call_ucs_pre_authenticate_proxy(
                 )?;
             let directory_server_id = ucs_authentication_data
                 .as_ref()
-                .and_then(|data| data.ds_trans_id.clone());
+                .and_then(|data| data.directory_server_id.clone());
+            let scheme_id = ucs_authentication_data
+                .as_ref()
+                .and_then(|data| data.scheme_id.clone());
 
             Ok(Ok(
                 core_types::authentication::AuthenticationResponseData::PreAuthNResponse {
@@ -577,7 +580,7 @@ async fn call_ucs_pre_authenticate_proxy(
                     message_version,
                     connector_metadata: None,
                     directory_server_id,
-                    scheme_id: None,
+                    scheme_id,
                 },
             ))
         }
@@ -1195,21 +1198,6 @@ struct AuthenticateProxyContext {
     browser_info: Option<core_types::BrowserInformation>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct AcquirerMetadata {
-    acquirer_bin: Option<String>,
-    acquirer_merchant_id: Option<String>,
-    acquirer_country_code: Option<String>,
-}
-
-impl AcquirerMetadata {
-    fn is_empty(&self) -> bool {
-        self.acquirer_bin.is_none()
-            && self.acquirer_merchant_id.is_none()
-            && self.acquirer_country_code.is_none()
-    }
-}
-
 /// Drives the live UCS authenticate (AReq) call; response interpretation is
 /// `parse_ucs_authenticate_response`'s job.
 #[cfg(feature = "v1")]
@@ -1227,6 +1215,7 @@ async fn call_ucs_authenticate_proxy(
     header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
     device_channel: payments::DeviceChannel,
     sdk_information: Option<payments::SdkInformation>,
+    threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
 ) -> CustomResult<AuthenticateProxyContext, ApiErrorResponse> {
     let processor = platform.get_processor();
     let key_store = processor.get_key_store();
@@ -1323,6 +1312,10 @@ async fn call_ucs_authenticate_proxy(
             challenge_cancel: authentication.challenge_cancel.clone(),
             challenge_code_reason: authentication.challenge_code_reason.clone(),
             message_extension: authentication.message_extension.clone(),
+            acs_signed_content: authentication.acs_signed_content.clone(),
+            acs_reference_number: authentication.acs_reference_number.clone(),
+            directory_server_id: authentication.directory_server_id.clone(),
+            scheme_id: None,
         };
 
     let browser_info: Option<core_types::BrowserInformation> = authentication
@@ -1349,7 +1342,11 @@ async fn call_ucs_authenticate_proxy(
         sdk_information: sdk_information.clone(),
         device_channel: Some(device_channel.clone()),
         webhook_url: None,
-        force_3ds_challenge: None,
+        force_3ds_challenge: Some(
+            payment_intent
+                .force_3ds_challenge
+                .unwrap_or(business_profile.force_3ds_challenge),
+        ),
         router_return_url: None,
     };
 
@@ -1435,43 +1432,60 @@ async fn call_ucs_authenticate_proxy(
     )
     .persist(state)
     .await?;
-    let notification_url = Some(Secret::new(common_utils::types::Url::wrap(
+    // UCS maps `return_url` to the AReq `notificationURL` the ACS posts the CRes back to.
+    let return_url = Some(
         url::Url::parse(notification_url.peek())
-            .change_context(ApiErrorResponse::InternalServerError)?,
-    )));
+            .change_context(ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse the authentication callback URL")?,
+    );
 
     // Prefer acquirer details set directly on the PSP connector's own metadata; fall back to the
-    // profile's card-network-keyed acquirer config the same way
-    // `get_payment_external_authentication_flow_during_confirm` does for the direct flow — a
-    // profile-acquirer-id-specific bucket first, then the profile's network default.
-    let acquirer_metadata = psp_merchant_connector_account
+    // profile's card-network-keyed acquirer config. An explicit profile acquirer ID is scoped
+    // to its own bucket; use the profile default only when no ID was selected.
+    let psp_acquirer_metadata = psp_merchant_connector_account
         .get_metadata()
-        .and_then(|metadata| serde_json::from_value::<AcquirerMetadata>(metadata.expose()).ok())
-        .filter(|metadata| !metadata.is_empty())
-        .or_else(|| {
-            let card_network = match &external_vault_pmd {
-                domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
-                domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
-            }?;
-            let acquirer_config = payment_intent
-                .profile_acquirer_id
-                .as_ref()
-                .and_then(|profile_acquirer_id| {
-                    business_profile.get_acquirer_details_for_profile_acquirer(
-                        profile_acquirer_id,
-                        card_network.clone(),
-                    )
-                })
-                .or_else(|| {
-                    business_profile.get_default_acquirer_details_from_network(card_network)
-                })?;
-            Some(AcquirerMetadata {
-                acquirer_bin: acquirer_config.acquirer_bin,
-                acquirer_merchant_id: acquirer_config.acquirer_assigned_merchant_id,
-                acquirer_country_code: acquirer_config.acquirer_country_code,
-            })
+        .and_then(|metadata| {
+            serde_json::from_value::<unified_connector_service::transformers::AcquirerMetadata>(
+                metadata.expose(),
+            )
+            .ok()
         })
-        .and_then(|metadata| serde_json::to_value(metadata).ok());
+        .filter(|metadata| !metadata.is_empty());
+    let acquirer_metadata = if psp_acquirer_metadata.is_some() {
+        psp_acquirer_metadata
+    } else {
+        let card_network = match &external_vault_pmd {
+            domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
+            domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
+        };
+        if let Some(card_network) = card_network {
+            let acquirer_config = match payment_intent.profile_acquirer_id.as_ref() {
+                Some(profile_acquirer_id) => Some(
+                    business_profile
+                        .get_acquirer_details_for_profile_acquirer(
+                            profile_acquirer_id,
+                            card_network.clone(),
+                        )
+                        .ok_or_else(|| ApiErrorResponse::PreconditionFailed {
+                            message: format!(
+                                "Acquirer configuration not found for network {:?} in bucket {:?}",
+                                card_network, profile_acquirer_id
+                            ),
+                        })?,
+                ),
+                None => business_profile.get_default_acquirer_details_from_network(card_network),
+            };
+            acquirer_config.map(|acquirer_config| {
+                unified_connector_service::transformers::AcquirerMetadata {
+                    acquirer_bin: acquirer_config.acquirer_bin,
+                    acquirer_merchant_id: acquirer_config.acquirer_assigned_merchant_id,
+                    acquirer_country_code: acquirer_config.acquirer_country_code,
+                }
+            })
+        } else {
+            None
+        }
+    };
 
     let authenticate_router_data = Box::pin(
         payments_core::flows::complete_authorize_flow::call_unified_connector_service_authenticate_proxy(
@@ -1490,13 +1504,9 @@ async fn call_ucs_authenticate_proxy(
                 connector_decline_threshold: rollout_result.connector_decline_threshold,
                 rollout_scope: rollout_result.rollout_scope.clone(),
             },
-            Some(
-                payment_intent
-                    .force_3ds_challenge
-                    .unwrap_or(business_profile.force_3ds_challenge),
-            ),
-            notification_url,
+            return_url,
             acquirer_metadata,
+            threeds_method_comp_ind,
         ),
     )
     .await
@@ -1527,40 +1537,25 @@ struct ParsedAuthenticateResponse {
     acs_signed_content: Option<String>,
 }
 
-#[cfg(feature = "v1")]
-#[derive(serde::Deserialize)]
-struct AppChallengeAcsMetadata {
-    acs_signed_content: Option<String>,
-    acs_reference_number: Option<String>,
-    acs_trans_id: Option<String>,
-}
-
 /// Interprets a successful UCS authenticate response into `AuthenticationResponseData::AuthNResponse`
-/// plus the SDK-facing challenge/ARes fields; `AppChallengeAcsMetadata` reads ACS fields back out
-/// of the JSON-stuffed `connector_metadata` since UCS has no typed slots for them. A connector-level
-/// error is the caller's responsibility to hard-fail on (mirroring `perform_authentication`'s
-/// `response.response.map_err(...)?`) before ever reaching this function.
+/// plus the SDK-facing challenge/ARes fields, all read from the typed `authentication_data`. A
+/// connector-level error is the caller's responsibility to hard-fail on (mirroring
+/// `perform_authentication`'s `response.response.map_err(...)?`) before ever reaching this function.
 #[cfg(feature = "v1")]
 fn parse_ucs_authenticate_response(
     response: &core_types::PaymentsResponseData,
 ) -> CustomResult<ParsedAuthenticateResponse, ApiErrorResponse> {
-    let (areq_authentication_data, redirection_data, connector_metadata) = match response {
+    let (areq_authentication_data, redirection_data) = match response {
         core_types::PaymentsResponseData::TransactionResponse {
             authentication_data,
             redirection_data,
-            connector_metadata,
             ..
         } => (
             authentication_data.clone().map(|boxed| *boxed),
             (**redirection_data).clone(),
-            connector_metadata.clone(),
         ),
-        _ => (None, None, None),
+        _ => (None, None),
     };
-
-    let app_acs = connector_metadata.as_ref().and_then(|metadata| {
-        serde_json::from_value::<AppChallengeAcsMetadata>(metadata.clone()).ok()
-    });
 
     let (acs_url, challenge_request) = match &redirection_data {
         Some(hyperswitch_domain_models::router_response_types::RedirectForm::Form {
@@ -1573,10 +1568,12 @@ fn parse_ucs_authenticate_response(
         ),
         _ => (None, None),
     };
-    let acs_signed_content = app_acs.as_ref().and_then(|m| m.acs_signed_content.clone());
-    let acs_reference_number = app_acs
+    let acs_signed_content = areq_authentication_data
         .as_ref()
-        .and_then(|m| m.acs_reference_number.clone());
+        .and_then(|data| data.acs_signed_content.clone());
+    let acs_reference_number = areq_authentication_data
+        .as_ref()
+        .and_then(|data| data.acs_reference_number.clone());
 
     let trans_status = areq_authentication_data
         .as_ref()
@@ -1588,8 +1585,7 @@ fn parse_ucs_authenticate_response(
         .attach_printable("UCS authenticate response missing trans_status")?;
     let acs_trans_id = areq_authentication_data
         .as_ref()
-        .and_then(|data| data.acs_trans_id.clone())
-        .or_else(|| app_acs.as_ref().and_then(|m| m.acs_trans_id.clone()));
+        .and_then(|data| data.acs_trans_id.clone());
     let eci = areq_authentication_data
         .as_ref()
         .and_then(|data| data.eci.clone());
@@ -1684,6 +1680,7 @@ pub async fn perform_authentication_proxy(
     header_payload: hyperswitch_domain_models::payments::HeaderPayload,
     device_channel: payments::DeviceChannel,
     sdk_information: Option<payments::SdkInformation>,
+    threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
 ) -> CustomResult<api::authentication::AuthenticationResponse, ApiErrorResponse> {
     let processor = platform.get_processor();
     let key_store = processor.get_key_store();
@@ -1710,6 +1707,7 @@ pub async fn perform_authentication_proxy(
         &header_payload,
         device_channel.clone(),
         sdk_information.clone(),
+        threeds_method_comp_ind,
     ))
     .await?;
 
