@@ -220,6 +220,7 @@ pub struct ConfigMetadata {
     pub destination_account_number: Option<InputData>,
     pub dpa_id: Option<InputData>,
     pub dpa_name: Option<InputData>,
+    pub dpa_client_id: Option<InputData>,
     pub locale: Option<InputData>,
     pub card_brands: Option<InputData>,
     pub merchant_category_code: Option<InputData>,
@@ -845,5 +846,57 @@ impl ConnectorConfig {
             Connector::JpmorganOrbital => Ok(connector_data.jpmorgan_orbital),
             Connector::Givepayments => Ok(connector_data.givepayments),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ConnectorConfig;
+    use crate::common_config::ApiModelMetaData;
+
+    fn ctp_visa_metadata(config: &'static str) -> serde_json::Value {
+        // Parsing the whole config overflows the default 2 MiB test thread stack.
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let config = toml::from_str::<ConnectorConfig>(config).unwrap();
+                let metadata = config
+                    .ctp_visa
+                    .and_then(|ctp_visa| ctp_visa.metadata)
+                    .unwrap();
+                serde_json::to_value(metadata).unwrap()
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn ctp_visa_metadata_keeps_dpa_client_id() {
+        // production.toml is left out until its santander entry parses again.
+        for (name, config) in [
+            ("development", include_str!("../toml/development.toml")),
+            ("sandbox", include_str!("../toml/sandbox.toml")),
+        ] {
+            let metadata = ctp_visa_metadata(config);
+
+            assert!(
+                metadata.get("dpa_client_id").is_some(),
+                "dpa_client_id dropped from ctp_visa metadata in {name}.toml"
+            );
+        }
+    }
+
+    #[test]
+    fn dashboard_metadata_keeps_dpa_client_id() {
+        let metadata: ApiModelMetaData =
+            serde_json::from_value(serde_json::json!({ "dpa_client_id": "client_123" })).unwrap();
+
+        let metadata = serde_json::to_value(metadata).unwrap();
+
+        assert_eq!(
+            metadata.get("dpa_client_id"),
+            Some(&serde_json::json!("client_123"))
+        );
     }
 }
