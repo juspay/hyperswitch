@@ -63,12 +63,16 @@ describe("Modular Payment Method Service - Core Flows", () => {
       );
     });
 
-    it("merchant - enable raw payment method details", () => {
+    it("merchant - enable modular payment configurations", () => {
       cy.setSuperpositionConfigs(
         globalState,
-        { "payments.should_return_raw_payment_method_details": true },
-        // DimensionsWithProviderMerchantId — this config only resolves
-        // against a merchant scoped context
+        {
+          "payments.should_return_raw_payment_method_details": true,
+          "payments.use_merchant_reference_id_as_customer_id": true,
+          "system.payment_method_integration_type": "pay_then_vault",
+          "system.payment_integration_type": "server",
+        },
+        // All of these configurations resolve against provider_merchant_id.
         { provider_merchant_id: globalState.get("merchantId") }
       );
     });
