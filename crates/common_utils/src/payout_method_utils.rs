@@ -340,10 +340,46 @@ pub enum WalletAdditionalData {
     GooglePayDecrypt(Box<GooglePayDecryptAdditionalData>),
     /// Additional data for MiFinity wallet payout method
     Mifinity(Box<MifinityAdditionalData>),
+    /// Additional data for Skrill wallet payouts.
+    Skrill(Box<SkrillAdditionalData>),
+    /// Additional data for existing Skrill 1-Tap subscriptions.
+    SkrillOneTap(Box<SkrillOneTapAdditionalData>),
+    /// Additional data for Neteller wallet payouts.
+    Neteller(Box<NetellerAdditionalData>),
     /// Additional data for paypal wallet payout method
     Paypal(Box<PaypalAdditionalData>),
     /// Additional data for venmo wallet payout method
     Venmo(Box<VenmoAdditionalData>),
+}
+
+/// Masked recipient identifier for Skrill payouts.
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct SkrillAdditionalData {
+    /// Masked recipient identifier.
+    #[schema(value_type = String)]
+    pub skrill_email: MaskedEmail,
+}
+
+/// Masked recipient identifier for Neteller payouts.
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct NetellerAdditionalData {
+    /// Masked recipient identifier.
+    #[schema(value_type = String)]
+    pub neteller_email: MaskedEmail,
+}
+
+/// Masked recipient identifier for SkrillOneTap payouts.
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct SkrillOneTapAdditionalData {
+    /// Masked recipient identifier.
+    #[schema(value_type = String)]
+    pub consumer_id: MaskedValue,
 }
 
 /// Masked payout method details for a MiFinity wallet payout.
@@ -532,6 +568,10 @@ impl From<&AdditionalPayoutMethodData> for common_enums::PaymentMethodType {
                 WalletAdditionalData::Venmo(_) => Self::Venmo,
                 WalletAdditionalData::GooglePayDecrypt(_) => Self::GooglePay,
                 WalletAdditionalData::Mifinity(_) => Self::Mifinity,
+                WalletAdditionalData::Skrill(_) | WalletAdditionalData::SkrillOneTap(_) => {
+                    Self::Skrill
+                }
+                WalletAdditionalData::Neteller(_) => Self::Neteller,
             },
             AdditionalPayoutMethodData::BankRedirect(bank_redirect) => match **bank_redirect {
                 BankRedirectAdditionalData::Interac(_) => Self::Interac,

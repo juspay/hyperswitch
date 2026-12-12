@@ -1599,6 +1599,9 @@ impl ForeignFrom<&api_models::payouts::Wallet> for api_enums::PaymentMethodType 
             api_models::payouts::Wallet::ApplePayDecrypt(_) => Self::ApplePay,
             api_models::payouts::Wallet::GooglePayDecrypt(_) => Self::GooglePay,
             api_models::payouts::Wallet::Mifinity(_) => Self::Mifinity,
+            api_models::payouts::Wallet::Skrill(_)
+            | api_models::payouts::Wallet::SkrillOneTap(_) => Self::Skrill,
+            api_models::payouts::Wallet::Neteller(_) => Self::Neteller,
         }
     }
 }
