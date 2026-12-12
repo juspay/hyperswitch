@@ -1025,17 +1025,20 @@ impl RevenueRecoveryAttempt {
                 }
             }?;
 
-        // The invoice's last error code is for its card, so a transaction the merchant reported on
-        // another card is not counted against it.
-        let invoice_card = payment_intent
+        // Only merchant retries count: MIT transactions after the invoice's first one (which comes
+        // before its recovery metadata is set). Reported ones must also be on the invoice's card.
+        let invoice_recovery_metadata = payment_intent
             .feature_metadata
             .as_ref()
-            .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
-            .map(|recovery_metadata| {
-                &recovery_metadata
-                    .billing_connector_payment_details
-                    .payment_processor_token
-            });
+            .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref());
+        let is_merchant_initiated =
+            revenue_recovery::is_merchant_initiated(customer_present, setup_future_usage);
+        let is_merchant_retry = invoice_recovery_metadata.is_some() && is_merchant_initiated;
+        let invoice_card = invoice_recovery_metadata.map(|recovery_metadata| {
+            &recovery_metadata
+                .billing_connector_payment_details
+                .payment_processor_token
+        });
         let is_on_invoice_card = !matches!(
             connector_details,
             common_types::payments::RecoveryConnectorDetails::ReportedByMerchant { .. }
@@ -1055,12 +1058,13 @@ impl RevenueRecoveryAttempt {
                 state,
                 &response.0,
                 gsm_record.as_ref(),
-                revenue_recovery::is_merchant_initiated(customer_present, setup_future_usage),
+                is_merchant_initiated,
             )
             .await;
 
         // Recorded after the card is stored, as its issuer and funding type are read from there.
-        if response.0.attempt_status.is_terminal_status() && is_on_invoice_card {
+        if response.0.attempt_status.is_terminal_status() && is_merchant_retry && is_on_invoice_card
+        {
             let previous_mit_failure = retry_stats::events::mit_failure_before(
                 card_last_mit_failure,
                 response.0.created_at,
