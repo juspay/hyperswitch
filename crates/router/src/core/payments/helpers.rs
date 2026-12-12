@@ -1192,6 +1192,73 @@ pub fn validate_card_data(
     Ok(())
 }
 
+/// Rejects contradictory or empty-token `vault_wallet` requests before anything is stored.
+#[cfg(feature = "v1")]
+#[instrument(skip_all)]
+pub(crate) fn validate_proxy_wallet_data(
+    req: &api_models::payments::PaymentsRequest,
+) -> RouterResult<()> {
+    if let Some(api::PaymentMethodData::ProxyWallet(wallet)) = req
+        .payment_method_data
+        .as_ref()
+        .and_then(|pmd| pmd.payment_method_data.as_ref())
+    {
+        utils::when(req.recurring_details.is_some(), || {
+            Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "recurring_details cannot be combined with vault_wallet".into(),
+            })
+        })?;
+
+        utils::when(
+            req.payment_method
+                .is_some_and(|payment_method| payment_method != api_enums::PaymentMethod::Wallet),
+            || {
+                Err(errors::ApiErrorResponse::InvalidRequestData {
+                    message: "payment_method must be wallet for vault_wallet".into(),
+                })
+            },
+        )?;
+
+        utils::when(
+            req.payment_method_type.is_some_and(|payment_method_type| {
+                payment_method_type != wallet.get_payment_method_type()
+            }),
+            || {
+                Err(errors::ApiErrorResponse::InvalidRequestData {
+                    message: "payment_method_type must match the vault_wallet wallet".into(),
+                })
+            },
+        )?;
+
+        if let api_models::payments::ProxyWalletData::ApplePay(apple_pay) = wallet.as_ref() {
+            utils::when(
+                apple_pay
+                    .transaction_identifier
+                    .as_deref()
+                    .is_some_and(str::is_empty),
+                || {
+                    Err(errors::ApiErrorResponse::InvalidRequestData {
+                        message: "vault_wallet.apple_pay.transaction_identifier must not be empty"
+                            .into(),
+                    })
+                },
+            )?;
+        }
+
+        wallet
+            .get_vault_tokens()
+            .into_iter()
+            .try_for_each(|(field_path, token)| {
+                utils::when(token.is_some_and(|token| token.peek().is_empty()), || {
+                    Err(errors::ApiErrorResponse::InvalidRequestData {
+                        message: format!("vault_wallet.{field_path} must not be empty"),
+                    })
+                })
+            })?;
+    }
+    Ok(())
+}
+
 #[instrument(skip_all)]
 fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
@@ -6040,6 +6107,46 @@ pub fn is_manual_retry_allowed(
         .map(|payment_status_check| payment_status_check && is_merchant_id_enabled_for_retries)
 }
 
+pub fn get_wallet_additional_payment_data(
+    wallet: api_models::payment_methods::PaymentMethodDataWalletInfo,
+    payment_method_type: Option<enums::PaymentMethodType>,
+) -> Option<api_models::payments::AdditionalPaymentData> {
+    match payment_method_type {
+        Some(enums::PaymentMethodType::ApplePay) => {
+            Some(api_models::payments::AdditionalPaymentData::Wallet {
+                apple_pay: Box::<api_models::payments::ApplepayPaymentMethod>::try_from(wallet)
+                    .inspect_err(|err| {
+                        logger::error!(
+                            "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod: {:?}",
+                            err
+                        )
+                    })
+                    .ok(),
+                google_pay: None,
+                samsung_pay: None,
+                paypal: None,
+            })
+        }
+        Some(enums::PaymentMethodType::GooglePay) => {
+            Some(api_models::payments::AdditionalPaymentData::Wallet {
+                apple_pay: None,
+                google_pay: Some(Box::new(wallet.into())),
+                samsung_pay: None,
+                paypal: None,
+            })
+        }
+        Some(enums::PaymentMethodType::SamsungPay) => {
+            Some(api_models::payments::AdditionalPaymentData::Wallet {
+                apple_pay: None,
+                google_pay: None,
+                samsung_pay: Some(Box::new(wallet.into())),
+                paypal: None,
+            })
+        }
+        _ => None,
+    }
+}
+
 #[instrument(skip_all)]
 pub async fn get_additional_payment_data(
     pm_data: &domain::PaymentMethodData,
@@ -9535,7 +9642,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {

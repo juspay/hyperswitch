@@ -3146,6 +3146,177 @@ pub struct VaultCardToken {
     pub card_cvc: Option<Secret<String>>,
 }
 
+/// Apple Pay / Google Pay held in an external vault, for external vault proxy payments.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyWalletData {
+    #[schema(title = "ProxyApplePayData")]
+    ApplePay(Box<ProxyApplePayData>),
+    #[schema(title = "ProxyGooglePayData")]
+    GooglePay(Box<ProxyGooglePayData>),
+}
+
+/// Decrypted Apple Pay payment data as vault tokens.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
+pub struct ProxyApplePayPredecryptData {
+    /// Vault token for the device PAN (DPAN)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub application_primary_account_number: Secret<String>,
+    /// Vault token for the DPAN expiry month (the vault holds MM)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub application_expiration_month: Secret<String>,
+    /// Vault token for the DPAN expiry year (the vault holds YYYY)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub application_expiration_year: Secret<String>,
+    /// The cryptogram and ECI, as vault tokens
+    pub payment_data: ProxyApplePayCryptogramData,
+    /// Vault token for the device manufacturer identifier; omit it when the vault holds none
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub device_manufacturer_identifier: Option<Secret<String>>,
+}
+
+/// Apple Pay cryptogram data as vault tokens.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
+pub struct ProxyApplePayCryptogramData {
+    /// Vault token for the one-time cryptogram
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub online_payment_cryptogram: Secret<String>,
+    /// Vault token for the ECI; omit it when the vault holds none
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub eci_indicator: Option<Secret<String>>,
+}
+
+/// Decrypted Google Pay payment data as vault tokens.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
+pub struct ProxyGPayPredecryptData {
+    /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub auth_method: Option<Secret<String>>,
+    /// Vault token for the DPAN expiry month (the vault holds MM)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub card_exp_month: Secret<String>,
+    /// Vault token for the DPAN expiry year (the vault holds YYYY)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub card_exp_year: Secret<String>,
+    /// Vault token for the device PAN (DPAN)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub application_primary_account_number: Secret<String>,
+    /// Vault token for the one-time cryptogram
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub cryptogram: Secret<String>,
+    /// Vault token for the ECI; omit it when the vault holds none
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub eci_indicator: Option<Secret<String>>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
+pub struct ProxyApplePayData {
+    /// The decrypted payment data of Apple Pay, as vault tokens
+    pub payment_data: ProxyApplePayPredecryptData,
+    /// The card shown in the Apple Pay sheet (display name, network, type)
+    pub payment_method: ApplepayPaymentMethod,
+    /// The Apple Pay transaction identifier, passed to processors that accept it
+    pub transaction_identifier: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
+pub struct ProxyGooglePayData {
+    /// The type of payment method, e.g. CARD
+    #[serde(rename = "type")]
+    pub pm_type: String,
+    /// User-facing description of the payment method, e.g. Visa 1111
+    pub description: String,
+    /// The card network and last four digits shown in the Google Pay sheet
+    pub info: GooglePayPaymentMethodInfo,
+    /// The decrypted tokenization data of Google Pay, as vault tokens
+    pub tokenization_data: ProxyGPayPredecryptData,
+}
+
+impl ProxyWalletData {
+    pub fn get_payment_method_type(&self) -> api_enums::PaymentMethodType {
+        match self {
+            Self::ApplePay(_) => api_enums::PaymentMethodType::ApplePay,
+            Self::GooglePay(_) => api_enums::PaymentMethodType::GooglePay,
+        }
+    }
+
+    /// Keyed by path under the wallet; optional tokens are `None` when omitted.
+    pub fn get_vault_tokens(&self) -> Vec<(&'static str, Option<&Secret<String>>)> {
+        match self {
+            Self::ApplePay(apple_pay) => {
+                let data = &apple_pay.payment_data;
+                vec![
+                    (
+                        "apple_pay.payment_data.application_primary_account_number",
+                        Some(&data.application_primary_account_number),
+                    ),
+                    (
+                        "apple_pay.payment_data.application_expiration_month",
+                        Some(&data.application_expiration_month),
+                    ),
+                    (
+                        "apple_pay.payment_data.application_expiration_year",
+                        Some(&data.application_expiration_year),
+                    ),
+                    (
+                        "apple_pay.payment_data.payment_data.online_payment_cryptogram",
+                        Some(&data.payment_data.online_payment_cryptogram),
+                    ),
+                    (
+                        "apple_pay.payment_data.payment_data.eci_indicator",
+                        data.payment_data.eci_indicator.as_ref(),
+                    ),
+                    (
+                        "apple_pay.payment_data.device_manufacturer_identifier",
+                        data.device_manufacturer_identifier.as_ref(),
+                    ),
+                ]
+            }
+            Self::GooglePay(google_pay) => {
+                let data = &google_pay.tokenization_data;
+                vec![
+                    (
+                        "google_pay.tokenization_data.application_primary_account_number",
+                        Some(&data.application_primary_account_number),
+                    ),
+                    (
+                        "google_pay.tokenization_data.card_exp_month",
+                        Some(&data.card_exp_month),
+                    ),
+                    (
+                        "google_pay.tokenization_data.card_exp_year",
+                        Some(&data.card_exp_year),
+                    ),
+                    (
+                        "google_pay.tokenization_data.cryptogram",
+                        Some(&data.cryptogram),
+                    ),
+                    (
+                        "google_pay.tokenization_data.eci_indicator",
+                        data.eci_indicator.as_ref(),
+                    ),
+                    (
+                        "google_pay.tokenization_data.auth_method",
+                        data.auth_method.as_ref(),
+                    ),
+                ]
+            }
+        }
+    }
+
+    pub fn get_wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
+        match self {
+            Self::ApplePay(apple_pay) => apple_pay.payment_method.clone().into(),
+            Self::GooglePay(google_pay) => payment_methods::PaymentMethodDataWalletInfo {
+                last4: Some(google_pay.info.card_details.clone()),
+                card_network: Some(google_pay.info.card_network.clone()),
+                card_type: Some(google_pay.pm_type.clone()),
+                ..Default::default()
+            },
+        }
+    }
+}
+
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -3616,6 +3787,7 @@ mod payment_method_data_serde {
                     | PaymentMethodData::NetworkTransactionIdAndDecryptedWalletTokenDetails(_)
                     | PaymentMethodData::ProxyCard(_)
                     | PaymentMethodData::VaultCardTokenData(_)
+                    | PaymentMethodData::ProxyWallet(_)
                     | PaymentMethodData::MandatePayment
                     | PaymentMethodData::OpenBanking(_)
                     | PaymentMethodData::Wallet(_) => {
@@ -3985,6 +4157,10 @@ pub enum PaymentMethodData {
     #[schema(title = "VaultCardTokenData")]
     #[serde(rename = "vault_card_token_data", alias = "vault_card_token")]
     VaultCardTokenData(VaultCardToken),
+    /// Apple Pay / Google Pay held in an external vault, with a vault token in every PCI field.
+    #[schema(title = "VaultWallet")]
+    #[serde(rename = "vault_wallet")]
+    ProxyWallet(Box<ProxyWalletData>),
 }
 
 pub trait GetAddressFromPaymentMethodData {
@@ -4017,7 +4193,8 @@ impl GetAddressFromPaymentMethodData for PaymentMethodData {
             | Self::NetworkTransactionIdAndNetworkTokenDetails(_)
             | Self::NetworkTransactionIdAndDecryptedWalletTokenDetails(_)
             | Self::ProxyCard(_)
-            | Self::VaultCardTokenData(_) => None,
+            | Self::VaultCardTokenData(_)
+            | Self::ProxyWallet(_) => None,
         }
     }
 }
@@ -4052,6 +4229,7 @@ impl PaymentMethodData {
             Self::ProxyCard(_) | Self::VaultCardTokenData(_) => {
                 Some(api_enums::PaymentMethod::Card)
             }
+            Self::ProxyWallet(_) => Some(api_enums::PaymentMethod::Wallet),
         }
     }
 }

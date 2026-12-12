@@ -34313,6 +34313,18 @@
                 "$ref": "#/components/schemas/VaultCardToken"
               }
             }
+          },
+          {
+            "type": "object",
+            "title": "VaultWallet",
+            "required": [
+              "vault_wallet"
+            ],
+            "properties": {
+              "vault_wallet": {
+                "$ref": "#/components/schemas/ProxyWalletData"
+              }
+            }
           }
         ]
       },
@@ -44804,6 +44816,82 @@
           "contract_default"
         ]
       },
+      "ProxyApplePayCryptogramData": {
+        "type": "object",
+        "description": "Apple Pay cryptogram data as vault tokens.",
+        "required": [
+          "online_payment_cryptogram"
+        ],
+        "properties": {
+          "online_payment_cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci_indicator": {
+            "type": "string",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyApplePayData": {
+        "type": "object",
+        "required": [
+          "payment_data",
+          "payment_method"
+        ],
+        "properties": {
+          "payment_data": {
+            "$ref": "#/components/schemas/ProxyApplePayPredecryptData"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/ApplepayPaymentMethod"
+          },
+          "transaction_identifier": {
+            "type": "string",
+            "description": "The Apple Pay transaction identifier, passed to processors that accept it",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyApplePayPredecryptData": {
+        "type": "object",
+        "description": "Decrypted Apple Pay payment data as vault tokens.",
+        "required": [
+          "application_primary_account_number",
+          "application_expiration_month",
+          "application_expiration_year",
+          "payment_data"
+        ],
+        "properties": {
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_expiration_month": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_expiration_year": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "payment_data": {
+            "$ref": "#/components/schemas/ProxyApplePayCryptogramData"
+          },
+          "device_manufacturer_identifier": {
+            "type": "string",
+            "description": "Vault token for the device manufacturer identifier; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
       "ProxyCardData": {
         "type": "object",
         "required": [
@@ -44887,6 +44975,104 @@
             "example": "4242"
           }
         }
+      },
+      "ProxyGPayPredecryptData": {
+        "type": "object",
+        "description": "Decrypted Google Pay payment data as vault tokens.",
+        "required": [
+          "card_exp_month",
+          "card_exp_year",
+          "application_primary_account_number",
+          "cryptogram"
+        ],
+        "properties": {
+          "auth_method": {
+            "type": "string",
+            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          },
+          "card_exp_month": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "card_exp_year": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci_indicator": {
+            "type": "string",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyGooglePayData": {
+        "type": "object",
+        "required": [
+          "type",
+          "description",
+          "info",
+          "tokenization_data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "The type of payment method, e.g. CARD"
+          },
+          "description": {
+            "type": "string",
+            "description": "User-facing description of the payment method, e.g. Visa 1111"
+          },
+          "info": {
+            "$ref": "#/components/schemas/GooglePayPaymentMethodInfo"
+          },
+          "tokenization_data": {
+            "$ref": "#/components/schemas/ProxyGPayPredecryptData"
+          }
+        }
+      },
+      "ProxyWalletData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "ProxyApplePayData",
+            "required": [
+              "apple_pay"
+            ],
+            "properties": {
+              "apple_pay": {
+                "$ref": "#/components/schemas/ProxyApplePayData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "ProxyGooglePayData",
+            "required": [
+              "google_pay"
+            ],
+            "properties": {
+              "google_pay": {
+                "$ref": "#/components/schemas/ProxyGooglePayData"
+              }
+            }
+          }
+        ],
+        "description": "Apple Pay / Google Pay held in an external vault, for external vault proxy payments."
       },
       "RapidDisputeResolution": {
         "type": "object",

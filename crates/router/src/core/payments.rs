@@ -3817,6 +3817,11 @@ where
                 )?,
         ));
 
+    operations::payment_confirm_external_vault_proxy::validate_proxy_wallet_vault_tokens(
+        payment_data.get_external_vault_pmd(),
+        &external_vault_merchant_connector_account,
+    )?;
+
     let router_data = payment_data
         .construct_router_data_with_callbacks(
             state,

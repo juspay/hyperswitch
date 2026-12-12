@@ -482,6 +482,7 @@ impl ForeignTryFrom<payments::PaymentMethodData> for api_enums::PaymentMethod {
             }
             payments::PaymentMethodData::ProxyCard(..)
             | payments::PaymentMethodData::VaultCardTokenData(..) => Ok(Self::Card),
+            payments::PaymentMethodData::ProxyWallet(..) => Ok(Self::Wallet),
         }
     }
 }
