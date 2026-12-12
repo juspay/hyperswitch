@@ -1,0 +1,121 @@
+use common_enums::enums::{AttemptStatus, CardNetwork, StandardisedCode};
+use common_utils::id_type;
+use hyperswitch_masking::Secret;
+use serde::{Deserialize, Serialize};
+use time::PrimitiveDateTime;
+
+use crate::payments::payment_attempt::PaymentAttempt;
+
+/// A card that a payment processor customer has in revenue recovery
+#[derive(Clone, Debug)]
+pub struct RevenueRecoveryPaymentProcessorToken {
+    pub merchant_id: id_type::MerchantId,
+    /// The customer's id at the payment processor, such as Stripe's `cus_...`
+    pub payment_processor_customer_id: String,
+    /// The payment processor's token for the card, such as Stripe's `pm_...`
+    pub payment_processor_token: String,
+    pub payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
+    pub last_transaction_details: Option<LastTransactionDetails>,
+    pub is_default: bool,
+    pub created_at: PrimitiveDateTime,
+    pub modified_at: PrimitiveDateTime,
+}
+
+/// A card to save: inserted when new, otherwise overwriting the stored card but for `is_default`
+/// and `created_at`
+#[derive(Clone, Debug)]
+pub struct RevenueRecoveryPaymentProcessorTokenNew {
+    pub merchant_id: id_type::MerchantId,
+    pub payment_processor_customer_id: String,
+    pub payment_processor_token: String,
+    pub payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
+    pub last_transaction_details: Option<LastTransactionDetails>,
+    pub created_at: PrimitiveDateTime,
+    pub modified_at: PrimitiveDateTime,
+}
+
+/// What is kept of a payment instrument beside its token, by kind of instrument
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentInstrumentMetadata {
+    Card(CardMetadata),
+}
+
+/// A card's details from the payment processor
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CardMetadata {
+    pub expiry_month: Option<Secret<String>>,
+    pub expiry_year: Option<Secret<String>>,
+    pub card_issuer: Option<String>,
+    pub last_four_digits: Option<String>,
+    pub card_network: Option<CardNetwork>,
+    pub card_type: Option<String>,
+    pub card_isin: Option<String>,
+}
+
+/// A merchant-initiated transaction of a card
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LastTransactionDetails {
+    /// When it was made
+    pub transaction_at: PrimitiveDateTime,
+    /// Whether it was charged
+    pub is_success: bool,
+    /// Its failure's standardised error code: none for a charge, or when GSM has no mapping for the
+    /// failure
+    pub standardised_error_code: Option<StandardisedCode>,
+}
+
+impl LastTransactionDetails {
+    /// A charge made at `charged_at`
+    pub fn charged(charged_at: PrimitiveDateTime) -> Self {
+        Self {
+            transaction_at: charged_at,
+            is_success: true,
+            standardised_error_code: None,
+        }
+    }
+
+    /// A failure made at `failed_at`, with its standardised error code
+    pub fn failed(
+        standardised_error_code: Option<StandardisedCode>,
+        failed_at: PrimitiveDateTime,
+    ) -> Self {
+        Self {
+            transaction_at: failed_at,
+            is_success: false,
+            standardised_error_code,
+        }
+    }
+
+    /// The failure of `attempt`, a failed attempt
+    pub fn for_failed_attempt(attempt: &PaymentAttempt) -> Self {
+        Self::failed(
+            attempt
+                .error
+                .as_ref()
+                .and_then(|error| error.standardised_code),
+            attempt.created_at,
+        )
+    }
+
+    /// The transaction a recorded attempt made at `attempted_at` leaves on its card: a charge for a
+    /// charge or partial charge, a failure for a terminal failure, and for any other status a
+    /// failure only when an error code was reported, none otherwise.
+    pub fn for_recorded_attempt(
+        attempt_status: AttemptStatus,
+        attempted_at: PrimitiveDateTime,
+        standardised_error_code: Option<StandardisedCode>,
+        is_reported_with_error_code: bool,
+    ) -> Option<Self> {
+        match attempt_status {
+            AttemptStatus::Charged | AttemptStatus::PartialCharged => {
+                Some(Self::charged(attempted_at))
+            }
+            status if status.is_payment_terminal_failure() => {
+                Some(Self::failed(standardised_error_code, attempted_at))
+            }
+            _ => is_reported_with_error_code
+                .then(|| Self::failed(standardised_error_code, attempted_at)),
+        }
+    }
+}

@@ -50,7 +50,7 @@ use scheduler::{
 use serde::Serialize;
 use storage_impl::redis::{cache::CacheInterface, kv_store::RedisConnInterface};
 #[cfg(feature = "v2")]
-use storage_impl::revenue_recovery_retry_stats;
+use storage_impl::{revenue_recovery_payment_processor_token, revenue_recovery_retry_stats};
 use time::PrimitiveDateTime;
 
 use super::{
@@ -3826,6 +3826,18 @@ impl StorageInterface for KafkaStore {
         >,
     > {
         self.diesel_store.get_revenue_recovery_retry_stats_store()
+    }
+
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_payment_processor_token_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_payment_processor_token::RevenueRecoveryPaymentProcessorTokenInterface<
+            Error = errors::StorageError,
+        >,
+    > {
+        self.diesel_store
+            .get_revenue_recovery_payment_processor_token_store()
     }
 
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface> {
