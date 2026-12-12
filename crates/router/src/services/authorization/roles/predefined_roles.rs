@@ -13,6 +13,10 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         common_utils::consts::ROLE_ID_INTERNAL_ADMIN,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconLinkingManage,
+                PermissionGroup::ReconFlowsView,
+                PermissionGroup::ReconFlowsManage,
                 PermissionGroup::ReconApiKeyView,
                 PermissionGroup::ReconApiKeyManage,
                 PermissionGroup::ReconAccountsView,
@@ -53,6 +57,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         common_utils::consts::ROLE_ID_INTERNAL_VIEW_ONLY_USER,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconApiKeyView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAuditView,
@@ -82,6 +88,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         common_utils::consts::ROLE_ID_INTERNAL_OPERATOR,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconApiKeyView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAuditView,
@@ -116,6 +124,10 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         common_utils::consts::ROLE_ID_TENANT_ADMIN,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconLinkingManage,
+                PermissionGroup::ReconFlowsView,
+                PermissionGroup::ReconFlowsManage,
                 PermissionGroup::ReconApiKeyView,
                 PermissionGroup::ReconApiKeyManage,
                 PermissionGroup::ReconAccountsView,
@@ -159,6 +171,10 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         common_utils::consts::ROLE_ID_ORGANIZATION_ADMIN,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconLinkingManage,
+                PermissionGroup::ReconFlowsView,
+                PermissionGroup::ReconFlowsManage,
                 PermissionGroup::ReconApiKeyView,
                 PermissionGroup::ReconApiKeyManage,
                 PermissionGroup::ReconAccountsView,
@@ -491,6 +507,10 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_MERCHANT_ADMIN,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconLinkingManage,
+                PermissionGroup::ReconFlowsView,
+                PermissionGroup::ReconFlowsManage,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAccountsManage,
                 PermissionGroup::ReconAuditView,
@@ -522,6 +542,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_MERCHANT_DATA_ENGINEER,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconApiKeyView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAccountsManage,
@@ -547,6 +569,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_MERCHANT_OPERATOR,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAuditView,
                 PermissionGroup::ReconExceptionsView,
@@ -572,6 +596,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_MERCHANT_VIEW_ONLY,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAuditView,
                 PermissionGroup::ReconSourcesView,
@@ -598,6 +624,10 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_PROFILE_ADMIN,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconLinkingManage,
+                PermissionGroup::ReconFlowsView,
+                PermissionGroup::ReconFlowsManage,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAccountsManage,
                 PermissionGroup::ReconAuditView,
@@ -627,6 +657,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_PROFILE_DATA_ENGINEER,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAccountsManage,
                 PermissionGroup::ReconAuditView,
@@ -651,6 +683,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_PROFILE_OPERATOR,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAuditView,
                 PermissionGroup::ReconExceptionsView,
@@ -676,6 +710,8 @@ pub static PREDEFINED_ROLES: LazyLock<HashMap<&'static str, RoleInfo>> = LazyLoc
         consts::user_role::ROLE_ID_RECON_PROFILE_VIEW_ONLY,
         RoleInfo {
             groups: vec![
+                PermissionGroup::ReconLinkingView,
+                PermissionGroup::ReconFlowsView,
                 PermissionGroup::ReconAccountsView,
                 PermissionGroup::ReconAuditView,
                 PermissionGroup::ReconSourcesView,
