@@ -998,11 +998,10 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
             Some(RequestIncrementalAuthorization::True)
         ),
         metadata: payment_data.payment_intent.metadata.clone(),
-        authentication_data: payment_data
-            .authentication
-            .as_ref()
-            .map(AuthenticationData::foreign_try_from)
-            .transpose()?,
+        authentication_data: Option::<AuthenticationData>::foreign_try_from((
+            payment_data.authentication.as_ref(),
+            payment_data.external_authentication_data.as_ref(),
+        ))?,
         customer_acceptance: payment_data.customer_acceptance,
         split_payments: None,
         merchant_order_reference_id: None,
@@ -1922,6 +1921,12 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
 
     // TODO: few fields are repeated in both routerdata and request
     let request = types::SetupMandateRequestData {
+        order_id: None,
+        order_details: payment_data
+            .payment_intent
+            .order_details
+            .as_ref()
+            .map(|items| items.iter().map(|item| item.peek().clone()).collect()),
         currency: payment_data.payment_intent.amount_details.currency,
         payment_method_data: payment_data
             .payment_method_data
@@ -6073,16 +6078,10 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 Some(RequestIncrementalAuthorization::True)
             ),
             metadata: additional_data.payment_data.payment_intent.metadata,
-            authentication_data: payment_data
-                .authentication
-                .as_ref()
-                .map(AuthenticationData::foreign_try_from)
-                .transpose()?
-                .or(payment_data
-                    .external_authentication_data
-                    .as_ref()
-                    .map(AuthenticationData::foreign_try_from)
-                    .transpose()?),
+            authentication_data: Option::<AuthenticationData>::foreign_try_from((
+                payment_data.authentication.as_ref(),
+                payment_data.external_authentication_data.as_ref(),
+            ))?,
             ucs_authentication_data: payment_data
                 .authentication
                 .as_ref()
@@ -7774,7 +7773,28 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
             .merchant_order_reference_id
             .clone();
 
+        let order_details = payment_data
+            .payment_intent
+            .order_details
+            .as_ref()
+            .map(|order_details| {
+                order_details
+                    .iter()
+                    .map(|data| {
+                        data.to_owned()
+                            .parse_value("OrderDetailsWithAmount")
+                            .change_context(errors::ApiErrorResponse::InvalidDataValue {
+                                field_name: "OrderDetailsWithAmount".into(),
+                            })
+                            .attach_printable("Unable to parse OrderDetailsWithAmount")
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+
         Ok(Self {
+            order_id: None,
+            order_details,
             currency: payment_data.currency,
             confirm: true,
             amount: amount.get_amount_as_i64(), //need to change once we move to connector module
@@ -8414,7 +8434,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                     payment_connector_transmission: Some(
                         payment_revenue_recovery_metadata.payment_connector_transmission,
                     ),
-                    connector: payment_revenue_recovery_metadata.connector,
+                    connector: payment_revenue_recovery_metadata.connector.clone(),
                     billing_connector_id: payment_revenue_recovery_metadata
                         .billing_connector_id
                         .clone(),
@@ -8801,6 +8821,7 @@ impl From<pm_types::TokenResponse> for domain::NetworkTokenData {
             card_type: None,
             card_issuing_country: None,
             bank_code: None,
+            card_holder_name: None,
             nick_name: None,
             eci: None,
             par: token_response
