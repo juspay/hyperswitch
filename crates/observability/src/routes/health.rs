@@ -14,3 +14,15 @@ pub async fn get_health(state: web::Data<AppState>, http_req: HttpRequest) -> im
     })
     .await
 }
+
+/// For monitoring, not Kubernetes probes: a Grafana blip would restart a healthy service.
+#[instrument(skip_all)]
+pub async fn get_deep_health(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
+    Box::pin(api::server_wrap(
+        NoAuth,
+        &http_req,
+        state,
+        |state, _auth| async move { core::health::deep_health_check(state).await },
+    ))
+    .await
+}
