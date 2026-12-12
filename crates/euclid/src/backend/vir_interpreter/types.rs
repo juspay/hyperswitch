@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
@@ -15,6 +17,30 @@ pub enum VirInterpreterError {
 pub struct Context {
     atomic_values: FxHashSet<EuclidValue>,
     numeric_values: FxHashMap<EuclidKey, EuclidValue>,
+    float_values: FxHashMap<EuclidKey, f64>,
+}
+
+fn compare_f64_to_i64(ctx: f64, target: i64) -> Option<Ordering> {
+    if !ctx.is_finite() {
+        return None;
+    }
+
+    if let Ok(target_i32) = i32::try_from(target) {
+        return ctx.partial_cmp(&f64::from(target_i32));
+    }
+
+    const TWO_POW_32: f64 = 4_294_967_296.0;
+    let hi = i32::try_from(target >> 32).ok()?;
+    let lo = u32::try_from(target & 0xffff_ffff).ok()?;
+    let base = f64::from(hi) * TWO_POW_32;
+
+    if ctx < base {
+        Some(Ordering::Less)
+    } else if ctx >= base + TWO_POW_32 {
+        Some(Ordering::Greater)
+    } else {
+        (ctx - base).partial_cmp(&f64::from(lo))
+    }
 }
 
 impl Context {
@@ -26,6 +52,27 @@ impl Context {
             types::DataType::StrValue => self.atomic_values.contains(value),
             types::DataType::EnumVariant => self.atomic_values.contains(value),
             types::DataType::Number => {
+                if let Some(ctx_float) = self.float_values.get(&key).copied() {
+                    return value
+                        .get_num_value()
+                        .and_then(|program_value| {
+                            compare_f64_to_i64(ctx_float, program_value.number.get_amount_as_i64())
+                                .map(|ordering| (program_value.refinement, ordering))
+                        })
+                        .is_some_and(|(refinement, ordering)| match refinement {
+                            None => ordering == Ordering::Equal,
+                            Some(NumValueRefinement::NotEqual) => ordering != Ordering::Equal,
+                            Some(NumValueRefinement::GreaterThan) => ordering == Ordering::Greater,
+                            Some(NumValueRefinement::GreaterThanEqual) => {
+                                ordering != Ordering::Less
+                            }
+                            Some(NumValueRefinement::LessThanEqual) => {
+                                ordering != Ordering::Greater
+                            }
+                            Some(NumValueRefinement::LessThan) => ordering == Ordering::Less,
+                        });
+                }
+
                 let ctx_num_value = self
                     .numeric_values
                     .get(&key)
@@ -129,8 +176,14 @@ impl Context {
             enum_values.insert(EuclidValue::MandateAcceptanceType(mandate_acceptance_type));
         }
 
-        if let Some(acquirer_country) = acquirer_data.clone().and_then(|data| data.country) {
-            enum_values.insert(EuclidValue::AcquirerCountry(acquirer_country));
+        let mut float_values: FxHashMap<EuclidKey, f64> = FxHashMap::default();
+        if let Some(acquirer_data) = acquirer_data {
+            if let Some(acquirer_country) = acquirer_data.country {
+                enum_values.insert(EuclidValue::AcquirerCountry(acquirer_country));
+            }
+            if let Some(fraud_rate) = acquirer_data.fraud_rate.filter(|rate| rate.is_finite()) {
+                float_values.insert(EuclidKey::AcquirerFraudRate, fraud_rate);
+            }
         }
 
         // Handle customer device data
@@ -178,6 +231,7 @@ impl Context {
         Self {
             atomic_values: enum_values,
             numeric_values,
+            float_values,
         }
     }
 }

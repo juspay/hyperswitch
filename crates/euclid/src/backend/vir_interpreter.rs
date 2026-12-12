@@ -711,4 +711,124 @@ mod test {
             "rule_1"
         );
     }
+
+    #[derive(Clone, Debug)]
+    struct AcquirerRuleOutput(#[allow(dead_code)] DummyOutput);
+
+    impl ast::parser::EuclidParsable for AcquirerRuleOutput {
+        fn parse_output(input: &str) -> ast::parser::ParseResult<&str, Self> {
+            DummyOutput::parse_output(input).map(|(rest, out)| (rest, Self(out)))
+        }
+    }
+
+    impl EuclidDirFilter for AcquirerRuleOutput {
+        const ALLOWED: &'static [dir::DirKeyKind] = &[
+            dir::DirKeyKind::AcquirerFraudRate,
+            dir::DirKeyKind::AcquirerCountry,
+            dir::DirKeyKind::PaymentAmount,
+        ];
+    }
+
+    fn base_acquirer_input(fraud_rate: Option<f64>) -> inputs::BackendInput {
+        inputs::BackendInput {
+            metadata: None,
+            payment: inputs::PaymentInput {
+                amount: MinorUnit::new(5000),
+                transaction_initiator: None,
+                card_bin: None,
+                extended_card_bin: None,
+                currency: enums::Currency::EUR,
+                authentication_type: None,
+                capture_method: None,
+                business_country: None,
+                billing_country: None,
+                business_label: None,
+                setup_future_usage: None,
+                surcharge_amount: None,
+            },
+            payment_method: inputs::PaymentMethodInput {
+                payment_method: None,
+                payment_method_type: None,
+                card_network: None,
+                card_discovery: None,
+            },
+            mandate: inputs::MandateData {
+                mandate_acceptance_type: None,
+                mandate_type: None,
+                payment_type: None,
+            },
+            acquirer_data: Some(inputs::AcquirerDataInput {
+                country: Some(enums::Country::Germany),
+                fraud_rate,
+            }),
+            customer_device_data: None,
+            issuer_data: None,
+        }
+    }
+
+    #[test]
+    fn test_acquirer_fraud_rate_comparisons() {
+        let program_str = r#"
+        default: ["no_three_ds"]
+
+        high_fraud: ["challenge_requested"]
+        {
+            acquirer_fraud_rate > 13
+        }
+
+        exact_threshold: ["challenge_requested"]
+        {
+            acquirer_fraud_rate = 13
+        }
+
+        low_nonzero_fraud: ["no_preference"]
+        {
+            acquirer_fraud_rate > 0
+        }
+        "#;
+        let (_, program) =
+            ast::parser::program::<AcquirerRuleOutput>(program_str).expect("Program");
+        let backend =
+            VirInterpreterBackend::<AcquirerRuleOutput>::with_program(program).expect("Program");
+
+        let above = backend
+            .execute(base_acquirer_input(Some(25.0)))
+            .expect("Execution");
+        assert_eq!(above.rule_name.as_deref(), Some("high_fraud"));
+
+        // Fractional values strictly above an integer threshold must not be truncated.
+        let fractional_above = backend
+            .execute(base_acquirer_input(Some(13.5)))
+            .expect("Execution");
+        assert_eq!(fractional_above.rule_name.as_deref(), Some("high_fraud"));
+
+        let equal = backend
+            .execute(base_acquirer_input(Some(13.0)))
+            .expect("Execution");
+        assert_eq!(equal.rule_name.as_deref(), Some("exact_threshold"));
+
+        // Small fractional rates like 0.01 must evaluate as > 0 rather than truncating to 0.
+        let small_fractional = backend
+            .execute(base_acquirer_input(Some(0.01)))
+            .expect("Execution");
+        assert_eq!(
+            small_fractional.rule_name.as_deref(),
+            Some("low_nonzero_fraud")
+        );
+
+        let zero = backend
+            .execute(base_acquirer_input(Some(0.0)))
+            .expect("Execution");
+        assert_eq!(zero.rule_name, None);
+
+        let absent = backend
+            .execute(base_acquirer_input(None))
+            .expect("Execution");
+        assert_eq!(absent.rule_name, None);
+
+        let non_finite = backend
+            .execute(base_acquirer_input(Some(f64::NAN)))
+            .expect("Execution");
+        assert_eq!(non_finite.rule_name, None);
+    }
 }
