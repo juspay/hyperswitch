@@ -5382,7 +5382,12 @@ pub struct PaymentMethodGetTokenDetailsResponse {
 /// Request body for the payment-method-scoped connector tokens revoke API
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct ConnectorMandateRevokeRequest {
-    /// Merchant connector account ids whose connector tokens entry on this payment method should be revoked
+    /// Merchant connector account ids whose connector tokens entry on this payment method should be revoked.
+    ///
+    /// When omitted (or empty), Hyperswitch resolves the sole active connector mandate on the
+    /// payment method. If more than one active mandate exists, callers must specify the intended
+    /// merchant connector account ids explicitly.
+    #[serde(default)]
     pub merchant_connector_ids: Vec<id_type::MerchantConnectorAccountId>,
 }
 

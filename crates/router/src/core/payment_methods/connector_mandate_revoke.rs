@@ -58,13 +58,6 @@ pub async fn revoke_connector_mandates(
     let merchant_id = platform.get_processor().get_account().get_id();
     let storage_scheme = platform.get_processor().get_account().storage_scheme;
 
-    if req.merchant_connector_ids.is_empty() {
-        return Err(errors::ApiErrorResponse::MissingRequiredField {
-            field_name: "merchant_connector_ids".into(),
-        }
-        .into());
-    }
-
     // The merchant-scoped profile fetch is the authorization check for `X-Profile-Id`
     let profile = state
         .accounts_store
@@ -113,10 +106,39 @@ pub async fn revoke_connector_mandates(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("failed to parse connector mandate details")?;
 
+    let requested_merchant_connector_ids = req.merchant_connector_ids;
+    let merchant_connector_ids: Vec<_> = (if requested_merchant_connector_ids.is_empty() {
+        let active_mca_ids = mandate_reference
+            .payments
+            .as_ref()
+            .map(|mcas| {
+                mcas.iter()
+                    .filter_map(|(mca_id, mandate_record)| {
+                        (mandate_record.connector_mandate_status
+                            == Some(api_enums::ConnectorMandateStatus::Active)
+                            && !mandate_record.connector_mandate_id.is_empty())
+                        .then_some(mca_id.clone())
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        match active_mca_ids.as_slice() {
+            [mca_id] => Ok(vec![mca_id.clone()]),
+            [] => Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "no active connector mandate found on the payment method".to_string(),
+            }),
+            _ => Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "merchant_connector_ids is required when the payment method has multiple active connector mandates".to_string(),
+            }),
+        }
+    } else {
+        Ok(requested_merchant_connector_ids)
+    })?;
+
     // Dedupe merchant_connector_ids, keeping the first occurrence (results follow request order)
     let mut seen = HashSet::new();
-    let merchant_connector_ids = req
-        .merchant_connector_ids
+    let merchant_connector_ids = merchant_connector_ids
         .into_iter()
         .filter(|mca_id| seen.insert(mca_id.clone()))
         .collect::<Vec<_>>();
