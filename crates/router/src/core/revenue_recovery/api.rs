@@ -433,6 +433,12 @@ async fn record_transaction_and_schedule_retries(
     let billing_connector_account =
         find_connector_account_of_profile(state, platform, profile, billing_merchant_connector_id)
             .await?;
+    let grace_period_days = billing_connector_account
+        .get_grace_period_days()
+        .ok_or(report!(errors::ApiErrorResponse::GenericNotFoundError {
+            message: "Failed to fetch grace period days from billing merchant connector account"
+                .to_string(),
+        }))?;
 
     let recovery_intent =
         get_or_create_invoice(state, req_state, platform, profile, request).await?;
@@ -449,6 +455,7 @@ async fn record_transaction_and_schedule_retries(
             payment_connector_id: payment_connector_account.get_id(),
             connector: payment_connector_account.get_connector_name(),
         }),
+        grace_period_days,
     ))
     .await?;
 
@@ -555,6 +562,7 @@ pub(super) async fn find_or_create_invoice(
 }
 
 /// Records the transaction against the invoice.
+#[allow(clippy::too_many_arguments)]
 async fn record_transaction(
     state: &SessionState,
     req_state: &ReqState,
@@ -563,6 +571,7 @@ async fn record_transaction(
     request: &api_models::payments::RecoveryPaymentsCreate,
     recovery_intent: &hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent,
     connector_details: &RecoveryConnectorDetails,
+    grace_period_days: u16,
 ) -> RouterResult<(
     hyperswitch_domain_models::revenue_recovery::RecoveryPaymentAttempt,
     hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent,
@@ -576,6 +585,7 @@ async fn record_transaction(
             profile,
             recovery_intent,
             connector_details,
+            grace_period_days,
         ),
     )
     .await
