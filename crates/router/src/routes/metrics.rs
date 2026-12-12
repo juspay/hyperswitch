@@ -347,6 +347,14 @@ counter_metric!(
     unit: "1",
 );
 
+counter_metric!(
+    REVENUE_RECOVERY_CUSTOMER_ATTEMPT_NOT_COUNTED,
+    GLOBAL_METER,
+    name: "revenue_recovery.customer_attempt_not_counted",
+    description: "Customer attempts left out of the customer stats, by `reason`",
+    unit: "1",
+);
+
 // The stats store is shared by every arm, so a failure here says nothing about which algorithm an
 // invoice was on — it carries the cluster instead. Every code failing at once is the store being
 // unreachable; one code failing alone is that cluster's stored document.

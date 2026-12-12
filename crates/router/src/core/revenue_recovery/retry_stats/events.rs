@@ -102,6 +102,23 @@ impl RetryOutcomeEvent {
             success: self.success,
         })
     }
+
+    /// Build an event from a customer attempt after `previous_mit_failure`, or `None` when it is
+    /// not 0..=359 hours after it.
+    pub fn from_customer_attempt(
+        key: RetryStatsClusterKey,
+        previous_mit_failure: LastTransactionDetails,
+        attempted_at: PrimitiveDateTime,
+        paid_in_full: bool,
+    ) -> Option<Self> {
+        let attempted_at = attempted_at.min(common_utils::date_time::now());
+        let slots = EventSlots::from_utc(attempted_at, Some(previous_mit_failure.transaction_at));
+        slots.delta_hours.map(|_| Self {
+            key,
+            delta: StatsDelta::for_customer_attempt(slots, paid_in_full),
+            success: paid_in_full,
+        })
+    }
 }
 
 /// `card_last_mit_failure` when it is not later than `at` (capped at now): the MIT failure a

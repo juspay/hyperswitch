@@ -2627,14 +2627,14 @@ pub async fn compute_model_retry_time(
                 router_env::metric_attributes!(("cluster", error_code.to_string())),
             );
             None
-        });
+        })
+        .filter(|record| record.stats.has_retry_outcomes());
     let stats_record = match cluster_record {
         Some(record) => Ok(Some(record)),
-        None => {
-            store
-                .find_revenue_recovery_retry_stats_by_error_code(error_code)
-                .await
-        }
+        None => store
+            .find_revenue_recovery_retry_stats_by_error_code(error_code)
+            .await
+            .map(|record| record.filter(|record| record.stats.has_retry_outcomes())),
     };
     let record = match stats_record {
         Ok(Some(record)) => record,
@@ -2643,7 +2643,7 @@ pub async fn compute_model_retry_time(
                 ?error_code,
                 remaining_grace_days,
                 remaining_budget,
-                "retry model: no stats recorded for this cluster yet — declining"
+                "retry model: no retry outcomes recorded for this cluster yet — declining"
             );
             return None;
         }
