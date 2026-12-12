@@ -758,6 +758,20 @@ redsys = { payment_method = "card" }
 worldpayxml = { payment_method = "card" }
 paydotcom = { payment_method = "card" }    # Pay.com gateway 3DS settles on CompleteAuthorize; the card must be restorable
 
+# Scheduled connector maintenance windows (time-of-day failover). A connector inside a
+# window, or within its preempt buffer before it starts, is moved to the end of the routed
+# list. Off when this section is absent.
+#[maintenance_windows]
+#enabled = false
+#default_preempt_minutes = 5                # switch away this many minutes before a window
+#
+#[[maintenance_windows.connectors.stripe]]  # key: connector name
+#days = ["sat"]                             # days the window STARTS on
+#start = "23:30"                            # local wall-clock time
+#end = "01:30"                              # end <= start means it crosses midnight
+#timezone = "Asia/Kolkata"                  # IANA timezone
+#preempt_minutes = 10                       # optional, overrides the default
+
 [dummy_connector]
 enabled = true                                  # Whether dummy connector is enabled or not
 payment_ttl = 172800                            # Time to live for dummy connector payment in redis

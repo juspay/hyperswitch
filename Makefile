@@ -134,3 +134,10 @@ test-routing:
 		-v hs-cargo-git:/usr/local/cargo/git \
 		-v hs-target:/app/target \
 		hyperswitch-rust-test cargo test -p router --lib --features email maintenance_window
+
+# End-to-end demo: start the stack with the fork image, send a payment, show the routing trace.
+# Usage:
+#	make demo
+
+demo:
+	bash scripts/demo.sh
