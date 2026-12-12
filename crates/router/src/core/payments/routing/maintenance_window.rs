@@ -61,7 +61,8 @@ pub fn apply_and_log(
             final_order = ?final_order,
             chosen_connector = ?final_order.first(),
             all_in_maintenance = trace.all_in_maintenance,
-            statuses = ?trace.statuses,
+            // JSON gives serde connector names (`stripe_test`), Debug gives variant names.
+            statuses = %serde_json::to_string(&trace.statuses).unwrap_or_default(),
             "maintenance_routing_decision"
         );
     } else {
