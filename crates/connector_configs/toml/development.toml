@@ -7289,10 +7289,37 @@ type = "Text"
   payment_method_type = "CartesBancaires"
 [[elavon.debit]]
   payment_method_type = "UnionPay"
+[[elavon.wallet]]
+  payment_method_type = "google_pay"
 [elavon.connector_auth.SignatureKey]
 api_key="Account Id"
 key1="User ID"
 api_secret="Pin"
+[[elavon.metadata.google_pay]]
+name="merchant_name"
+label="Google Pay merchant name"
+placeholder="Enter the Google Pay merchant name"
+required=true
+type="Text"
+[[elavon.metadata.google_pay]]
+name="merchant_id"
+label="Google Pay merchant ID"
+placeholder="Enter the Google Pay merchant ID"
+required=true
+type="Text"
+[[elavon.metadata.google_pay]]
+name="gateway_merchant_id"
+label="Gateway merchant ID"
+placeholder="Enter the gateway merchant ID"
+required=true
+type="Text"
+[[elavon.metadata.google_pay]]
+name="allowed_auth_methods"
+label="Allowed authentication methods"
+placeholder="Select the allowed authentication methods"
+required=true
+type="MultiSelect"
+options=["PAN_ONLY", "CRYPTOGRAM_3DS"]
 
 [ctp_mastercard]
 [ctp_mastercard.connector_auth.HeaderKey]
