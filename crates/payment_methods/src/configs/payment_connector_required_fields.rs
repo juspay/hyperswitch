@@ -1355,8 +1355,8 @@ impl RequiredFields {
                     (
                         enums::PaymentMethodType::CardRedirect,
                         connectors(vec![(
-                            // D24 (Directa24) WebPay — Transbank's Chilean redirect method.
-                            Connector::D24,
+                            // Eron WebPay — Transbank's Chilean redirect method.
+                            Connector::Eron,
                             fields(
                                 vec![],
                                 vec![
@@ -1376,13 +1376,13 @@ impl RequiredFields {
                                     // are misnamed: they resolve to
                                     // `customer.document_details.document_type` and
                                     // `customer.document_details.document_number`, the
-                                    // generic customer-document paths D24 needs — there is
+                                    // generic customer-document paths Eron needs — there is
                                     // nothing Pix-specific about them, and no generic
                                     // customer-document variant exists. Renaming them is a
                                     // separate change touching every existing call site.
                                     // `DocumentKind` serializes `rename_all = "snake_case"`,
                                     // so "other" is the correct option string; UCS maps
-                                    // (DocumentKind::Other, CountryAlpha2::CL) to the D24
+                                    // (DocumentKind::Other, CountryAlpha2::CL) to the Eron
                                     // `document_type` "RUT".
                                     RequiredField::PixDocumentType(vec!["other"]),
                                     RequiredField::PixDocumentNumber,
@@ -4008,17 +4008,44 @@ fn get_bank_transfer_required_fields() -> HashMap<enums::PaymentMethodType, Conn
         ),
         (
             enums::PaymentMethodType::LocalBankTransfer,
-            connectors(vec![(
-                Connector::Zsl,
-                fields(
-                    vec![],
-                    vec![
-                        RequiredField::BillingAddressCountries(vec!["CN"]),
-                        RequiredField::BillingAddressCity,
-                    ],
-                    vec![],
+            connectors(vec![
+                (
+                    // Eron local bank transfer: Mexico (SPEI and online
+                    // banking) and Brazil (Pix, Itaú, Nubank, MercadoPago). All `common`:
+                    // Eron rejects a deposit missing any of these, mandate or not.
+                    Connector::Eron,
+                    fields(
+                        vec![],
+                        vec![],
+                        vec![
+                            RequiredField::BillingFirstName("first_name", FieldType::UserFullName),
+                            RequiredField::BillingLastName("last_name", FieldType::UserFullName),
+                            // UCS reads the payer email from the customer email
+                            // (`PaymentsAuthorizeData.email`), not the billing email.
+                            RequiredField::Email,
+                            RequiredField::BillingAddressCountries(vec!["MX", "BR"]),
+                            // `payer.document`. Brazil takes `cpf` / `cnpj` (check digits
+                            // validated in UCS); Mexico takes `other` (CURP / RFC / IFE /
+                            // passport). As for WebPay above, `PixDocumentType` /
+                            // `PixDocumentNumber` resolve to the generic
+                            // `customer.document_details` paths.
+                            RequiredField::PixDocumentType(vec!["cpf", "cnpj", "other"]),
+                            RequiredField::PixDocumentNumber,
+                        ],
+                    ),
                 ),
-            )]),
+                (
+                    Connector::Zsl,
+                    fields(
+                        vec![],
+                        vec![
+                            RequiredField::BillingAddressCountries(vec!["CN"]),
+                            RequiredField::BillingAddressCity,
+                        ],
+                        vec![],
+                    ),
+                ),
+            ]),
         ),
         (
             enums::PaymentMethodType::Ach,

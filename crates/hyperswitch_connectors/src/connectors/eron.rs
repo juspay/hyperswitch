@@ -40,16 +40,16 @@ use hyperswitch_interfaces::{
     webhooks,
 };
 use hyperswitch_masking::{ExposeInterface, Mask};
-use transformers as d24;
+use transformers as eron;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};
 
 #[derive(Clone)]
-pub struct D24 {
+pub struct Eron {
     amount_converter: &'static (dyn AmountConvertor<Output = FloatMajorUnit> + Sync),
 }
 
-impl D24 {
+impl Eron {
     pub fn new() -> &'static Self {
         &Self {
             amount_converter: &FloatMajorUnitForConnector,
@@ -57,26 +57,26 @@ impl D24 {
     }
 }
 
-impl api::Payment for D24 {}
-impl api::PaymentSession for D24 {}
-impl api::ConnectorAccessToken for D24 {}
-impl api::MandateSetup for D24 {}
-impl api::PaymentAuthorize for D24 {}
-impl api::PaymentSync for D24 {}
-impl api::PaymentCapture for D24 {}
-impl api::PaymentVoid for D24 {}
-impl api::Refund for D24 {}
-impl api::RefundExecute for D24 {}
-impl api::RefundSync for D24 {}
-impl api::PaymentToken for D24 {}
+impl api::Payment for Eron {}
+impl api::PaymentSession for Eron {}
+impl api::ConnectorAccessToken for Eron {}
+impl api::MandateSetup for Eron {}
+impl api::PaymentAuthorize for Eron {}
+impl api::PaymentSync for Eron {}
+impl api::PaymentCapture for Eron {}
+impl api::PaymentVoid for Eron {}
+impl api::Refund for Eron {}
+impl api::RefundExecute for Eron {}
+impl api::RefundSync for Eron {}
+impl api::PaymentToken for Eron {}
 
 impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, PaymentsResponseData>
-    for D24
+    for Eron
 {
     // Not Implemented (R)
 }
 
-impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for D24
+impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Eron
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
 {
@@ -96,13 +96,13 @@ where
     }
 }
 
-impl ConnectorCommon for D24 {
+impl ConnectorCommon for Eron {
     fn id(&self) -> &'static str {
-        "d24"
+        "eron"
     }
 
     fn get_currency_unit(&self) -> api::CurrencyUnit {
-        // D24 takes `amount` as a JSON number in major units. Never invoked on the
+        // Eron takes `amount` as a JSON number in major units. Never invoked on the
         // HS side for this UCS-only connector, but must return a valid value (no todo!()).
         api::CurrencyUnit::Base
     }
@@ -112,7 +112,7 @@ impl ConnectorCommon for D24 {
     }
 
     fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
-        connectors.d24.base_url.as_ref()
+        connectors.eron.base_url.as_ref()
     }
 
     fn get_auth_header(
@@ -120,10 +120,10 @@ impl ConnectorCommon for D24 {
         auth_type: &ConnectorAuthType,
     ) -> CustomResult<Vec<(String, hyperswitch_masking::Maskable<String>)>, errors::ConnectorError>
     {
-        // D24's real authentication is `X-Login` + `X-Date` + an HMAC-SHA256
+        // Eron's real authentication is `X-Login` + `X-Date` + an HMAC-SHA256
         // `Authorization` header, all of which are assembled by the Unified Connector
         // Service. This HS-side header set is never sent.
-        let auth = d24::D24AuthType::try_from(auth_type)
+        let auth = eron::EronAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
@@ -136,9 +136,9 @@ impl ConnectorCommon for D24 {
         res: Response,
         event_builder: Option<&mut ConnectorEvent>,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: d24::D24ErrorResponse = res
+        let response: eron::EronErrorResponse = res
             .response
-            .parse_struct("D24ErrorResponse")
+            .parse_struct("EronErrorResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
 
         event_builder.map(|i| i.set_response_body(&response));
@@ -160,7 +160,7 @@ impl ConnectorCommon for D24 {
     }
 }
 
-impl ConnectorValidation for D24 {
+impl ConnectorValidation for Eron {
     fn validate_psync_reference_id(
         &self,
         _data: &PaymentsSyncData,
@@ -172,13 +172,13 @@ impl ConnectorValidation for D24 {
     }
 }
 
-impl ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData> for D24 {}
+impl ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData> for Eron {}
 
-impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> for D24 {}
+impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> for Eron {}
 
-impl ConnectorIntegration<SetupMandate, SetupMandateRequestData, PaymentsResponseData> for D24 {}
+impl ConnectorIntegration<SetupMandate, SetupMandateRequestData, PaymentsResponseData> for Eron {}
 
-impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData> for D24 {
+impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData> for Eron {
     fn get_headers(
         &self,
         req: &PaymentsAuthorizeRouterData,
@@ -211,8 +211,8 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
             req.request.currency,
         )?;
 
-        let connector_router_data = d24::D24RouterData::from((amount, req));
-        let connector_req = d24::D24PaymentsRequest::try_from(&connector_router_data)?;
+        let connector_router_data = eron::EronRouterData::from((amount, req));
+        let connector_req = eron::EronPaymentsRequest::try_from(&connector_router_data)?;
         Ok(RequestContent::Json(Box::new(connector_req)))
     }
 
@@ -244,9 +244,9 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         event_builder: Option<&mut ConnectorEvent>,
         res: Response,
     ) -> CustomResult<PaymentsAuthorizeRouterData, errors::ConnectorError> {
-        let response: d24::D24PaymentsResponse = res
+        let response: eron::EronPaymentsResponse = res
             .response
-            .parse_struct("D24 PaymentsAuthorizeResponse")
+            .parse_struct("Eron PaymentsAuthorizeResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
         event_builder.map(|i| i.set_response_body(&response));
         router_env::logger::info!(connector_response=?response);
@@ -266,7 +266,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
     }
 }
 
-impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for D24 {
+impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Eron {
     fn get_headers(
         &self,
         req: &PaymentsSyncRouterData,
@@ -309,9 +309,9 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for D24
         event_builder: Option<&mut ConnectorEvent>,
         res: Response,
     ) -> CustomResult<PaymentsSyncRouterData, errors::ConnectorError> {
-        let response: d24::D24PaymentsResponse = res
+        let response: eron::EronPaymentsResponse = res
             .response
-            .parse_struct("D24 PaymentsSyncResponse")
+            .parse_struct("Eron PaymentsSyncResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
         event_builder.map(|i| i.set_response_body(&response));
         router_env::logger::info!(connector_response=?response);
@@ -331,21 +331,21 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for D24
     }
 }
 
-// WebPay is auto-capture only: D24 documents no separate capture endpoint.
-impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> for D24 {}
+// WebPay is auto-capture only: Eron documents no separate capture endpoint.
+impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> for Eron {}
 
-impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for D24 {}
+impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Eron {}
 
 // Refunds are implemented in the unified connector service (`POST /v3/refunds` and
-// `GET /v3/refunds/{refund_id}`), which is where every `d24` call is executed —
-// `d24` is a member of `ucs_only_connectors`. These stubs exist only to satisfy the
+// `GET /v3/refunds/{refund_id}`), which is where every `eron` call is executed —
+// `eron` is a member of `ucs_only_connectors`. These stubs exist only to satisfy the
 // `ConnectorIntegration` bounds on this side and are never invoked.
-impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for D24 {}
+impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Eron {}
 
-impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for D24 {}
+impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Eron {}
 
 #[async_trait::async_trait]
-impl webhooks::IncomingWebhook for D24 {
+impl webhooks::IncomingWebhook for Eron {
     fn get_webhook_object_reference_id(
         &self,
         _request: &webhooks::IncomingWebhookRequestDetails<'_>,
@@ -370,15 +370,15 @@ impl webhooks::IncomingWebhook for D24 {
     }
 }
 
-static D24_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyLock::new(|| {
+static ERON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyLock::new(|| {
     // WebPay is redirect-only and auto-capture only. There are deliberately no card
     // networks and no 3DS toggle here: Hyperswitch never sees card data, and Transbank
     // performs any authentication on its own page.
     let supported_capture_methods = vec![enums::CaptureMethod::Automatic];
 
-    let mut d24_supported_payment_methods = SupportedPaymentMethods::new();
+    let mut eron_supported_payment_methods = SupportedPaymentMethods::new();
 
-    d24_supported_payment_methods.add(
+    eron_supported_payment_methods.add(
         enums::PaymentMethod::CardRedirect,
         enums::PaymentMethodType::CardRedirect,
         PaymentMethodDetails {
@@ -393,28 +393,45 @@ static D24_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyLo
         },
     );
 
-    d24_supported_payment_methods
+    // Local bank transfer — Mexico (SPEI, CoDi, Banamex, Santander SuperNet, Afirme,
+    // Banorte) and Brazil (Pix, Itaú, Nubank, MercadoPago). UCS resolves the Eron
+    // method code from `bank_code` and the billing country. The customer pushes the
+    // transfer from their own bank, so it is auto-capture only. Refunds stay
+    // unsupported: a Eron bank-transfer refund needs the customer's bank account,
+    // which UCS does not send.
+    eron_supported_payment_methods.add(
+        enums::PaymentMethod::BankTransfer,
+        enums::PaymentMethodType::LocalBankTransfer,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::NotSupported,
+            refunds: enums::FeatureStatus::NotSupported,
+            supported_capture_methods: vec![enums::CaptureMethod::Automatic],
+            specific_features: None,
+        },
+    );
+
+    eron_supported_payment_methods
 });
 
-static D24_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
-    display_name: "D24",
-    description: "Directa24 WebPay — Transbank's Chilean redirect payment method. The customer is redirected to Transbank's own page to enter card details, so no card data passes through Hyperswitch. Chile only, CLP and USD.",
+static ERON_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
+    display_name: "Eron",
+    description: "Eron — Latin American payments: WebPay, Transbank's Chilean card redirect (Chile only, CLP and USD), and local bank transfers in Mexico (MXN and USD) and Brazil (BRL and USD). No card data passes through Hyperswitch.",
     connector_type: enums::HyperswitchConnectorCategory::PaymentGateway,
     integration_status: enums::ConnectorIntegrationStatus::Beta,
 };
 
-static D24_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 0] = [];
+static ERON_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 0] = [];
 
-impl ConnectorSpecifications for D24 {
+impl ConnectorSpecifications for Eron {
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
-        Some(&D24_CONNECTOR_INFO)
+        Some(&ERON_CONNECTOR_INFO)
     }
 
     fn get_supported_payment_methods(&self) -> Option<&'static SupportedPaymentMethods> {
-        Some(&*D24_SUPPORTED_PAYMENT_METHODS)
+        Some(&*ERON_SUPPORTED_PAYMENT_METHODS)
     }
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
-        Some(&D24_SUPPORTED_WEBHOOK_FLOWS)
+        Some(&ERON_SUPPORTED_WEBHOOK_FLOWS)
     }
 }

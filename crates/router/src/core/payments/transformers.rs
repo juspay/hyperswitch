@@ -5467,19 +5467,26 @@ pub fn bank_transfer_next_steps_check(
             && payment_attempt.payment_method_type
                 != Some(diesel_models::enums::PaymentMethodType::PixQr)
         {
-            let bank_transfer_next_steps: Option<api_models::payments::BankTransferNextStepsData> =
-                payment_attempt
-                    .connector_metadata
-                    .map(|metadata| {
-                        metadata
-                            .parse_value("NextStepsRequirements")
-                            .change_context(errors::ApiErrorResponse::InternalServerError)
-                            .attach_printable(
-                                "Failed to parse the Value to NextRequirements struct",
-                            )
+            // `connector_metadata` on a bank-transfer attempt is not always
+            // `BankTransferNextStepsData`: connectors routed through UCS (e.g. Eron, whose
+            // `payment_info` carries Pix / SPEI deposit instructions) store their own shape
+            // there. Failing the whole payment response on that would answer 500 after a
+            // successful authorize, so a shape mismatch means "no bank-transfer next step",
+            // as in the QR-code, PayPal SDK and wait-screen readers.
+            payment_attempt.connector_metadata.and_then(|metadata| {
+                metadata
+                    .parse_value::<api_models::payments::BankTransferNextStepsData>(
+                        "NextStepsRequirements",
+                    )
+                    .map_err(|error| {
+                        crate::logger::warn!(
+                            ?error,
+                            "connector_metadata is not BankTransferNextStepsData; \
+                                 skipping the bank transfer next action"
+                        )
                     })
-                    .transpose()?;
-            bank_transfer_next_steps
+                    .ok()
+            })
         } else {
             None
         }
