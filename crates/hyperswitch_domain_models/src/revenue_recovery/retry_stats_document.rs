@@ -193,7 +193,10 @@ impl EventSlots {
 }
 
 /// Whole hours from `previous_failure_at` to `at`, when that is 0..=359.
-fn delta_hours_slot(previous_failure_at: PrimitiveDateTime, at: PrimitiveDateTime) -> Option<u16> {
+pub fn delta_hours_slot(
+    previous_failure_at: PrimitiveDateTime,
+    at: PrimitiveDateTime,
+) -> Option<u16> {
     let since_failure = at - previous_failure_at;
     (!since_failure.is_negative())
         .then(|| since_failure.whole_hours())

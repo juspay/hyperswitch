@@ -4,7 +4,10 @@ use api_models::revenue_recovery_data_backfill::{self, AccountUpdateHistoryRecor
 use common_enums::enums::{AttemptStatus, CardNetwork, StandardisedCode};
 use common_utils::{date_time, errors::CustomResult, id_type};
 use error_stack::ResultExt;
-use hyperswitch_domain_models::{mandates, payments::payment_attempt::PaymentAttempt};
+use hyperswitch_domain_models::{
+    mandates, payments::payment_attempt::PaymentAttempt,
+    revenue_recovery::retry_stats_document::delta_hours_slot,
+};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use redis_interface::{DelReply, SetnxReply};
 use router_env::{instrument, logger, tracing};
@@ -57,6 +60,14 @@ pub struct PaymentProcessorTokenStatus {
     /// The card's last merchant-initiated transaction
     #[serde(default, deserialize_with = "deserialize_or_none")]
     pub last_transaction_details: Option<LastTransactionDetails>,
+    /// The card's latest customer payments after its last MIT failure. They expire with the
+    /// customer's card hash (`redis_ttl_in_seconds`).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub customer_payments: Option<CustomerPaymentRecord>,
 }
 
 impl PaymentProcessorTokenStatus {
@@ -163,6 +174,74 @@ impl LastTransactionDetails {
             _ => is_reported_with_error_code
                 .then(|| Self::failed(standardised_error_code, attempted_at)),
         }
+    }
+}
+
+/// Customer full payments with a card, 24..=359 hours after its last MIT failure, on the
+/// invoice's card and inside its grace window.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomerPaymentRecord {
+    /// The latest [`CustomerPaymentRecord::PAYMENT_LIMIT`] of them, oldest first
+    pub recent_payments: Vec<CustomerPayment>,
+}
+
+/// A customer-initiated full payment with a card
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomerPayment {
+    /// When it was made
+    pub paid_at: PrimitiveDateTime,
+    /// Hours from the card's last MIT failure to it
+    pub hours_since_failure: u16,
+}
+
+impl CustomerPaymentRecord {
+    /// How many customer payments a card keeps
+    pub const PAYMENT_LIMIT: usize = 5;
+    /// Minimum hours after the failure for a payment to be kept
+    pub const MIN_HOURS_AFTER_FAILURE: u16 = 24;
+
+    /// A record of one payment at `paid_at`, or `None` unless it is 24..=359 hours after
+    /// `failed_at`.
+    pub fn for_customer_payment(
+        paid_at: PrimitiveDateTime,
+        failed_at: PrimitiveDateTime,
+    ) -> Option<Self> {
+        let paid_at = paid_at.min(date_time::now());
+        delta_hours_slot(failed_at, paid_at)
+            .filter(|hours_since_failure| *hours_since_failure >= Self::MIN_HOURS_AFTER_FAILURE)
+            .map(|hours_since_failure| Self {
+                recent_payments: vec![CustomerPayment {
+                    paid_at,
+                    hours_since_failure,
+                }],
+            })
+    }
+
+    /// `stored` plus `update`'s payments, each `paid_at` once, keeping the latest
+    /// [`CustomerPaymentRecord::PAYMENT_LIMIT`].
+    pub fn merge(update: Option<Self>, stored: Option<Self>) -> Option<Self> {
+        let Some(update) = update else {
+            return stored;
+        };
+        let mut record = stored.unwrap_or_default();
+        for payment in update.recent_payments {
+            if !record
+                .recent_payments
+                .iter()
+                .any(|kept| kept.paid_at == payment.paid_at)
+            {
+                record.recent_payments.push(payment);
+            }
+        }
+        record
+            .recent_payments
+            .sort_by_key(|payment| payment.paid_at);
+        let older = record
+            .recent_payments
+            .len()
+            .saturating_sub(Self::PAYMENT_LIMIT);
+        record.recent_payments.drain(..older);
+        Some(record)
     }
 }
 
@@ -778,6 +857,10 @@ impl RedisTokenManager {
                 existing_token.payment_processor_token_details.card_type = card_type;
 
                 existing_token.record_merchant_transaction(last_transaction);
+                existing_token.customer_payments = CustomerPaymentRecord::merge(
+                    token_data.customer_payments.clone(),
+                    existing_token.customer_payments.take(),
+                );
 
                 existing_token
                     .modified_at
@@ -931,17 +1014,9 @@ impl RedisTokenManager {
 
         for (token_id, status) in tokens_map {
             let updated_status = PaymentProcessorTokenStatus {
-                payment_processor_token_details: status.payment_processor_token_details.clone(),
-                inserted_by_attempt_id: status.inserted_by_attempt_id.clone(),
-                error_code: status.error_code.clone(),
-                daily_retry_history: status.daily_retry_history.clone(),
                 scheduled_at: None,
-                is_hard_decline: status.is_hard_decline,
                 modified_at: Some(date_time::now()),
-                is_active: status.is_active,
-                account_update_history: status.account_update_history.clone(),
-                decision_threshold: status.decision_threshold,
-                last_transaction_details: status.last_transaction_details,
+                ..status
             };
             updated_tokens_map.insert(token_id, updated_status);
         }
@@ -981,17 +1056,10 @@ impl RedisTokenManager {
                         == payment_processor_token
                 })
                 .map(|status| PaymentProcessorTokenStatus {
-                    payment_processor_token_details: status.payment_processor_token_details.clone(),
-                    inserted_by_attempt_id: status.inserted_by_attempt_id.clone(),
-                    error_code: status.error_code.clone(),
-                    daily_retry_history: status.daily_retry_history.clone(),
                     scheduled_at: schedule_time,
-                    is_hard_decline: status.is_hard_decline,
                     modified_at: Some(date_time::now()),
-                    is_active: status.is_active,
-                    account_update_history: status.account_update_history.clone(),
                     decision_threshold: decision_threshold.or(status.decision_threshold),
-                    last_transaction_details: status.last_transaction_details,
+                    ..status.clone()
                 });
 
         match updated_token {
@@ -1547,6 +1615,7 @@ impl AccountUpdaterAction {
                 let mut updated_token = scheduled_token.clone();
                 updated_token.is_active = Some(false);
                 updated_token.modified_at = Some(date_time::now());
+                updated_token.customer_payments = None;
 
                 RedisTokenManager::upsert_payment_processor_token(
                     state,
@@ -1607,6 +1676,7 @@ impl AccountUpdaterAction {
                     }]),
                     decision_threshold: None,
                     last_transaction_details: None,
+                    customer_payments: None,
                 };
 
                 RedisTokenManager::upsert_payment_processor_token(
@@ -1634,6 +1704,7 @@ impl AccountUpdaterAction {
                 updated_token.payment_processor_token_details.card_isin =
                     updated_mandate_details.card_isin.clone();
                 updated_token.modified_at = Some(date_time::now());
+                updated_token.customer_payments = None;
                 updated_token
                     .account_update_history
                     .get_or_insert_with(Vec::new)
