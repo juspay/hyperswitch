@@ -32249,7 +32249,7 @@
         ],
         "properties": {
           "request_body": {
-            "description": "The request body that needs to be forwarded: JSON, or an XML document as a string with\nan XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.\n`{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`\nwrites the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or\n4-digit year as 4 digits. A field stored without a value is sent as `null` when its\nplaceholder is the whole JSON value, and is left empty inside text."
+            "description": "The request body that needs to be forwarded: JSON, or an XML document or\nform-urlencoded body as a string with its Content-Type. Other Content-Types are rejected.\nGET and DELETE send no body.\n`{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`\nwrites the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or\n4-digit year as 4 digits. A field stored without a value is sent as `null` when its\nplaceholder is the whole JSON value, and is left empty inside text."
           },
           "destination_url": {
             "type": "string",

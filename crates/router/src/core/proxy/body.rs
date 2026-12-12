@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::transform::{TransformError, TransformOutput, ValidatedPlan};
 use crate::consts::proxy::BODY_HEADERS;
 
+mod form;
 mod json;
 mod placeholder;
 mod xml;
@@ -22,6 +23,8 @@ pub enum ProxyBody {
     Json(Value),
     /// A complete, UTF-8 XML/SOAP document.
     Xml(String),
+    /// An `application/x-www-form-urlencoded` body, as its encoded string.
+    FormUrlEncoded(String),
 }
 
 /// Errors omit template and resolved field contents.
@@ -36,15 +39,21 @@ pub enum ProxyBodyError {
     /// The referenced field's value is not valid input for its placeholder modifier.
     #[error("Vault field is not valid input for its placeholder modifier: {0}")]
     InvalidModifierInput(String),
-    /// The Content-Type is neither JSON nor XML.
-    #[error("Unsupported connector Content-Type; only JSON and XML are supported")]
+    /// The Content-Type is not JSON, XML or form-urlencoded.
+    #[error(
+        "Unsupported connector Content-Type; only JSON, XML and form-urlencoded are supported"
+    )]
     UnsupportedContentType,
-    /// An XML Content-Type with a non-UTF-8 charset, or with a body that is not a string.
+    /// An XML or form-urlencoded Content-Type with a non-UTF-8 charset, or with a body that is
+    /// not a string.
     #[error("Connector body does not match its Content-Type")]
     InvalidContentType,
     /// An XML document or its template placement is invalid.
     #[error("Invalid XML template")]
     InvalidXml,
+    /// A form-urlencoded template is not UTF-8, or has a placeholder in a field name.
+    #[error("Invalid form template")]
+    InvalidForm,
     /// Serialization failed.
     #[error("Failed to serialize connector body")]
     Serialization,
@@ -55,7 +64,8 @@ pub enum ProxyBodyError {
 
 impl ProxyBody {
     /// The connector body for the declared Content-Type: JSON, also when none is declared,
-    /// or a UTF-8 XML document sent as a string. Any other Content-Type is rejected.
+    /// or a UTF-8 XML document or form-urlencoded body sent as a string. Any other Content-Type
+    /// is rejected.
     pub fn new(
         request_body: Value,
         content_type: Option<&ConnectorContentType<'_>>,
@@ -68,7 +78,14 @@ impl ProxyBody {
             {
                 Ok(Self::Xml(xml))
             }
-            (Some(ContentType::Xml), _) => Err(report!(ProxyBodyError::InvalidContentType)),
+            (Some(ContentType::FormUrlEncoded), Value::String(form))
+                if content_type.is_some_and(ConnectorContentType::is_utf8) =>
+            {
+                Ok(Self::FormUrlEncoded(form))
+            }
+            (Some(ContentType::Xml | ContentType::FormUrlEncoded), _) => {
+                Err(report!(ProxyBodyError::InvalidContentType))
+            }
             _ => Err(report!(ProxyBodyError::UnsupportedContentType)),
         }
     }
@@ -78,6 +95,7 @@ impl ProxyBody {
         match self {
             Self::Json(_) => "application/json",
             Self::Xml(_) => "application/xml",
+            Self::FormUrlEncoded(_) => "application/x-www-form-urlencoded",
         }
     }
 
@@ -86,6 +104,7 @@ impl ProxyBody {
         match self {
             Self::Json(body) => json::validate(body),
             Self::Xml(template) => xml::validate(template),
+            Self::FormUrlEncoded(template) => form::validate(template),
         }
     }
 
@@ -94,6 +113,7 @@ impl ProxyBody {
         match self {
             Self::Json(body) => json::render(body, vault),
             Self::Xml(template) => xml::render(template, vault),
+            Self::FormUrlEncoded(template) => form::render(template, vault),
         }
     }
 
@@ -183,7 +203,7 @@ impl<'a> ProxyBodyBuilder<'a, Validated<'a>> {
     ) -> CustomResult<ProxyBodyBuilder<'a, Transformed<'a>>, ProxyBodyError> {
         let resolved = match self.body {
             ProxyBody::Json(body) => json::resolve(body, vault),
-            ProxyBody::Xml(_) => Err(report!(ProxyBodyError::from(
+            ProxyBody::Xml(_) | ProxyBody::FormUrlEncoded(_) => Err(report!(ProxyBodyError::from(
                 TransformError::UnsupportedBody
             ))),
         }?;
