@@ -1064,19 +1064,24 @@ pub enum RecoveryConnector {
     Cybersource,
     /// Razorpay.
     Razorpay,
+    /// Yuno.
+    Yuno,
 }
 
-impl From<RecoveryConnector> for common_enums::connector_enums::Connector {
-    fn from(connector: RecoveryConnector) -> Self {
-        match connector {
-            RecoveryConnector::Adyen => Self::Adyen,
-            RecoveryConnector::Stripe => Self::Stripe,
-            RecoveryConnector::Paypal => Self::Paypal,
-            RecoveryConnector::Shift4 => Self::Shift4,
-            RecoveryConnector::Dlocal => Self::Dlocal,
-            RecoveryConnector::Worldpay => Self::Worldpay,
-            RecoveryConnector::Cybersource => Self::Cybersource,
-            RecoveryConnector::Razorpay => Self::Razorpay,
+impl RecoveryConnector {
+    /// The processor's name, as the merchant sends it and as standardised error codes are kept
+    /// under.
+    pub fn get_name(self) -> &'static str {
+        match self {
+            Self::Adyen => "adyen",
+            Self::Stripe => "stripe",
+            Self::Paypal => "paypal",
+            Self::Shift4 => "shift4",
+            Self::Dlocal => "dlocal",
+            Self::Worldpay => "worldpay",
+            Self::Cybersource => "cybersource",
+            Self::Razorpay => "razorpay",
+            Self::Yuno => "yuno",
         }
     }
 }
@@ -1102,7 +1107,7 @@ pub enum RecoveryConnectorDetails {
     /// Reported by the merchant without any connector account, so what was reported is final.
     ReportedByMerchant {
         /// The processor that was reported.
-        connector: common_enums::connector_enums::Connector,
+        connector: RecoveryConnector,
     },
 }
 
@@ -1133,10 +1138,10 @@ impl RecoveryConnectorDetails {
     }
 
     /// The payment connector of the transaction.
-    pub fn get_connector(&self) -> common_enums::connector_enums::Connector {
+    pub fn get_connector(&self) -> String {
         match self {
-            Self::ConnectorAccounts(accounts) => accounts.connector,
-            Self::ReportedByMerchant { connector } => *connector,
+            Self::ConnectorAccounts(accounts) => accounts.connector.to_string(),
+            Self::ReportedByMerchant { connector } => connector.get_name().to_string(),
         }
     }
 }

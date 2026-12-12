@@ -3590,7 +3590,10 @@ impl
                 .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?
                 .map(|s| s.into()),
             test_mode: router_data.test_mode,
-            state: None,
+            state: router_data
+                .access_token
+                .as_ref()
+                .map(ConnectorState::foreign_from),
             description: router_data.description.clone(),
             setup_mandate_details: router_data
                 .request

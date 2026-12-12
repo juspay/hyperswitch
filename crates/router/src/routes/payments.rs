@@ -3086,6 +3086,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3107,6 +3108,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
