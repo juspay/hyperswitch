@@ -32031,7 +32031,7 @@
       },
       "ProxyApplePayCryptogramData": {
         "type": "object",
-        "description": "Apple Pay cryptogram data as vault tokens; mirrors `ApplePayCryptogramData`.",
+        "description": "Apple Pay cryptogram data as vault tokens.",
         "required": [
           "online_payment_cryptogram"
         ],
@@ -32043,7 +32043,7 @@
           },
           "eci_indicator": {
             "type": "string",
-            "description": "Vault token for the ECI. The Hyperswitch vault fills `null` when the wallet supplied none;\nomit it for a proxy vault that holds no ECI alias, and the processor request carries no ECI.",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           }
@@ -32064,14 +32064,14 @@
           },
           "transaction_identifier": {
             "type": "string",
-            "description": "The unique identifier for the transaction. Optional: when sent, it is passed to the\nprocessor, which uses it where its API accepts it.",
+            "description": "The Apple Pay transaction identifier, passed to processors that accept it",
             "nullable": true
           }
         }
       },
       "ProxyApplePayPredecryptData": {
         "type": "object",
-        "description": "Decrypted Apple Pay payment data as vault tokens; mirrors `ApplePayPredecryptData`.",
+        "description": "Decrypted Apple Pay payment data as vault tokens.",
         "required": [
           "application_primary_account_number",
           "application_expiration_month",
@@ -32099,7 +32099,7 @@
           },
           "device_manufacturer_identifier": {
             "type": "string",
-            "description": "Vault token for the identifier of the device that generated the token. The Hyperswitch\nvault fills `null` when the wallet supplied none; omit it for a proxy vault that holds no\nalias for it, and the processor request carries none.",
+            "description": "Vault token for the device manufacturer identifier; omit it when the vault holds none",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           }
@@ -32281,7 +32281,7 @@
       },
       "ProxyGPayPredecryptData": {
         "type": "object",
-        "description": "Decrypted Google Pay payment data as vault tokens; mirrors `GPayPredecryptData`.",
+        "description": "Decrypted Google Pay payment data as vault tokens.",
         "required": [
           "card_exp_month",
           "card_exp_year",
@@ -32291,7 +32291,7 @@
         "properties": {
           "auth_method": {
             "type": "string",
-            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`), which the\nvault holds from the decrypted token. Omit it when the processor request needs none.",
+            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           },
@@ -32317,7 +32317,7 @@
           },
           "eci_indicator": {
             "type": "string",
-            "description": "Vault token for the ECI. The Hyperswitch vault fills `null` when the wallet supplied none;\nomit it for a proxy vault that holds no ECI alias, and the processor request carries no ECI.",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           }
@@ -32609,7 +32609,7 @@
             }
           }
         ],
-        "description": "Apple Pay / Google Pay held in an external vault, for external vault proxy payments. The DPAN,\nexpiry, cryptogram and ECI are vault tokens: the retrieval token (`payment_method_token`) in\nevery field for the Hyperswitch vault, or each field's own alias for a proxy vault such as VGS.\nThe vault fills the real values into the processor request; they never reach Hyperswitch."
+        "description": "Apple Pay / Google Pay held in an external vault, for external vault proxy payments."
       },
       "PspTokenization": {
         "type": "object",

@@ -369,9 +369,6 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             payment_method_with_raw_data
                 .as_ref()
                 .and_then(|payment_method| payment_method.raw_payment_method_data.clone()),
-            super::payment_confirm_external_vault_proxy::get_proxy_wallet_additional_payment_data(
-                request,
-            ),
             customer_details.customer_id.as_ref(),
             dimensions,
         )
@@ -1500,7 +1497,6 @@ impl PaymentCreate {
         customer_acceptance: &Option<common_payments_types::CustomerAcceptance>,
         payment_method_recurring_details: Option<domain::PaymentMethodData>,
         modular_raw_payment_method_data: Option<domain::PaymentMethodData>,
-        proxy_wallet_additional_payment_data: Option<api_models::payments::AdditionalPaymentData>,
         customer_id: Option<&common_utils::id_type::CustomerId>,
         dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
     ) -> RouterResult<(
@@ -1522,11 +1518,14 @@ impl PaymentCreate {
 
         // A vault wallet converts to the `MandatePayment` sentinel, which yields no masked data;
         // its masked display details come from the request instead.
-        let mut additional_pm_data = match proxy_wallet_additional_payment_data {
-            Some(proxy_wallet_additional_payment_data) => {
-                Some(proxy_wallet_additional_payment_data)
+        let mut additional_pm_data = match payment_method_data {
+            Some(api_models::payments::PaymentMethodData::ProxyWallet(wallet)) => {
+                helpers::get_wallet_additional_payment_data(
+                    wallet.get_wallet_info(),
+                    Some(wallet.get_payment_method_type()),
+                )
             }
-            None => request
+            _ => request
                 .payment_method_data
                 .as_ref()
                 .and_then(|payment_method_data_request| {

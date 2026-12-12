@@ -3201,8 +3201,6 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
             ))
             .into())
         }
-        // A vault-held wallet: the token fields are vault tokens the vault fills into the
-        // connector request.
         hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
             wallet,
         ) => {

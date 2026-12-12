@@ -1192,8 +1192,7 @@ pub fn validate_card_data(
     Ok(())
 }
 
-/// Rejects a `vault_wallet` request whose payment method fields contradict the wallet, or whose
-/// vault token fields are empty, before anything is stored.
+/// Rejects contradictory or empty-token `vault_wallet` requests before anything is stored.
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 pub(crate) fn validate_proxy_wallet_data(
@@ -6108,8 +6107,6 @@ pub fn is_manual_retry_allowed(
         .map(|payment_status_check| payment_status_check && is_merchant_id_enabled_for_retries)
 }
 
-/// Masked wallet details recorded on a payment attempt, derived from the stored wallet metadata
-/// of a saved Apple Pay / Google Pay / Samsung Pay payment method.
 pub fn get_wallet_additional_payment_data(
     wallet: api_models::payment_methods::PaymentMethodDataWalletInfo,
     payment_method_type: Option<enums::PaymentMethodType>,

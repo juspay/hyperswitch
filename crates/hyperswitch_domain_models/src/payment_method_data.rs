@@ -1,4 +1,3 @@
-#[cfg(feature = "v2")]
 use std::str::FromStr;
 
 use api_models::{
@@ -865,9 +864,7 @@ pub struct VaultToken {
     pub card_holder_name: Option<Secret<String>>,
 }
 
-/// Apple Pay / Google Pay held in an external vault. The token fields are vault tokens (the
-/// retrieval token for the Hyperswitch vault, a per-field alias for a proxy vault) that the vault
-/// fills into the processor request.
+/// The token fields hold vault tokens; the vault fills the real values into the processor request.
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub enum ExternalVaultWallet {
     ApplePay(ExternalVaultApplePay),
@@ -898,7 +895,6 @@ impl ExternalVaultWallet {
     }
 }
 
-/// Apple Pay held in an external vault.
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub struct ExternalVaultApplePay {
     pub application_primary_account_number: Secret<String>,
@@ -913,7 +909,6 @@ pub struct ExternalVaultApplePay {
     pub last4: Option<String>,
 }
 
-/// Google Pay held in an external vault.
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub struct ExternalVaultGooglePay {
     pub application_primary_account_number: Secret<String>,
@@ -924,6 +919,92 @@ pub struct ExternalVaultGooglePay {
     pub auth_method: Option<Secret<String>>,
     pub card_network: Option<common_enums::CardNetwork>,
     pub last4: Option<String>,
+}
+
+fn parse_vault_wallet_card_network(network: &str) -> Option<common_enums::CardNetwork> {
+    common_enums::CardNetwork::from_str(network)
+        .inspect_err(|err| {
+            router_env::logger::warn!(?err, "unrecognized vault wallet card network; omitting it")
+        })
+        .ok()
+}
+
+impl From<api_models::payments::ProxyWalletData> for ExternalVaultWallet {
+    fn from(value: api_models::payments::ProxyWalletData) -> Self {
+        match value {
+            api_models::payments::ProxyWalletData::ApplePay(apple_pay) => {
+                Self::ApplePay(ExternalVaultApplePay::from(*apple_pay))
+            }
+            api_models::payments::ProxyWalletData::GooglePay(google_pay) => {
+                Self::GooglePay(ExternalVaultGooglePay::from(*google_pay))
+            }
+        }
+    }
+}
+
+impl From<api_models::payments::ProxyApplePayData> for ExternalVaultApplePay {
+    fn from(value: api_models::payments::ProxyApplePayData) -> Self {
+        let api_models::payments::ProxyApplePayData {
+            payment_data:
+                api_models::payments::ProxyApplePayPredecryptData {
+                    application_primary_account_number,
+                    application_expiration_month,
+                    application_expiration_year,
+                    payment_data:
+                        api_models::payments::ProxyApplePayCryptogramData {
+                            online_payment_cryptogram,
+                            eci_indicator,
+                        },
+                    device_manufacturer_identifier,
+                },
+            payment_method,
+            transaction_identifier,
+        } = value;
+        let card_network = parse_vault_wallet_card_network(&payment_method.network);
+        let wallet_info = payment_methods::PaymentMethodDataWalletInfo::from(payment_method);
+
+        Self {
+            application_primary_account_number,
+            application_expiration_month,
+            application_expiration_year,
+            online_payment_cryptogram,
+            eci_indicator,
+            device_manufacturer_identifier,
+            transaction_identifier,
+            card_network,
+            last4: wallet_info.last4,
+        }
+    }
+}
+
+impl From<api_models::payments::ProxyGooglePayData> for ExternalVaultGooglePay {
+    fn from(value: api_models::payments::ProxyGooglePayData) -> Self {
+        let api_models::payments::ProxyGooglePayData {
+            pm_type: _,
+            description: _,
+            info,
+            tokenization_data:
+                api_models::payments::ProxyGPayPredecryptData {
+                    auth_method,
+                    card_exp_month,
+                    card_exp_year,
+                    application_primary_account_number,
+                    cryptogram,
+                    eci_indicator,
+                },
+        } = value;
+
+        Self {
+            application_primary_account_number,
+            card_exp_month,
+            card_exp_year,
+            cryptogram,
+            eci_indicator,
+            auth_method,
+            card_network: parse_vault_wallet_card_network(&info.card_network),
+            last4: Some(info.card_details),
+        }
+    }
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize, Default)]
@@ -2216,8 +2297,7 @@ pub enum WalletDetail {
         application_primary_account_number: cards::CardNumber,
         expiry_month: Secret<String>,
         expiry_year: Secret<String>,
-        /// Kept so vault proxy requests can carry Apple's decrypted payload as is; `None` for
-        /// wallets vaulted before it was kept
+        /// `None` for wallets vaulted before this field was stored
         device_manufacturer_identifier: Option<Secret<String>>,
     },
     GooglePayDecryptedData {

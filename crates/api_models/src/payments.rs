@@ -3146,10 +3146,7 @@ pub struct VaultCardToken {
     pub card_cvc: Option<Secret<String>>,
 }
 
-/// Apple Pay / Google Pay held in an external vault, for external vault proxy payments. The DPAN,
-/// expiry, cryptogram and ECI are vault tokens: the retrieval token (`payment_method_token`) in
-/// every field for the Hyperswitch vault, or each field's own alias for a proxy vault such as VGS.
-/// The vault fills the real values into the processor request; they never reach Hyperswitch.
+/// Apple Pay / Google Pay held in an external vault, for external vault proxy payments.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyWalletData {
@@ -3159,7 +3156,7 @@ pub enum ProxyWalletData {
     GooglePay(Box<ProxyGooglePayData>),
 }
 
-/// Decrypted Apple Pay payment data as vault tokens; mirrors `ApplePayPredecryptData`.
+/// Decrypted Apple Pay payment data as vault tokens.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 pub struct ProxyApplePayPredecryptData {
     /// Vault token for the device PAN (DPAN)
@@ -3173,30 +3170,26 @@ pub struct ProxyApplePayPredecryptData {
     pub application_expiration_year: Secret<String>,
     /// The cryptogram and ECI, as vault tokens
     pub payment_data: ProxyApplePayCryptogramData,
-    /// Vault token for the identifier of the device that generated the token. The Hyperswitch
-    /// vault fills `null` when the wallet supplied none; omit it for a proxy vault that holds no
-    /// alias for it, and the processor request carries none.
+    /// Vault token for the device manufacturer identifier; omit it when the vault holds none
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub device_manufacturer_identifier: Option<Secret<String>>,
 }
 
-/// Apple Pay cryptogram data as vault tokens; mirrors `ApplePayCryptogramData`.
+/// Apple Pay cryptogram data as vault tokens.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 pub struct ProxyApplePayCryptogramData {
     /// Vault token for the one-time cryptogram
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub online_payment_cryptogram: Secret<String>,
-    /// Vault token for the ECI. The Hyperswitch vault fills `null` when the wallet supplied none;
-    /// omit it for a proxy vault that holds no ECI alias, and the processor request carries no ECI.
+    /// Vault token for the ECI; omit it when the vault holds none
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub eci_indicator: Option<Secret<String>>,
 }
 
-/// Decrypted Google Pay payment data as vault tokens; mirrors `GPayPredecryptData`.
+/// Decrypted Google Pay payment data as vault tokens.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 pub struct ProxyGPayPredecryptData {
-    /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`), which the
-    /// vault holds from the decrypted token. Omit it when the processor request needs none.
+    /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub auth_method: Option<Secret<String>>,
     /// Vault token for the DPAN expiry month (the vault holds MM)
@@ -3211,8 +3204,7 @@ pub struct ProxyGPayPredecryptData {
     /// Vault token for the one-time cryptogram
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub cryptogram: Secret<String>,
-    /// Vault token for the ECI. The Hyperswitch vault fills `null` when the wallet supplied none;
-    /// omit it for a proxy vault that holds no ECI alias, and the processor request carries no ECI.
+    /// Vault token for the ECI; omit it when the vault holds none
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub eci_indicator: Option<Secret<String>>,
 }
@@ -3223,8 +3215,7 @@ pub struct ProxyApplePayData {
     pub payment_data: ProxyApplePayPredecryptData,
     /// The card shown in the Apple Pay sheet (display name, network, type)
     pub payment_method: ApplepayPaymentMethod,
-    /// The unique identifier for the transaction. Optional: when sent, it is passed to the
-    /// processor, which uses it where its API accepts it.
+    /// The Apple Pay transaction identifier, passed to processors that accept it
     pub transaction_identifier: Option<String>,
 }
 
@@ -3249,8 +3240,7 @@ impl ProxyWalletData {
         }
     }
 
-    /// Every vault token on the wallet, keyed by its path under the wallet; an optional token
-    /// (ECI, device manufacturer identifier) is `None` when omitted.
+    /// Keyed by path under the wallet; optional tokens are `None` when omitted.
     pub fn get_vault_tokens(&self) -> Vec<(&'static str, Option<&Secret<String>>)> {
         match self {
             Self::ApplePay(apple_pay) => {
@@ -3314,7 +3304,6 @@ impl ProxyWalletData {
         }
     }
 
-    /// Masked card details from the wallet's display data (no PCI values, no vault tokens).
     pub fn get_wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
         match self {
             Self::ApplePay(apple_pay) => apple_pay.payment_method.clone().into(),
@@ -4169,7 +4158,6 @@ pub enum PaymentMethodData {
     #[serde(rename = "vault_card_token_data", alias = "vault_card_token")]
     VaultCardTokenData(VaultCardToken),
     /// Apple Pay / Google Pay held in an external vault, with a vault token in every PCI field.
-    /// When this variant is used, the payment will be routed through the external vault proxy flow.
     #[schema(title = "VaultWallet")]
     #[serde(rename = "vault_wallet")]
     ProxyWallet(Box<ProxyWalletData>),
