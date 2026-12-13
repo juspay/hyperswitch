@@ -690,6 +690,7 @@ pub async fn get_token_from_tokenization_service(
         token_exp_year: token_decrypted
             .expiry_year
             .unwrap_or(token_response.token_details.exp_year),
+        card_holder_name: token_decrypted.card_holder_name.clone(),
         nick_name: token_decrypted.card_holder_name,
         card_issuer: None,
         card_network: Some(token_response.network),

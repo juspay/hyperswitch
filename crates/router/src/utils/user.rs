@@ -12,6 +12,7 @@ use common_utils::{
 };
 use diesel_models::organization::{self, OrganizationBridge};
 use error_stack::ResultExt;
+use external_services::superposition::{Config, SuperpositionClient};
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount as DomainMerchantConnectorAccount;
 use hyperswitch_masking::{ExposeInterface, Secret};
@@ -20,7 +21,12 @@ use router_env::{env, instrument, logger, tracing::Instrument};
 
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
-    core::errors::{StorageError, UserErrors, UserResult},
+    core::{
+        configs::dimension_config::{
+            PasswordFlowDisabled, RecoveryCodesDisabled, UserAuthV2Enabled,
+        },
+        errors::{StorageError, UserErrors, UserResult},
+    },
     routes::SessionState,
     services::{
         authentication::{blacklist, AuthToken, UserFromToken},
@@ -38,6 +44,7 @@ pub mod password;
 pub mod sample_data;
 pub mod theme;
 pub mod two_factor_auth;
+pub mod user_auth;
 
 impl UserFromToken {
     pub async fn get_merchant_account_from_db(
@@ -268,6 +275,12 @@ pub async fn decrypt_oidc_private_config(
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }
 
+pub async fn is_auth_v2_enabled(superposition_client: &SuperpositionClient) -> bool {
+    UserAuthV2Enabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| UserAuthV2Enabled::default_value())
+}
+
 pub async fn set_sso_id_in_redis(
     state: &SessionState,
     oidc_state: Secret<String>,
@@ -346,6 +359,18 @@ pub fn create_merchant_account_request_for_org(
         merchant_account_type: None,
         network_tokenization_credentials: None,
     })
+}
+
+pub async fn is_password_flow_disabled(superposition_client: &SuperpositionClient) -> bool {
+    PasswordFlowDisabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| PasswordFlowDisabled::default_value())
+}
+
+pub async fn is_recovery_codes_disabled(superposition_client: &SuperpositionClient) -> bool {
+    RecoveryCodesDisabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| RecoveryCodesDisabled::default_value())
 }
 
 pub async fn validate_email_domain_auth_type_using_db(

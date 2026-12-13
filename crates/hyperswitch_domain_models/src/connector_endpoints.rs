@@ -89,6 +89,7 @@ pub struct Connectors {
     pub imerchantsolutions: ConnectorParams,
     pub inespay: ConnectorParams,
     pub interpayments: ConnectorParams,
+    pub ipay: ConnectorParams,
     pub itaubank: ConnectorParams,
     pub jpmorgan: ConnectorParams,
     pub juspaythreedsserver: ConnectorParams,
