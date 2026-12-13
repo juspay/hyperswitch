@@ -1264,8 +1264,8 @@ impl PayoutWebhookPreCondition {
     ) -> Self {
         // Source authentication does not necessarily authenticate the payout outcome.
         let requires_sync = connector
-            .and_then(|name| name.parse::<common_enums::Connector>().ok())
-            .is_some_and(common_enums::Connector::requires_payout_webhook_sync);
+            .and_then(|name| name.parse::<Connector>().ok())
+            .is_some_and(Connector::requires_payout_webhook_sync);
         let source_verified = source_verified && !requires_sync;
         Self::new(
             status.is_non_terminal_status()

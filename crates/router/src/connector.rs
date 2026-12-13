@@ -21,7 +21,7 @@ pub use hyperswitch_connectors::connectors::{
     datatrans::Datatrans, deutschebank, deutschebank::Deutschebank, digitalvirgo,
     digitalvirgo::Digitalvirgo, dlocal, dlocal::Dlocal, dwolla, dwolla::Dwolla, ebanx,
     ebanx::Ebanx, ecommpay, ecommpay::Ecommpay, elavon, elavon::Elavon, elavon_pg,
-    elavon_pg::ElavonPg, envoy, envoy::Envoy, eron::Eron, etisalat, etisalat::Etisalat,
+    elavon_pg::ElavonPg, envoy, envoy::Envoy, eron, eron::Eron, etisalat, etisalat::Etisalat,
     facilitapay, facilitapay::Facilitapay, finix, finix::Finix, fiserv, fiserv::Fiserv,
     fiservcommercehub, fiservcommercehub::Fiservcommercehub, fiservemea, fiservemea::Fiservemea,
     fiuu, fiuu::Fiuu, flexiti, flexiti::Flexiti, forte, forte::Forte, getnet, getnet::Getnet,

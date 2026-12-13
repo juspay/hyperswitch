@@ -7867,7 +7867,8 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
         Ok(Self {
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
-            cb_score: value.cb_score,
+            cb_score: Some(value.cb_score),
+            transaction_status_reason: None,
         })
     }
 }
@@ -11873,7 +11874,7 @@ impl transformers::ForeignTryFrom<&api_models::payouts::BankTransfer>
             }
             api_models::payouts::BankTransfer::Tes(tes) => {
                 Some(payments_grpc::source_bank_data::SourceBankData::Tes(
-                    payments_grpc::TesBankTransferPayout::foreign_try_from(tes)?,
+                    payments_grpc::TesBankTransferPayout::foreign_from(tes),
                 ))
             }
         };
