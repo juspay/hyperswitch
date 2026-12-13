@@ -33,7 +33,7 @@ echo "==> Seeding payment_callback config"
   "redis-cli --scan --pattern '*payment_callback*' | xargs -r redis-cli del" >/dev/null
 
 echo "==> Starting router"
-"${COMPOSE[@]}" up -d hyperswitch-server
+"${COMPOSE[@]}" up -d --force-recreate hyperswitch-server
 
 echo "==> Waiting for $BASE_URL/health"
 for _ in $(seq 1 60); do
