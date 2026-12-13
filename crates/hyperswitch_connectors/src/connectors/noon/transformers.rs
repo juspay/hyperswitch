@@ -1,5 +1,10 @@
 use common_enums::enums::{self, AttemptStatus};
-use common_utils::{ext_traits::Encode, pii, request::Method, types::StringMajorUnit};
+use common_utils::{
+    ext_traits::Encode,
+    pii,
+    request::Method,
+    types::{FloatMajorUnit, FloatMajorUnitForConnector, MinorUnit, StringMajorUnit},
+};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_method_data::{PaymentMethodData, WalletData},
@@ -564,9 +569,9 @@ fn get_payment_status(data: (NoonPaymentStatus, AttemptStatus)) -> AttemptStatus
     match item {
         NoonPaymentStatus::Authorized => AttemptStatus::Authorized,
         NoonPaymentStatus::Captured
-        | NoonPaymentStatus::PartiallyCaptured
         | NoonPaymentStatus::PartiallyRefunded
         | NoonPaymentStatus::Refunded => AttemptStatus::Charged,
+        NoonPaymentStatus::PartiallyCaptured => AttemptStatus::PartialCharged,
         NoonPaymentStatus::Reversed | NoonPaymentStatus::PartiallyReversed => AttemptStatus::Voided,
         NoonPaymentStatus::Cancelled | NoonPaymentStatus::Expired => {
             AttemptStatus::AuthenticationFailed
@@ -601,6 +606,8 @@ pub struct NoonSubscriptionObject {
 pub struct NoonPaymentsOrderResponse {
     status: NoonPaymentStatus,
     id: u64,
+    currency: Option<enums::Currency>,
+    total_captured_amount: Option<FloatMajorUnit>,
     error_code: u64,
     error_message: Option<String>,
     reference: Option<String>,
@@ -632,8 +639,38 @@ impl<F, T> TryFrom<ResponseRouterData<F, NoonPaymentsResponse, T, PaymentsRespon
     fn try_from(
         item: ResponseRouterData<F, NoonPaymentsResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
+        NoonPaymentsResponse::convert_response(item, None)
+    }
+}
+
+impl NoonPaymentsResponse {
+    pub(super) fn convert_response<F, T>(
+        item: ResponseRouterData<F, Self, T, PaymentsResponseData>,
+        capture_request: Option<(enums::Currency, MinorUnit)>,
+    ) -> Result<RouterData<F, T, PaymentsResponseData>, error_stack::Report<errors::ConnectorError>>
+    {
         let order = item.response.result.order;
+        let is_partial_capture = matches!(order.status, NoonPaymentStatus::PartiallyCaptured);
         let status = get_payment_status((order.status, item.data.status));
+        let captured_amount = if is_partial_capture && order.error_message.is_none() {
+            let currency = order
+                .currency
+                .or(capture_request.map(|(currency, _)| currency));
+            order
+                .total_captured_amount
+                .zip(currency)
+                .map(|(amount, currency)| {
+                    utils::convert_back_amount_to_minor_units(
+                        &FloatMajorUnitForConnector,
+                        amount,
+                        currency,
+                    )
+                })
+                .transpose()?
+                .or(capture_request.map(|(_, amount)| amount))
+        } else {
+            None
+        };
         let redirection_data =
             item.response
                 .result
@@ -653,8 +690,12 @@ impl<F, T> TryFrom<ResponseRouterData<F, NoonPaymentsResponse, T, PaymentsRespon
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,
                 });
-        Ok(Self {
+        Ok(RouterData {
             status,
+            amount_captured: captured_amount
+                .map(MinorUnit::get_amount_as_i64)
+                .or(item.data.amount_captured),
+            minor_amount_captured: captured_amount.or(item.data.minor_amount_captured),
             response: match order.error_message {
                 Some(error_message) => Err(ErrorResponse {
                     code: order.error_code.to_string(),
@@ -1065,6 +1106,8 @@ impl From<NoonWebhookObject> for NoonPaymentsResponse {
                 order: NoonPaymentsOrderResponse {
                     status: value.order_status,
                     id: value.order_id,
+                    currency: None,
+                    total_captured_amount: None,
                     //For successful payments Noon Always populates error_code as 0.
                     error_code: 0,
                     error_message: None,
@@ -1083,4 +1126,227 @@ pub struct NoonErrorResponse {
     pub result_code: u32,
     pub message: String,
     pub class_description: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::marker::PhantomData;
+
+    use common_utils::{id_type::TenantId, types::MinorUnit};
+    use hyperswitch_domain_models::{
+        router_data::{ConnectorAuthType, ErrorResponse, RouterData},
+        router_flow_types::{Capture, PSync},
+        router_request_types::{PaymentsCaptureData, PaymentsSyncData},
+        router_response_types::PaymentsResponseData,
+    };
+    use hyperswitch_interfaces::{api::ConnectorIntegration, types::Response};
+    use serde_json::{json, Value};
+
+    use super::{enums::Currency, AttemptStatus};
+    use crate::connectors::Noon;
+
+    fn router_data<F, T>(request: T) -> RouterData<F, T, PaymentsResponseData> {
+        RouterData {
+            flow: PhantomData,
+            merchant_id: Default::default(),
+            customer_id: None,
+            connector_customer: None,
+            connector: "noon".to_owned(),
+            payment_id: "payment".to_owned(),
+            attempt_id: "attempt".to_owned(),
+            tenant_id: TenantId::get_default_tenant_id(),
+            status: AttemptStatus::Authorized,
+            payment_method: Default::default(),
+            payment_method_type: None,
+            connector_auth_type: ConnectorAuthType::NoKey,
+            description: None,
+            address: Default::default(),
+            auth_type: Default::default(),
+            connector_meta_data: None,
+            connector_wallets_details: None,
+            amount_captured: None,
+            access_token: None,
+            session_token: None,
+            reference_id: None,
+            payment_method_token: None,
+            recurring_mandate_payment_data: None,
+            preprocessing_id: None,
+            payment_method_balance: None,
+            connector_api_version: None,
+            request,
+            response: Err(ErrorResponse::default()),
+            connector_request_reference_id: "reference".to_owned(),
+            #[cfg(feature = "payouts")]
+            payout_method_data: None,
+            #[cfg(feature = "payouts")]
+            quote_id: None,
+            test_mode: None,
+            connector_http_status_code: None,
+            external_latency: None,
+            apple_pay_flow: None,
+            frm_metadata: None,
+            dispute_id: None,
+            refund_id: None,
+            payout_id: None,
+            connector_response: None,
+            payment_method_status: None,
+            minor_amount_captured: None,
+            minor_amount_capturable: None,
+            authorized_amount: None,
+            integrity_check: Ok(()),
+            accept_amount_mismatch: None,
+            additional_merchant_data: None,
+            header_payload: None,
+            connector_mandate_request_reference_id: None,
+            l2_l3_data: None,
+            authentication_id: None,
+            psd2_sca_exemption_type: None,
+            raw_connector_response: None,
+            is_payment_id_from_merchant: None,
+            customer_document_details: None,
+            customer_date_of_birth: None,
+            feature_data: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        }
+    }
+
+    fn response(order: Value) -> Response {
+        Response {
+            headers: None,
+            response: json!({ "result": { "order": order } }).to_string().into(),
+            status_code: 200,
+        }
+    }
+
+    fn capture(order: Value) -> RouterData<Capture, PaymentsCaptureData, PaymentsResponseData> {
+        let request = PaymentsCaptureData {
+            currency: Currency::AED,
+            amount_to_capture: 8000,
+            minor_amount_to_capture: MinorUnit::new(8000),
+            payment_amount: 10000,
+            minor_payment_amount: MinorUnit::new(10000),
+            ..Default::default()
+        };
+        ConnectorIntegration::handle_response(
+            Noon::new(),
+            &router_data(request),
+            None,
+            response(order),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn capture_uses_reported_partial_amount() {
+        let result = capture(json!({
+            "id": 123456789012_u64,
+            "status": "PARTIALLY_CAPTURED",
+            "currency": "AED",
+            "errorCode": 0,
+            "totalCapturedAmount": 75.25
+        }));
+
+        assert!(result.response.is_ok());
+        assert_eq!(
+            (
+                result.status,
+                result.amount_captured,
+                result.minor_amount_captured
+            ),
+            (
+                AttemptStatus::PartialCharged,
+                Some(7525),
+                Some(MinorUnit::new(7525))
+            )
+        );
+    }
+
+    #[test]
+    fn partial_capture_falls_back_to_requested_amount() {
+        let result = capture(json!({
+            "id": 123456789012_u64,
+            "status": "PARTIALLY_CAPTURED",
+            "errorCode": 0
+        }));
+
+        assert!(result.response.is_ok());
+        assert_eq!(
+            (
+                result.status,
+                result.amount_captured,
+                result.minor_amount_captured
+            ),
+            (
+                AttemptStatus::PartialCharged,
+                Some(8000),
+                Some(MinorUnit::new(8000))
+            )
+        );
+    }
+
+    #[test]
+    fn sync_uses_noon_total_when_capture_amount_was_never_saved() {
+        let request = router_data::<PSync, _>(PaymentsSyncData {
+            currency: Currency::AED,
+            amount: MinorUnit::new(10000),
+            ..Default::default()
+        });
+        let order = json!({
+            "id": 123456789012_u64,
+            "status": "PARTIALLY_CAPTURED",
+            "currency": "AED",
+            "errorCode": 0,
+            "totalCapturedAmount": 75.25
+        });
+        let result =
+            ConnectorIntegration::handle_response(Noon::new(), &request, None, response(order))
+                .unwrap();
+
+        assert!(result.response.is_ok());
+        assert_eq!(
+            (
+                result.status,
+                result.amount_captured,
+                result.minor_amount_captured
+            ),
+            (
+                AttemptStatus::PartialCharged,
+                Some(7525),
+                Some(MinorUnit::new(7525))
+            )
+        );
+    }
+
+    #[test]
+    fn full_capture_is_charged() {
+        let result = capture(json!({
+            "id": 123456789012_u64,
+            "status": "CAPTURED",
+            "currency": "AED",
+            "errorCode": 0,
+            "totalCapturedAmount": 100
+        }));
+
+        assert!(result.response.is_ok());
+        assert_eq!(result.status, AttemptStatus::Charged);
+    }
+
+    #[test]
+    fn capture_error_does_not_record_a_capture_amount() {
+        let result = capture(json!({
+            "id": 123456789012_u64,
+            "status": "PARTIALLY_CAPTURED",
+            "currency": "AED",
+            "errorCode": 19068,
+            "errorMessage": "Capture failed",
+            "totalCapturedAmount": 75.25
+        }));
+
+        assert!(result.response.is_err());
+        assert_eq!(
+            (result.amount_captured, result.minor_amount_captured),
+            (None, None)
+        );
+    }
 }
