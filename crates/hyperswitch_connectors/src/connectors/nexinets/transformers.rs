@@ -127,9 +127,9 @@ pub struct NexinetsBankRedirects {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NexinetsAsyncDetails {
-    pub success_url: Option<String>,
-    pub cancel_url: Option<String>,
-    pub failure_url: Option<String>,
+    pub success_url: Option<Secret<String>>,
+    pub cancel_url: Option<Secret<String>>,
+    pub failure_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -391,6 +391,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, NexinetsPreAuthOrDebitResponse, T, Paym
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -473,6 +474,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, NexinetsPaymentResponse, T, PaymentsRes
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -735,6 +737,7 @@ fn get_wallet_details(
         | WalletData::AmazonPayRedirect(_)
         | WalletData::Paysera(_)
         | WalletData::Skrill(_)
+        | WalletData::Neteller(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::MomoRedirect(_)
         | WalletData::KakaoPayRedirect(_)
@@ -753,6 +756,7 @@ fn get_wallet_details(
         | WalletData::SamsungPay(_)
         | WalletData::TwintRedirect { .. }
         | WalletData::VippsRedirect { .. }
+        | WalletData::WeroRedirect { .. }
         | WalletData::TouchNGoRedirect(_)
         | WalletData::WeChatPayRedirect(_)
         | WalletData::WeChatPayQr(_)

@@ -54,6 +54,7 @@ where
                         Flow::PaymentsUpdate,
                         Flow::RefundsCreate,
                         Flow::RefundsUpdate,
+                        Flow::RefundsReverse,
                         Flow::DisputesEvidenceSubmit,
                         Flow::AttachDisputeEvidence,
                         Flow::RetrieveDisputeEvidence,
@@ -61,6 +62,7 @@ where
                         Flow::PaymentMethodsList,
                         Flow::CustomerPaymentMethodsList,
                         Flow::PaymentsSessionToken,
+                        Flow::TelephoneOrderCharge,
                     ],
                 )
                 .switch()?;
@@ -81,6 +83,7 @@ where
                     &[
                         Flow::RefundsCreate,
                         Flow::RefundsUpdate,
+                        Flow::RefundsReverse,
                         Flow::IncomingWebhookReceive,
                     ],
                 )
@@ -120,10 +123,13 @@ where
                         Flow::PayoutsConfirm,
                         Flow::PayoutsFulfill,
                         Flow::PayoutsCancel,
+                        Flow::PayoutsAccept,
+                        Flow::PayoutsReject,
                         Flow::PayoutsRetrieve,
                         Flow::PayoutLinkInitiate,
                         Flow::PayoutsUpdate,
                         Flow::PayoutsCancel,
+                        Flow::IncomingWebhookReceive,
                     ],
                 )
                 .switch()?;

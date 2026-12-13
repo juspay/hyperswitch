@@ -12,6 +12,7 @@ pub use disputes::{
     SubmitEvidenceResponse,
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -31,7 +32,7 @@ pub struct RefundsResponseData {
 pub struct ConnectorCustomerResponseData {
     pub connector_customer_id: String,
     pub name: Option<String>,
-    pub email: Option<String>,
+    pub email: Option<pii::Email>,
     pub billing_address: Option<AddressDetails>,
 }
 
@@ -42,7 +43,7 @@ impl ConnectorCustomerResponseData {
     pub fn new(
         connector_customer_id: String,
         name: Option<String>,
-        email: Option<String>,
+        email: Option<pii::Email>,
         billing_address: Option<AddressDetails>,
     ) -> Self {
         Self {
@@ -64,6 +65,7 @@ pub enum PaymentsResponseData {
         network_txn_id: Option<String>,
         network_txn_link_id: Option<String>,
         connector_response_reference_id: Option<String>,
+        payment_account_reference: Option<String>,
         incremental_authorization_allowed: Option<bool>,
         authentication_data: Option<Box<UcsAuthenticationData>>,
         charges: Option<common_types::payments::ConnectorChargeResponseData>,
@@ -167,6 +169,18 @@ pub struct CompleteSurchargeResponseData {
     pub connector_surcharge_id: String,
 }
 
+/// Validated Init result: the surcharge fee owed for this refund.
+#[derive(Debug, Clone, Serialize)]
+pub struct SurchargeRefundInitResponseData {
+    pub refund_surcharge_amount: MinorUnit,
+    pub original_transaction_fee: Option<MinorUnit>,
+    pub previously_refunded_transaction_fees: Option<MinorUnit>,
+}
+
+/// Acknowledgement that Complete succeeded; validated against the request, nothing to carry.
+#[derive(Debug, Clone, Serialize)]
+pub struct SurchargeRefundCompleteResponseData;
+
 /// Response data for refunding surcharge
 #[derive(Debug, Clone)]
 pub struct CompleteRefundSurchrgeResponseData {
@@ -218,16 +232,14 @@ impl CaptureSyncResponse {
     }
 }
 impl PaymentsResponseData {
-    pub fn get_connector_metadata(&self) -> Option<hyperswitch_masking::Secret<serde_json::Value>> {
+    pub fn get_connector_metadata(&self) -> Option<Secret<serde_json::Value>> {
         match self {
             Self::TransactionResponse {
                 connector_metadata, ..
             }
             | Self::PreProcessingResponse {
                 connector_metadata, ..
-            } => connector_metadata
-                .clone()
-                .map(hyperswitch_masking::Secret::new),
+            } => connector_metadata.clone().map(Secret::new),
             _ => None,
         }
     }
@@ -248,6 +260,16 @@ impl PaymentsResponseData {
         }
     }
 
+    pub fn get_payment_account_reference(&self) -> Option<String> {
+        match self {
+            Self::TransactionResponse {
+                payment_account_reference,
+                ..
+            } => payment_account_reference.clone(),
+            _ => None,
+        }
+    }
+
     pub fn get_connector_transaction_id(
         &self,
     ) -> Result<String, error_stack::Report<ApiErrorResponse>> {
@@ -257,7 +279,7 @@ impl PaymentsResponseData {
                 ..
             } => Ok(txn_id.to_string()),
             _ => Err(ApiErrorResponse::MissingRequiredField {
-                field_name: "ConnectorTransactionId",
+                field_name: "ConnectorTransactionId".into(),
             }
             .into()),
         }
@@ -277,6 +299,7 @@ impl PaymentsResponseData {
                     network_txn_id: auth_network_txn_id,
                     network_txn_link_id: auth_network_txn_link_id,
                     connector_response_reference_id: auth_connector_response_reference_id,
+                    payment_account_reference: auth_payment_account_reference,
                     incremental_authorization_allowed: auth_incremental_auth_allowed,
                     authentication_data: auth_authentication_data,
                     charges: auth_charges,
@@ -289,6 +312,7 @@ impl PaymentsResponseData {
                     network_txn_id: capture_network_txn_id,
                     network_txn_link_id: capture_network_txn_link_id,
                     connector_response_reference_id: capture_connector_response_reference_id,
+                    payment_account_reference: capture_payment_account_reference,
                     incremental_authorization_allowed: capture_incremental_auth_allowed,
                     authentication_data: capture_authentication_data,
                     charges: capture_charges,
@@ -317,6 +341,9 @@ impl PaymentsResponseData {
                 connector_response_reference_id: capture_connector_response_reference_id
                     .clone()
                     .or(auth_connector_response_reference_id.clone()),
+                payment_account_reference: capture_payment_account_reference
+                    .clone()
+                    .or(auth_payment_account_reference.clone()),
                 incremental_authorization_allowed: (*capture_incremental_auth_allowed)
                     .or(*auth_incremental_auth_allowed),
                 authentication_data: capture_authentication_data
@@ -383,15 +410,24 @@ impl PreprocessingResponseId {
     }
 }
 
+/// Callback endpoint used by a connector's browser redirect form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectCallback {
+    /// Process a connector redirect response.
+    Response,
+    /// Complete authorization after a browser interaction.
+    Complete,
+}
+
 #[derive(Debug, Eq, PartialEq, Clone, Serialize, serde::Deserialize)]
 pub enum RedirectForm {
     Form {
-        endpoint: String,
+        endpoint: Secret<String>,
         method: Method,
-        form_fields: HashMap<String, String>,
+        form_fields: HashMap<String, Secret<String>>,
     },
     Html {
-        html_data: String,
+        html_data: Secret<String>,
     },
     BarclaycardAuthSetup {
         access_token: String,
@@ -423,12 +459,12 @@ pub enum RedirectForm {
         client_token: String,
         card_token: String,
         bin: String,
-        acs_url: String,
+        acs_url: Secret<String>,
     },
     Nmi {
         amount: String,
         currency: common_enums::Currency,
-        public_key: hyperswitch_masking::Secret<String>,
+        public_key: Secret<String>,
         customer_vault_id: String,
         order_id: String,
     },
@@ -455,14 +491,14 @@ impl From<(url::Url, Method)> for RedirectForm {
         let form_fields = HashMap::from_iter(
             redirect_url
                 .query_pairs()
-                .map(|(key, value)| (key.to_string(), value.to_string())),
+                .map(|(key, value)| (key.to_string(), value.to_string().into())),
         );
 
         // Do not include query params in the endpoint
         redirect_url.set_query(None);
 
         Self::Form {
-            endpoint: redirect_url.to_string(),
+            endpoint: redirect_url.to_string().into(),
             method,
             form_fields,
         }
@@ -737,7 +773,7 @@ pub enum AuthenticationResponseData {
     },
     AuthNResponse {
         authn_flow_type: AuthNFlowType,
-        authentication_value: Option<hyperswitch_masking::Secret<String>>,
+        authentication_value: Option<Secret<String>>,
         trans_status: common_enums::TransactionStatus,
         connector_metadata: Option<serde_json::Value>,
         ds_trans_id: Option<String>,
@@ -749,7 +785,7 @@ pub enum AuthenticationResponseData {
     },
     PostAuthNResponse {
         trans_status: common_enums::TransactionStatus,
-        authentication_value: Option<hyperswitch_masking::Secret<String>>,
+        authentication_value: Option<Secret<String>>,
         eci: Option<String>,
         challenge_cancel: Option<String>,
         challenge_code_reason: Option<String>,
@@ -840,8 +876,8 @@ impl PaymentMethodDetails {
 #[derive(Debug, Clone)]
 pub enum VaultResponseData {
     ExternalVaultCreateResponse {
-        session_id: hyperswitch_masking::Secret<String>,
-        client_secret: hyperswitch_masking::Secret<String>,
+        session_id: Secret<String>,
+        client_secret: Secret<String>,
     },
     ExternalVaultInsertResponse {
         connector_vault_id: VaultIdType,
@@ -864,16 +900,16 @@ pub enum VaultIdType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MultiVaultIdType {
     Card {
-        tokenized_card_number: Option<hyperswitch_masking::Secret<String>>,
-        tokenized_card_expiry_year: Option<hyperswitch_masking::Secret<String>>,
-        tokenized_card_expiry_month: Option<hyperswitch_masking::Secret<String>>,
-        tokenized_card_cvc: Option<hyperswitch_masking::Secret<String>>,
+        tokenized_card_number: Option<Secret<String>>,
+        tokenized_card_expiry_year: Option<Secret<String>>,
+        tokenized_card_expiry_month: Option<Secret<String>>,
+        tokenized_card_cvc: Option<Secret<String>>,
     },
     NetworkToken {
-        tokenized_network_token: Option<hyperswitch_masking::Secret<String>>,
-        tokenized_network_token_exp_year: Option<hyperswitch_masking::Secret<String>>,
-        tokenized_network_token_exp_month: Option<hyperswitch_masking::Secret<String>>,
-        tokenized_cryptogram: Option<hyperswitch_masking::Secret<String>>,
+        tokenized_network_token: Option<Secret<String>>,
+        tokenized_network_token_exp_year: Option<Secret<String>>,
+        tokenized_network_token_exp_month: Option<Secret<String>>,
+        tokenized_cryptogram: Option<Secret<String>>,
     },
 }
 
@@ -882,7 +918,7 @@ impl VaultIdType {
         match self {
             Self::SingleVaultId(vault_id) => Ok(vault_id.to_string()),
             Self::MultiVauldIds(_) => Err(ApiErrorResponse::MissingRequiredField {
-                field_name: "SingleVaultId",
+                field_name: "SingleVaultId".into(),
             }
             .into()),
         }
@@ -938,3 +974,6 @@ impl Default for VaultResponseData {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

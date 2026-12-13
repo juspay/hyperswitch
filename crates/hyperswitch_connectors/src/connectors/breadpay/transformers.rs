@@ -42,8 +42,8 @@ pub struct BreadpayCartRequest {
 #[serde(rename_all = "camelCase")]
 pub struct BreadpayCartOptions {
     order_ref: Option<String>,
-    complete_url: String,
-    callback_url: String,
+    complete_url: Secret<String>,
+    callback_url: Secret<String>,
     // billing_contact: Option<BillingContact>,
 }
 
@@ -207,6 +207,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, BreadpayTransactionResponse, T, Payment
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -255,6 +256,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, BreadpayPaymentsResponse, T, PaymentsRe
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })

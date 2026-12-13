@@ -230,7 +230,7 @@ impl TraceAssertion {
     /// Should the provided url be traced
     fn should_trace_url(&self, url: &str) -> bool {
         match &self.clauses {
-            Some(clauses) => clauses.iter().all(|cur| cur.compare_url(url)),
+            Some(clauses) => clauses.iter().any(|cur| cur.compare_url(url)),
             None => self.default,
         }
     }

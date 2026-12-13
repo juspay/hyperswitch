@@ -75,6 +75,9 @@ const payment_method_data_3ds = {
   card: {
     last4: "3155",
     card_type: "CREDIT",
+    card_subtype: "VISA TRADITIONAL",
+    card_segment_type: "consumer",
+    funding_source: "CREDIT",
     card_network: "Visa",
     card_issuer: "INTL HDQTRS CENTER OWNED",
     card_issuing_country: "UNITED STATES OF AMERICA",
@@ -94,6 +97,9 @@ const payment_method_data_no3ds = {
   card: {
     last4: "0005",
     card_type: "CREDIT",
+    card_subtype: "CORPORATE",
+    card_segment_type: null,
+    funding_source: null,
     card_network: "AmericanExpress",
     card_issuer: "AMERICAN EXPRESS US CARS",
     card_issuing_country: "UNITED STATES OF AMERICA",
@@ -104,7 +110,7 @@ const payment_method_data_no3ds = {
     card_holder_name: "morino",
     payment_checks: {
       cvc_check: "pass",
-      address_postal_code_check: null,
+      address_postal_code_check: "pass",
       address_line1_check: "pass",
     },
     authentication_data: null,
@@ -134,6 +140,37 @@ const requiredFields = {
 
 export const connectorDetails = {
   card_pm: {
+    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
+    // generic no-3DS success card (4111111111111111) that isn't this connector's own
+    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
+    // only fills in a key when it's entirely absent from the connector's own card_pm,
+    // so these must be complete objects, not partial overrides.
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",
@@ -318,8 +355,8 @@ export const connectorDetails = {
           error_code: "card_declined",
           error_message:
             "message - Your card was declined., decline_code - generic_decline",
-          unified_code: "UE_1000",
-          unified_message: "Issue with Payment Method details",
+          unified_code: "UE_3000",
+          unified_message: "Technical issue with PSP",
         },
       },
     },
@@ -473,6 +510,7 @@ export const connectorDetails = {
     },
     MandateSingleUseNo3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -490,6 +528,7 @@ export const connectorDetails = {
     },
     MandateSingleUseNo3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -507,6 +546,7 @@ export const connectorDetails = {
     },
     MandateMultiUseNo3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -524,6 +564,7 @@ export const connectorDetails = {
     },
     MandateMultiUseNo3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -575,6 +616,7 @@ export const connectorDetails = {
     },
     MITAutoCapture: {
       Request: {
+        amount: 6000,
         split_payments: stripeSplitPaymentData,
       },
       Response: {
@@ -586,6 +628,7 @@ export const connectorDetails = {
     },
     MITAutoCaptureWithCustomerAcceptance: {
       Request: {
+        amount: 6000,
         split_payments: stripeSplitPaymentData,
         customer_acceptance: {
           acceptance_type: "offline",
@@ -605,6 +648,7 @@ export const connectorDetails = {
     },
     MITManualCapture: {
       Request: {
+        amount: 6000,
         split_payments: stripeSplitPaymentData,
       },
       Response: {
@@ -616,6 +660,7 @@ export const connectorDetails = {
     },
     ZeroAuthMandate: {
       Request: {
+        amount: 0,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -648,9 +693,11 @@ export const connectorDetails = {
     },
     ZeroAuthConfirmPayment: {
       Request: {
+        amount: 0,
         payment_type: "setup_mandate",
         payment_method: "card",
         payment_method_type: "credit",
+        split_payments: zeroAuthStripeSplitPaymentData,
         payment_method_data: {
           card: successfulNo3DSCardDetails,
         },
@@ -703,6 +750,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandateNo3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -812,6 +860,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandateNo3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulNo3DSCardDetails,
@@ -830,6 +879,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandate3DSAutoCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,
@@ -849,6 +899,7 @@ export const connectorDetails = {
     },
     PaymentMethodIdMandate3DSManualCapture: {
       Request: {
+        amount: 6000,
         payment_method: "card",
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,

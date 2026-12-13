@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: npm
+    directory: "/cypress-tests"
+    schedule:
+      interval: weekly
+    # Disable routine version updates, but keep security updates enabled.
+    open-pull-requests-limit: 0
+    groups:
+      cypress-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    # Disable routine version updates, but keep security updates enabled.
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "build(deps):"

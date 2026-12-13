@@ -3,6 +3,7 @@ pub mod transformers;
 use std::sync::LazyLock;
 
 use base64::Engine;
+use common_enums::{CallConnectorAction, PaymentAction};
 use common_types::payments::GpayTokenizationData;
 use common_utils::{
     errors::CustomResult,
@@ -30,8 +31,8 @@ use hyperswitch_domain_models::{
         SetupMandateRequestData,
     },
     router_response_types::{
-        ConnectorInfo, PaymentMethodDetails, PaymentsResponseData, RefundsResponseData,
-        SupportedPaymentMethods, SupportedPaymentMethodsExt,
+        ConnectorInfo, PaymentMethodDetails, PaymentsResponseData, RedirectCallback, RedirectForm,
+        RefundsResponseData, SupportedPaymentMethods, SupportedPaymentMethodsExt,
     },
     types::{
         PaymentsAuthorizeRouterData, PaymentsCancelRouterData, PaymentsCaptureRouterData,
@@ -227,7 +228,17 @@ impl ConnectorCommon for Worldpayxml {
     }
 }
 
-impl ConnectorValidation for Worldpayxml {}
+impl ConnectorValidation for Worldpayxml {
+    fn validate_psync_reference_id(
+        &self,
+        _data: &PaymentsSyncData,
+        _is_three_ds: bool,
+        _status: common_enums::AttemptStatus,
+        _connector_meta_data: Option<common_utils::pii::SecretSerdeValue>,
+    ) -> CustomResult<(), errors::ConnectorError> {
+        Ok(())
+    }
+}
 
 impl ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData> for Worldpayxml {
     //TODO: implement sessions flow
@@ -1388,32 +1399,31 @@ impl webhooks::IncomingWebhook for Worldpayxml {
         >,
         _connector_label: &str,
     ) -> CustomResult<bool, errors::ConnectorError> {
-        // Bypass Source Verification since it is done via MTLS
-        Ok(true)
+        // The router establishes source verification only after successful mTLS validation.
+        Ok(false)
     }
 
     fn get_webhook_object_reference_id(
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<api_models::webhooks::ObjectReferenceId, errors::ConnectorError> {
-        let body_str = std::str::from_utf8(request.body)
-            .map_err(|_| errors::ConnectorError::WebhookBodyDecodingFailed)?;
-
-        let body: worldpayxml::WorldpayFormWebhookBody = serde_urlencoded::from_str(body_str)
-            .map_err(|_| errors::ConnectorError::WebhookBodyDecodingFailed)?;
-        let order_code = body.order_code.clone();
-        if worldpayxml::is_refund_event(body.payment_status) {
+        let body: worldpayxml::WorldpayXmlWebhookBody =
+            utils::deserialize_xml_to_struct(request.body)?;
+        let order_code = body.notify.order_status_event.order_code.clone();
+        if worldpayxml::is_refund_event(body.notify.order_status_event.payment.last_event) {
             return Ok(api_models::webhooks::ObjectReferenceId::RefundId(
                 api_models::webhooks::RefundIdType::ConnectorRefundId(order_code),
             ));
         }
-        if worldpayxml::is_transaction_event(body.payment_status) {
+        if worldpayxml::is_transaction_event(body.notify.order_status_event.payment.last_event)
+            || worldpayxml::is_dispute_event(body.notify.order_status_event.payment.last_event)
+        {
             return Ok(api_models::webhooks::ObjectReferenceId::PaymentId(
                 api_models::payments::PaymentIdType::ConnectorTransactionId(order_code),
             ));
         }
         #[cfg(feature = "payouts")]
-        if worldpayxml::is_payout_event(body.payment_status) {
+        if worldpayxml::is_payout_event(body.notify.order_status_event.payment.last_event) {
             return Ok(api_models::webhooks::ObjectReferenceId::PayoutId(
                 api_models::webhooks::PayoutIdType::ConnectorPayoutId(order_code),
             ));
@@ -1430,24 +1440,26 @@ impl webhooks::IncomingWebhook for Worldpayxml {
             return Ok(api_models::webhooks::IncomingWebhookEvent::EndpointVerification);
         }
 
-        let body_str = std::str::from_utf8(request.body)
-            .map_err(|_| errors::ConnectorError::WebhookBodyDecodingFailed)?;
-
-        let webhook_body: worldpayxml::WorldpayFormWebhookBody =
-            serde_urlencoded::from_str(body_str)
-                .map_err(|_| errors::ConnectorError::WebhookBodyDecodingFailed)?;
+        let body: worldpayxml::WorldpayXmlWebhookBody =
+            utils::deserialize_xml_to_struct(request.body)?;
 
         #[cfg(feature = "payouts")]
         {
-            if worldpayxml::is_payout_event(webhook_body.payment_status) {
+            if worldpayxml::is_payout_event(body.notify.order_status_event.payment.last_event) {
                 return Ok(worldpayxml::get_payout_webhook_event(
-                    webhook_body.payment_status,
+                    body.notify.order_status_event.payment.last_event,
                 ));
             }
         }
 
+        if worldpayxml::is_dispute_event(body.notify.order_status_event.payment.last_event) {
+            return Ok(worldpayxml::get_dispute_webhook_event(
+                body.notify.order_status_event.payment.last_event,
+            ));
+        }
+
         Ok(worldpayxml::get_payment_webhook_event(
-            webhook_body.payment_status,
+            body.notify.order_status_event.payment.last_event,
         ))
     }
 
@@ -1456,13 +1468,22 @@ impl webhooks::IncomingWebhook for Worldpayxml {
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, errors::ConnectorError>
     {
-        let body_str = std::str::from_utf8(request.body)
-            .map_err(|_| errors::ConnectorError::WebhookBodyDecodingFailed)?;
-
-        let body: worldpayxml::WorldpayFormWebhookBody = serde_urlencoded::from_str(body_str)
-            .map_err(|_| errors::ConnectorError::WebhookBodyDecodingFailed)?;
+        let body: worldpayxml::WorldpayXmlWebhookBody =
+            utils::deserialize_xml_to_struct(request.body)?;
 
         Ok(Box::new(body))
+    }
+
+    fn get_dispute_details(
+        &self,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _context: Option<&webhooks::WebhookContext>,
+    ) -> CustomResult<hyperswitch_interfaces::disputes::DisputePayload, errors::ConnectorError>
+    {
+        let body: worldpayxml::WorldpayXmlWebhookBody =
+            utils::deserialize_xml_to_struct(request.body)?;
+
+        hyperswitch_interfaces::disputes::DisputePayload::try_from(&body)
     }
 }
 
@@ -1562,7 +1583,27 @@ static WORLDPAYXML_SUPPORTED_WEBHOOK_FLOWS: &[common_enums::EventClass] = &[
     common_enums::EventClass::Payouts,
 ];
 
+impl api::ConnectorRedirectResponse for Worldpayxml {
+    fn get_redirect_callback(&self, form: &RedirectForm) -> Option<RedirectCallback> {
+        matches!(form, RedirectForm::WorldpayxmlDDCForm { .. })
+            .then_some(RedirectCallback::Complete)
+    }
+
+    fn get_flow_type(
+        &self,
+        _query_params: &str,
+        _json_payload: Option<serde_json::Value>,
+        _action: PaymentAction,
+    ) -> CustomResult<CallConnectorAction, errors::ConnectorError> {
+        Ok(CallConnectorAction::Trigger)
+    }
+}
+
 impl ConnectorSpecifications for Worldpayxml {
+    fn is_webhook_mtls_required(&self) -> bool {
+        true
+    }
+
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
         Some(&WORLDPAYXML_CONNECTOR_INFO)
     }
@@ -1580,9 +1621,12 @@ impl ConnectorSpecifications for Worldpayxml {
             api::CurrentFlowInfo::Authorize {
                 request_data,
                 auth_type,
+                connector_meta_data: _,
             } => {
+                // Skip WorldpayXML's own 3DS when an external authentication already produced the result
                 // Googlepay would require 3ds if cryptogram is not present which indicates it is Fpan
                 auth_type == common_enums::AuthenticationType::ThreeDs
+                    && request_data.authentication_data.is_none()
                     && match request_data.payment_method_data {
                         PaymentMethodData::Card(_) => true,
                         PaymentMethodData::Wallet(
@@ -1606,7 +1650,10 @@ impl ConnectorSpecifications for Worldpayxml {
             api::CurrentFlowInfo::SetupMandate { .. } => false,
             api::CurrentFlowInfo::Psync { .. } => false,
             api::CurrentFlowInfo::UpdatePostConfirm { .. } => false,
-            api::CurrentFlowInfo::ConnectorWebhookRegister { .. } => false,
+            api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute => false,
+            api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
     }
 

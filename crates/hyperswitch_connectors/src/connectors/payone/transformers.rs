@@ -149,7 +149,7 @@ impl TryFrom<PayoneRouterData<&PayoutsRouterData<PoFulfill>>> for PayonePayoutFu
                                     .clone()
                                     .get_required_value("card_holder_name")
                                     .change_context(ConnectorError::MissingRequiredField {
-                                        field_name: "payout_method_data.card.holder_name",
+                                        field_name: "payout_method_data.card.holder_name".into(),
                                     })?,
                                 expiry_date: card_data
                                     .get_card_expiry_month_year_2_digit_with_delimiter(
@@ -164,7 +164,8 @@ impl TryFrom<PayoneRouterData<&PayoutsRouterData<PoFulfill>>> for PayonePayoutFu
                         | PayoutMethodData::BankTransfer(_)
                         | PayoutMethodData::Wallet(_)
                         | PayoutMethodData::BankRedirect(_)
-                        | PayoutMethodData::Passthrough(_) => Err(ConnectorError::NotImplemented(
+                        | PayoutMethodData::Passthrough(_)
+                        | PayoutMethodData::GiftCard(_) => Err(ConnectorError::NotImplemented(
                             get_unimplemented_payment_method_error_message("Payone"),
                         ))?,
                     };
@@ -178,6 +179,9 @@ impl TryFrom<PayoneRouterData<&PayoutsRouterData<PoFulfill>>> for PayonePayoutFu
                     get_unimplemented_payment_method_error_message("Payone"),
                 ))?
             }
+            PayoutType::GiftCard => Err(ConnectorError::NotImplemented(
+                get_unimplemented_payment_method_error_message("Payone"),
+            ))?,
         }
     }
 }

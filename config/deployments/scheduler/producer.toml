@@ -10,6 +10,7 @@ stream = "scheduler_stream"
 batch_size = 50                   # Specifies the batch size the producer will push under a single entry in the redis queue
 lock_key = "producer_locking_key" # The following keys defines the producer lock that is created in redis with
 lock_ttl = 160                    # the ttl being the expiry (in seconds)
+# fetch_limit = 1000             # Maximum number of new and of pending tasks the producer picks up in a single run (no limit when unset)
 lower_fetch_limit = 900           # Lower limit for fetching entries from redis queue (in seconds)
 upper_fetch_limit = 0             # Upper limit for fetching entries from the redis queue (in seconds)0
 

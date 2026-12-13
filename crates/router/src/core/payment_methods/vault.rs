@@ -3,6 +3,8 @@ use std::{collections::HashMap, str::FromStr};
 use common_enums::{BankNames, PaymentMethodType};
 #[cfg(any(feature = "v1", feature = "v2"))]
 use common_utils::encryption::Encryption;
+#[cfg(feature = "v2")]
+use common_utils::ext_traits::AsyncExt;
 use common_utils::{
     crypto::{DecodeMessage, EncodeMessage, GcmAes256},
     ext_traits::{BytesExt, Encode},
@@ -18,10 +20,12 @@ use hyperswitch_domain_models::router_flow_types::{
 use hyperswitch_domain_models::{
     router_data_v2::flow_common_types::VaultConnectorFlowData, types::VaultRouterData,
 };
+#[cfg(feature = "v2")]
+use hyperswitch_masking::ExposeInterface;
 use hyperswitch_masking::PeekInterface;
 #[cfg(feature = "v2")]
 use payment_methods::controller::DeleteCardResp;
-use router_env::{instrument, tracing};
+use router_env::instrument;
 use scheduler::{types::process_data, utils as process_tracker_utils};
 
 #[cfg(feature = "payouts")]
@@ -98,6 +102,7 @@ impl Vaultable for domain::Card {
             card_last_four: None,
             card_token: None,
             card_holder_name: self.card_holder_name.clone(),
+            card_network: self.card_network.clone(),
         };
 
         value1
@@ -146,11 +151,14 @@ impl Vaultable for domain::Card {
             card_exp_year: value1.exp_year.into(),
             card_cvc: value2.card_security_code.unwrap_or_default().into(),
             card_issuer: None,
-            card_network: None,
+            card_network: value1.card_network,
             bank_code: None,
             card_issuing_country: None,
             card_issuing_country_code: None,
             card_type: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
             nick_name: value1.nickname.map(hyperswitch_masking::Secret::new),
             card_holder_name: value1.card_holder_name,
             co_badged_card_data: None,
@@ -630,6 +638,16 @@ impl Vaultable for api::WalletPayout {
                 expiry_year: Some(google_pay_decrypt_data.expiry_year.clone()),
                 card_holder_name: google_pay_decrypt_data.card_holder_name.clone(),
             },
+            Self::Mifinity(mifinity_data) => TokenizedWalletSensitiveValues {
+                email: None,
+                telephone_number: None,
+                wallet_id: Some(mifinity_data.destination_account.clone()),
+                wallet_type: PaymentMethodType::Mifinity,
+                dpan: None,
+                expiry_month: None,
+                expiry_year: None,
+                card_holder_name: None,
+            },
         };
 
         value1
@@ -658,6 +676,10 @@ impl Vaultable for api::WalletPayout {
             Self::GooglePayDecrypt(google_pay_decrypt_data) => TokenizedWalletInsensitiveValues {
                 customer_id,
                 card_network: google_pay_decrypt_data.card_network.clone(),
+            },
+            Self::Mifinity(_) => TokenizedWalletInsensitiveValues {
+                customer_id,
+                card_network: None,
             },
         };
 
@@ -704,6 +726,25 @@ impl Vaultable for api::WalletPayout {
                     _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
                 }
             }
+            PaymentMethodType::GooglePay => {
+                match (value1.dpan, value1.expiry_month, value1.expiry_year) {
+                    (Some(dpan), Some(expiry_month), Some(expiry_year)) => {
+                        Self::GooglePayDecrypt(api_models::payouts::GooglePayDecrypt {
+                            application_primary_account_number: dpan,
+                            expiry_month,
+                            expiry_year,
+                            card_holder_name: value1.card_holder_name,
+                            card_network: value2.card_network,
+                        })
+                    }
+                    _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
+                }
+            }
+            PaymentMethodType::Mifinity => Self::Mifinity(api_models::payouts::Mifinity {
+                destination_account: value1
+                    .wallet_id
+                    .ok_or(errors::VaultError::ResponseDeserializationFailed)?,
+            }),
             _ => Err(errors::VaultError::PayoutMethodNotSupported)?,
         };
         let supp_data = SupplementaryVaultData {
@@ -863,6 +904,20 @@ impl Vaultable for api::BankPayout {
                 cellphone: bank_details.cellphone.clone(),
                 shap_id: bank_details.shap_id.clone(),
             },
+            Self::Ted(bank_details) => TokenizedBankSensitiveValues {
+                bank_account_number: Some(bank_details.bank_account_number.clone()),
+                bank_routing_number: None,
+                bic: None,
+                bank_sort_code: None,
+                iban: None,
+                pix_key: None,
+                tax_id: bank_details.tax_id.clone(),
+                bank_number: None,
+                emv: None,
+                account_holder_name: bank_details.account_holder_name.clone(),
+                cellphone: None,
+                shap_id: None,
+            },
         };
 
         bank_sensitive_data
@@ -964,6 +1019,17 @@ impl Vaultable for api::BankPayout {
                 bank_account_type: None,
                 payout_method_type: Some(PaymentMethodType::PayshapProxy),
             },
+            Self::Ted(bank_details) => TokenizedBankInsensitiveValues {
+                customer_id,
+                bank_name: bank_details.bank_name.as_ref().map(|b| b.to_string()),
+                bank_country_code: None,
+                bank_city: None,
+                bank_branch: bank_details.bank_branch.clone(),
+                ispb: bank_details.ispb.clone(),
+                bank_code: bank_details.bank_code.clone(),
+                bank_account_type: bank_details.bank_account_type,
+                payout_method_type: Some(PaymentMethodType::Ted),
+            },
         };
 
         bank_insensitive_data
@@ -1059,6 +1125,22 @@ impl Vaultable for api::BankPayout {
                     bank_code: bank_insensitive_data.bank_code,
                     bank_account_type: bank_insensitive_data.bank_account_type,
                     account_holder_name: bank_sensitive_data.account_holder_name,
+                })
+            }
+            (Some(ban), None, None, None, None, None, tax_id, _, Some(PaymentMethodType::Ted)) => {
+                Self::Ted(payouts::TedBankTransfer {
+                    bank_account_number: ban,
+                    bank_branch: bank_insensitive_data.bank_branch,
+                    bank_name: bank_insensitive_data
+                        .bank_name
+                        .map(|bank_name| BankNames::from_str(&bank_name))
+                        .transpose()
+                        .change_context(errors::VaultError::ResponseDeserializationFailed)?,
+                    bank_code: bank_insensitive_data.bank_code,
+                    bank_account_type: bank_insensitive_data.bank_account_type,
+                    tax_id,
+                    account_holder_name: bank_sensitive_data.account_holder_name,
+                    ispb: bank_insensitive_data.ispb,
                 })
             }
             _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
@@ -1220,6 +1302,20 @@ impl Vaultable for api::BankTransferPayout {
                 cellphone: bank_details.cellphone.clone(),
                 shap_id: bank_details.shap_id.clone(),
             },
+            Self::Ted(bank_details) => TokenizedBankSensitiveValues {
+                bank_account_number: Some(bank_details.bank_account_number.clone()),
+                bank_routing_number: None,
+                bic: None,
+                bank_sort_code: None,
+                iban: None,
+                pix_key: None,
+                tax_id: bank_details.tax_id.clone(),
+                bank_number: None,
+                emv: None,
+                account_holder_name: bank_details.account_holder_name.clone(),
+                cellphone: None,
+                shap_id: None,
+            },
         };
 
         bank_sensitive_data
@@ -1346,6 +1442,17 @@ impl Vaultable for api::BankTransferPayout {
                 bank_account_type: None,
                 payout_method_type: Some(PaymentMethodType::PayshapProxy),
             },
+            Self::Ted(bank_details) => TokenizedBankInsensitiveValues {
+                customer_id,
+                bank_name: bank_details.bank_name.as_ref().map(|b| b.to_string()),
+                bank_country_code: None,
+                bank_city: None,
+                bank_branch: bank_details.bank_branch.clone(),
+                ispb: bank_details.ispb.clone(),
+                bank_code: bank_details.bank_code.clone(),
+                bank_account_type: bank_details.bank_account_type,
+                payout_method_type: Some(PaymentMethodType::Ted),
+            },
         };
 
         bank_insensitive_data
@@ -1372,12 +1479,12 @@ impl Vaultable for api::BankTransferPayout {
             Some(PaymentMethodType::Ach) => Self::Ach(payouts::AchBankTransfer {
                 bank_account_number: bank_sensitive_data.bank_account_number.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_account_number",
+                        field_name: "bank_account_number".into(),
                     },
                 )?,
                 bank_routing_number: bank_sensitive_data.bank_routing_number.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_routing_number",
+                        field_name: "bank_routing_number".into(),
                     },
                 )?,
                 bank_name: bank_insensitive_data.bank_name,
@@ -1388,12 +1495,12 @@ impl Vaultable for api::BankTransferPayout {
             Some(PaymentMethodType::Bacs) => Self::Bacs(payouts::BacsBankTransfer {
                 bank_account_number: bank_sensitive_data.bank_account_number.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_account_number",
+                        field_name: "bank_account_number".into(),
                     },
                 )?,
                 bank_sort_code: bank_sensitive_data.bank_sort_code.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_sort_code",
+                        field_name: "bank_sort_code".into(),
                     },
                 )?,
                 bank_name: bank_insensitive_data.bank_name,
@@ -1407,14 +1514,16 @@ impl Vaultable for api::BankTransferPayout {
                 bank_number: bank_sensitive_data.bank_number,
                 bank_country_code: bank_insensitive_data.bank_country_code.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_country_code",
+                        field_name: "bank_country_code".into(),
                     },
                 )?,
             }),
             Some(PaymentMethodType::Sepa) => Self::Sepa(payouts::SepaBankTransfer {
                 iban: bank_sensitive_data
                     .iban
-                    .ok_or(errors::VaultError::MissingRequiredField { field_name: "iban" })?,
+                    .ok_or(errors::VaultError::MissingRequiredField {
+                        field_name: "iban".into(),
+                    })?,
                 bic: bank_sensitive_data.bic,
                 bank_name: bank_insensitive_data.bank_name,
                 bank_country_code: bank_insensitive_data.bank_country_code,
@@ -1424,7 +1533,7 @@ impl Vaultable for api::BankTransferPayout {
             Some(PaymentMethodType::Pix) => Self::Pix(payouts::PixAccountBankTransfer {
                 bank_account_number: bank_sensitive_data.bank_account_number.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_account_number",
+                        field_name: "bank_account_number".into(),
                     },
                 )?,
                 bank_branch: bank_insensitive_data.bank_branch,
@@ -1438,29 +1547,33 @@ impl Vaultable for api::BankTransferPayout {
             Some(PaymentMethodType::PixKey) => Self::PixKey(payouts::PixKeyBankTransfer {
                 pix_key: bank_sensitive_data.pix_key.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "pix_key",
+                        field_name: "pix_key".into(),
                     },
                 )?,
             }),
             Some(PaymentMethodType::PixEmv) => Self::PixEmv(payouts::PixEmvBankTransfer {
                 emv: bank_sensitive_data
                     .emv
-                    .ok_or(errors::VaultError::MissingRequiredField { field_name: "emv" })?,
+                    .ok_or(errors::VaultError::MissingRequiredField {
+                        field_name: "emv".into(),
+                    })?,
             }),
             Some(PaymentMethodType::OpenBanking) => Self::OpenBanking(payouts::OpenBanking {
                 iban: bank_sensitive_data
                     .iban
-                    .ok_or(errors::VaultError::MissingRequiredField { field_name: "iban" })?,
+                    .ok_or(errors::VaultError::MissingRequiredField {
+                        field_name: "iban".into(),
+                    })?,
                 account_holder_name: bank_sensitive_data.account_holder_name.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "account_holder_name",
+                        field_name: "account_holder_name".into(),
                     },
                 )?,
             }),
             Some(PaymentMethodType::Payshap) => Self::Payshap(payouts::PayshapBankTransfer {
                 bank_account_number: bank_sensitive_data.bank_account_number.ok_or(
                     errors::VaultError::MissingRequiredField {
-                        field_name: "bank_account_number",
+                        field_name: "bank_account_number".into(),
                     },
                 )?,
                 account_holder_name: bank_sensitive_data.account_holder_name,
@@ -1476,6 +1589,24 @@ impl Vaultable for api::BankTransferPayout {
                     shap_id: bank_sensitive_data.shap_id,
                 })
             }
+            Some(PaymentMethodType::Ted) => Self::Ted(payouts::TedBankTransfer {
+                bank_account_number: bank_sensitive_data.bank_account_number.ok_or(
+                    errors::VaultError::MissingRequiredField {
+                        field_name: "bank_account_number".into(),
+                    },
+                )?,
+                bank_branch: bank_insensitive_data.bank_branch,
+                bank_name: bank_insensitive_data
+                    .bank_name
+                    .map(|bank_name| BankNames::from_str(&bank_name))
+                    .transpose()
+                    .change_context(errors::VaultError::ResponseDeserializationFailed)?,
+                bank_code: bank_insensitive_data.bank_code,
+                bank_account_type: bank_insensitive_data.bank_account_type,
+                tax_id: bank_sensitive_data.tax_id,
+                account_holder_name: bank_sensitive_data.account_holder_name,
+                ispb: bank_insensitive_data.ispb,
+            }),
             _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
         };
 
@@ -1498,6 +1629,7 @@ pub enum VaultPayoutMethod {
     Wallet(String),
     BankRedirect(String),
     Passthrough(String),
+    GiftCard(String),
 }
 
 #[cfg(feature = "payouts")]
@@ -1518,6 +1650,9 @@ impl Vaultable for api::PayoutMethodData {
             }
             Self::Passthrough(passthrough) => {
                 VaultPayoutMethod::Passthrough(passthrough.get_value1(customer_id)?)
+            }
+            Self::GiftCard(gift_card) => {
+                VaultPayoutMethod::GiftCard(gift_card.get_value1(customer_id)?)
             }
         };
 
@@ -1543,6 +1678,9 @@ impl Vaultable for api::PayoutMethodData {
             }
             Self::Passthrough(passthrough) => {
                 VaultPayoutMethod::Passthrough(passthrough.get_value2(customer_id)?)
+            }
+            Self::GiftCard(gift_card) => {
+                VaultPayoutMethod::GiftCard(gift_card.get_value2(customer_id)?)
             }
         };
 
@@ -1598,6 +1736,10 @@ impl Vaultable for api::PayoutMethodData {
                 let (passthrough, supp_data) =
                     api::PassthroughPayout::from_values(mvalue1, mvalue2)?;
                 Ok((Self::Passthrough(passthrough), supp_data))
+            }
+            (VaultPayoutMethod::GiftCard(mvalue1), VaultPayoutMethod::GiftCard(mvalue2)) => {
+                let (gift_card, supp_data) = api::GiftCardPayout::from_values(mvalue1, mvalue2)?;
+                Ok((Self::GiftCard(gift_card), supp_data))
             }
             _ => Err(errors::VaultError::PayoutMethodNotSupported)
                 .attach_printable("Payout method not supported"),
@@ -1775,6 +1917,95 @@ pub struct TokenizedPassthroughSensitiveValues {
 pub struct TokenizedPassthroughInsensitiveValues {
     pub customer_id: Option<id_type::CustomerId>,
     pub token_type: PaymentMethodType,
+}
+
+#[cfg(feature = "payouts")]
+impl Vaultable for api::GiftCardPayout {
+    fn get_value1(
+        &self,
+        _customer_id: Option<id_type::CustomerId>,
+    ) -> CustomResult<String, errors::VaultError> {
+        let value1 = match self {
+            Self::PaySafeCard(paysafe_card) => TokenizedGiftCardSensitiveValues::PaySafeCard {
+                paysafecard_id: paysafe_card.paysafecard_id.clone(),
+            },
+        };
+
+        value1
+            .encode_to_string_of_json()
+            .change_context(errors::VaultError::RequestEncodingFailed)
+            .attach_printable("Failed to encode gift card data - TokenizedGiftCardSensitiveValues")
+    }
+
+    fn get_value2(
+        &self,
+        customer_id: Option<id_type::CustomerId>,
+    ) -> CustomResult<String, errors::VaultError> {
+        let value2 = match self {
+            Self::PaySafeCard(_) => TokenizedGiftCardInsensitiveValues::PaySafeCard { customer_id },
+        };
+
+        value2
+            .encode_to_string_of_json()
+            .change_context(errors::VaultError::RequestEncodingFailed)
+            .attach_printable("Failed to encode gift card data value2")
+    }
+
+    fn from_values(
+        value1: String,
+        value2: String,
+    ) -> CustomResult<(Self, SupplementaryVaultData), errors::VaultError> {
+        let value1: TokenizedGiftCardSensitiveValues = value1
+            .parse_struct("TokenizedGiftCardSensitiveValues")
+            .change_context(errors::VaultError::ResponseDeserializationFailed)
+            .attach_printable("Could not deserialize into gift card data value1")?;
+
+        let value2: TokenizedGiftCardInsensitiveValues = value2
+            .parse_struct("TokenizedGiftCardInsensitiveValues")
+            .change_context(errors::VaultError::ResponseDeserializationFailed)
+            .attach_printable("Could not deserialize into gift card data value2")?;
+
+        // The catch-all arm is currently unreachable since `PaySafeCard` is the only
+        // variant; it keeps deserialization failures handled when new gift cards are added.
+        #[expect(
+            unreachable_patterns,
+            reason = "catch-all arm for future gift card variants"
+        )]
+        let (gift_card, customer_id) = match (value1, value2) {
+            (
+                TokenizedGiftCardSensitiveValues::PaySafeCard { paysafecard_id },
+                TokenizedGiftCardInsensitiveValues::PaySafeCard { customer_id },
+            ) => (
+                Self::PaySafeCard(api::PaysafeCardPayout { paysafecard_id }),
+                customer_id,
+            ),
+            _ => Err(errors::VaultError::ResponseDeserializationFailed)
+                .attach_printable("Mismatched or unsupported gift card tokenized values")?,
+        };
+
+        let supp_data = SupplementaryVaultData {
+            customer_id,
+            payment_method_id: None,
+        };
+
+        Ok((gift_card, supp_data))
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenizedGiftCardSensitiveValues {
+    PaySafeCard {
+        paysafecard_id: Option<hyperswitch_masking::Secret<String>>,
+    },
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenizedGiftCardInsensitiveValues {
+    PaySafeCard {
+        customer_id: Option<id_type::CustomerId>,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2231,21 +2462,55 @@ pub async fn call_to_vault<V: pm_types::VaultingInterface>(
             .add(1, router_env::metric_attributes!(("operation", flow_name)));
     });
 
-    let jwe_body: services::JweBody = response
-        .get_response_inner("JweBody")
+    let response = response
+        .get_response()
         .change_context(errors::VaultError::ResponseDeserializationFailed)
-        .attach_printable("Failed to get JweBody from vault response")?;
+        .attach_printable("Failed to get response from vault")?;
 
-    let decrypted_payload = pm_transforms::get_decrypted_vault_response_payload(
-        jwekey,
-        jwe_body,
-        locker.decryption_scheme.clone(),
-    )
-    .await
-    .change_context(errors::VaultError::ResponseDecryptionFailed)
-    .attach_printable("Error getting decrypted vault response payload")?;
+    #[cfg(feature = "v2")]
+    let is_jws_response = V::supports_jws_response() && is_jws_vault_response(&response);
+    #[cfg(not(feature = "v2"))]
+    let is_jws_response = false;
 
-    Ok(decrypted_payload)
+    if is_jws_response {
+        let jws_body: services::JwsBody = response
+            .response
+            .parse_struct("JwsBody")
+            .change_context(errors::VaultError::ResponseDeserializationFailed)
+            .attach_printable("Failed to get JwsBody from vault response")?;
+
+        pm_transforms::get_verified_vault_response_payload(jwekey, jws_body)
+            .change_context(errors::VaultError::ResponseDecryptionFailed)
+            .attach_printable("Error verifying signed vault response payload")
+    } else {
+        let jwe_body: services::JweBody = response
+            .response
+            .parse_struct("JweBody")
+            .change_context(errors::VaultError::ResponseDeserializationFailed)
+            .attach_printable("Failed to get JweBody from vault response")?;
+
+        let decrypted_payload = pm_transforms::get_decrypted_vault_response_payload(
+            jwekey,
+            jwe_body,
+            locker.decryption_scheme.clone(),
+        )
+        .await
+        .change_context(errors::VaultError::ResponseDecryptionFailed)
+        .attach_printable("Error getting decrypted vault response payload")?;
+
+        Ok(decrypted_payload)
+    }
+}
+
+/// The vault echoes `jws` for signed-only responses; all other responses must be JWE envelopes.
+#[cfg(feature = "v2")]
+fn is_jws_vault_response(response: &types::Response) -> bool {
+    response
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get(consts::V2_VAULT_FP_RESPONSE_ENCODING_HEADER))
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value == consts::V2_VAULT_FP_RESPONSE_ENCODING_JWS)
 }
 
 pub async fn create_entity_in_locker(
@@ -2281,17 +2546,189 @@ pub async fn get_fingerprint_id_for_payment_method(
 }
 
 #[cfg(feature = "v2")]
-pub async fn get_auxiliary_fingerprint_id_for_payment_method(
+pub type FingerprintTask = tokio::task::JoinHandle<RouterResult<Option<String>>>;
+
+/// Auxiliary and merchant fingerprints use the same data, scoped by a different key.
+#[cfg(feature = "v2")]
+pub fn spawn_fingerprint_task(
+    state: &routes::SessionState,
+    payment_method_data: &domain::PaymentMethodVaultingData,
+    key: hyperswitch_masking::Secret<String>,
+    kind: &'static str,
+) -> FingerprintTask {
+    use router_env::tracing::Instrument;
+
+    let state = state.clone();
+    let data = payment_method_data.to_auxiliary_fingerprint_data();
+    tokio::spawn(
+        async move {
+            data.as_ref()
+                .async_map(|data| get_fingerprint_id_from_vault(&state, data, key.expose()))
+                .await
+                .transpose()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable(format!("Failed to generate {kind} fingerprint"))
+        }
+        .in_current_span(),
+    )
+}
+
+/// Batched fingerprints are already available; non-batched ones are awaited at their use site.
+#[cfg(feature = "v2")]
+pub async fn resolve_fingerprint_task(
+    task: Option<FingerprintTask>,
+    fingerprint: Option<String>,
+) -> RouterResult<Option<String>> {
+    match task {
+        Some(task) => task
+            .await
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to join fingerprint task")?,
+        None => Ok(fingerprint),
+    }
+}
+
+/// The fingerprints a single vaulting derives.
+#[cfg(feature = "v2")]
+pub struct PaymentMethodFingerprints {
+    pub vault_fingerprint_id: String,
+    pub auxiliary_fingerprint_id: Option<String>,
+    pub merchant_fingerprint_id: Option<String>,
+}
+
+/// Derives the vault, auxiliary and merchant fingerprints concurrently: in one batched call to the
+/// vault's fingerprint API when `use_batched_fingerprint` is set, and in one call each otherwise.
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
+pub async fn get_fingerprints_for_payment_method(
     state: &routes::SessionState,
     payment_method_data: &domain::PaymentMethodVaultingData,
     customer_id: String,
-) -> CustomResult<String, errors::VaultError> {
-    let fingerprint_data = payment_method_data
-        .to_auxiliary_fingerprint_data()
-        .ok_or(errors::VaultError::GenerateFingerprintFailed)
-        .attach_printable("Failed to generate auxiliary fingerprint data")?;
+    merchant_fingerprint_secret: Option<hyperswitch_masking::Secret<String>>,
+) -> CustomResult<PaymentMethodFingerprints, errors::VaultError> {
+    let vault_data = payment_method_data.to_fingerprint_data();
+    // Absent for payment methods that carry nothing to fingerprint beyond the vault payload.
+    let auxiliary_data = payment_method_data.to_auxiliary_fingerprint_data();
+    // The merchant fingerprint is the auxiliary data keyed by the merchant's secret.
+    let merchant_request = auxiliary_data.as_ref().zip(merchant_fingerprint_secret);
 
-    get_fingerprint_id_from_vault(state, &fingerprint_data, customer_id).await
+    match state.conf.locker.use_batched_fingerprint {
+        true => {
+            let fingerprints = [
+                Some(batch_fingerprint_entry(
+                    consts::VAULT_FINGERPRINT_LABEL,
+                    &vault_data,
+                    hyperswitch_masking::Secret::new(customer_id.clone()),
+                )),
+                auxiliary_data.as_ref().map(|data| {
+                    batch_fingerprint_entry(
+                        consts::AUXILIARY_FINGERPRINT_LABEL,
+                        data,
+                        hyperswitch_masking::Secret::new(customer_id.clone()),
+                    )
+                }),
+                merchant_request.map(|(data, key)| {
+                    batch_fingerprint_entry(consts::MERCHANT_FINGERPRINT_LABEL, data, key)
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Result<Vec<_>, _>>()?;
+
+            let mut fingerprint_ids =
+                get_fingerprint_ids_from_vault_batch(state, fingerprints).await?;
+            let auxiliary_fingerprint_id =
+                fingerprint_ids.remove(consts::AUXILIARY_FINGERPRINT_LABEL);
+
+            match (
+                fingerprint_ids.remove(consts::VAULT_FINGERPRINT_LABEL),
+                auxiliary_data.is_some() == auxiliary_fingerprint_id.is_some(),
+            ) {
+                (Some(vault_fingerprint_id), true) => Ok(PaymentMethodFingerprints {
+                    vault_fingerprint_id,
+                    auxiliary_fingerprint_id,
+                    merchant_fingerprint_id: fingerprint_ids
+                        .remove(consts::MERCHANT_FINGERPRINT_LABEL),
+                }),
+                _ => Err(report!(errors::VaultError::GenerateFingerprintFailed))
+                    .attach_printable("Vault did not return every requested fingerprint"),
+            }
+        }
+        false => {
+            let (vault_fingerprint_id, auxiliary_fingerprint_id, merchant_fingerprint_id) = tokio::join!(
+                get_fingerprint_id_from_vault(state, &vault_data, customer_id.clone()),
+                auxiliary_data.as_ref().async_map(|data| {
+                    get_fingerprint_id_from_vault(state, data, customer_id.clone())
+                }),
+                merchant_request.async_map(|(data, key)| {
+                    get_fingerprint_id_from_vault(state, data, key.expose())
+                }),
+            );
+
+            Ok(PaymentMethodFingerprints {
+                vault_fingerprint_id: vault_fingerprint_id?,
+                auxiliary_fingerprint_id: auxiliary_fingerprint_id.transpose()?,
+                merchant_fingerprint_id: merchant_fingerprint_id.transpose()?,
+            })
+        }
+    }
+}
+
+#[cfg(feature = "v2")]
+fn batch_fingerprint_entry<D: serde::Serialize>(
+    label: &str,
+    data: &D,
+    key: hyperswitch_masking::Secret<String>,
+) -> CustomResult<pm_types::VaultBatchFingerprintEntry, errors::VaultError> {
+    serde_json::to_string(data)
+        .change_context(errors::VaultError::RequestEncodingFailed)
+        .attach_printable("Failed to encode fingerprint data to string")
+        .map(|data| pm_types::VaultBatchFingerprintEntry {
+            label: label.to_owned(),
+            data: hyperswitch_masking::Secret::new(data),
+            key,
+        })
+}
+
+#[cfg(feature = "v2")]
+fn fingerprint_request_headers(state: &routes::SessionState) -> Option<HashMap<String, String>> {
+    state.conf.locker.jws_fingerprint_response.then(|| {
+        HashMap::from([(
+            consts::V2_VAULT_FP_RESPONSE_ENCODING_HEADER.to_string(),
+            consts::V2_VAULT_FP_RESPONSE_ENCODING_JWS.to_string(),
+        )])
+    })
+}
+
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
+async fn get_fingerprint_ids_from_vault_batch(
+    state: &routes::SessionState,
+    fingerprints: Vec<pm_types::VaultBatchFingerprintEntry>,
+) -> CustomResult<HashMap<String, String>, errors::VaultError> {
+    let payload = pm_types::VaultBatchFingerprintRequest {
+        batch_data: fingerprints,
+    }
+    .encode_to_vec()
+    .change_context(errors::VaultError::RequestEncodingFailed)
+    .attach_printable("Failed to encode VaultBatchFingerprintRequest")?;
+
+    let response = call_to_vault::<pm_types::GetVaultFingerprint>(
+        state,
+        payload,
+        None,
+        fingerprint_request_headers(state),
+    )
+    .await
+    .change_context(errors::VaultError::VaultAPIError)
+    .attach_printable("Call to vault failed")?;
+
+    let batch_response: pm_types::VaultBatchFingerprintResponse = response
+        .parse_struct("VaultBatchFingerprintResponse")
+        .change_context(errors::VaultError::ResponseDeserializationFailed)
+        .attach_printable("Failed to parse data into VaultBatchFingerprintResponse")?;
+
+    Ok(batch_response.fingerprints)
 }
 
 #[cfg(feature = "v2")]
@@ -2310,10 +2747,15 @@ async fn get_fingerprint_id_from_vault<D: serde::Serialize>(
         .change_context(errors::VaultError::RequestEncodingFailed)
         .attach_printable("Failed to encode VaultFingerprintRequestNew")?;
 
-    let resp = call_to_vault::<pm_types::GetVaultFingerprint>(state, payload, None, None)
-        .await
-        .change_context(errors::VaultError::VaultAPIError)
-        .attach_printable("Call to vault failed")?;
+    let resp = call_to_vault::<pm_types::GetVaultFingerprint>(
+        state,
+        payload,
+        None,
+        fingerprint_request_headers(state),
+    )
+    .await
+    .change_context(errors::VaultError::VaultAPIError)
+    .attach_printable("Call to vault failed")?;
 
     let fingerprint_resp: pm_types::VaultFingerprintResponse = resp
         .parse_struct("VaultFingerprintResponse")
@@ -2532,6 +2974,7 @@ pub async fn retrieve_payment_method_from_vault_using_payment_token(
         storage::PaymentTokenData::BankDebit(bank_debit_token_data) => {
             bank_debit_token_data.payment_method_id
         }
+        storage::PaymentTokenData::WalletToken(wallet) => wallet.payment_method_id,
         storage::PaymentTokenData::TemporaryGeneric(_) => {
             Err(errors::ApiErrorResponse::NotImplemented {
                 message: errors::NotImplementedMessage::Reason(
@@ -2656,6 +3099,129 @@ pub async fn insert_cvc_using_payment_token(
         );
 
     Ok(card_token_cvc_storage)
+}
+
+/// One-time wallet cryptogram kept in Redis under a payment method retrieval token.
+/// The payload type selects the wallet's key, so data is never read from another
+/// wallet's entry.
+#[cfg(feature = "v2")]
+pub trait WalletCryptogram {
+    const WALLET_TYPE: PaymentMethodType;
+}
+
+/// Redis payload for the one-time Google Pay cryptogram; not part of the API.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct GooglePayCryptogramData {
+    pub cryptogram: hyperswitch_masking::Secret<String>,
+    pub eci_indicator: Option<String>,
+}
+
+#[cfg(feature = "v2")]
+impl WalletCryptogram for GooglePayCryptogramData {
+    const WALLET_TYPE: PaymentMethodType = PaymentMethodType::GooglePay;
+}
+
+#[cfg(feature = "v2")]
+impl WalletCryptogram for common_types::payments::ApplePayCryptogramData {
+    const WALLET_TYPE: PaymentMethodType = PaymentMethodType::ApplePay;
+}
+
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
+pub async fn store_wallet_cryptogram<T>(
+    state: &routes::SessionState,
+    payment_reference: hyperswitch_masking::Secret<&str>,
+    data: &T,
+    fulfillment_time: i64,
+    key_store: &domain::MerchantKeyStore,
+) -> RouterResult<()>
+where
+    T: WalletCryptogram + std::fmt::Debug + serde::Serialize + Sync,
+{
+    let connection = state
+        .store
+        .get_redis_conn()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable_lazy(|| {
+            format!(
+                "Failed to get Redis connection to store {} cryptogram",
+                T::WALLET_TYPE
+            )
+        })?;
+    let encrypted: Encryption = core_utils::create_encrypted_data(
+        &state.into(),
+        key_store,
+        data,
+        common_utils::type_name!(diesel_models::payment_method::PaymentMethod),
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable_lazy(|| format!("Failed to encrypt {} cryptogram", T::WALLET_TYPE))?
+    .into();
+    let key = format!(
+        "pm_token_{}_hyperswitch_{}_cryptogram",
+        payment_reference.peek(),
+        T::WALLET_TYPE,
+    );
+    connection
+        .serialize_and_set_key_with_expiry(&key.into(), encrypted, fulfillment_time)
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable_lazy(|| format!("Failed to store {} cryptogram", T::WALLET_TYPE))
+}
+
+#[cfg(feature = "v2")]
+#[instrument(skip_all)]
+pub async fn consume_wallet_cryptogram<T>(
+    state: &routes::SessionState,
+    payment_reference: &str,
+    key_store: &domain::MerchantKeyStore,
+) -> RouterResult<Option<T>>
+where
+    T: WalletCryptogram + serde::de::DeserializeOwned,
+{
+    let connection = state
+        .store
+        .get_redis_conn()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable_lazy(|| {
+            format!(
+                "Failed to get Redis connection to consume {} cryptogram",
+                T::WALLET_TYPE
+            )
+        })?;
+    let key = format!(
+        "pm_token_{payment_reference}_hyperswitch_{}_cryptogram",
+        T::WALLET_TYPE
+    );
+    let payload = connection
+        .consume_key(&key.into())
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable_lazy(|| format!("Failed to consume {} cryptogram", T::WALLET_TYPE))?;
+    match payload {
+        Some(payload) => {
+            let encrypted: Encryption = serde_json::from_str(&payload)
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable_lazy(|| {
+                    format!("Invalid encrypted {} cryptogram", T::WALLET_TYPE)
+                })?;
+            pm_cards::decrypt_generic_data(state, Some(encrypted), key_store)
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable_lazy(|| {
+                    format!("Failed to decrypt {} cryptogram", T::WALLET_TYPE)
+                })?
+                .get_required_value("wallet cryptogram")
+                .map(Some)
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable_lazy(|| {
+                    format!("Decrypted {} cryptogram is missing", T::WALLET_TYPE)
+                })
+        }
+        None => Ok(None),
+    }
 }
 
 #[instrument(skip_all)]
@@ -2844,7 +3410,7 @@ pub async fn retrieve_volatile_payment_method_from_redis(
         .locker_id
         .clone()
         .ok_or(errors::VaultError::MissingRequiredField {
-            field_name: "locker_id",
+            field_name: "locker_id".into(),
         })
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Missing locker_id for VaultRetrieveRequest")?;
@@ -2924,7 +3490,7 @@ pub async fn retrieve_payment_method_from_vault(
                 .locker_id
                 .clone()
                 .ok_or(errors::VaultError::MissingRequiredField {
-                    field_name: "locker_id",
+                    field_name: "locker_id".into(),
                 })
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Missing locker_id for VaultRetrieveRequest")?;

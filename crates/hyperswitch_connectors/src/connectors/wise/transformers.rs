@@ -359,7 +359,7 @@ fn get_payout_bank_details(
     let wise_address_details = match get_payout_address_details(address) {
         Some(a) => Ok(a),
         None => Err(ConnectorError::MissingRequiredField {
-            field_name: "address",
+            field_name: "address".into(),
         }),
     }?;
     match payout_method_data {
@@ -408,24 +408,25 @@ impl<F> TryFrom<&WiseRouterData<&PayoutsRouterData<F>>> for WiseRecipientCreateR
         let source_id = match item.connector_auth_type.to_owned() {
             ConnectorAuthType::BodyKey { api_key: _, key1 } => Ok(key1),
             _ => Err(ConnectorError::MissingRequiredField {
-                field_name: "source_id for PayoutRecipient creation",
+                field_name: "source_id for PayoutRecipient creation".into(),
             }),
         }?;
         let payout_type = request.get_payout_type()?;
         match payout_type {
-            PayoutType::Card | PayoutType::Wallet | PayoutType::BankRedirect => {
-                Err(ConnectorError::NotImplemented(
-                    get_unimplemented_payment_method_error_message("Wise"),
-                ))?
-            }
+            PayoutType::Card
+            | PayoutType::Wallet
+            | PayoutType::BankRedirect
+            | PayoutType::GiftCard => Err(ConnectorError::NotImplemented(
+                get_unimplemented_payment_method_error_message("Wise"),
+            ))?,
             PayoutType::Bank => {
                 let account_holder_name = customer_details
                     .ok_or(ConnectorError::MissingRequiredField {
-                        field_name: "customer_details for PayoutRecipient creation",
+                        field_name: "customer_details for PayoutRecipient creation".into(),
                     })?
                     .name
                     .ok_or(ConnectorError::MissingRequiredField {
-                        field_name: "customer_details.name for PayoutRecipient creation",
+                        field_name: "customer_details.name for PayoutRecipient creation".into(),
                     })?;
                 Ok(Self {
                     profile: source_id,
@@ -482,11 +483,12 @@ impl<F> TryFrom<&WiseRouterData<&PayoutsRouterData<F>>> for WisePayoutQuoteReque
                 target_currency: request.destination_currency.to_string(),
                 pay_out: WisePayOutOption::default(),
             }),
-            PayoutType::Card | PayoutType::Wallet | PayoutType::BankRedirect => {
-                Err(ConnectorError::NotImplemented(
-                    get_unimplemented_payment_method_error_message("Wise"),
-                ))?
-            }
+            PayoutType::Card
+            | PayoutType::Wallet
+            | PayoutType::BankRedirect
+            | PayoutType::GiftCard => Err(ConnectorError::NotImplemented(
+                get_unimplemented_payment_method_error_message("Wise"),
+            ))?,
         }
     }
 }
@@ -534,21 +536,22 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for WisePayoutCreateRequest {
                 };
                 let target_account: i64 = connector_customer_id.trim().parse().map_err(|_| {
                     ConnectorError::MissingRequiredField {
-                        field_name: "profile",
+                        field_name: "profile".into(),
                     }
                 })?;
                 Ok(Self {
                     target_account,
                     quote_uuid,
-                    customer_transaction_id: uuid::Uuid::new_v4().to_string(),
+                    customer_transaction_id: common_utils::generate_uuid_v4().to_string(),
                     details: wise_transfer_details,
                 })
             }
-            PayoutType::Card | PayoutType::Wallet | PayoutType::BankRedirect => {
-                Err(ConnectorError::NotImplemented(
-                    get_unimplemented_payment_method_error_message("Wise"),
-                ))?
-            }
+            PayoutType::Card
+            | PayoutType::Wallet
+            | PayoutType::BankRedirect
+            | PayoutType::GiftCard => Err(ConnectorError::NotImplemented(
+                get_unimplemented_payment_method_error_message("Wise"),
+            ))?,
         }
     }
 }
@@ -592,11 +595,12 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for WisePayoutFulfillRequest {
             PayoutType::Bank => Ok(Self {
                 fund_type: FundType::default(),
             }),
-            PayoutType::Card | PayoutType::Wallet | PayoutType::BankRedirect => {
-                Err(ConnectorError::NotImplemented(
-                    get_unimplemented_payment_method_error_message("Wise"),
-                ))?
-            }
+            PayoutType::Card
+            | PayoutType::Wallet
+            | PayoutType::BankRedirect
+            | PayoutType::GiftCard => Err(ConnectorError::NotImplemented(
+                get_unimplemented_payment_method_error_message("Wise"),
+            ))?,
         }
     }
 }

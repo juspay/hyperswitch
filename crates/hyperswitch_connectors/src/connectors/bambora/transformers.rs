@@ -85,7 +85,7 @@ pub struct BamboraPaymentsRequest {
     amount: FloatMajorUnit,
     payment_method: PaymentMethod,
     customer_ip: Option<Secret<String, IpAddress>>,
-    term_url: Option<String>,
+    term_url: Option<Secret<String>>,
     card: BamboraCard,
     billing: AddressData,
 }
@@ -129,7 +129,7 @@ impl TryFrom<&CompleteAuthorizeData> for BamboraThreedsContinueRequest {
             .as_ref()
             .and_then(|f| f.payload.to_owned())
             .ok_or(errors::ConnectorError::MissingRequiredField {
-                field_name: "redirect_response.payload",
+                field_name: "redirect_response.payload".into(),
             })?
             .parse_value("CardResponse")
             .change_context(errors::ConnectorError::ParsingFailed)?;
@@ -332,7 +332,7 @@ pub struct BamboraPaymentsResponse {
 pub struct Bambora3DsResponse {
     #[serde(rename = "3d_session_data")]
     three_d_session_data: Secret<String>,
-    contents: String,
+    contents: Secret<String>,
 }
 
 #[derive(Debug, Serialize, Default, Deserialize)]
@@ -485,15 +485,19 @@ impl<F> TryFrom<ResponseRouterData<F, BamboraResponse, PaymentsAuthorizeData, Pa
                     incremental_authorization_allowed: None,
                     authentication_data: None,
                     charges: None,
+                    payment_account_reference: None,
                 }),
                 ..item.data
             }),
 
             BamboraResponse::ThreeDsResponse(response) => {
-                let value = url::form_urlencoded::parse(response.contents.as_bytes())
-                    .map(|(key, val)| [key, val].concat())
-                    .collect();
-                let redirection_data = Some(RedirectForm::Html { html_data: value });
+                let value: String =
+                    url::form_urlencoded::parse(response.contents.peek().as_bytes())
+                        .map(|(key, val)| [key, val].concat())
+                        .collect();
+                let redirection_data = Some(RedirectForm::Html {
+                    html_data: value.into(),
+                });
                 Ok(Self {
                     status: enums::AttemptStatus::AuthenticationPending,
                     response: Ok(PaymentsResponseData::TransactionResponse {
@@ -514,6 +518,7 @@ impl<F> TryFrom<ResponseRouterData<F, BamboraResponse, PaymentsAuthorizeData, Pa
                         incremental_authorization_allowed: None,
                         authentication_data: None,
                         charges: None,
+                        payment_account_reference: None,
                     }),
                     ..item.data
                 })
@@ -559,6 +564,7 @@ impl<F>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -600,6 +606,7 @@ impl TryFrom<PaymentsSyncResponseRouterData<BamboraPaymentsResponse>>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -630,6 +637,7 @@ impl TryFrom<PaymentsCaptureResponseRouterData<BamboraPaymentsResponse>>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -660,6 +668,7 @@ impl TryFrom<PaymentsCancelResponseRouterData<BamboraPaymentsResponse>>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })

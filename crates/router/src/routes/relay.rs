@@ -1,7 +1,7 @@
 use actix_web::{web, Responder};
 use common_utils::ext_traits::OptionExt;
 use error_stack::ResultExt;
-use router_env::{instrument, tracing, Flow};
+use router_env::{instrument, Flow};
 
 use crate::{
     self as app,
@@ -29,7 +29,7 @@ pub async fn unreferenced_refund(
                 .profile
                 .get_required_value("profile_id")
                 .change_context(errors::ApiErrorResponse::MissingRequiredField {
-                    field_name: "profile_id",
+                    field_name: "profile_id".into(),
                 })?
                 .get_id()
                 .clone();

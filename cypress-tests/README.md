@@ -64,7 +64,7 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
 
 ### Prerequisites
 
-- Node.js (18.x or above)
+- Node.js 24.x or newer (matching the CI runtime)
 - npm or yarn
 - [Hyperswitch development environment](https://github.com/juspay/hyperswitch/blob/main/docs/try_local_system.md)
 
@@ -122,6 +122,11 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
    # modular customer / saved card steps in
    # `Payment/54-ConnectorAgnosticMandates`.
    export PM_SERVICE_URL="pm_service_url"
+
+   # Optional. The tests create merchants with a built-in payment response hash
+   # key (at least 32 characters) because API responses expose only its first
+   # four characters. Set this to use a different key.
+   export CYPRESS_PAYMENT_RESPONSE_HASH_KEY="merchant_payment_response_hash_key_of_32_chars_or_more"
    ```
 
 > [!IMPORTANT]
@@ -565,6 +570,29 @@ This will redirect all Silverflow API calls from Hyperswitch to your local mock 
       "api_key": "api_key",
       "key1": "key1",
       "api_secret": "api_secret"
+    }
+  },
+  // Payout connector with runtime-injected payout bank transfer details; `<connector_name>_payout` is read by the payout create flow, and `payout_bank_transfer` holds sensitive bank info injected into payout requests at runtime via `injectGotymePayoutBankTransfer` in `cypress/e2e/configs/Payout/Utils.js` so it never appears in committed configs.
+  "gotyme_sanlam_payout": {
+    "connector_account_details": {
+      "auth_type": "BodyKey",
+      "api_key": "api_key",
+      "key1": "key1"
+    },
+    "payout_bank_transfer": {
+      "payshap": {
+        "intrabank": {
+          "bank_account_number": "bank_account_number"
+        },
+        "interbank": {
+          "bank_account_number": "bank_account_number",
+          "account_holder_name": "account_holder_name",
+          "bank_name": "bank_name"
+        }
+      },
+      "payshap_proxy": {
+        "shap_id": "shap_id"
+      }
     }
   }
 }

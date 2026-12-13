@@ -12,14 +12,23 @@ on:
 jobs:
   hotfix_pr_check:
     name: Verify Hotfix PR
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read # To checkout repository
+      pull-requests: read # To read PR metadata
+    runs-on: hypersage-runners
     env:
       HOTFIX_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
       HOTFIX_PR_TITLE: ${{ github.event.pull_request.title }}
       HOTFIX_PR_NEEDS_MAIN_BRANCH_PR_MERGED: ${{ vars.HOTFIX_PR_NEEDS_MAIN_BRANCH_PR_MERGED }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install jq
+        shell: bash
+        run: .github/scripts/install-jq.sh
 
       - name: Get hotfix pull request body
         shell: bash

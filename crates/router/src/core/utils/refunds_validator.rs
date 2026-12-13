@@ -1,10 +1,12 @@
+use common_utils::types::MinorUnit;
 use diesel_models::refund as diesel_refund;
 use error_stack::report;
+use hyperswitch_domain_models::refunds::RefundAmountDetails;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::router_response_types::SupportedPaymentMethodsExt;
 #[cfg(feature = "v1")]
 use hyperswitch_interfaces::{self, api::ConnectorSpecifications};
-use router_env::{instrument, tracing};
+use router_env::instrument;
 use time::PrimitiveDateTime;
 
 use crate::{
@@ -49,25 +51,17 @@ pub fn validate_success_transaction(
 
 #[instrument(skip_all)]
 pub fn validate_refund_amount(
-    amount_captured: i64,
+    amount_captured: MinorUnit,
     all_refunds: &[diesel_refund::Refund],
-    refund_amount: i64,
+    refund_amount_details: RefundAmountDetails,
 ) -> CustomResult<(), RefundValidationError> {
-    let total_refunded_amount: i64 = all_refunds
-        .iter()
-        .filter_map(|refund| {
-            if refund.refund_status != enums::RefundStatus::Failure
-                && refund.refund_status != enums::RefundStatus::TransactionFailure
-            {
-                Some(refund.refund_amount.get_amount_as_i64())
-            } else {
-                None
-            }
-        })
-        .sum();
-
     utils::when(
-        refund_amount > (amount_captured - total_refunded_amount),
+        refund_amount_details.exceeds_remaining_refundable_amount(
+            amount_captured,
+            all_refunds
+                .iter()
+                .map(|refund| (refund.refund_status, RefundAmountDetails::from(refund))),
+        ),
         || {
             Err(report!(
                 RefundValidationError::RefundAmountExceedsPaymentAmount
@@ -192,7 +186,7 @@ pub fn validate_stripe_charge_refund(
             stripe_split_refund
         }
         _ => Err(errors::ApiErrorResponse::MissingRequiredField {
-            field_name: "stripe_split_refund",
+            field_name: "stripe_split_refund".into(),
         })?,
     };
 
@@ -225,7 +219,7 @@ pub fn validate_adyen_charge_refund(
 ) -> RouterResult<()> {
     if adyen_split_refund_request.store != adyen_split_payment_response.store {
         return Err(report!(errors::ApiErrorResponse::InvalidDataValue {
-            field_name: "split_payments.adyen_split_payment.store",
+            field_name: "split_payments.adyen_split_payment.store".into(),
         }));
     };
 
@@ -282,7 +276,7 @@ pub fn validate_xendit_charge_refund(
                 != Some(xendit_split_refund_request.for_user_id.clone())
             {
                 return Err(errors::ApiErrorResponse::InvalidDataValue {
-                    field_name: "xendit_split_refund.for_user_id does not match xendit_split_payment.for_user_id",
+                    field_name: "xendit_split_refund.for_user_id does not match xendit_split_payment.for_user_id".into(),
                 }.into());
             }
             Ok(Some(xendit_split_refund_request.for_user_id.clone()))
@@ -292,7 +286,7 @@ pub fn validate_xendit_charge_refund(
         ) => {
             if payment_sub_merchant_data.for_user_id != xendit_split_refund_request.for_user_id {
                 return Err(errors::ApiErrorResponse::InvalidDataValue {
-                    field_name: "xendit_split_refund.for_user_id does not match xendit_split_payment.for_user_id",
+                    field_name: "xendit_split_refund.for_user_id does not match xendit_split_payment.for_user_id".into(),
                 }.into());
             }
             Ok(Some(xendit_split_refund_request.for_user_id.clone()))

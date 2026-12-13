@@ -233,9 +233,22 @@ pub struct SantanderPixCancelRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SantanderPixAutomaticoCobrCancelStatus {
+    Cancelada,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SantanderPixAutomaticoCobrCancelRequest {
+    pub status: SantanderPixAutomaticoCobrCancelStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SantanderPaymentsCancelRequest {
     PixQR(SantanderPixCancelRequest),
+    PixAutomaticoCobr(SantanderPixAutomaticoCobrCancelRequest),
     Boleto(SantanderBoletoCancelRequest),
 }
 
@@ -626,4 +639,17 @@ pub struct SantanderBoletoWebhookRegisterRequest {
     pub bank_slip_billing_webhook_active: bool,
     #[serde(rename = "pixBillingWebhookActive")]
     pub pix_billing_webhook_active: bool,
+}
+
+/// Request body for cancelling a Pix Automático recurrence
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SantanderCancelRecurrenceRequest {
+    pub status: SantanderCancelRecurrenceStatus,
+}
+
+/// Only `"CANCELADA"` is a valid value for the recurrence cancel endpoint's status field.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum SantanderCancelRecurrenceStatus {
+    Cancelada,
 }

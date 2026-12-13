@@ -2,7 +2,6 @@ use api_models::{enums::EventType as OutgoingWebhookEventType, webhooks::Outgoin
 use common_enums::WebhookDeliveryAttempt;
 use serde::Serialize;
 use serde_json::Value;
-use time::OffsetDateTime;
 
 use super::EventType;
 use crate::services::kafka::KafkaMessage;
@@ -70,6 +69,7 @@ pub enum OutgoingWebhookEventContent {
         content: Value,
     },
     Mandate {
+        payment_id: Option<common_utils::id_type::PaymentId>,
         payment_method_id: String,
         mandate_id: String,
         content: Value,
@@ -84,6 +84,11 @@ pub enum OutgoingWebhookEventContent {
     Surcharge {
         payment_id: common_utils::id_type::PaymentId,
         attempt_id: String,
+    },
+    #[cfg(feature = "v2")]
+    RevenueRecovery {
+        payment_id: common_utils::id_type::GlobalPaymentId,
+        content: Value,
     },
 }
 pub trait OutgoingWebhookEventMetric {
@@ -113,6 +118,7 @@ impl OutgoingWebhookEventMetric for OutgoingWebhookContent {
                     .unwrap_or(serde_json::json!({"error":"failed to serialize"})),
             }),
             Self::MandateDetails(mandate_payload) => Some(OutgoingWebhookEventContent::Mandate {
+                payment_id: mandate_payload.payment_id.clone(),
                 payment_method_id: mandate_payload.payment_method_id.clone(),
                 mandate_id: mandate_payload.mandate_id.clone(),
                 content: hyperswitch_masking::masked_serialize(&mandate_payload)
@@ -157,6 +163,7 @@ impl OutgoingWebhookEventMetric for OutgoingWebhookContent {
                 todo!()
             }
             Self::MandateDetails(mandate_payload) => Some(OutgoingWebhookEventContent::Mandate {
+                payment_id: mandate_payload.payment_id.clone(),
                 payment_method_id: mandate_payload.payment_method_id.clone(),
                 mandate_id: mandate_payload.mandate_id.clone(),
                 content: hyperswitch_masking::masked_serialize(&mandate_payload)
@@ -168,6 +175,13 @@ impl OutgoingWebhookEventMetric for OutgoingWebhookContent {
                 content: hyperswitch_masking::masked_serialize(&payout_payload)
                     .unwrap_or(serde_json::json!({"error":"failed to serialize"})),
             }),
+            Self::RecoveryRetryDetails(retry_payload) => {
+                Some(OutgoingWebhookEventContent::RevenueRecovery {
+                    payment_id: retry_payload.id.clone(),
+                    content: hyperswitch_masking::masked_serialize(&retry_payload)
+                        .unwrap_or(serde_json::json!({"error":"failed to serialize"})),
+                })
+            }
         }
     }
 }
@@ -197,7 +211,7 @@ impl OutgoingWebhookEvent {
             content,
             is_error: error.is_some(),
             error,
-            created_at_timestamp: OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000,
+            created_at_timestamp: common_utils::date_time::now_unix_timestamp_millis(),
             initial_attempt_id,
             status_code,
             delivery_attempt,

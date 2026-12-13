@@ -79,6 +79,9 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
             card_issuer: None,
             card_network: None,
             card_type: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
             card_issuing_country: None,
             card_issuing_country_code: None,
             bank_code: None,
@@ -87,8 +90,8 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
             co_badged_card_data: None,
         }),
         capture_method: Some(diesel_models::enums::CaptureMethod::Manual),
-        router_return_url: Some("https://google.com".to_string()),
-        complete_authorize_url: Some("https://google.com".to_string()),
+        router_return_url: Some("https://google.com".to_string().into()),
+        complete_authorize_url: Some("https://google.com".to_string().into()),
         ..utils::PaymentAuthorizeType::default().0
     })
 }

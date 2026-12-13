@@ -3,7 +3,7 @@ use api_models::payment_methods::Card;
 #[cfg(feature = "v2")]
 use api_models::{
     enums as api_enums,
-    payment_methods::{PaymentMethodResponseItem, WalletPaymentMethodData},
+    payment_methods::{PaymentMethodResponseItem, WalletPaymentMethodResponseData},
 };
 use common_enums::CardNetwork;
 #[cfg(feature = "v1")]
@@ -28,6 +28,8 @@ use hyperswitch_domain_models::payment_methods::{
 };
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::{payment_method_data, sdk_auth::SdkAuthorization};
+#[cfg(feature = "v1")]
+use hyperswitch_interfaces::consts::USER_AGENT;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::Mask;
 use hyperswitch_masking::{ExposeInterface, PeekInterface};
@@ -66,6 +68,7 @@ use crate::{consts, types::payment_methods as pm_types};
 #[derive(Default)]
 pub struct PaymentMethodFetchData {
     pub payment_intent: Option<storage::PaymentIntent>,
+    pub business_profile: Option<domain::Profile>,
     pub payment_method_info: Option<domain::PaymentMethod>,
     pub payment_method_with_raw_data: Option<PaymentMethodWithRawData>,
     pub token_data: Option<storage::PaymentTokenData>,
@@ -76,6 +79,7 @@ impl PaymentMethodFetchData {
     pub fn from_modular(payment_method_with_raw_data: PaymentMethodWithRawData) -> Self {
         Self {
             payment_intent: None,
+            business_profile: None,
             payment_method_info: Some(payment_method_with_raw_data.payment_method.clone()),
             payment_method_with_raw_data: Some(payment_method_with_raw_data),
             token_data: None,
@@ -88,6 +92,7 @@ impl PaymentMethodFetchData {
     ) -> Self {
         Self {
             payment_intent: None,
+            business_profile: None,
             payment_method_info: Some(payment_method_info),
             payment_method_with_raw_data: None,
             token_data,
@@ -307,8 +312,6 @@ pub async fn get_decrypted_vault_response_payload(
     jwe_body: encryption::JweBody,
     decryption_scheme: settings::DecryptionScheme,
 ) -> CustomResult<String, errors::VaultError> {
-    let public_key = jwekey.vault_encryption_key.peek().as_bytes();
-
     let private_key = jwekey.vault_private_key.peek().as_bytes();
 
     let jwt = get_dotted_jwe(jwe_body);
@@ -330,11 +333,20 @@ pub async fn get_decrypted_vault_response_payload(
     let jws = jwe_decrypted
         .parse_struct("JwsBody")
         .change_context(errors::VaultError::ResponseDeserializationFailed)?;
-    let jws_body = get_dotted_jws(jws);
+    get_verified_vault_response_payload(jwekey, jws)
+}
 
-    encryption::verify_sign(jws_body, public_key)
-        .change_context(errors::VaultError::SaveCardFailed)
-        .attach_printable("Jws Decryption failed for JwsBody for vault")
+/// Verify the vault signature before exposing either encrypted or signed-only response data.
+pub fn get_verified_vault_response_payload(
+    jwekey: &settings::Jwekey,
+    jws_body: encryption::JwsBody,
+) -> CustomResult<String, errors::VaultError> {
+    encryption::verify_sign(
+        get_dotted_jws(jws_body),
+        jwekey.vault_encryption_key.peek().as_bytes(),
+    )
+    .change_context(errors::VaultError::SaveCardFailed)
+    .attach_printable("JWS signature verification failed for vault response")
 }
 
 pub async fn create_jwe_body_for_vault(
@@ -589,6 +601,9 @@ pub fn mk_add_card_response_hs(
         card_issuer: card.card_issuer,
         card_network: card.card_network,
         card_type: card.card_type,
+        card_subtype: card.card_subtype,
+        card_segment_type: card.card_segment_type,
+        funding_source: card.funding_source,
         saved_to_locker: true,
     };
     domain::PaymentMethodResponse {
@@ -638,6 +653,9 @@ pub fn generate_pm_vaulting_req_from_update_request(
             card_network: card_create.card_network,
             card_issuer: card_create.card_issuer,
             card_type: card_create.card_type,
+            card_subtype: card_create.card_subtype,
+            card_segment_type: card_create.card_segment_type,
+            funding_source: card_create.funding_source,
             card_holder_name: update_card
                 .card_holder_name
                 .or(card_create.card_holder_name),
@@ -703,19 +721,21 @@ pub fn generate_payment_method_response(
                 match payment_method.payment_method_subtype {
                     Some(common_enums::PaymentMethodType::ApplePay) => {
                         Some(api::PaymentMethodResponseData::Wallet(
-                            WalletPaymentMethodData::ApplePay(Box::new(info)),
+                            WalletPaymentMethodResponseData::ApplePay(Box::new(info)),
                         ))
                     }
                     Some(common_enums::PaymentMethodType::GooglePay) => {
                         Some(api::PaymentMethodResponseData::Wallet(
-                            WalletPaymentMethodData::GooglePay(Box::new(info)),
+                            WalletPaymentMethodResponseData::GooglePay(Box::new(info)),
                         ))
                     }
-                    Some(common_enums::PaymentMethodType::Paypal) => Some(
-                        api::PaymentMethodResponseData::Wallet(WalletPaymentMethodData::PayPal(
-                            Box::new(api_models::payments::PaypalRedirection { email: info.email }),
-                        )),
-                    ),
+                    Some(common_enums::PaymentMethodType::Paypal) => {
+                        Some(api::PaymentMethodResponseData::Wallet(
+                            WalletPaymentMethodResponseData::PayPal(Box::new(
+                                api_models::payments::PaypalRedirection::from(info),
+                            )),
+                        ))
+                    }
                     _ => None,
                 }
             }
@@ -763,6 +783,7 @@ pub fn generate_payment_method_response(
         merchant_id: payment_method.merchant_id.to_owned(),
         customer_id,
         id: payment_method.id.to_owned(),
+        payment_method_token: None,
         payment_method_type: payment_method.get_payment_method_type(),
         payment_method_subtype: payment_method.get_payment_method_subtype(),
         created: Some(payment_method.created_at),
@@ -780,6 +801,7 @@ pub fn generate_payment_method_response(
         raw_payment_method_data,
         billing,
         acknowledgement_status,
+        fingerprint_id: None,
     };
 
     Ok(resp)
@@ -886,6 +908,9 @@ pub fn get_card_detail(
         issuer_country_code: None,
         card_network: None,
         card_type: None,
+        card_subtype: None,
+        card_segment_type: None,
+        funding_source: None,
         saved_to_locker: true,
     };
     Ok(card_detail)
@@ -913,6 +938,9 @@ pub fn get_card_detail(
         card_issuer: None,
         card_network: None,
         card_type: None,
+        card_subtype: None,
+        card_segment_type: None,
+        funding_source: None,
         saved_to_locker: true,
     };
     Ok(card_detail)
@@ -983,18 +1011,13 @@ impl
             Option<id_type::GlobalPaymentMethodId>,
         ),
     ) -> Result<Self, Self::Error> {
-        // For payment methods that are active we should always have the payment method subtype
-        let payment_method_subtype =
-            item.payment_method_subtype
-                .ok_or(errors::ValidationError::MissingRequiredField {
-                    field_name: "payment_method_subtype".to_string(),
-                })?;
+        let payment_method_subtype = item.payment_method_subtype;
 
         // For payment methods that are active we should always have the payment method type
         let payment_method_type =
             item.payment_method_type
                 .ok_or(errors::ValidationError::MissingRequiredField {
-                    field_name: "payment_method_type".to_string(),
+                    field_name: "payment_method_type".into(),
                 })?;
 
         let payment_method_data = item
@@ -1015,20 +1038,20 @@ impl
                 ),
                 payment_method_data::PaymentMethodsData::WalletDetails(info) => {
                     match payment_method_subtype {
-                        api_enums::PaymentMethodType::ApplePay => {
+                        Some(api_enums::PaymentMethodType::ApplePay) => {
                             Some(api_models::payment_methods::PaymentMethodListData::Wallet(
-                                WalletPaymentMethodData::ApplePay(Box::new(info)),
+                                WalletPaymentMethodResponseData::ApplePay(Box::new(info)),
                             ))
                         }
-                        api_enums::PaymentMethodType::GooglePay => {
+                        Some(api_enums::PaymentMethodType::GooglePay) => {
                             Some(api_models::payment_methods::PaymentMethodListData::Wallet(
-                                WalletPaymentMethodData::GooglePay(Box::new(info)),
+                                WalletPaymentMethodResponseData::GooglePay(Box::new(info)),
                             ))
                         }
-                        api_enums::PaymentMethodType::Paypal => {
+                        Some(api_enums::PaymentMethodType::Paypal) => {
                             Some(api_models::payment_methods::PaymentMethodListData::Wallet(
-                                WalletPaymentMethodData::PayPal(Box::new(
-                                    api_models::payments::PaypalRedirection { email: info.email },
+                                WalletPaymentMethodResponseData::PayPal(Box::new(
+                                    api_models::payments::PaypalRedirection::from(info),
                                 )),
                             ))
                         }
@@ -1060,7 +1083,7 @@ impl
                 .customer_id
                 .get_required_value("GlobalCustomerId")
                 .change_context(errors::ValidationError::MissingRequiredField {
-                    field_name: "customer_id".to_string(),
+                    field_name: "customer_id".into(),
                 })?,
             payment_method_type,
             payment_method_subtype,
@@ -1082,28 +1105,25 @@ impl
     transformers::ForeignTryFrom<(
         domain::PaymentMethod,
         Option<id_type::GlobalPaymentMethodId>,
+        Option<id_type::CustomerId>,
     )> for PaymentMethodResponseItem
 {
     type Error = error_stack::Report<errors::ValidationError>;
 
     fn foreign_try_from(
-        (item, default_payment_method_id): (
+        (item, default_payment_method_id, merchant_customer_reference_id): (
             domain::PaymentMethod,
             Option<id_type::GlobalPaymentMethodId>,
+            Option<id_type::CustomerId>,
         ),
     ) -> Result<Self, Self::Error> {
-        // For payment methods that are active we should always have the payment method subtype
-        let payment_method_subtype =
-            item.payment_method_subtype
-                .ok_or(errors::ValidationError::MissingRequiredField {
-                    field_name: "payment_method_subtype".to_string(),
-                })?;
+        let payment_method_subtype = item.payment_method_subtype;
 
         // For payment methods that are active we should always have the payment method type
         let payment_method_type =
             item.payment_method_type
                 .ok_or(errors::ValidationError::MissingRequiredField {
-                    field_name: "payment_method_type".to_string(),
+                    field_name: "payment_method_type".into(),
                 })?;
 
         let payment_method_data = item
@@ -1124,20 +1144,20 @@ impl
                 ),
                 payment_method_data::PaymentMethodsData::WalletDetails(info) => {
                     match payment_method_subtype {
-                        api_enums::PaymentMethodType::ApplePay => {
+                        Some(api_enums::PaymentMethodType::ApplePay) => {
                             Some(api_models::payment_methods::PaymentMethodListData::Wallet(
-                                WalletPaymentMethodData::ApplePay(Box::new(info)),
+                                WalletPaymentMethodResponseData::ApplePay(Box::new(info)),
                             ))
                         }
-                        api_enums::PaymentMethodType::GooglePay => {
+                        Some(api_enums::PaymentMethodType::GooglePay) => {
                             Some(api_models::payment_methods::PaymentMethodListData::Wallet(
-                                WalletPaymentMethodData::GooglePay(Box::new(info)),
+                                WalletPaymentMethodResponseData::GooglePay(Box::new(info)),
                             ))
                         }
-                        api_enums::PaymentMethodType::Paypal => {
+                        Some(api_enums::PaymentMethodType::Paypal) => {
                             Some(api_models::payment_methods::PaymentMethodListData::Wallet(
-                                WalletPaymentMethodData::PayPal(Box::new(
-                                    api_models::payments::PaypalRedirection { email: info.email },
+                                WalletPaymentMethodResponseData::PayPal(Box::new(
+                                    api_models::payments::PaypalRedirection::from(info),
                                 )),
                             ))
                         }
@@ -1206,8 +1226,9 @@ impl
                 .customer_id
                 .get_required_value("GlobalCustomerId")
                 .change_context(errors::ValidationError::MissingRequiredField {
-                    field_name: "customer_id".to_string(),
+                    field_name: "customer_id".into(),
                 })?,
+            merchant_customer_reference_id,
             payment_method_type,
             payment_method_subtype,
             created: item.created_at,
@@ -1392,7 +1413,7 @@ pub async fn call_modular_payment_method_update(
         state
             .conf
             .internal_merchant_id_profile_id_auth
-            .internal_api_key
+            .outbound_api_key()
             .clone()
             .expose()
             .to_string()
@@ -1425,9 +1446,20 @@ pub async fn call_modular_payment_method_update(
         );
     }
     result.map_err(|err| {
-        logger::error!(error=?err, "modular payment method update failed");
+        logger::error!(
+            error=?err,
+            payment_method_id=%payment_method_id,
+            merchant_id=%processor_merchant_id.get_string_repr(),
+            profile_id=%profile_id.get_string_repr(),
+            "modular payment method update failed"
+        );
         ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed
     })?;
+    logger::info!(
+        payment_method_id=%payment_method_id,
+        merchant_id=%processor_merchant_id.get_string_repr(),
+        "modular payment method update succeeded"
+    );
     Ok(())
 }
 
@@ -1697,14 +1729,18 @@ impl
     TryFrom<(
         payment_methods::types::RawPaymentMethodData,
         Option<domain::CardToken>,
+        Option<api_models::payment_methods::PaymentMethodDataWalletInfo>,
     )> for DomainPaymentMethodDataWrapper
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
+    /// `stored_wallet_info` is the wallet display metadata kept with the payment method; it
+    /// completes the wallet payload rebuilt from the vaulted decrypted token.
     fn try_from(
-        (raw_data, card_token): (
+        (raw_data, card_token, stored_wallet_info): (
             payment_methods::types::RawPaymentMethodData,
             Option<domain::CardToken>,
+            Option<api_models::payment_methods::PaymentMethodDataWalletInfo>,
         ),
     ) -> Result<Self, Self::Error> {
         match raw_data {
@@ -1726,6 +1762,9 @@ impl
                         card_issuer: card_detail.card_issuer,
                         card_network: card_detail.card_network,
                         card_type: card_detail.card_type.map(|card_type| card_type.to_string()),
+                        card_subtype: card_detail.card_subtype,
+                        card_segment_type: card_detail.card_segment_type,
+                        funding_source: card_detail.funding_source,
                         card_issuing_country: card_detail.card_issuing_country,
                         card_issuing_country_code: None,
                         bank_code: None,
@@ -1758,6 +1797,9 @@ impl
                                     .card_details
                                     .card_type
                                     .map(|card_type| card_type.to_string()),
+                                card_subtype: card_with_nt.card_details.card_subtype,
+                                card_segment_type: card_with_nt.card_details.card_segment_type,
+                                funding_source: card_with_nt.card_details.funding_source,
                                 card_issuing_country: card_with_nt.card_details.card_issuing_country,
                                 card_issuing_country_code: None,
                                 bank_code: None,
@@ -1809,6 +1851,83 @@ impl
                         },
                     ))),
                 }
+            }
+            payment_methods::types::RawPaymentMethodData::Wallet(wallet_detail) => {
+                // Persistent vault data holds only the device PAN and expiry.
+                // Raw retrieval can additionally supply a one-time cryptogram.
+                let (last4, card_network, card_type) = stored_wallet_info
+                    .map(|wallet_info| {
+                        (
+                            wallet_info.last4,
+                            wallet_info.card_network,
+                            wallet_info.card_type,
+                        )
+                    })
+                    .unwrap_or_default();
+                let last4 = last4.unwrap_or_default();
+                let card_network = card_network.unwrap_or_default();
+                let card_type = card_type.unwrap_or_default();
+
+                let wallet_data = match wallet_detail {
+                    api_models::payment_methods::RawWalletDetail::ApplePayDecryptedData {
+                        application_primary_account_number,
+                        expiry_month,
+                        expiry_year,
+                        cryptogram,
+                        eci,
+                    } => domain::WalletData::ApplePay(domain::ApplePayWalletData {
+                        payment_data: common_types::payments::ApplePayPaymentData::Decrypted(
+                            common_types::payments::ApplePayPredecryptData {
+                                application_primary_account_number,
+                                application_expiration_month: expiry_month,
+                                application_expiration_year: expiry_year,
+                                payment_data: common_types::payments::ApplePayCryptogramData {
+                                    online_payment_cryptogram: cryptogram
+                                        .unwrap_or_else(|| Secret::new(String::new())),
+                                    eci_indicator: eci,
+                                },
+                                device_manufacturer_identifier: None,
+                            },
+                        ),
+                        payment_method: domain::ApplepayPaymentMethod {
+                            display_name: last4,
+                            network: card_network,
+                            pm_type: card_type,
+                        },
+                        transaction_identifier: String::new(),
+                    }),
+                    api_models::payment_methods::RawWalletDetail::GooglePayDecryptedData {
+                        application_primary_account_number,
+                        expiry_month,
+                        expiry_year,
+                        auth_method,
+                        cryptogram,
+                        eci: eci_indicator,
+                    } => {
+                        domain::WalletData::GooglePay(domain::GooglePayWalletData {
+                            pm_type: card_type,
+                            description: String::new(),
+                            info: domain::GooglePayPaymentMethodInfo {
+                                card_network,
+                                card_details: last4,
+                                assurance_details: None,
+                                card_funding_source: None,
+                            },
+                            tokenization_data: common_types::payments::GpayTokenizationData::Decrypted(
+                                common_types::payments::GPayPredecryptData {
+                                    auth_method,
+                                    card_exp_month: expiry_month,
+                                    card_exp_year: expiry_year,
+                                    application_primary_account_number,
+                                    cryptogram,
+                                    eci_indicator,
+                                },
+                            ),
+                        })
+                    },
+                };
+
+                Ok(Self(domain::PaymentMethodData::Wallet(wallet_data)))
             }
             payment_methods::types::RawPaymentMethodData::ProxyCard(_proxy_card_data) => {
                 // ProxyCard (vault token reference) should not be converted to domain PaymentMethodData.
@@ -1897,6 +2016,9 @@ impl<'a>
             card_issuer: card_data.card_issuer.clone(),
             card_network: card_data.card_network.clone(),
             card_type: card_data.card_type.clone(),
+            card_subtype: card_data.card_subtype.clone(),
+            card_segment_type: card_data.card_segment_type,
+            funding_source: card_data.funding_source,
             card_issuing_country: card_data.card_issuing_country.clone(),
             card_issuing_country_code: card_data.card_issuing_country_code.clone(),
             bank_code: card_data.bank_code.clone(),
@@ -1926,6 +2048,9 @@ impl<'a>
                 card_issuer: card_data.card_issuer.clone(),
                 card_network: card_data.card_network.clone(),
                 card_type: card_data.card_type.clone(),
+                card_subtype: card_data.card_subtype.clone(),
+                card_segment_type: card_data.card_segment_type,
+                funding_source: card_data.funding_source,
                 card_issuing_country: card_data.card_issuing_country.clone(),
                 card_issuing_country_code: card_data.card_issuing_country_code.clone(),
                 bank_code: card_data.bank_code.clone(),
@@ -1954,12 +2079,15 @@ pub async fn fetch_payment_method_from_modular_service(
     // the internal vault, so requesting raw detail yields an "Invalid Vault Response" error; the
     // external vault token reference is returned regardless. The normal confirm flow uses `true`.
     fetch_raw_detail: bool,
+    // Whether to have the modular service sync the stored card with the Account Updater first.
+    force_sync: bool,
 ) -> CustomResult<PaymentMethodWithRawData, errors::ApiErrorResponse> {
     let payment_method_fetch_req = RetrievePaymentMethodV1Request {
         payment_method_id: api_models::payment_methods::PaymentMethodId {
             payment_method_id: payment_method_id.to_owned(),
         },
         fetch_raw_detail,
+        force_sync,
         modular_service_prefix: state.conf.micro_services.payment_methods_prefix.0.clone(),
     };
 
@@ -1990,9 +2118,19 @@ pub async fn fetch_payment_method_from_modular_service(
         _ => (None, None),
     };
 
+    // The vault holds only a wallet's decrypted device PAN and expiry; the display metadata
+    // (network, card type, last4) stored with the payment method completes the wallet payload.
+    let stored_wallet_info = match &pm_response.payment_method_data {
+        Some(payment_methods::types::PaymentMethodResponseData::Wallet(
+            payment_methods::types::WalletPaymentMethodData::ApplePay(wallet_info)
+            | payment_methods::types::WalletPaymentMethodData::GooglePay(wallet_info),
+        )) => Some((**wallet_info).clone()),
+        _ => None,
+    };
+
     // Split raw data based on variant:
     // - ProxyCard → vault_payment_method_token_data (raw_payment_method_data stays None)
-    // - Card / CardWithNT / BankDebit → raw_payment_method_data (vault_payment_method_token_data stays None)
+    // - Card / CardWithNT / BankDebit / Wallet → raw_payment_method_data (vault_payment_method_token_data stays None)
     let (raw_payment_method_data, vault_payment_method_token_data) =
         match pm_response.raw_payment_method_data {
             Some(payment_methods::types::RawPaymentMethodData::ProxyCard(proxy_card)) => {
@@ -2004,9 +2142,12 @@ pub async fn fetch_payment_method_from_modular_service(
                 (None, Some(vault_data))
             }
             Some(other_raw) => {
-                let domain_wrapper =
-                    DomainPaymentMethodDataWrapper::try_from((other_raw, pmd_card_token))
-                        .attach_printable("Failed to convert raw payment method data")?;
+                let domain_wrapper = DomainPaymentMethodDataWrapper::try_from((
+                    other_raw,
+                    pmd_card_token,
+                    stored_wallet_info,
+                ))
+                .attach_printable("Failed to convert raw payment method data")?;
                 (Some(domain_wrapper.0), None)
             }
             None => (None, None),
@@ -2027,10 +2168,10 @@ pub async fn retrieve_pm_modular_service_call(
     profile_id: &id_type::ProfileId,
     payment_method_fetch_req: RetrievePaymentMethodV1Request,
 ) -> CustomResult<RetrievePaymentMethodResponse, errors::ApiErrorResponse> {
-    let internal_api_key = &state
+    let internal_api_key = state
         .conf
         .internal_merchant_id_profile_id_auth
-        .internal_api_key;
+        .outbound_api_key();
     let mut parent_headers = Headers::new();
     parent_headers.insert((
         headers::X_PROFILE_ID.to_string(),
@@ -2070,10 +2211,20 @@ pub async fn retrieve_pm_modular_service_call(
     }
     let pm_response = result
         .map_err(|err| {
-            logger::debug!("Error in retrieving payment method: {:?}", err);
+            logger::error!(
+                error=?err,
+                merchant_id=%processor_merchant_id.get_string_repr(),
+                profile_id=%profile_id.get_string_repr(),
+                "modular payment method retrieve failed"
+            );
             errors::ApiErrorResponse::InternalServerError
         })
         .attach_printable("Failed to retrieve payment method from modular service")?;
+    logger::info!(
+        payment_method_id=%pm_response.payment_method_id,
+        merchant_id=%processor_merchant_id.get_string_repr(),
+        "modular payment method retrieve succeeded"
+    );
 
     Ok(pm_response)
 }
@@ -2121,7 +2272,13 @@ pub async fn create_payment_method_in_modular_service(
     .await?;
 
     //Convert PMResponse to PaymentMethodWithRawData
-    let payment_method_with_raw_data = DomainPaymentMethodWrapper::try_from(pm_response)?;
+    let payment_method_with_raw_data = DomainPaymentMethodWrapper::try_from(pm_response)
+        .attach_printable("Failed to convert modular create response to domain payment method")?;
+    logger::info!(
+        payment_method_id=%payment_method_with_raw_data.0.get_id(),
+        merchant_id=%processor_merchant_id.get_string_repr(),
+        "modular payment method create succeeded"
+    );
 
     Ok(payment_method_with_raw_data.0)
 }
@@ -2162,7 +2319,15 @@ pub async fn create_proxy_card_payment_method_in_modular_service(
     )
     .await?;
 
-    let payment_method_with_raw_data = DomainPaymentMethodWrapper::try_from(pm_response)?;
+    let payment_method_with_raw_data = DomainPaymentMethodWrapper::try_from(pm_response)
+        .attach_printable(
+            "Failed to convert modular proxy card create response to domain payment method",
+        )?;
+    logger::info!(
+        payment_method_id=%payment_method_with_raw_data.0.get_id(),
+        merchant_id=%processor_merchant_id.get_string_repr(),
+        "modular proxy card payment method create succeeded"
+    );
 
     Ok(payment_method_with_raw_data.0)
 }
@@ -2186,6 +2351,9 @@ struct VaultTokenDetailsResponse {
 /// targets `connectors.hyperswitch_vault.base_url` (which already includes the `/v2` prefix) and is
 /// authenticated as the merchant using the external vault connector account's credentials
 /// (`api-key` + profile id) — not the pay server's internal API key.
+///
+/// Traffic to the vault is routed through the router-wide `[proxy]` config (e.g. a Squid
+/// egress proxy required by self-hosted / non-PCI deployments), if configured.
 #[cfg(feature = "v1")]
 pub async fn get_permanent_pm_id_from_temporary_token(
     state: &routes::SessionState,
@@ -2213,20 +2381,52 @@ pub async fn get_permanent_pm_id_from_temporary_token(
                 headers::X_PROFILE_ID.to_string(),
                 vault_profile_id.expose().into_masked(),
             ),
+            (
+                headers::USER_AGENT.to_string(),
+                USER_AGENT.to_string().into(),
+            ),
         ])
         .build();
 
     let response = http_client::send_request(&state.conf.proxy, request, None)
         .await
+        .inspect_err(|err| {
+            logger::error!(
+                error=?err,
+                "hyperswitch vault token details call failed (transport)"
+            );
+        })
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to call hyperswitch vault token details endpoint")?;
+
+    let status_code = response.status().as_u16();
+    response
+        .status()
+        .is_success()
+        .then_some(())
+        .ok_or_else(|| {
+            logger::error!(
+                status_code,
+                "hyperswitch vault token details endpoint returned non-success status"
+            );
+            error_stack::report!(errors::ApiErrorResponse::InternalServerError)
+        })
+        .attach_printable("Hyperswitch vault token details endpoint returned an error status")?;
 
     let token_details = response
         .json::<VaultTokenDetailsResponse>()
         .await
+        .inspect_err(|err| {
+            logger::error!(
+                error=?err,
+                status_code,
+                "failed to parse hyperswitch vault token details response"
+            );
+        })
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse hyperswitch vault token details response")?;
 
+    logger::info!("resolved permanent payment method id from temporary vault token");
     Ok(token_details.id)
 }
 
@@ -2238,10 +2438,10 @@ pub async fn list_customer_payment_methods_from_modular_service(
     customer_id: id_type::GlobalCustomerId,
 ) -> CustomResult<Vec<payment_methods::types::PaymentMethodResponseItemV1>, errors::ApiErrorResponse>
 {
-    let internal_api_key = &state
+    let internal_api_key = state
         .conf
         .internal_merchant_id_profile_id_auth
-        .internal_api_key;
+        .outbound_api_key();
     let mut parent_headers = Headers::new();
     parent_headers.insert((
         headers::X_PROFILE_ID.to_string(),
@@ -2270,9 +2470,23 @@ pub async fn list_customer_payment_methods_from_modular_service(
 
     ListCustomerPaymentMethods::call(state, &client, request)
         .await
-        .map(|resp| resp.0.customer_payment_methods)
+        .map(|resp| {
+            let payment_methods = resp.0.customer_payment_methods;
+            logger::info!(
+                merchant_id=%merchant_id.get_string_repr(),
+                profile_id=%profile_id.get_string_repr(),
+                payment_method_count=payment_methods.len(),
+                "modular list customer payment methods succeeded"
+            );
+            payment_methods
+        })
         .map_err(|err| {
-            logger::error!(error=?err, "modular list customer payment methods failed");
+            logger::error!(
+                error=?err,
+                merchant_id=%merchant_id.get_string_repr(),
+                profile_id=%profile_id.get_string_repr(),
+                "modular list customer payment methods failed"
+            );
             errors::ApiErrorResponse::InternalServerError
         })
         .attach_printable("Failed to list customer payment methods from modular service")
@@ -2285,10 +2499,10 @@ pub async fn create_pm_modular_service_call(
     profile_id: &id_type::ProfileId,
     payment_method_create_req: CreatePaymentMethodV1Request,
 ) -> CustomResult<CreatePaymentMethodResponse, errors::ApiErrorResponse> {
-    let internal_api_key = &state
+    let internal_api_key = state
         .conf
         .internal_merchant_id_profile_id_auth
-        .internal_api_key;
+        .outbound_api_key();
     let mut parent_headers = Headers::new();
     parent_headers.insert((
         headers::X_PROFILE_ID.to_string(),
@@ -2325,7 +2539,12 @@ pub async fn create_pm_modular_service_call(
     }
     let pm_response = result
         .map_err(|err| {
-            logger::debug!("Error in creating payment method: {:?}", err);
+            logger::error!(
+                error=?err,
+                merchant_id=%merchant_id.get_string_repr(),
+                profile_id=%profile_id.get_string_repr(),
+                "modular payment method create failed"
+            );
             errors::ApiErrorResponse::InternalServerError
         })
         .attach_printable("Failed to create payment method in modular service")?;

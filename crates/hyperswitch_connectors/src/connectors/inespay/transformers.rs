@@ -42,7 +42,7 @@ pub struct InespayPaymentsRequest {
     amount: StringMinorUnit,
     reference: String,
     debtor_account: Option<Secret<String>>,
-    success_link_redirect: Option<String>,
+    success_link_redirect: Option<Secret<String>>,
     notif_url: Option<String>,
 }
 
@@ -132,6 +132,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, InespayPaymentsResponse, T, PaymentsRes
                         incremental_authorization_allowed: None,
                         authentication_data: None,
                         charges: None,
+                        payment_account_reference: None,
                     }),
                 )
             }
@@ -245,6 +246,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, InespayPSyncResponse, T, PaymentsRespon
                         incremental_authorization_allowed: None,
                         authentication_data: None,
                         charges: None,
+                        payment_account_reference: None,
                     }),
                     ..item.data
                 })
@@ -266,6 +268,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, InespayPSyncResponse, T, PaymentsRespon
                         incremental_authorization_allowed: None,
                         authentication_data: None,
                         charges: None,
+                        payment_account_reference: None,
                     }),
                     ..item.data
                 })

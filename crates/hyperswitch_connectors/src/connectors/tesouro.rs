@@ -907,6 +907,7 @@ static TESOURO_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = La
     let supported_capture_methods = vec![
         enums::CaptureMethod::Automatic,
         enums::CaptureMethod::Manual,
+        enums::CaptureMethod::SequentialAutomatic,
     ];
 
     let supported_card_network = vec![
@@ -982,6 +983,17 @@ static TESOURO_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = La
         },
     );
 
+    tesouro_supported_payment_methods.add(
+        enums::PaymentMethod::NetworkToken,
+        enums::PaymentMethodType::NetworkToken,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::Supported,
+            refunds: enums::FeatureStatus::Supported,
+            supported_capture_methods,
+            specific_features: None,
+        },
+    );
+
     tesouro_supported_payment_methods
 });
 
@@ -1021,7 +1033,7 @@ impl ConnectorSpecifications for Tesouro {
         } else {
             let max_payment_reference_id_length =
                 tesouro::tesouro_constants::MAX_PAYMENT_REFERENCE_ID_LENGTH;
-            nanoid::nanoid!(max_payment_reference_id_length)
+            common_utils::generate_nanoid_with_default_alphabet(max_payment_reference_id_length)
         }
     }
 }

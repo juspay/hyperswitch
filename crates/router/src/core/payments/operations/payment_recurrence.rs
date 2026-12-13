@@ -24,7 +24,7 @@ use crate::{
     services,
     types::{
         api::{self, PaymentIdTypeExt},
-        domain::{self},
+        domain,
         storage::{self, enums as storage_enums},
     },
     utils::{self, OptionExt},
@@ -53,7 +53,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         payment_method_fetch_data: operations::PaymentMethodFetchData,
         dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
-        _payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
+        payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
+        profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<operations::GetTrackerResponse<'a, F, api::PaymentsRequest, PaymentData<F>>>
     {
         let operations::PaymentMethodFetchData {
@@ -61,8 +62,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             payment_method_with_raw_data,
             ..
         } = payment_method_fetch_data;
-        let processor_merchant_id = platform.get_processor().get_account().get_id();
-        let storage_scheme = platform.get_processor().get_account().storage_scheme;
+        let processor_merchant_id = platform.get_processor().get_processor_merchant_id();
+        let storage_scheme = platform.get_processor().get_storage_scheme();
         let (currency, amount);
 
         let payment_id = payment_id
@@ -72,15 +73,31 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let store = &*state.store;
         let m_merchant_id = processor_merchant_id.clone();
 
-        let payment_intent = store
-            .find_payment_intent_by_payment_id_processor_merchant_id(
+        let (prefetched_payment_intent, prefetched_payment_attempt) = match payment_pre_fetched_info
+        {
+            Some(info) => {
+                helpers::validate_payment_profile(
+                    profile_id_from_auth_layer,
+                    info.payment_intent.profile_id.as_ref(),
+                )?;
+                (Some(info.payment_intent), Some(info.payment_attempt))
+            }
+            None => (None, None),
+        };
+
+        let payment_intent = match prefetched_payment_intent {
+            Some(intent) => intent,
+            None => helpers::find_payment_intent(
+                store,
                 &payment_id,
                 &m_merchant_id,
                 platform.get_processor().get_key_store(),
                 storage_scheme,
+                profile_id_from_auth_layer,
             )
             .await
-            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
+        };
 
         helpers::validate_payment_status_against_allowed_statuses(
             payment_intent.status,
@@ -97,16 +114,19 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let attempt_id = payment_intent.active_attempt.get_id();
         let merchant_key_store = platform.get_processor().get_key_store().clone();
 
-        let payment_attempt = store
-            .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
-                &m_payment_id,
-                &m_merchant_id,
-                attempt_id.as_str(),
-                storage_scheme,
-                &merchant_key_store,
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+        let payment_attempt = match prefetched_payment_attempt {
+            Some(attempt) => attempt,
+            None => store
+                .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
+                    &m_payment_id,
+                    &m_merchant_id,
+                    attempt_id.as_str(),
+                    storage_scheme,
+                    &merchant_key_store,
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
+        };
 
         let profile_id = payment_intent
             .profile_id
@@ -115,7 +135,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("'profile_id' not set in payment intent")?;
         let key_store_clone = platform.get_processor().get_key_store().clone();
-        let business_profile = store
+        let business_profile = state
+            .accounts_store
             .find_business_profile_by_profile_id(&key_store_clone, &profile_id)
             .map(|business_profile_result| {
                 business_profile_result.to_not_found_response(
@@ -167,6 +188,9 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .attach_printable("'profile_id' not set in payment intent")?;
         let mandate_dimensions = dimensions.with_profile_id(profile_id.clone());
 
+        // Own span per fork, not the caller's: these are joined together, so a
+        // shared span leaves them separable only by scheduler order and a
+        // record/replay comparison reads a transposition as a behaviour change.
         let additional_pm_data_fut = tokio::spawn(
             async move {
                 Ok(n_request_payment_method_data
@@ -183,7 +207,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
                     .await)
             }
-            .in_current_span(),
+            .instrument(tracing::debug_span!("additional_pm_data")),
         );
 
         let session_state = state.clone();
@@ -191,7 +215,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_key_store = platform.get_processor().get_key_store().clone();
         let m_payment_intent_payment_id = payment_intent.payment_id.clone();
         let m_merchant_id = processor_merchant_id.clone();
-        let m_storage_scheme = platform.get_processor().get_account().storage_scheme;
+        let m_storage_scheme = platform.get_processor().get_storage_scheme();
 
         let payment_method_billing_future = tokio::spawn(
             async move {
@@ -201,11 +225,11 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     &m_key_store,
                     &m_payment_intent_payment_id,
                     &m_merchant_id,
-                    m_storage_scheme,
+                    m_storage_scheme.inner(),
                 )
                 .await
             }
-            .in_current_span(),
+            .instrument(tracing::debug_span!("payment_method_billing")),
         );
 
         let mandate_type = m_helpers::get_mandate_type(
@@ -245,7 +269,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                 ))
                 .await
             }
-            .in_current_span(),
+            .instrument(tracing::debug_span!("mandate_details")),
         );
 
         let (mandate_details, additional_pm_info, payment_method_billing) = tokio::try_join!(
@@ -288,20 +312,20 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let shipping_address = helpers::get_address_by_id(
             state,
             payment_intent.shipping_address_id.clone(),
-            &platform.get_processor().get_key_store().clone(),
+            platform.get_processor().get_key_store(),
             &payment_intent.payment_id.clone(),
             &processor_merchant_id.clone(),
-            m_storage_scheme,
+            m_storage_scheme.inner(),
         )
         .await?;
 
         let billing_address = helpers::get_address_by_id(
             state,
             payment_intent.billing_address_id.clone(),
-            &platform.get_processor().get_key_store().clone(),
+            platform.get_processor().get_key_store(),
             &payment_intent.payment_id.clone(),
             &processor_merchant_id.clone(),
-            m_storage_scheme,
+            m_storage_scheme.inner(),
         )
         .await?;
 
@@ -343,7 +367,9 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let unified_address = address.unify_with_payment_method_data_billing(pmd_address);
 
         let payment_data = PaymentData {
+            capture_feature_metadata: None,
             flow: PhantomData,
+            previous_db_records: (payment_attempt.clone(), payment_intent.clone()),
             payment_intent,
             payment_attempt,
             currency,
@@ -533,7 +559,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
     where
         F: 'b + Send,
     {
-        let storage_scheme = processor.get_account().storage_scheme;
+        let storage_scheme = processor.get_storage_scheme();
         let key_store = processor.get_key_store();
         let frm_message = payment_data.frm_message.clone();
 
@@ -549,7 +575,15 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                 frm_message.map_or((None, None), |fraud_check| {
                     (
                         Some(Some(fraud_check.frm_status.to_string())),
-                        Some(fraud_check.frm_reason.map(|reason| reason.to_string())),
+                        Some(
+                            fraud_check
+                                .frm_reason
+                                .map(|reason| match reason {
+                                    serde_json::Value::String(s) => s,
+                                    other => other.to_string(),
+                                })
+                                .or(fraud_check.frm_error),
+                        ),
                     )
                 }),
             ),
@@ -599,6 +633,10 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
         let m_error_code = error_code.clone();
         let m_error_message = error_message.clone();
         let m_error_reason = error_message.clone();
+        let m_active_frm_id = payment_data
+            .frm_message
+            .as_ref()
+            .map(|fraud_check| fraud_check.frm_id.clone());
         let m_db = state.clone().store;
         let cloned_key_store = key_store.clone();
         let payment_attempt_fut = tokio::spawn(
@@ -610,11 +648,12 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                         error_code: m_error_code.flatten(),
                         error_message: m_error_message.flatten(),
                         error_reason: m_error_reason.flatten(),
-                        updated_by: storage_scheme.to_string(),
+                        updated_by: storage_scheme.inner().to_string(),
                         connector_mandate_detail: payment_data
                             .payment_attempt
                             .connector_mandate_detail
                             .clone(),
+                        active_frm_id: m_active_frm_id,
                     },
                     storage_scheme,
                     &cloned_key_store,
@@ -622,12 +661,12 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                 .map(|x| x.to_not_found_response(errors::ApiErrorResponse::PaymentNotFound))
                 .await
             }
-            .in_current_span(),
+            .instrument(tracing::debug_span!("payment_attempt")),
         );
 
         let m_payment_data_payment_intent = payment_data.payment_intent.clone();
         let m_db = state.clone().store;
-        let m_storage_scheme = storage_scheme.to_string();
+        let m_storage_scheme = storage_scheme.inner().to_string();
         let m_key_store = key_store.clone();
         let payment_intent_fut = tokio::spawn(
             async move {
@@ -643,7 +682,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                 .map(|x| x.to_not_found_response(errors::ApiErrorResponse::PaymentNotFound))
                 .await
             }
-            .in_current_span(),
+            .instrument(tracing::debug_span!("payment_intent")),
         );
 
         let (payment_intent, payment_attempt) = tokio::try_join!(

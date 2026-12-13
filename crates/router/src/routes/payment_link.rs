@@ -1,9 +1,9 @@
 use actix_web::{web, Responder};
-use router_env::{instrument, tracing, Flow};
+use router_env::{instrument, Flow};
 
 use crate::{
     core::{api_locking, payment_link::*},
-    services::{api, authentication as auth},
+    services::{api, authentication as auth, authorization::permissions::Permission},
     AppState,
 };
 
@@ -46,7 +46,17 @@ pub async fn payment_link_retrieve(
         state,
         &req,
         payload.clone(),
-        |state, _auth, _, _| retrieve_payment_link(state, path.clone()),
+        |state, auth, _, _| {
+            let payment_link_id = path.clone();
+            async move {
+                retrieve_payment_link(
+                    state,
+                    auth.platform.get_processor().get_account().get_id(),
+                    payment_link_id,
+                )
+                .await
+            }
+        },
         &*auth_type,
         api_locking::LockAction::NotApplicable,
     )
@@ -124,12 +134,12 @@ pub async fn initiate_secure_payment_link(
 
 /// Payment Link - List
 ///
-/// To list the payment links
+/// To list the payment links across all profiles for a merchant
 #[instrument(skip_all, fields(flow = ?Flow::PaymentLinkList))]
 pub async fn payments_link_list(
     state: web::Data<AppState>,
     req: actix_web::HttpRequest,
-    payload: web::Query<api_models::payments::PaymentLinkListConstraints>,
+    payload: web::Json<api_models::payments::PaymentLinkListConstraints>,
 ) -> impl Responder {
     let flow = Flow::PaymentLinkList;
     let payload = payload.into_inner();
@@ -143,12 +153,62 @@ pub async fn payments_link_list(
                 state,
                 auth.platform.get_processor().get_account().clone(),
                 payload,
+                None,
             )
         },
-        &auth::HeaderAuth(auth::ApiKeyAuth {
-            allow_connected_scope_operation: true,
-            allow_platform_self_operation: false,
-        }),
+        auth::auth_type(
+            &auth::HeaderAuth(auth::ApiKeyAuth {
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
+            }),
+            &auth::JWTAuth {
+                permission: Permission::MerchantPaymentLinkRead,
+                allow_connected: true,
+                allow_platform: false,
+            },
+            req.headers(),
+        ),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+/// Payment Link - Profile List
+///
+/// To list payment links scoped to the authenticated business profile
+#[instrument(skip_all, fields(flow = ?Flow::PaymentLinkList))]
+pub async fn profile_payment_link_list(
+    state: web::Data<AppState>,
+    req: actix_web::HttpRequest,
+    payload: web::Json<api_models::payments::PaymentLinkListConstraints>,
+) -> impl Responder {
+    let flow = Flow::PaymentLinkList;
+    let payload = payload.into_inner();
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        payload,
+        |state, auth: auth::AuthenticationData, payload, _| {
+            list_payment_link(
+                state,
+                auth.platform.get_processor().get_account().clone(),
+                payload,
+                auth.profile.map(|p| p.get_id().clone()),
+            )
+        },
+        auth::auth_type(
+            &auth::HeaderAuth(auth::ApiKeyAuth {
+                allow_connected_scope_operation: true,
+                allow_platform_self_operation: false,
+            }),
+            &auth::JWTAuth {
+                permission: Permission::ProfilePaymentLinkRead,
+                allow_connected: true,
+                allow_platform: false,
+            },
+            req.headers(),
+        ),
         api_locking::LockAction::NotApplicable,
     ))
     .await

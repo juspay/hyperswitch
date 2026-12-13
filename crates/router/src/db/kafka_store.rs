@@ -8,10 +8,9 @@ use common_utils::{
     types::{keymanager::KeyManagerState, user::ThemeLineage, TenantConfig},
 };
 #[cfg(feature = "v2")]
-use diesel_models::ephemeral_key::{ClientSecretType, ClientSecretTypeNew};
+use diesel_models::client_secret::{ClientSecretType, ClientSecretTypeNew};
 use diesel_models::{
     enums::{self, ProcessTrackerStatus},
-    ephemeral_key::{EphemeralKey, EphemeralKeyNew},
     refund as diesel_refund,
     reverse_lookup::{ReverseLookup, ReverseLookupNew},
     user_role as user_storage,
@@ -23,6 +22,8 @@ use hyperswitch_domain_models::payouts::{
 };
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::platform::Initiator;
+#[cfg(all(feature = "olap", feature = "v1"))]
+use hyperswitch_domain_models::platform::ProviderMerchantId;
 use hyperswitch_domain_models::{
     authentication::AuthenticationInterface,
     cards_info::CardsInfoInterface,
@@ -30,6 +31,7 @@ use hyperswitch_domain_models::{
     invoice::{Invoice as DomainInvoice, InvoiceInterface, InvoiceUpdate as DomainInvoiceUpdate},
     payment_methods::PaymentMethodInterface,
     payments::{payment_attempt::PaymentAttemptInterface, payment_intent::PaymentIntentInterface},
+    platform::{ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme},
     refunds,
     subscription::{
         Subscription as DomainSubscription, SubscriptionInterface,
@@ -40,19 +42,20 @@ use hyperswitch_domain_models::{
 use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
 use hyperswitch_masking::Secret;
 use redis_interface::{errors::RedisError, RedisEntryId};
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 use scheduler::{
     db::{process_tracker::ProcessTrackerInterface, queue::QueueInterface},
     SchedulerInterface,
 };
 use serde::Serialize;
-use storage_impl::redis::kv_store::RedisConnInterface;
+use storage_impl::redis::{cache::CacheInterface, kv_store::RedisConnInterface};
+#[cfg(feature = "v2")]
+use storage_impl::revenue_recovery_retry_stats;
 use time::PrimitiveDateTime;
 
 use super::{
+    client_secret::ClientSecretInterface,
     dashboard_metadata::DashboardMetadataInterface,
-    ephemeral_key::ClientSecretInterface,
-    hyperswitch_ai_interaction::HyperswitchAiInteractionInterface,
     role::RoleInterface,
     user::{sample_data::BatchSampleDataInterface, theme::ThemeInterface, UserInterface},
     user_authentication_method::UserAuthenticationMethodInterface,
@@ -74,12 +77,12 @@ use crate::{
         configs::ConfigInterface,
         customers::CustomerInterface,
         dispute::DisputeInterface,
-        ephemeral_key::EphemeralKeyInterface,
         events::EventInterface,
         file::FileMetadataInterface,
         generic_link::GenericLinkInterface,
         gsm::GsmInterface,
         health_check::HealthCheckDbInterface,
+        hierarchical_resource::HierarchicalResourceInterface,
         locker_mock_up::LockerMockUpInterface,
         mandate::MandateInterface,
         merchant_account::MerchantAccountInterface,
@@ -235,10 +238,9 @@ impl ApiKeyInterface for KafkaStore {
 
     async fn revoke_api_key(
         &self,
-        merchant_id: &id_type::MerchantId,
-        key_id: &id_type::ApiKeyId,
+        api_key: &storage::ApiKey,
     ) -> CustomResult<bool, errors::StorageError> {
-        self.diesel_store.revoke_api_key(merchant_id, key_id).await
+        self.diesel_store.revoke_api_key(api_key).await
     }
 
     async fn find_api_key_by_merchant_id_key_id_optional(
@@ -308,28 +310,11 @@ impl ConfigInterface for KafkaStore {
         self.diesel_store.insert_config(config).await
     }
 
-    async fn find_config_by_key(
+    async fn find_config_by_key_optional(
         &self,
         key: &str,
-    ) -> CustomResult<storage::Config, errors::StorageError> {
-        self.diesel_store.find_config_by_key(key).await
-    }
-
-    async fn find_config_by_key_from_db(
-        &self,
-        key: &str,
-    ) -> CustomResult<storage::Config, errors::StorageError> {
-        self.diesel_store.find_config_by_key_from_db(key).await
-    }
-
-    async fn update_config_in_database(
-        &self,
-        key: &str,
-        config_update: storage::ConfigUpdate,
-    ) -> CustomResult<storage::Config, errors::StorageError> {
-        self.diesel_store
-            .update_config_in_database(key, config_update)
-            .await
+    ) -> CustomResult<Option<storage::Config>, errors::StorageError> {
+        self.diesel_store.find_config_by_key_optional(key).await
     }
 
     async fn update_config_by_key(
@@ -352,7 +337,7 @@ impl ConfigInterface for KafkaStore {
     async fn find_config_by_key_unwrap_or(
         &self,
         key: &str,
-        default_config: Option<String>,
+        default_config: String,
     ) -> CustomResult<storage::Config, errors::StorageError> {
         self.diesel_store
             .find_config_by_key_unwrap_or(key, default_config)
@@ -381,6 +366,7 @@ impl CustomerInterface for KafkaStore {
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
+        use_merchant_reference_id_lookup: bool,
     ) -> CustomResult<Option<domain::Customer>, errors::StorageError> {
         self.diesel_store
             .find_customer_optional_by_customer_id_merchant_id(
@@ -388,6 +374,7 @@ impl CustomerInterface for KafkaStore {
                 merchant_id,
                 key_store,
                 storage_scheme,
+                use_merchant_reference_id_lookup,
             )
             .await
     }
@@ -399,6 +386,7 @@ impl CustomerInterface for KafkaStore {
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
+        use_merchant_reference_id_lookup: bool,
     ) -> CustomResult<Option<domain::Customer>, errors::StorageError> {
         self.diesel_store
             .find_customer_optional_with_redacted_customer_details_by_customer_id_merchant_id(
@@ -406,11 +394,11 @@ impl CustomerInterface for KafkaStore {
                 merchant_id,
                 key_store,
                 storage_scheme,
+                use_merchant_reference_id_lookup,
             )
             .await
     }
 
-    #[cfg(feature = "v2")]
     async fn find_optional_by_merchant_id_merchant_reference_id(
         &self,
         customer_id: &id_type::CustomerId,
@@ -516,6 +504,7 @@ impl CustomerInterface for KafkaStore {
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
+        use_merchant_reference_id_lookup: bool,
     ) -> CustomResult<domain::Customer, errors::StorageError> {
         self.diesel_store
             .find_customer_by_customer_id_merchant_id(
@@ -523,11 +512,11 @@ impl CustomerInterface for KafkaStore {
                 merchant_id,
                 key_store,
                 storage_scheme,
+                use_merchant_reference_id_lookup,
             )
             .await
     }
 
-    #[cfg(feature = "v2")]
     async fn find_customer_by_merchant_reference_id_merchant_id(
         &self,
         merchant_reference_id: &id_type::CustomerId,
@@ -683,6 +672,28 @@ impl DisputeInterface for KafkaStore {
             .await
     }
 
+    #[cfg(feature = "v1")]
+    async fn find_disputes_by_constraints_for_platform(
+        &self,
+        platform_merchant_id: &id_type::MerchantId,
+        dispute_constraints: &disputes::DisputeListConstraints,
+    ) -> CustomResult<Vec<storage::Dispute>, errors::StorageError> {
+        self.diesel_store
+            .find_disputes_by_constraints_for_platform(platform_merchant_id, dispute_constraints)
+            .await
+    }
+
+    #[cfg(feature = "v1")]
+    async fn get_disputes_count_for_platform(
+        &self,
+        platform_merchant_id: &id_type::MerchantId,
+        dispute_constraints: &disputes::DisputeListConstraints,
+    ) -> CustomResult<i64, errors::StorageError> {
+        self.diesel_store
+            .get_disputes_count_for_platform(platform_merchant_id, dispute_constraints)
+            .await
+    }
+
     async fn update_dispute(
         &self,
         this: storage::Dispute,
@@ -719,34 +730,6 @@ impl DisputeInterface for KafkaStore {
                 storage_scheme,
             )
             .await
-    }
-}
-
-#[async_trait::async_trait]
-impl EphemeralKeyInterface for KafkaStore {
-    #[cfg(feature = "v1")]
-    async fn create_ephemeral_key(
-        &self,
-        ek: EphemeralKeyNew,
-        validity: i64,
-    ) -> CustomResult<EphemeralKey, errors::StorageError> {
-        self.diesel_store.create_ephemeral_key(ek, validity).await
-    }
-
-    #[cfg(feature = "v1")]
-    async fn get_ephemeral_key(
-        &self,
-        key: &str,
-    ) -> CustomResult<EphemeralKey, errors::StorageError> {
-        self.diesel_store.get_ephemeral_key(key).await
-    }
-
-    #[cfg(feature = "v1")]
-    async fn delete_ephemeral_key(
-        &self,
-        id: &str,
-    ) -> CustomResult<EphemeralKey, errors::StorageError> {
-        self.diesel_store.delete_ephemeral_key(id).await
     }
 }
 
@@ -1265,12 +1248,29 @@ impl PaymentLinkInterface for KafkaStore {
     async fn list_payment_link_by_processor_merchant_id(
         &self,
         processor_merchant_id: &id_type::MerchantId,
-        payment_link_constraints: api_models::payments::PaymentLinkListConstraints,
+        payment_link_constraints: &api_models::payments::PaymentLinkListConstraints,
+        profile_id: Option<id_type::ProfileId>,
     ) -> CustomResult<Vec<storage::PaymentLink>, errors::StorageError> {
         self.diesel_store
             .list_payment_link_by_processor_merchant_id(
                 processor_merchant_id,
                 payment_link_constraints,
+                profile_id,
+            )
+            .await
+    }
+
+    async fn get_total_count_of_payment_links(
+        &self,
+        processor_merchant_id: &id_type::MerchantId,
+        payment_link_constraints: &api_models::payments::PaymentLinkListConstraints,
+        profile_id: Option<id_type::ProfileId>,
+    ) -> CustomResult<i64, errors::StorageError> {
+        self.diesel_store
+            .get_total_count_of_payment_links(
+                processor_merchant_id,
+                payment_link_constraints,
+                profile_id,
             )
             .await
     }
@@ -1626,14 +1626,10 @@ impl MerchantConnectorAccountInterface for KafkaStore {
     #[cfg(feature = "v1")]
     async fn delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
         &self,
-        merchant_id: &id_type::MerchantId,
-        merchant_connector_id: &id_type::MerchantConnectorAccountId,
+        mca: &domain::MerchantConnectorAccount,
     ) -> CustomResult<bool, errors::StorageError> {
         self.diesel_store
-            .delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
-                merchant_id,
-                merchant_connector_id,
-            )
+            .delete_merchant_connector_account_by_merchant_id_merchant_connector_id(mca)
             .await
     }
 
@@ -1669,6 +1665,17 @@ impl QueueInterface for KafkaStore {
     ) -> CustomResult<(), RedisError> {
         self.diesel_store
             .consumer_group_create(stream, group, id)
+            .await
+    }
+
+    async fn consumer_group_remove_consumer(
+        &self,
+        stream: &str,
+        group: &str,
+        consumer: &str,
+    ) -> CustomResult<(), RedisError> {
+        self.diesel_store
+            .consumer_group_remove_consumer(stream, group, consumer)
             .await
     }
 
@@ -1711,8 +1718,8 @@ impl PaymentAttemptInterface for KafkaStore {
     async fn insert_payment_attempt(
         &self,
         payment_attempt: storage::PaymentAttempt,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         let attempt = self
             .diesel_store
@@ -1733,9 +1740,9 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v2")]
     async fn insert_payment_attempt(
         &self,
-        merchant_key_store: &domain::MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         payment_attempt: storage::PaymentAttempt,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         let attempt = self
             .diesel_store
@@ -1758,8 +1765,8 @@ impl PaymentAttemptInterface for KafkaStore {
         &self,
         this: storage::PaymentAttempt,
         payment_attempt: storage::PaymentAttemptUpdate,
-        storage_scheme: MerchantStorageScheme,
-        merchant_key_store: &domain::MerchantKeyStore,
+        storage_scheme: ProcessorStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         let mut attempt = self
             .diesel_store
@@ -1788,10 +1795,10 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v2")]
     async fn update_payment_attempt(
         &self,
-        merchant_key_store: &domain::MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         this: storage::PaymentAttempt,
         payment_attempt: storage::PaymentAttemptUpdate,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         let attempt = self
             .diesel_store
@@ -1817,10 +1824,10 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v1")]
     async fn find_payment_attempt_by_processor_merchant_id_connector_txn_id(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         connector_txn_id: &str,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_by_processor_merchant_id_connector_txn_id(
@@ -1835,10 +1842,10 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v2")]
     async fn find_payment_attempt_by_profile_id_connector_transaction_id(
         &self,
-        merchant_key_store: &domain::MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         profile_id: &id_type::ProfileId,
         connector_transaction_id: &str,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_by_profile_id_connector_transaction_id(
@@ -1854,10 +1861,10 @@ impl PaymentAttemptInterface for KafkaStore {
     async fn find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
         &self,
         payment_id: &id_type::PaymentId,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         attempt_id: &str,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
@@ -1874,9 +1881,9 @@ impl PaymentAttemptInterface for KafkaStore {
     async fn find_payment_attempt_by_attempt_id_processor_merchant_id(
         &self,
         attempt_id: &str,
-        processor_merchant_id: &id_type::MerchantId,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_by_attempt_id_processor_merchant_id(
@@ -1891,9 +1898,9 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v2")]
     async fn find_payment_attempt_by_id(
         &self,
-        merchant_key_store: &domain::MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         attempt_id: &id_type::GlobalAttemptId,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_by_id(merchant_key_store, attempt_id, storage_scheme)
@@ -1904,8 +1911,8 @@ impl PaymentAttemptInterface for KafkaStore {
     async fn find_payment_attempts_by_payment_intent_id(
         &self,
         payment_id: &id_type::GlobalPaymentId,
-        merchant_key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<Vec<storage::PaymentAttempt>, errors::StorageError> {
         self.diesel_store
             .find_payment_attempts_by_payment_intent_id(
@@ -1920,9 +1927,9 @@ impl PaymentAttemptInterface for KafkaStore {
     async fn find_payment_attempt_last_successful_attempt_by_payment_id_processor_merchant_id(
         &self,
         payment_id: &id_type::PaymentId,
-        processor_merchant_id: &id_type::MerchantId,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_last_successful_attempt_by_payment_id_processor_merchant_id(
@@ -1938,9 +1945,9 @@ impl PaymentAttemptInterface for KafkaStore {
     async fn find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id_processor_merchant_id(
         &self,
         payment_id: &id_type::PaymentId,
-        processor_merchant_id: &id_type::MerchantId,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id_processor_merchant_id(
@@ -1955,9 +1962,9 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v2")]
     async fn find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id(
         &self,
-        merchant_key_store: &domain::MerchantKeyStore,
+        merchant_key_store: &ProcessorKeyStore,
         payment_id: &id_type::GlobalPaymentId,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
         self.diesel_store
             .find_payment_attempt_last_successful_or_partially_captured_attempt_by_payment_id(
@@ -1969,29 +1976,11 @@ impl PaymentAttemptInterface for KafkaStore {
     }
 
     #[cfg(feature = "v1")]
-    async fn find_payment_attempt_by_preprocessing_id_processor_merchant_id(
-        &self,
-        preprocessing_id: &str,
-        processor_merchant_id: &id_type::MerchantId,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
-    ) -> CustomResult<storage::PaymentAttempt, errors::StorageError> {
-        self.diesel_store
-            .find_payment_attempt_by_preprocessing_id_processor_merchant_id(
-                preprocessing_id,
-                processor_merchant_id,
-                storage_scheme,
-                key_store,
-            )
-            .await
-    }
-
-    #[cfg(feature = "v1")]
     async fn get_filters_for_payments(
         &self,
         pi: &[hyperswitch_domain_models::payments::PaymentIntent],
-        processor_merchant_id: &id_type::MerchantId,
-        storage_scheme: MerchantStorageScheme,
+        processor_merchant_id: &ProcessorMerchantId,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<
         hyperswitch_domain_models::payments::payment_attempt::PaymentListFilters,
         errors::StorageError,
@@ -2004,7 +1993,7 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v1")]
     async fn get_total_count_of_filtered_payment_attempts(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         active_attempt_ids: &[String],
         connector: Option<Vec<api_models::enums::Connector>>,
         payment_method: Option<Vec<common_enums::PaymentMethod>>,
@@ -2013,7 +2002,7 @@ impl PaymentAttemptInterface for KafkaStore {
         merchant_connector_id: Option<Vec<id_type::MerchantConnectorAccountId>>,
         card_network: Option<Vec<common_enums::CardNetwork>>,
         card_discovery: Option<Vec<common_enums::CardDiscovery>>,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<i64, errors::StorageError> {
         self.diesel_store
             .get_total_count_of_filtered_payment_attempts(
@@ -2034,7 +2023,7 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v2")]
     async fn get_total_count_of_filtered_payment_attempts(
         &self,
-        merchant_id: &id_type::MerchantId,
+        merchant_id: &ProcessorMerchantId,
         active_attempt_ids: &[String],
         connector: Option<Vec<api_models::enums::Connector>>,
         payment_method_type: Option<Vec<common_enums::PaymentMethod>>,
@@ -2042,7 +2031,7 @@ impl PaymentAttemptInterface for KafkaStore {
         authentication_type: Option<Vec<common_enums::AuthenticationType>>,
         merchant_connector_id: Option<Vec<id_type::MerchantConnectorAccountId>>,
         card_network: Option<Vec<common_enums::CardNetwork>>,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<i64, errors::StorageError> {
         self.diesel_store
             .get_total_count_of_filtered_payment_attempts(
@@ -2062,10 +2051,10 @@ impl PaymentAttemptInterface for KafkaStore {
     #[cfg(feature = "v1")]
     async fn find_attempts_by_processor_merchant_id_payment_id(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         payment_id: &id_type::PaymentId,
-        storage_scheme: MerchantStorageScheme,
-        key_store: &domain::MerchantKeyStore,
+        storage_scheme: ProcessorStorageScheme,
+        key_store: &ProcessorKeyStore,
     ) -> CustomResult<Vec<storage::PaymentAttempt>, errors::StorageError> {
         self.diesel_store
             .find_attempts_by_processor_merchant_id_payment_id(
@@ -2085,8 +2074,8 @@ impl PaymentIntentInterface for KafkaStore {
         &self,
         this: storage::PaymentIntent,
         payment_intent: storage::PaymentIntentUpdate,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentIntent, errors::StorageError> {
         let intent = self
             .diesel_store
@@ -2120,8 +2109,8 @@ impl PaymentIntentInterface for KafkaStore {
     async fn insert_payment_intent(
         &self,
         new: storage::PaymentIntent,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentIntent, errors::StorageError> {
         logger::debug!("Inserting PaymentIntent Via KafkaStore");
         let state = self
@@ -2153,9 +2142,9 @@ impl PaymentIntentInterface for KafkaStore {
     async fn find_payment_intent_by_payment_id_processor_merchant_id(
         &self,
         payment_id: &id_type::PaymentId,
-        processor_merchant_id: &id_type::MerchantId,
-        merchant_key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        processor_merchant_id: &ProcessorMerchantId,
+        merchant_key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentIntent, errors::StorageError> {
         self.diesel_store
             .find_payment_intent_by_payment_id_processor_merchant_id(
@@ -2167,12 +2156,32 @@ impl PaymentIntentInterface for KafkaStore {
             .await
     }
 
+    #[cfg(feature = "v1")]
+    async fn find_payment_intent_by_payment_id_processor_merchant_id_profile_id(
+        &self,
+        payment_id: &id_type::PaymentId,
+        processor_merchant_id: &ProcessorMerchantId,
+        profile_id: &id_type::ProfileId,
+        merchant_key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
+    ) -> CustomResult<storage::PaymentIntent, errors::StorageError> {
+        self.diesel_store
+            .find_payment_intent_by_payment_id_processor_merchant_id_profile_id(
+                payment_id,
+                processor_merchant_id,
+                profile_id,
+                merchant_key_store,
+                storage_scheme,
+            )
+            .await
+    }
+
     #[cfg(feature = "v2")]
     async fn find_payment_intent_by_id(
         &self,
         payment_id: &id_type::GlobalPaymentId,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<storage::PaymentIntent, errors::StorageError> {
         self.diesel_store
             .find_payment_intent_by_id(payment_id, key_store, storage_scheme)
@@ -2182,10 +2191,10 @@ impl PaymentIntentInterface for KafkaStore {
     #[cfg(all(feature = "olap", feature = "v1"))]
     async fn filter_payment_intent_by_constraints(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         filters: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<Vec<storage::PaymentIntent>, errors::StorageError> {
         self.diesel_store
             .filter_payment_intent_by_constraints(
@@ -2198,12 +2207,40 @@ impl PaymentIntentInterface for KafkaStore {
     }
 
     #[cfg(all(feature = "olap", feature = "v1"))]
+    async fn get_filtered_payment_intents_attempt_for_platform(
+        &self,
+        provider_merchant_id: &ProviderMerchantId,
+        filters: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
+    ) -> CustomResult<
+        Vec<(
+            diesel_models::PaymentIntent,
+            diesel_models::payment_attempt::PaymentAttempt,
+        )>,
+        errors::StorageError,
+    > {
+        self.diesel_store
+            .get_filtered_payment_intents_attempt_for_platform(provider_merchant_id, filters)
+            .await
+    }
+
+    #[cfg(all(feature = "olap", feature = "v1"))]
+    async fn get_payment_intents_attempt_count_for_platform(
+        &self,
+        provider_merchant_id: &ProviderMerchantId,
+        filters: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
+    ) -> CustomResult<i64, errors::StorageError> {
+        self.diesel_store
+            .get_payment_intents_attempt_count_for_platform(provider_merchant_id, filters)
+            .await
+    }
+
+    #[cfg(all(feature = "olap", feature = "v1"))]
     async fn filter_payment_intents_by_time_range_constraints(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         time_range: &common_utils::types::TimeRange,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<Vec<storage::PaymentIntent>, errors::StorageError> {
         self.diesel_store
             .filter_payment_intents_by_time_range_constraints(
@@ -2217,7 +2254,7 @@ impl PaymentIntentInterface for KafkaStore {
     #[cfg(feature = "olap")]
     async fn get_intent_status_with_count(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         profile_id_list: Option<Vec<id_type::ProfileId>>,
         time_range: &common_utils::types::TimeRange,
     ) -> error_stack::Result<Vec<(common_enums::IntentStatus, i64)>, errors::StorageError> {
@@ -2229,10 +2266,10 @@ impl PaymentIntentInterface for KafkaStore {
     #[cfg(all(feature = "olap", feature = "v1"))]
     async fn get_filtered_payment_intents_attempt(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         constraints: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<
         Vec<(
             hyperswitch_domain_models::payments::PaymentIntent,
@@ -2253,10 +2290,10 @@ impl PaymentIntentInterface for KafkaStore {
     #[cfg(all(feature = "olap", feature = "v2"))]
     async fn get_filtered_payment_intents_attempt(
         &self,
-        merchant_id: &id_type::MerchantId,
+        merchant_id: &ProcessorMerchantId,
         constraints: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: MerchantStorageScheme,
+        key_store: &ProcessorKeyStore,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<
         Vec<(
             hyperswitch_domain_models::payments::PaymentIntent,
@@ -2277,9 +2314,9 @@ impl PaymentIntentInterface for KafkaStore {
     #[cfg(all(feature = "olap", feature = "v1"))]
     async fn get_filtered_active_attempt_ids_for_total_count(
         &self,
-        processor_merchant_id: &id_type::MerchantId,
+        processor_merchant_id: &ProcessorMerchantId,
         constraints: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<Vec<String>, errors::StorageError> {
         self.diesel_store
             .get_filtered_active_attempt_ids_for_total_count(
@@ -2295,8 +2332,8 @@ impl PaymentIntentInterface for KafkaStore {
         &self,
         merchant_reference_id: &id_type::PaymentReferenceId,
         profile_id: &id_type::ProfileId,
-        merchant_key_store: &domain::MerchantKeyStore,
-        storage_scheme: &MerchantStorageScheme,
+        merchant_key_store: &ProcessorKeyStore,
+        storage_scheme: &ProcessorStorageScheme,
     ) -> error_stack::Result<hyperswitch_domain_models::payments::PaymentIntent, errors::StorageError>
     {
         self.diesel_store
@@ -2311,9 +2348,9 @@ impl PaymentIntentInterface for KafkaStore {
     #[cfg(all(feature = "olap", feature = "v2"))]
     async fn get_filtered_active_attempt_ids_for_total_count(
         &self,
-        merchant_id: &id_type::MerchantId,
+        merchant_id: &ProcessorMerchantId,
         constraints: &hyperswitch_domain_models::payments::payment_intent::PaymentIntentFetchConstraints,
-        storage_scheme: MerchantStorageScheme,
+        storage_scheme: ProcessorStorageScheme,
     ) -> CustomResult<Vec<Option<String>>, errors::StorageError> {
         self.diesel_store
             .get_filtered_active_attempt_ids_for_total_count(
@@ -2595,6 +2632,26 @@ impl PaymentMethodInterface for KafkaStore {
             .find_payment_method_by_fingerprint_id(key_store, fingerprint_id)
             .await
     }
+
+    #[cfg(feature = "v2")]
+    async fn find_payment_methods_by_auxiliary_fingerprint_id_and_status(
+        &self,
+        key_store: &domain::MerchantKeyStore,
+        customer_id: &id_type::GlobalCustomerId,
+        merchant_id: &id_type::MerchantId,
+        auxiliary_fingerprint_id: &str,
+        status: common_enums::PaymentMethodStatus,
+    ) -> CustomResult<Vec<domain::PaymentMethod>, errors::StorageError> {
+        self.diesel_store
+            .find_payment_methods_by_auxiliary_fingerprint_id_and_status(
+                key_store,
+                customer_id,
+                merchant_id,
+                auxiliary_fingerprint_id,
+                status,
+            )
+            .await
+    }
 }
 
 #[cfg(not(feature = "payouts"))]
@@ -2755,10 +2812,16 @@ impl PayoutsInterface for KafkaStore {
         &self,
         merchant_id: &id_type::MerchantId,
         payout_id: &id_type::PayoutId,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<storage::Payouts, errors::StorageError> {
         self.diesel_store
-            .find_payout_by_merchant_id_payout_id(merchant_id, payout_id, storage_scheme)
+            .find_payout_by_merchant_id_payout_id(
+                merchant_id,
+                payout_id,
+                merchant_key_store,
+                storage_scheme,
+            )
             .await
     }
 
@@ -2767,11 +2830,18 @@ impl PayoutsInterface for KafkaStore {
         this: &storage::Payouts,
         payout_update: storage::PayoutsUpdate,
         payout_attempt: &storage::PayoutAttempt,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<storage::Payouts, errors::StorageError> {
         let payout = self
             .diesel_store
-            .update_payout(this, payout_update, payout_attempt, storage_scheme)
+            .update_payout(
+                this,
+                payout_update,
+                payout_attempt,
+                merchant_key_store,
+                storage_scheme,
+            )
             .await?;
         if let Err(err) = self
             .kafka_producer
@@ -2790,10 +2860,11 @@ impl PayoutsInterface for KafkaStore {
     async fn insert_payout(
         &self,
         payout: storage::PayoutsNew,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<storage::Payouts, errors::StorageError> {
         self.diesel_store
-            .insert_payout(payout, storage_scheme)
+            .insert_payout(payout, merchant_key_store, storage_scheme)
             .await
     }
 
@@ -2801,10 +2872,16 @@ impl PayoutsInterface for KafkaStore {
         &self,
         merchant_id: &id_type::MerchantId,
         payout_id: &id_type::PayoutId,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<Option<storage::Payouts>, errors::StorageError> {
         self.diesel_store
-            .find_optional_payout_by_merchant_id_payout_id(merchant_id, payout_id, storage_scheme)
+            .find_optional_payout_by_merchant_id_payout_id(
+                merchant_id,
+                payout_id,
+                merchant_key_store,
+                storage_scheme,
+            )
             .await
     }
 
@@ -2813,10 +2890,11 @@ impl PayoutsInterface for KafkaStore {
         &self,
         merchant_id: &id_type::MerchantId,
         filters: &hyperswitch_domain_models::payouts::PayoutFetchConstraints,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<Vec<storage::Payouts>, errors::StorageError> {
         self.diesel_store
-            .filter_payouts_by_constraints(merchant_id, filters, storage_scheme)
+            .filter_payouts_by_constraints(merchant_id, filters, merchant_key_store, storage_scheme)
             .await
     }
 
@@ -2825,6 +2903,7 @@ impl PayoutsInterface for KafkaStore {
         &self,
         merchant_id: &id_type::MerchantId,
         filters: &hyperswitch_domain_models::payouts::PayoutFetchConstraints,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<
         Vec<(
@@ -2836,7 +2915,7 @@ impl PayoutsInterface for KafkaStore {
         errors::StorageError,
     > {
         self.diesel_store
-            .filter_payouts_and_attempts(merchant_id, filters, storage_scheme)
+            .filter_payouts_and_attempts(merchant_id, filters, merchant_key_store, storage_scheme)
             .await
     }
 
@@ -2845,10 +2924,16 @@ impl PayoutsInterface for KafkaStore {
         &self,
         merchant_id: &id_type::MerchantId,
         time_range: &common_utils::types::TimeRange,
+        merchant_key_store: &domain::MerchantKeyStore,
         storage_scheme: MerchantStorageScheme,
     ) -> CustomResult<Vec<storage::Payouts>, errors::StorageError> {
         self.diesel_store
-            .filter_payouts_by_time_range_constraints(merchant_id, time_range, storage_scheme)
+            .filter_payouts_by_time_range_constraints(
+                merchant_id,
+                time_range,
+                merchant_key_store,
+                storage_scheme,
+            )
             .await
     }
 
@@ -3205,6 +3290,35 @@ impl RefundInterface for KafkaStore {
     }
 
     #[cfg(all(feature = "v1", feature = "olap"))]
+    async fn filter_refund_by_platform_merchant_id(
+        &self,
+        platform_merchant_id: &id_type::MerchantId,
+        refund_details: &refunds::RefundListConstraints,
+        limit: diesel_models::list::PageSize,
+        offset: diesel_models::list::PageOffset,
+    ) -> CustomResult<Vec<diesel_refund::Refund>, errors::StorageError> {
+        self.diesel_store
+            .filter_refund_by_platform_merchant_id(
+                platform_merchant_id,
+                refund_details,
+                limit,
+                offset,
+            )
+            .await
+    }
+
+    #[cfg(all(feature = "v1", feature = "olap"))]
+    async fn get_total_count_of_refunds_for_platform(
+        &self,
+        platform_merchant_id: &id_type::MerchantId,
+        refund_details: &refunds::RefundListConstraints,
+    ) -> CustomResult<i64, errors::StorageError> {
+        self.diesel_store
+            .get_total_count_of_refunds_for_platform(platform_merchant_id, refund_details)
+            .await
+    }
+
+    #[cfg(all(feature = "v1", feature = "olap"))]
     async fn filter_refund_by_meta_constraints(
         &self,
         processor_merchant_id: &id_type::MerchantId,
@@ -3312,6 +3426,58 @@ impl MerchantKeyStoreInterface for KafkaStore {
         to: u32,
     ) -> CustomResult<Vec<domain::MerchantKeyStore>, errors::StorageError> {
         self.diesel_store.get_all_key_stores(key, from, to).await
+    }
+}
+
+#[async_trait::async_trait]
+impl HierarchicalResourceInterface for KafkaStore {
+    type Error = errors::StorageError;
+
+    async fn insert_linked_resource(
+        &self,
+        resource: domain::HierarchicalResource,
+        key: &Secret<Vec<u8>>,
+    ) -> CustomResult<domain::HierarchicalResource, errors::StorageError> {
+        self.diesel_store
+            .insert_linked_resource(resource, key)
+            .await
+    }
+
+    async fn find_linked_resource_by_id(
+        &self,
+        id: id_type::ResourceId,
+        key: &Secret<Vec<u8>>,
+    ) -> CustomResult<domain::HierarchicalResource, errors::StorageError> {
+        self.diesel_store.find_linked_resource_by_id(id, key).await
+    }
+
+    async fn find_resource_scope_id(
+        &self,
+        id: id_type::ResourceId,
+    ) -> CustomResult<String, errors::StorageError> {
+        self.diesel_store.find_resource_scope_id(id).await
+    }
+
+    async fn list_linked_resources_by_scope_id_and_resource_type(
+        &self,
+        scope_id: String,
+        resource_type: String,
+        key: &Secret<Vec<u8>>,
+    ) -> CustomResult<Vec<domain::HierarchicalResource>, errors::StorageError> {
+        self.diesel_store
+            .list_linked_resources_by_scope_id_and_resource_type(scope_id, resource_type, key)
+            .await
+    }
+
+    async fn update_linked_resource_data(
+        &self,
+        id: id_type::ResourceId,
+        update: domain::HierarchicalResourceDataUpdate,
+        key: &Secret<Vec<u8>>,
+    ) -> CustomResult<domain::HierarchicalResource, errors::StorageError> {
+        self.diesel_store
+            .update_linked_resource_data(id, update, key)
+            .await
     }
 }
 
@@ -3651,6 +3817,17 @@ impl StorageInterface for KafkaStore {
         Box::new(self.clone())
     }
 
+    #[cfg(feature = "v2")]
+    fn get_revenue_recovery_retry_stats_store(
+        &self,
+    ) -> Box<
+        dyn revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface<
+            Error = errors::StorageError,
+        >,
+    > {
+        self.diesel_store.get_revenue_recovery_retry_stats_store()
+    }
+
     fn get_payment_methods_store(&self) -> Box<dyn PaymentMethodsStorageInterface> {
         Box::new(self.clone())
     }
@@ -3665,7 +3842,7 @@ impl StorageInterface for KafkaStore {
         Box::new(self.clone())
     }
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
-        self.diesel_store.set_key_manager_state(key_manager_state);
+        StorageInterface::set_key_manager_state(&mut self.diesel_store, key_manager_state);
     }
 }
 
@@ -3674,7 +3851,11 @@ impl GlobalStorageInterface for KafkaStore {
         Box::new(self.clone())
     }
 }
-impl AccountsStorageInterface for KafkaStore {}
+impl AccountsStorageInterface for KafkaStore {
+    fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
+        StorageInterface::set_key_manager_state(self, key_manager_state);
+    }
+}
 
 impl PaymentMethodsStorageInterface for KafkaStore {}
 
@@ -3791,6 +3972,16 @@ impl RedisConnInterface for KafkaStore {
         &self,
     ) -> CustomResult<redis_interface::RedisConnectionWithContext, RedisError> {
         self.diesel_store.get_redis_conn()
+    }
+}
+
+impl CacheInterface for KafkaStore {
+    fn caches(&self) -> &storage_impl::redis::cache::Caches {
+        self.diesel_store.caches()
+    }
+
+    fn cache_key_prefix(&self) -> &str {
+        self.diesel_store.cache_key_prefix()
     }
 }
 
@@ -4599,27 +4790,22 @@ impl UserAuthenticationMethodInterface for KafkaStore {
             .list_user_authentication_methods_for_email_domain(email_domain)
             .await
     }
-}
 
-#[async_trait::async_trait]
-impl HyperswitchAiInteractionInterface for KafkaStore {
-    async fn insert_hyperswitch_ai_interaction(
+    async fn get_user_authentication_method_by_owner_name(
         &self,
-        hyperswitch_ai_interaction: storage::HyperswitchAiInteractionNew,
-    ) -> CustomResult<storage::HyperswitchAiInteraction, errors::StorageError> {
+        owner_name: common_types::user::user_auth::OwnerName,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
         self.diesel_store
-            .insert_hyperswitch_ai_interaction(hyperswitch_ai_interaction)
+            .get_user_authentication_method_by_owner_name(owner_name)
             .await
     }
 
-    async fn list_hyperswitch_ai_interactions(
+    async fn delete_user_authentication_method_by_id(
         &self,
-        merchant_id: Option<id_type::MerchantId>,
-        limit: i64,
-        offset: i64,
-    ) -> CustomResult<Vec<storage::HyperswitchAiInteraction>, errors::StorageError> {
+        id: &str,
+    ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError> {
         self.diesel_store
-            .list_hyperswitch_ai_interactions(merchant_id, limit, offset)
+            .delete_user_authentication_method_by_id(id)
             .await
     }
 }

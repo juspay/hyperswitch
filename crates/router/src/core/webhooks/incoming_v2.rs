@@ -11,11 +11,14 @@ use hyperswitch_domain_models::{
     router_request_types::VerifyWebhookSourceRequestData,
     router_response_types::{VerifyWebhookSourceResponseData, VerifyWebhookStatus},
 };
-use hyperswitch_interfaces::webhooks::{IncomingWebhookRequestDetails, WebhookResourceData};
+use hyperswitch_interfaces::{
+    api::ConnectorCommon,
+    webhooks::{IncomingWebhookRequestDetails, WebhookResourceData},
+};
 use hyperswitch_masking::Secret;
 use router_env::{instrument, tracing};
 
-use super::{types, utils, MERCHANT_ID};
+use super::{source_verification::IncomingWebhookVerifier, types, utils, MERCHANT_ID};
 #[cfg(feature = "revenue_recovery")]
 use crate::core::webhooks::recovery_incoming;
 use crate::{
@@ -29,7 +32,8 @@ use crate::{
             transformers::{GenerateResponse, ToResponse},
         },
         webhooks::{
-            create_event_and_trigger_outgoing_webhook, utils::construct_webhook_router_data,
+            create_event_and_trigger_outgoing_webhook, unverified_rate_limit,
+            utils::construct_webhook_router_data,
         },
     },
     db::StorageInterface,
@@ -45,7 +49,7 @@ use crate::{
 };
 
 #[allow(clippy::too_many_arguments)]
-pub async fn incoming_webhooks_wrapper<W: types::OutgoingWebhookType>(
+pub async fn incoming_webhooks_wrapper(
     state: SessionState,
     req_state: ReqState,
     req: &actix_web::HttpRequest,
@@ -60,7 +64,7 @@ pub async fn incoming_webhooks_wrapper<W: types::OutgoingWebhookType>(
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id());
 
     let (webhook_response, webhooks_response_tracker, serialized_req) =
-        Box::pin(incoming_webhooks_core::<W>(
+        Box::pin(incoming_webhooks_core(
             state.clone(),
             req_state,
             req,
@@ -79,6 +83,7 @@ pub async fn incoming_webhooks_wrapper<W: types::OutgoingWebhookType>(
             connector: connector_id.clone(),
             payment_id: webhooks_response_tracker.get_payment_id(),
             refund_id: webhooks_response_tracker.get_refund_id(),
+            payout_id: webhooks_response_tracker.get_payout_id(),
         },
         serialized_request: Secret::new(serialized_req),
         webhook_tracker_data: serde_json::to_value(&webhooks_response_tracker)
@@ -96,7 +101,7 @@ pub async fn incoming_webhooks_wrapper<W: types::OutgoingWebhookType>(
 
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
-async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
+async fn incoming_webhooks_core(
     state: SessionState,
     req_state: ReqState,
     req: &actix_web::HttpRequest,
@@ -138,6 +143,10 @@ async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
             connector_id,
             platform.get_processor().get_key_store(),
         )
+        .await?;
+
+    let network_verification = IncomingWebhookVerifier::new(&state.conf.incoming_webhooks)
+        .verify(&state, &connector, &connector_name, request_details.headers)
         .await?;
 
     let decoded_body = connector
@@ -207,7 +216,7 @@ async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
     // if it is a setup webhook event, return ok status
     if event_type == webhooks::IncomingWebhookEvent::SetupWebhook {
         return Ok((
-            WebhookResponse::StatusOk,
+            WebhookResponse::default(),
             WebhookResponseTracker::NoEffect,
             serde_json::Value::default(),
         ));
@@ -281,6 +290,7 @@ async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
                 .attach_printable("There was an issue in incoming webhook source verification")?
         };
 
+        let source_verified = network_verification.resolve_source_verified(source_verified);
         logger::info!(source_verified=?source_verified);
 
         if source_verified {
@@ -299,8 +309,26 @@ async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
             connector.is_webhook_source_verification_mandatory(),
             source_verified,
         ) {
-            (true, false) => Err(errors::ApiErrorResponse::WebhookAuthenticationFailed)?,
+            (true, false) => {
+                logger::warn!(
+                    connector = %connector.id(),
+                    merchant_id = ?platform.get_processor().get_account().get_id(),
+                    "Incoming webhook blocked: source verification failed and verification is mandatory for this connector"
+                );
+                Err(errors::ApiErrorResponse::WebhookAuthenticationFailed)?
+            }
             _ => {
+                // Unverified webhooks fall back to syncing with the connector, so cap how many of
+                // them each merchant, profile and merchant connector account can push through
+                if !source_verified {
+                    unverified_rate_limit::check_unverified_webhook_rate_limit(
+                        &state,
+                        &platform,
+                        &merchant_connector_account,
+                    )
+                    .await?;
+                }
+
                 event_object = connector
                     .get_webhook_resource_object(&request_details)
                     .switch()
@@ -339,6 +367,8 @@ async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
 
                     api::WebhookFlow::Mandate => todo!(),
 
+                    api::WebhookFlow::AssociatedDataUpdate => todo!(),
+
                     api::WebhookFlow::ExternalAuthentication => todo!(),
                     api::WebhookFlow::FraudCheck => todo!(),
                     api::WebhookFlow::Setup => WebhookResponseTracker::NoEffect,
@@ -363,7 +393,7 @@ async fn incoming_webhooks_core<W: types::OutgoingWebhookType>(
                             &object_ref_id,
                         ))
                         .await
-                        .change_context(errors::ApiErrorResponse::WebhookProcessingFailure)
+                        .switch()
                         .attach_printable("Failed to process recovery incoming webhook")?
                     }
                 }
@@ -422,7 +452,7 @@ async fn payments_incoming_webhook_flow(
                 profile.get_id(),
                 key_manager_state,
                 platform.get_processor().get_key_store(),
-                platform.get_processor().get_account().storage_scheme,
+                platform.get_processor().get_storage_scheme(),
             )
             .await?;
 
@@ -573,8 +603,8 @@ async fn get_trackers_response_for_payment_get_operation<F>(
     payment_id: &api::PaymentIdType,
     profile_id: &common_utils::id_type::ProfileId,
     key_manager_state: &KeyManagerState,
-    merchant_key_store: &domain::MerchantKeyStore,
-    storage_scheme: enums::MerchantStorageScheme,
+    merchant_key_store: &domain::ProcessorKeyStore,
+    storage_scheme: domain::ProcessorStorageScheme,
 ) -> errors::RouterResult<payments::operations::GetTrackerResponse<PaymentStatusData<F>>>
 where
     F: Clone,
@@ -639,7 +669,6 @@ where
                 .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
             (payment_intent, payment_attempt)
         }
-        api_models::payments::PaymentIdType::PreprocessingId(ref _id) => todo!(),
     };
 
     // We need the address here to send it in the response
@@ -795,8 +824,8 @@ async fn fetch_mca_and_connector(
     ),
     errors::ApiErrorResponse,
 > {
-    let db = &state.store;
-    let mca = db
+    let mca = state
+        .accounts_store
         .find_merchant_connector_account_by_id(connector_id, key_store)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {

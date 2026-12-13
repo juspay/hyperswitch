@@ -10,9 +10,9 @@ use api_models::{
 };
 use base64::Engine;
 use common_enums::enums as storage_enums;
-#[cfg(feature = "payouts")]
-use common_utils::pii::Email;
-use common_utils::{consts, errors::CustomResult, request::Method, types::StringMajorUnit};
+use common_utils::{
+    consts, errors::CustomResult, pii::Email, request::Method, types::StringMajorUnit,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{
@@ -20,8 +20,9 @@ use hyperswitch_domain_models::{
         PayLaterData, PaymentMethodData, VoucherData, WalletData,
     },
     router_data::{
-        AccessToken, ConnectorAuthType, ConnectorResponseData, ErrorResponse,
-        ExtendedAuthorizationResponseData, FeatureData, RouterData,
+        AccessToken, AdditionalPaymentMethodConnectorResponse, ConnectorAuthType,
+        ConnectorResponseData, ErrorResponse, ExtendedAuthorizationResponseData, FeatureData,
+        RouterData,
     },
     router_flow_types::{
         payments::{Authorize, PostSessionTokens},
@@ -40,9 +41,10 @@ use hyperswitch_domain_models::{
     types::{
         PaymentsAuthorizeRouterData, PaymentsCaptureRouterData,
         PaymentsExtendAuthorizationRouterData, PaymentsIncrementalAuthorizationRouterData,
-        PaymentsPostSessionTokensRouterData, PaymentsSessionRouterData, PaymentsSyncRouterData,
-        RefreshTokenRouterData, RefundsRouterData, SdkSessionUpdateRouterData,
-        SetupMandateRouterData, VerifyWebhookSourceRouterData,
+        PaymentsPostSessionTokensRouterData, PaymentsPreAuthenticateRouterData,
+        PaymentsSessionRouterData, PaymentsSyncRouterData, RefreshTokenRouterData,
+        RefundsRouterData, SdkSessionUpdateRouterData, SetupMandateRouterData,
+        VerifyWebhookSourceRouterData,
     },
 };
 #[cfg(feature = "payouts")]
@@ -54,7 +56,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use url::Url;
@@ -94,6 +96,29 @@ impl GetRequestIncrementalAuthorization for CompleteAuthorizeData {
 impl GetRequestIncrementalAuthorization for PaymentsSyncData {
     fn get_request_incremental_authorization(&self) -> Option<bool> {
         None
+    }
+}
+
+/// Connector level metadata for Paypal, validated at the time of merchant connector account
+/// creation. Contains the `enable_stc` switch for the Set Transaction Context (STC)
+/// preprocessing call (PayPal's Risk-as-a-Service API).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PaypalConnectorMetadataObject {
+    pub enable_stc: Option<bool>,
+}
+
+impl TryFrom<&Option<common_utils::pii::SecretSerdeValue>> for PaypalConnectorMetadataObject {
+    type Error = error_stack::Report<errors::ConnectorError>;
+    fn try_from(
+        meta_data: &Option<common_utils::pii::SecretSerdeValue>,
+    ) -> Result<Self, Self::Error> {
+        match meta_data {
+            Some(metadata) => utils::to_connector_meta_from_secret::<Self>(Some(metadata.clone()))
+                .change_context(errors::ConnectorError::InvalidConnectorConfig {
+                    config: "metadata",
+                }),
+            None => Ok(Self::default()),
+        }
     }
 }
 
@@ -146,6 +171,7 @@ pub mod auth_headers {
     pub const PAYPAL_PARTNER_ATTRIBUTION_ID: &str = "PayPal-Partner-Attribution-Id";
     pub const PREFER: &str = "Prefer";
     pub const PAYPAL_REQUEST_ID: &str = "PayPal-Request-Id";
+    pub const PAYPAL_CLIENT_METADATA_ID: &str = "PAYPAL-CLIENT-METADATA-ID";
     pub const PAYPAL_AUTH_ASSERTION: &str = "PayPal-Auth-Assertion";
 }
 
@@ -210,7 +236,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsPostSessionTokensRouterData>> for OrderR
                     currency_code: item.router_data.request.currency,
                     value: item.order_amount.clone().ok_or(
                         errors::ConnectorError::MissingRequiredField {
-                            field_name: "order_amount",
+                            field_name: "order_amount".into(),
                         },
                     )?,
                 },
@@ -238,7 +264,7 @@ impl TryFrom<&PaypalRouterData<&SdkSessionUpdateRouterData>> for OrderRequestAmo
                     currency_code: item.router_data.request.currency,
                     value: item.order_amount.clone().ok_or(
                         errors::ConnectorError::MissingRequiredField {
-                            field_name: "order_amount",
+                            field_name: "order_amount".into(),
                         },
                     )?,
                 },
@@ -246,7 +272,7 @@ impl TryFrom<&PaypalRouterData<&SdkSessionUpdateRouterData>> for OrderRequestAmo
                     currency_code: item.router_data.request.currency,
                     value: item.order_tax_amount.clone().ok_or(
                         errors::ConnectorError::MissingRequiredField {
-                            field_name: "order_tax_amount",
+                            field_name: "order_tax_amount".into(),
                         },
                     )?,
                 }),
@@ -326,7 +352,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsPostSessionTokensRouterData>> for ItemDe
                 currency_code: item.router_data.request.currency,
                 value: item.order_amount.clone().ok_or(
                     errors::ConnectorError::MissingRequiredField {
-                        field_name: "order_amount",
+                        field_name: "order_amount".into(),
                     },
                 )?,
             },
@@ -348,7 +374,7 @@ impl TryFrom<&PaypalRouterData<&SdkSessionUpdateRouterData>> for ItemDetails {
                 currency_code: item.router_data.request.currency,
                 value: item.order_amount.clone().ok_or(
                     errors::ConnectorError::MissingRequiredField {
-                        field_name: "order_amount",
+                        field_name: "order_amount".into(),
                     },
                 )?,
             },
@@ -356,7 +382,7 @@ impl TryFrom<&PaypalRouterData<&SdkSessionUpdateRouterData>> for ItemDetails {
                 currency_code: item.router_data.request.currency,
                 value: item.order_tax_amount.clone().ok_or(
                     errors::ConnectorError::MissingRequiredField {
-                        field_name: "order_tax_amount",
+                        field_name: "order_tax_amount".into(),
                     },
                 )?,
             }),
@@ -474,6 +500,51 @@ pub struct CustomerRequestData {
     merchant_customer_id: Option<common_utils::id_type::CustomerId>,
 }
 
+/// PayPal keeps legacy Billing Agreements in a different namespace from Vault v3 tokens, and
+/// accepts them on their own field rather than as a `vault_id`. Billing connectors such as
+/// Chargebee hand us the agreement id for stored PayPal payment methods, so a mandate payment
+/// has to be able to charge either kind of credential.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BillingAgreementStruct {
+    billing_agreement_id: Secret<String>,
+    payment_initiator: PaymentInitiator,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaymentInitiator {
+    Customer,
+    Merchant,
+}
+
+impl From<Option<bool>> for PaymentInitiator {
+    fn from(off_session: Option<bool>) -> Self {
+        match off_session {
+            Some(true) => Self::Merchant,
+            Some(false) | None => Self::Customer,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaypalVaultRequest {
+    vault_id: Secret<String>,
+    payment_initiator: PaymentInitiator,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attributes: Option<VaultRequestAttributes>,
+}
+
+impl BillingAgreementStruct {
+    /// PayPal billing agreement ids are consistently `B-` prefixed, which is the only signal
+    /// available here - the mandate id reaches the connector as an opaque string with no
+    /// accompanying metadata describing which namespace it belongs to.
+    const ID_PREFIX: &'static str = "B-";
+
+    fn is_billing_agreement_id(mandate_id: &str) -> bool {
+        mandate_id.starts_with(Self::ID_PREFIX)
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum CardRequest {
@@ -508,8 +579,8 @@ pub struct RedirectRequest {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ContextStruct {
-    return_url: Option<String>,
-    cancel_url: Option<String>,
+    return_url: Option<Secret<String>>,
+    cancel_url: Option<Secret<String>>,
     user_action: Option<UserAction>,
     shipping_preference: ShippingPreference,
 }
@@ -536,7 +607,30 @@ pub enum ShippingPreference {
 #[serde(untagged)]
 pub enum PaypalRedirectionRequest {
     PaypalRedirectionStruct(PaypalRedirectionStruct),
-    PaypalVaultStruct(VaultStruct),
+    PaypalVaultStruct(PaypalVaultRequest),
+    BillingAgreementStruct(BillingAgreementStruct),
+}
+
+impl PaypalRedirectionRequest {
+    fn from_mandate_id(
+        source_payment_instrument_id: String,
+        attributes: Option<VaultRequestAttributes>,
+        off_session: Option<bool>,
+    ) -> Self {
+        let payment_initiator = PaymentInitiator::from(off_session);
+        if BillingAgreementStruct::is_billing_agreement_id(&source_payment_instrument_id) {
+            Self::BillingAgreementStruct(BillingAgreementStruct {
+                billing_agreement_id: source_payment_instrument_id.into(),
+                payment_initiator,
+            })
+        } else {
+            Self::PaypalVaultStruct(PaypalVaultRequest {
+                vault_id: source_payment_instrument_id.into(),
+                payment_initiator,
+                attributes,
+            })
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -712,6 +806,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, PaypalSetupMandatesResponse, T, Payment
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -720,6 +815,13 @@ impl<F, T> TryFrom<ResponseRouterData<F, PaypalSetupMandatesResponse, T, Payment
 impl TryFrom<&SetupMandateRouterData> for PaypalZeroMandateRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &SetupMandateRouterData) -> Result<Self, Self::Error> {
+        if item.request.amount > 0 {
+            return Err(errors::ConnectorError::FlowNotSupported {
+                flow: "Setup Mandate with non zero amount".to_string(),
+                connector: "Paypal".to_string(),
+            }
+            .into());
+        }
         let payment_source = match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(ccard) => ZeroMandateSourceItem::Card(CardMandateRequest {
                 billing_address: get_address_info(item.get_optional_billing()),
@@ -1171,6 +1273,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                 | WalletData::AmazonPayRedirect(_)
                 | WalletData::Paysera(_)
                 | WalletData::Skrill(_)
+                | WalletData::Neteller(_)
                 | WalletData::MomoRedirect(_)
                 | WalletData::KakaoPayRedirect(_)
                 | WalletData::GoPayRedirect(_)
@@ -1189,6 +1292,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                 | WalletData::SamsungPay(_)
                 | WalletData::TwintRedirect {}
                 | WalletData::VippsRedirect {}
+                | WalletData::WeroRedirect {}
                 | WalletData::TouchNGoRedirect(_)
                 | WalletData::WeChatPayRedirect(_)
                 | WalletData::WeChatPayQr(_)
@@ -1240,7 +1344,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
 
                 let connector_mandate_id = item.router_data.request.connector_mandate_id().ok_or(
                     errors::ConnectorError::MissingRequiredField {
-                        field_name: "connector_mandate_id",
+                        field_name: "connector_mandate_id".into(),
                     },
                 )?;
 
@@ -1274,16 +1378,17 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                         }),
                     ))),
                     enums::PaymentMethodType::Paypal => Ok(Some(PaymentSourceItem::Paypal(
-                        PaypalRedirectionRequest::PaypalVaultStruct(VaultStruct {
-                            vault_id: connector_mandate_id.into(),
-                            attributes: item.router_data.get_optional_customer_id().as_ref().map(
+                        PaypalRedirectionRequest::from_mandate_id(
+                            connector_mandate_id,
+                            item.router_data.get_optional_customer_id().as_ref().map(
                                 |customer_id| VaultRequestAttributes {
                                     customer: Some(CustomerRequestData {
                                         merchant_customer_id: Some(customer_id.clone()),
                                     }),
                                 },
                             ),
-                        }),
+                            item.router_data.request.off_session,
+                        ),
                     ))),
                     enums::PaymentMethodType::Ach
                     | enums::PaymentMethodType::Affirm
@@ -1295,6 +1400,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                     | enums::PaymentMethodType::AmazonPay
                     | enums::PaymentMethodType::Paysera
                     | enums::PaymentMethodType::Skrill
+                    | enums::PaymentMethodType::Neteller
                     | enums::PaymentMethodType::ApplePay
                     | enums::PaymentMethodType::Atome
                     | enums::PaymentMethodType::Bacs
@@ -1381,6 +1487,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                     | enums::PaymentMethodType::UpiCollect
                     | enums::PaymentMethodType::UpiIntent
                     | enums::PaymentMethodType::Vipps
+                    | enums::PaymentMethodType::Wero
                     | enums::PaymentMethodType::VietQr
                     | enums::PaymentMethodType::Venmo
                     | enums::PaymentMethodType::Walley
@@ -1404,11 +1511,10 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                     | enums::PaymentMethodType::UpiQr
                     | enums::PaymentMethodType::Payjustnow
                     | enums::PaymentMethodType::OpenBanking
-                    | enums::PaymentMethodType::NetworkToken => {
-                        Err(errors::ConnectorError::NotImplemented(
-                            utils::get_unimplemented_payment_method_error_message("paypal"),
-                        ))
-                    }
+                    | enums::PaymentMethodType::NetworkToken
+                    | enums::PaymentMethodType::Ted => Err(errors::ConnectorError::NotImplemented(
+                        utils::get_unimplemented_payment_method_error_message("paypal"),
+                    )),
                 };
 
                 Ok(Self {
@@ -1936,6 +2042,7 @@ impl TryFrom<PaymentsExtendAuthorizationResponseRouterData<PaypalExtendedAuthRes
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             })
         };
 
@@ -2128,28 +2235,6 @@ pub struct PaypalThreeDsResponse {
     links: Vec<PaypalLinks>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum PaypalPreProcessingResponse {
-    PaypalLiabilityResponse(PaypalLiabilityResponse),
-    PaypalNonLiabilityResponse(PaypalNonLiabilityResponse),
-}
-
-impl TryFrom<PaypalPreProcessingResponse> for PaymentsResponseData {
-    type Error = ErrorResponse;
-
-    fn try_from(response: PaypalPreProcessingResponse) -> Result<Self, Self::Error> {
-        match response {
-            PaypalPreProcessingResponse::PaypalNonLiabilityResponse(_) => {
-                Ok(auth_success_response())
-            }
-            PaypalPreProcessingResponse::PaypalLiabilityResponse(liability_response) => {
-                validate_liability_response(liability_response).map_err(|e| *e)
-            }
-        }
-    }
-}
-
 fn auth_success_response() -> PaymentsResponseData {
     PaymentsResponseData::TransactionResponse {
         resource_id: ResponseId::NoResponseId,
@@ -2162,6 +2247,7 @@ fn auth_success_response() -> PaymentsResponseData {
         incremental_authorization_allowed: None,
         authentication_data: None,
         charges: None,
+        payment_account_reference: None,
     }
 }
 
@@ -2425,6 +2511,94 @@ pub struct PaypalMeta {
     pub order_id: Option<String>,
 }
 
+// Keys of the sender profile data dictionary expected by PayPal's Risk-as-a-Service API
+pub const STC_SENDER_ACCOUNT_ID: &str = "sender_account_id";
+pub const STC_SENDER_FIRST_NAME: &str = "sender_first_name";
+pub const STC_SENDER_LAST_NAME: &str = "sender_last_name";
+pub const STC_SENDER_EMAIL: &str = "sender_email";
+pub const STC_SENDER_PHONE: &str = "sender_phone";
+pub const STC_SENDER_COUNTRY_CODE: &str = "sender_country_code";
+
+/// Request for PayPal's Risk-as-a-Service Set Transaction Context (STC) API
+/// Ref: https://developer.paypal.com/api/limited-release/raas/v1/#transaction-contexts_set
+#[derive(Debug, Serialize)]
+pub struct PaypalSetTransactionContextRequest {
+    pub tracking_id: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_data: Vec<PaypalAdditionalDataItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaypalAdditionalDataItem {
+    pub key: String,
+    pub value: Secret<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaypalSetTransactionContextResponse {
+    pub tracking_id: Option<String>,
+    pub additional_data: Option<Vec<PaypalAdditionalDataItem>>,
+}
+
+/// Whether the Set Transaction Context (STC) preprocessing call is enabled for the merchant
+/// (via the `enable_stc` flag in the merchant connector account metadata).
+pub fn is_stc_enabled(connector_meta_data: &Option<common_utils::pii::SecretSerdeValue>) -> bool {
+    PaypalConnectorMetadataObject::try_from(connector_meta_data)
+        .ok()
+        .and_then(|metadata| metadata.enable_stc)
+        .unwrap_or(false)
+}
+
+impl PaypalSetTransactionContextRequest {
+    pub fn build(
+        router_data: &PaymentsPreAuthenticateRouterData,
+    ) -> Result<Self, error_stack::Report<errors::ConnectorError>> {
+        let sender_account_id = router_data
+            .customer_id
+            .as_ref()
+            .map(|customer_id| customer_id.get_string_repr().to_string());
+        let sender_first_name = router_data.get_optional_billing_first_name();
+        let sender_last_name = router_data.get_optional_billing_last_name();
+        let sender_email = router_data
+            .get_optional_billing_email()
+            .or_else(|| router_data.request.email.clone());
+        let sender_phone = router_data.get_optional_billing_phone_number();
+        let sender_country_code = router_data.get_optional_billing_country();
+
+        let mut additional_data = Vec::new();
+        let mut push = |key: &str, value: Option<String>| {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                additional_data.push(PaypalAdditionalDataItem {
+                    key: key.to_string(),
+                    value: Secret::new(value),
+                });
+            }
+        };
+        push(STC_SENDER_ACCOUNT_ID, sender_account_id);
+        push(
+            STC_SENDER_FIRST_NAME,
+            sender_first_name.map(|name| name.peek().clone()),
+        );
+        push(
+            STC_SENDER_LAST_NAME,
+            sender_last_name.map(|name| name.peek().clone()),
+        );
+        push(
+            STC_SENDER_EMAIL,
+            sender_email.map(|email| email.peek().clone()),
+        );
+        push(STC_SENDER_PHONE, sender_phone.map(|phone| phone.expose()));
+        push(
+            STC_SENDER_COUNTRY_CODE,
+            sender_country_code.map(|country| country.to_string()),
+        );
+        Ok(Self {
+            tracking_id: router_data.connector_request_reference_id.clone(),
+            additional_data,
+        })
+    }
+}
+
 fn get_id_based_on_intent(
     intent: &PaypalPaymentIntent,
     purchase_unit: &PurchaseUnitItem,
@@ -2537,6 +2711,11 @@ where
         let status = payment_collection_item.status.clone();
         let status = get_payment_attempt_status(status, item.data.status);
 
+        let connector_response = get_connector_response_with_payer_details(
+            item.data.payment_method_type,
+            item.response.payer.as_ref(),
+        );
+
         if is_payment_failure(status) {
             let error_code = payment_collection_item
                 .processor_response
@@ -2620,7 +2799,13 @@ where
                     .get_request_incremental_authorization(),
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
+            connector_response,
+            connector_returned_payment_method_details: get_connector_disclosed_paypal_details(
+                item.data.payment_method_type,
+                item.response.payer.as_ref(),
+            ),
             sender_payment_instrument_id: item
                 .response
                 .payer
@@ -2725,6 +2910,10 @@ impl<F, T>
             order_id: None,
         });
         let purchase_units = item.response.purchase_units.first();
+        let connector_response = get_connector_response_with_payer_details(
+            item.data.payment_method_type,
+            item.response.payer.as_ref(),
+        );
         Ok(Self {
             status,
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -2743,7 +2932,9 @@ impl<F, T>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
+            connector_response,
             sender_payment_instrument_id: item
                 .response
                 .payer
@@ -2788,6 +2979,10 @@ impl
             order_id: None,
         });
         let purchase_units = item.response.purchase_units.first();
+        let connector_response = get_connector_response_with_payer_details(
+            item.data.payment_method_type,
+            item.response.payer.as_ref(),
+        );
         Ok(Self {
             status,
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -2806,7 +3001,9 @@ impl
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
+            connector_response,
             ..item.data
         })
     }
@@ -2863,6 +3060,7 @@ impl
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -2889,6 +3087,7 @@ impl TryFrom<PaymentsSyncResponseRouterData<PaypalThreeDsSyncResponse>> for Paym
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -2932,6 +3131,7 @@ impl TryFrom<PaymentsResponseRouterData<PaypalThreeDsResponse>> for PaymentsAuth
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -2939,18 +3139,18 @@ impl TryFrom<PaymentsResponseRouterData<PaypalThreeDsResponse>> for PaymentsAuth
 }
 
 fn paypal_threeds_link(
-    (redirect_url, complete_auth_url): (Option<Url>, Option<String>),
+    (redirect_url, complete_auth_url): (Option<Url>, Option<Secret<String>>),
 ) -> CustomResult<RedirectForm, errors::ConnectorError> {
     let mut redirect_url =
         redirect_url.ok_or(errors::ConnectorError::ResponseDeserializationFailed)?;
     let complete_auth_url =
         complete_auth_url.ok_or(errors::ConnectorError::MissingRequiredField {
-            field_name: "complete_authorize_url",
+            field_name: "complete_authorize_url".into(),
         })?;
     let mut form_fields = std::collections::HashMap::from_iter(
         redirect_url
             .query_pairs()
-            .map(|(key, value)| (key.to_string(), value.to_string())),
+            .map(|(key, value)| (key.to_string(), value.to_string().into())),
     );
 
     // paypal requires return url to be passed as a field along with payer_action_url
@@ -2960,7 +3160,7 @@ fn paypal_threeds_link(
     redirect_url.set_query(None);
 
     Ok(RedirectForm::Form {
-        endpoint: redirect_url.to_string(),
+        endpoint: redirect_url.to_string().into(),
         method: Method::Get,
         form_fields,
     })
@@ -2997,7 +3197,16 @@ impl<F, T> TryFrom<ResponseRouterData<F, PaypalPaymentsSyncResponse, T, Payments
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
+            connector_response: get_connector_response_with_payer_details(
+                item.data.payment_method_type,
+                item.response.payer.as_ref(),
+            ),
+            connector_returned_payment_method_details: get_connector_disclosed_paypal_details(
+                item.data.payment_method_type,
+                item.response.payer.as_ref(),
+            ),
             sender_payment_instrument_id: item
                 .response
                 .payer
@@ -3115,7 +3324,7 @@ impl TryFrom<&PaypalRouterData<&PayoutsRouterData<PoFulfill>>> for PaypalPayoutI
                                 PaypalPayoutDataType::OtherType(paypal_id),
                             ),
                             _ => Err(errors::ConnectorError::MissingRequiredField {
-                                field_name: "receiver_data",
+                                field_name: "receiver_data".into(),
                             })?,
                         };
 
@@ -3128,7 +3337,7 @@ impl TryFrom<&PaypalRouterData<&PayoutsRouterData<PoFulfill>>> for PaypalPayoutI
                 WalletPayout::Venmo(data) => {
                     let receiver = PaypalPayoutDataType::OtherType(data.telephone_number.ok_or(
                         errors::ConnectorError::MissingRequiredField {
-                            field_name: "telephone_number",
+                            field_name: "telephone_number".into(),
                         },
                     )?);
                     PaypalPayoutMethodData {
@@ -3139,16 +3348,20 @@ impl TryFrom<&PaypalRouterData<&PayoutsRouterData<PoFulfill>>> for PaypalPayoutI
                 }
                 WalletPayout::ApplePayDecrypt(_) => Err(errors::ConnectorError::NotSupported {
                     message: "ApplePayDecrypt PayoutMethodType is not supported".to_string(),
-                    connector: "Paypal",
+                    connector: "Paypal".into(),
                 })?,
                 WalletPayout::GooglePayDecrypt(_) => Err(errors::ConnectorError::NotSupported {
                     message: "GooglePayDecrypt PayoutMethodType is not supported".to_string(),
-                    connector: "Paypal",
+                    connector: "Paypal".into(),
+                })?,
+                WalletPayout::Mifinity(_) => Err(errors::ConnectorError::NotSupported {
+                    message: "MiFinity PayoutMethodType is not supported".to_string(),
+                    connector: "Paypal".into(),
                 })?,
             },
             _ => Err(errors::ConnectorError::NotSupported {
                 message: "PayoutMethodType is not supported".to_string(),
-                connector: "Paypal",
+                connector: "Paypal".into(),
             })?,
         };
 
@@ -3356,6 +3569,55 @@ pub struct PaypalCaptureResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Payer {
     payer_id: Option<Secret<String>>,
+    email_address: Option<Email>,
+}
+
+impl Payer {
+    fn get_wallet_additional_data(&self) -> Option<AdditionalPaymentMethodConnectorResponse> {
+        match (self.email_address.clone(), self.payer_id.clone()) {
+            (None, None) => None,
+            (email, payer_id) => {
+                Some(AdditionalPaymentMethodConnectorResponse::Paypal { email, payer_id })
+            }
+        }
+    }
+}
+
+/// Discloses PayPal wallet details for the shared payment-method response update.
+fn get_connector_disclosed_paypal_details(
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+    payer: Option<&Payer>,
+) -> Option<PaymentMethodData> {
+    match (payment_method_type, payer) {
+        (Some(common_enums::PaymentMethodType::Paypal), Some(payer))
+            if payer.email_address.is_some() || payer.payer_id.is_some() =>
+        {
+            Some(PaymentMethodData::Wallet(WalletData::PaypalRedirect(
+                hyperswitch_domain_models::payment_method_data::PaypalRedirection {
+                    email: payer.email_address.clone(),
+                    payer_id: payer.payer_id.clone(),
+                },
+            )))
+        }
+        _ => None,
+    }
+}
+
+/// Builds the connector response with the payer details received from PayPal.
+/// Reads email and the PayPal identifier only from `payer.email_address` and `payer.payer_id`.
+/// This should only be populated for paypal wallet payments (PaypalRedirect and PaypalSdk
+/// flows, both of which use `PaymentMethodType::Paypal`), and not for payments processed
+/// via paypal as a card processor.
+fn get_connector_response_with_payer_details(
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+    payer: Option<&Payer>,
+) -> Option<ConnectorResponseData> {
+    match payment_method_type {
+        Some(common_enums::PaymentMethodType::Paypal) => payer
+            .and_then(|payer| payer.get_wallet_additional_data())
+            .map(ConnectorResponseData::with_additional_payment_method_data),
+        _ => None,
+    }
 }
 
 fn get_payment_attempt_status(
@@ -3451,7 +3713,12 @@ impl TryFrom<PaymentsCaptureResponseRouterData<PaypalCaptureResponse>>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
+            connector_response: get_connector_response_with_payer_details(
+                item.data.payment_method_type,
+                item.response.payer.as_ref(),
+            ),
             amount_captured: Some(amount_captured),
             ..item.data
         })
@@ -3508,6 +3775,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, PaypalPaymentsCancelResponse, T, Paymen
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -4239,8 +4507,12 @@ fn get_headers(
     let header_value = header
         .get(key)
         .map(|value| value.to_str())
-        .ok_or(errors::ConnectorError::MissingRequiredField { field_name: key })?
-        .change_context(errors::ConnectorError::InvalidDataFormat { field_name: key })?
+        .ok_or(errors::ConnectorError::MissingRequiredField {
+            field_name: key.into(),
+        })?
+        .change_context(errors::ConnectorError::InvalidDataFormat {
+            field_name: key.into(),
+        })?
         .to_owned();
     Ok(header_value)
 }

@@ -114,7 +114,7 @@ pub struct ReturnUrls {
 
 #[derive(Debug, Serialize)]
 pub struct Link {
-    link: Option<String>,
+    link: Option<Secret<String>>,
 }
 
 impl TryFrom<&VoltRouterData<&types::PaymentsAuthorizeRouterData>> for VoltPaymentsRequest {
@@ -401,7 +401,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, VoltPaymentsResponse, T, PaymentsRespon
             .clone()
             .expose();
         let redirection_data = Some(RedirectForm::Form {
-            endpoint: url.to_string(),
+            endpoint: url.to_string().into(),
             method: Method::Get,
             form_fields: Default::default(),
         });
@@ -418,6 +418,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, VoltPaymentsResponse, T, PaymentsRespon
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })
@@ -509,6 +510,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, VoltPaymentsResponseData, T, PaymentsRe
                             incremental_authorization_allowed: None,
                             authentication_data: None,
                             charges: None,
+                            payment_account_reference: None,
                         })
                     },
                     ..item.data
@@ -557,6 +559,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, VoltPaymentsResponseData, T, PaymentsRe
                             incremental_authorization_allowed: None,
                             authentication_data: None,
                             charges: None,
+                            payment_account_reference: None,
                         })
                     },
                     ..item.data
@@ -594,6 +597,7 @@ impl TryFrom<PaymentsCancelResponseRouterData<VoltCancelResponse>>
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             }),
             ..item.data
         })

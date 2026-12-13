@@ -1,7 +1,6 @@
 use api_models::payments::AdditionalPaymentData;
 use common_enums::enums;
-use common_utils::types::StringMinorUnit;
-use error_stack::ResultExt;
+use common_utils::{pii::Email, types::StringMinorUnit};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, ErrorResponse, RouterData},
@@ -91,6 +90,7 @@ pub enum PaymentRequestType {
     #[serde(rename = "sale-auth")]
     Auth,
     Capture,
+    Void,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -132,6 +132,7 @@ pub enum ZiftPaymentsRequest {
     ExternalThreeDs(ZiftExternalThreeDsPaymentRequest),
 }
 
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftCardPaymentRequest {
@@ -147,10 +148,14 @@ pub struct ZiftCardPaymentRequest {
     transaction_category_code: TransactionCategoryCode,
     holder_name: Secret<String>,
     holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<Email>,
     amount: StringMinorUnit,
-    //Billing address fields are intentionally not passed to Zift.As confirmed by the Zift connector team, billing-related parameters must not be sent in payment or mandate requests. Passing billing address details was causing transaction failures in production. To ensure successful processing and alignment with Zift’s API expectations, all billing address fields have been removed.
+    // Billing postal address fields are intentionally omitted following Zift team guidance
+    // because they caused production failures.
 }
 // Mandate payment (MIT - Merchant Initiated)
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftMandatePaymentRequest {
@@ -165,6 +170,8 @@ pub struct ZiftMandatePaymentRequest {
     transaction_category_code: TransactionCategoryCode,
     holder_name: Secret<String>,
     holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<Email>,
     amount: StringMinorUnit,
     transaction_mode_type: TransactionModeType,
     transaction_code: String,
@@ -172,10 +179,12 @@ pub struct ZiftMandatePaymentRequest {
     // Required for MIT
     transaction_category_type: TransactionCategoryType,
     sequence_number: i32,
-    //Billing address fields are intentionally not passed to Zift.As confirmed by the Zift connector team, billing-related parameters must not be sent in payment or mandate requests. Passing billing address details was causing transaction failures in production. To ensure successful processing and alignment with Zift’s API expectations, all billing address fields have been removed.
+    // Billing postal address fields are intentionally omitted following Zift team guidance
+    // because they caused production failures.
 }
 
 // External 3DS payment request
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftExternalThreeDsPaymentRequest {
@@ -189,6 +198,8 @@ pub struct ZiftExternalThreeDsPaymentRequest {
     transaction_category_code: TransactionCategoryCode,
     holder_name: Secret<String>,
     holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<Email>,
     transaction_code: String,
     amount: StringMinorUnit,
     // 3DS authentication fields
@@ -228,6 +239,7 @@ impl TryFrom<&hyperswitch_domain_models::router_request_types::AuthenticationDat
             | Some(common_enums::TransactionStatus::Failure)
             | Some(common_enums::TransactionStatus::ChallengeRequired)
             | Some(common_enums::TransactionStatus::ChallengeRequiredDecoupledAuthentication)
+            | Some(common_enums::TransactionStatus::SecurePaymentConfirmationRequired)
             | None => Self::Unavailable,
         };
         Ok(authentication_status)
@@ -272,7 +284,7 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                 {
                     Err(errors::ConnectorError::NotSupported {
                         message: "3DS flow".to_string(),
-                        connector: "Zift",
+                        connector: "Zift".into(),
                     }
                     .into())
                 }
@@ -287,7 +299,7 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                         .authentication_data
                         .as_ref()
                         .ok_or(errors::ConnectorError::MissingRequiredField {
-                            field_name: "authentication_data",
+                            field_name: "authentication_data".into(),
                         })?;
 
                     let authentication_status = AuthenticationStatus::try_from(auth_data)?;
@@ -299,10 +311,20 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                         account_accessory: card.get_expiry_date_as_mmyy()?,
                         transaction_industry_type: TransactionIndustryType::Ecommerce,
                         transaction_category_code: TransactionCategoryCode::Ecommerce,
-                        holder_name: item.router_data.get_billing_full_name()?,
+                        holder_name: card
+                            .card_holder_name
+                            .clone()
+                            .or_else(|| item.router_data.get_optional_billing_full_name())
+                            .ok_or(errors::ConnectorError::MissingRequiredField {
+                                field_name: "payment_method_data.billing.address.first_name".into(),
+                            })?,
                         amount: item.amount.to_owned(),
                         account_type: AccountType::PaymentCard,
                         holder_type: HolderType::Personal,
+                        email: item
+                            .router_data
+                            .get_optional_billing_email()
+                            .or_else(|| item.router_data.request.email.clone()),
                         authentication_status,
                         authentication_code: auth_data.ds_trans_id.clone().map(Secret::new),
                         authentication_verification_value: auth_data.cavv.clone(),
@@ -321,10 +343,20 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                         account_accessory: card.get_expiry_date_as_mmyy()?,
                         transaction_industry_type: TransactionIndustryType::Ecommerce,
                         transaction_category_code: TransactionCategoryCode::Ecommerce,
-                        holder_name: item.router_data.get_billing_full_name()?,
+                        holder_name: card
+                            .card_holder_name
+                            .clone()
+                            .or_else(|| item.router_data.get_optional_billing_full_name())
+                            .ok_or(errors::ConnectorError::MissingRequiredField {
+                                field_name: "payment_method_data.billing.address.first_name".into(),
+                            })?,
                         amount: item.amount.to_owned(),
                         account_type: AccountType::PaymentCard,
                         holder_type: HolderType::Personal,
+                        email: item
+                            .router_data
+                            .get_optional_billing_email()
+                            .or_else(|| item.router_data.request.email.clone()),
                         csc: card.card_cvc,
                         transaction_code: item.router_data.connector_request_reference_id.clone(),
                     };
@@ -338,12 +370,12 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                     .additional_payment_method_data
                     .clone()
                     .ok_or(errors::ConnectorError::MissingRequiredField {
-                        field_name: "additional_payment_method_data",
+                        field_name: "additional_payment_method_data".into(),
                     })? {
                     AdditionalPaymentData::Card(card) => *card,
                     _ => Err(errors::ConnectorError::NotSupported {
                         message: "Payment Method Not Supported".to_string(),
-                        connector: "Zift",
+                        connector: "Zift".into(),
                     })?,
                 };
                 let mandate_request = ZiftMandatePaymentRequest {
@@ -352,7 +384,7 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                     account_type: AccountType::PaymentCard,
                     token: Secret::new(item.router_data.request.connector_mandate_id().ok_or(
                         errors::ConnectorError::MissingRequiredField {
-                            field_name: "connector_mandate_id",
+                            field_name: "connector_mandate_id".into(),
                         },
                     )?),
                     account_accessory: additional_card_details.get_expiry_date_as_mmyy()?,
@@ -360,6 +392,10 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                     transaction_category_code: TransactionCategoryCode::Ecommerce,
                     holder_name: additional_card_details.get_card_holder_name()?,
                     holder_type: HolderType::Personal,
+                    email: item
+                        .router_data
+                        .get_optional_billing_email()
+                        .or_else(|| item.router_data.request.email.clone()),
                     amount: item.amount.to_owned(),
                     transaction_mode_type: TransactionModeType::CardNotPresent,
                     transaction_category_type: TransactionCategoryType::Recurring,
@@ -394,10 +430,10 @@ impl ResponseCodeExt for String {
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftErrorResponse {
-    pub response_code: String,
-    pub response_message: String,
-    pub failure_code: String,
-    pub failure_message: String,
+    pub response_code: Option<String>,
+    pub response_message: Option<String>,
+    pub failure_code: Option<String>,
+    pub failure_message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -439,6 +475,7 @@ impl TryFrom<PaymentsCaptureResponseRouterData<ZiftCaptureResponse>> for Payment
                     incremental_authorization_allowed: None,
                     authentication_data: None,
                     charges: None,
+                    payment_account_reference: None,
                 }),
                 ..item.data
             }),
@@ -509,7 +546,7 @@ impl<F>
 
             let transaction_id = item.response.transaction_id.ok_or_else(|| {
                 errors::ConnectorError::MissingRequiredField {
-                    field_name: "transaction_id",
+                    field_name: "transaction_id".into(),
                 }
             })?;
 
@@ -526,6 +563,7 @@ impl<F>
                     incremental_authorization_allowed: None,
                     authentication_data: None,
                     charges: None,
+                    payment_account_reference: None,
                 }),
                 ..item.data
             })
@@ -664,24 +702,39 @@ pub struct ZiftSyncRequest {
     request_type: RequestType,
     #[serde(flatten)]
     auth: ZiftAuthType,
-    transaction_id: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transaction_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transaction_code: Option<String>,
 }
 impl TryFrom<&PaymentsSyncRouterData> for ZiftSyncRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &PaymentsSyncRouterData) -> Result<Self, Self::Error> {
         let auth = ZiftAuthType::try_from(&item.connector_auth_type)?;
-        let transaction_id = item
-            .request
-            .connector_transaction_id
-            .get_connector_transaction_id()
-            .change_context(errors::ConnectorError::MissingConnectorTransactionID)?;
+
+        // Zift's `find` request accepts either `transactionId` or `transactionCode`.
+        // When the connector transaction id is not present, fall back to the
+        // transaction code of the original transaction, i.e. the connector
+        // response reference id or the connector request reference id.
+        let (transaction_id, transaction_code) = match &item.request.connector_transaction_id {
+            ResponseId::ConnectorTransactionId(transaction_id) => (
+                Some(
+                    transaction_id
+                        .parse::<i64>()
+                        .map_err(|_| errors::ConnectorError::ResponseDeserializationFailed)?,
+                ),
+                None,
+            ),
+            ResponseId::EncodedData(_) | ResponseId::NoResponseId => {
+                (None, Some(item.connector_request_reference_id.clone()))
+            }
+        };
 
         Ok(Self {
             request_type: RequestType::Find,
             auth,
-            transaction_id: transaction_id
-                .parse::<i64>()
-                .map_err(|_| errors::ConnectorError::ResponseDeserializationFailed)?,
+            transaction_id,
+            transaction_code,
         })
     }
 }
@@ -690,6 +743,7 @@ impl TryFrom<&PaymentsSyncRouterData> for ZiftSyncRequest {
 pub struct ZiftSyncResponse {
     pub transaction_status: TransactionStatus,
     pub transaction_type: PaymentRequestType,
+    pub transaction_id: Option<i64>,
     pub response_message: Option<String>,
     pub response_code: Option<String>,
 }
@@ -729,7 +783,29 @@ impl TryFrom<ResponseRouterData<PSync, ZiftSyncResponse, PaymentsSyncData, Payme
                 }
                 TransactionStatus::Cancelled => common_enums::AttemptStatus::CaptureFailed,
             },
+
+            PaymentRequestType::Void => match item.response.transaction_status {
+                TransactionStatus::Processed => common_enums::AttemptStatus::Voided,
+                TransactionStatus::Pending | TransactionStatus::InRebill => {
+                    common_enums::AttemptStatus::VoidInitiated
+                }
+                TransactionStatus::Cancelled => common_enums::AttemptStatus::VoidFailed,
+            },
         };
+        // Populate the previous connector transaction id. If it is empty,
+        // populate the new one returned by the `find` response.
+        let resource_id = item
+            .data
+            .request
+            .connector_transaction_id
+            .get_optional_response_id()
+            .map(ResponseId::ConnectorTransactionId)
+            .or_else(|| {
+                item.response.transaction_id.map(|transaction_id| {
+                    ResponseId::ConnectorTransactionId(transaction_id.to_string())
+                })
+            })
+            .unwrap_or(ResponseId::NoResponseId);
         let response = if attempt_status == common_enums::AttemptStatus::Failure {
             Err(ErrorResponse {
                 code: item
@@ -745,7 +821,10 @@ impl TryFrom<ResponseRouterData<PSync, ZiftSyncResponse, PaymentsSyncData, Payme
                 reason: item.response.response_message,
                 status_code: item.http_code,
                 attempt_status: Some(attempt_status),
-                connector_transaction_id: None,
+                connector_transaction_id: item
+                    .response
+                    .transaction_id
+                    .map(|transaction_id| transaction_id.to_string()),
                 connector_response_reference_id: None,
                 network_advice_code: None,
                 network_decline_code: None,
@@ -754,7 +833,7 @@ impl TryFrom<ResponseRouterData<PSync, ZiftSyncResponse, PaymentsSyncData, Payme
             })
         } else {
             Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::NoResponseId,
+                resource_id,
                 redirection_data: Box::new(None),
                 mandate_reference: Box::new(None),
                 connector_metadata: None,
@@ -764,6 +843,7 @@ impl TryFrom<ResponseRouterData<PSync, ZiftSyncResponse, PaymentsSyncData, Payme
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             })
         };
 
@@ -856,6 +936,7 @@ impl TryFrom<PaymentsCancelResponseRouterData<ZiftVoidResponse>> for PaymentsCan
                 incremental_authorization_allowed: None,
                 authentication_data: None,
                 charges: None,
+                payment_account_reference: None,
             })
         } else {
             Err(ErrorResponse {
@@ -930,30 +1011,40 @@ impl TryFrom<&SetupMandateRouterData> for ZiftSetupMandateRequest {
         }
         let auth = ZiftAuthType::try_from(&item.connector_auth_type)?;
 
-        let (transaction_industry_type, transaction_category_code, payment_method_details) =
-            match &item.request.payment_method_data {
-                PaymentMethodData::Card(card) => (
-                    TransactionIndustryType::Ecommerce,
-                    TransactionCategoryCode::Ecommerce,
-                    SetupMandatePaymentMethod::Card(CardVerificationDetails {
-                        account_type: AccountType::PaymentCard,
-                        account_number: card.card_number.clone(),
-                        account_accessory: card.get_expiry_date_as_mmyy()?,
-                        csc: card.card_cvc.clone(),
-                    }),
-                ),
-                _ => Err(errors::ConnectorError::NotSupported {
-                    message: "Only card supported for mandate setup".to_string(),
-                    connector: "Zift",
-                })?,
-            };
+        let (
+            transaction_industry_type,
+            transaction_category_code,
+            payment_method_details,
+            card_holder_name,
+        ) = match &item.request.payment_method_data {
+            PaymentMethodData::Card(card) => (
+                TransactionIndustryType::Ecommerce,
+                TransactionCategoryCode::Ecommerce,
+                SetupMandatePaymentMethod::Card(CardVerificationDetails {
+                    account_type: AccountType::PaymentCard,
+                    account_number: card.card_number.clone(),
+                    account_accessory: card.get_expiry_date_as_mmyy()?,
+                    csc: card.card_cvc.clone(),
+                }),
+                card.card_holder_name.clone(),
+            ),
+            _ => Err(errors::ConnectorError::NotSupported {
+                message: "Only card supported for mandate setup".to_string(),
+                connector: "Zift".into(),
+            })?,
+        };
 
         Ok(Self {
             request_type: RequestType::AccountVerification,
             auth,
             transaction_industry_type,
             transaction_category_code,
-            holder_name: item.get_billing_full_name()?,
+            holder_name: card_holder_name
+                .clone()
+                .or_else(|| item.get_optional_billing_full_name())
+                .ok_or(errors::ConnectorError::MissingRequiredField {
+                    field_name: "payment_method_data.billing.address.first_name".into(),
+                })?,
             holder_type: HolderType::Personal,
             transaction_code: item.connector_request_reference_id.clone(),
             payment_method_details,
@@ -989,7 +1080,7 @@ impl<F>
         if status != common_enums::AttemptStatus::Failure {
             let transaction_id = item.response.transaction_id.ok_or_else(|| {
                 errors::ConnectorError::MissingRequiredField {
-                    field_name: "transaction_id",
+                    field_name: "transaction_id".into(),
                 }
             })?;
 
@@ -1013,6 +1104,7 @@ impl<F>
                     incremental_authorization_allowed: None,
                     authentication_data: None,
                     charges: None,
+                    payment_account_reference: None,
                 }),
                 ..item.data
             })
