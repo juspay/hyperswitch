@@ -55,7 +55,8 @@ for connector in stripe_test paypal_test; do # creation order = default fallback
 done
 
 echo "==> Sending a card payment (default order: stripe_test, paypal_test)"
-payment=$(post /payments "api-key: $api_key" '{"amount":6540,"currency":"USD","confirm":true,"capture_method":"automatic","payment_method":"card","payment_method_type":"credit","payment_method_data":{"card":{"card_number":"4242424242424242","card_exp_month":"10","card_exp_year":"35","card_holder_name":"Demo User","card_cvc":"123"}}}')
+payment_body='{"amount":6540,"currency":"USD","confirm":true,"capture_method":"automatic","payment_method":"card","payment_method_type":"credit","payment_method_data":{"card":{"card_number":"4242424242424242","card_exp_month":"10","card_exp_year":"35","card_holder_name":"Demo User","card_cvc":"123"}}}'
+payment=$(post /payments "api-key: $api_key" "$payment_body")
 payment_id=$(echo "$payment" | json_field payment_id)
 echo "    payment_id: $payment_id"
 echo "    status:     $(echo "$payment" | json_field status)"
@@ -64,3 +65,12 @@ echo "    connector:  $(echo "$payment" | json_field connector)   (expected: pay
 echo "==> Decision trace from router logs"
 sleep 2
 "${COMPOSE[@]}" logs hyperswitch-server 2>/dev/null | grep "maintenance_routing_decision" | grep "$payment_id" | tail -n1
+
+cat <<EOF
+
+==> Send another payment without re-running make demo (router keeps running):
+curl -s -X POST '$BASE_URL/payments' -H 'Content-Type: application/json' -H 'api-key: $api_key' -d '$payment_body'
+
+==> Then see its decision trace (replace <payment_id>):
+${COMPOSE[*]} logs hyperswitch-server | grep maintenance_routing_decision | grep <payment_id>
+EOF

@@ -35,11 +35,25 @@ No keys are needed: the script uses the admin key `test_admin` from
 ## Tests
 
 ```sh
-make test-routing   # cargo test -p router --lib --features email maintenance_window, in a rust container
+make test-routing
 ```
 
-The first run compiles the router crate and needs about 16 GB of memory for Docker. With a local
-Rust toolchain on Linux, run the cargo command directly.
+Runs the 19 routing tests in a rust container, no local Rust needed. The first run compiles the
+router crate and needs about 16 GB of memory for Docker. With a local Rust toolchain on Linux or WSL:
+
+```sh
+cargo test -p router --lib --features email maintenance_window
+```
+
+Expected: `test result: ok. 19 passed; 0 failed`.
+
+## Send more payments
+
+At the end, `make demo` prints a ready `curl` command with the merchant API key it created, and a
+log command to see the trace. Use them to send more payments (for example after editing the
+windows and restarting the router with
+`docker compose -f docker-compose.yml -f docker-compose.demo.yml restart hyperswitch-server`)
+without re-running the whole demo.
 
 ---
 
