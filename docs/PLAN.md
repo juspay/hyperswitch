@@ -31,7 +31,7 @@ Decided (D18a): **one hook in `decide_connector`, right before `log_connectors("
 ### S3 — Decision logic
 - `crates/router/src/core/payments/routing/maintenance_window.rs`:
   - `fn status_at(window, now_utc, default_buffer) -> WindowStatus { Available | Preempt | InWindow }`: convert `now` to the window tz; check the candidate start (today and yesterday, for midnight-crossing windows), `[start - buffer, start)` → Preempt, `[start, end)` → InWindow.
-  - `pub fn apply_maintenance_windows(connectors, cfg) -> (Vec<RoutableConnectorChoice>, MaintenanceTrace)` → calls `apply_at(..., Utc::now())` (D19).
+  - `pub fn apply_maintenance_windows(connectors, cfg) -> (Vec<RoutableConnectorChoice>, MaintenanceTrace)` → calls `apply_at` with the clock from `now_unix_timestamp()` (D19, D19a).
   - `fn apply_at(...)`: stable partition, available first then demoted (D9); all blocked → input order + `all_in_maintenance` (D7); disabled/empty → no-op.
 - Tests go green. Review gate.
 
@@ -43,7 +43,7 @@ Decided (D18a): **one hook in `decide_connector`, right before `log_connectors("
 - `config/docker_compose.toml`: enable the feature with a window that covers "now" for `stripe_test` (all days 00:00–23:59; the 5-min preempt of the next day's window covers 23:59–00:00), and no windows for `paypal_test`.
 - `docker-compose.demo.yml` override: `hyperswitch-server.image` → fork image (D8).
 - `scripts/demo.sh` + `make demo`: compose up → wait for /health → create merchant, API key, two dummy connector accounts (`stripe_test` first so it heads the default fallback order) → create + confirm a payment with a test card → print `connector` from the response (expected `paypal_test`) and grep the router logs for `maintenance_routing_decision`.
-- `make test-routing` → `cargo test -p router maintenance_window` (D22).
+- `make test-routing` → `cargo test -p router --lib --features email maintenance_window` (D22a).
 - curl collection in README (same requests as the script).
 
 ### S6 — Prebuilt image (D8)

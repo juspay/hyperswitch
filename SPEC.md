@@ -10,7 +10,7 @@ PSPs publish scheduled maintenance windows. Hyperswitch only reacts after failur
 
 After Hyperswitch computes its final ordered connector list (static routing + eligibility + fallback), apply the maintenance rule:
 
-1. For each connector in the list, compute status at `now` (UTC, read inside the rule via `Utc::now()`, D19):
+1. For each connector in the list, compute status at `now` (UTC, read inside the rule via `common_utils::date_time::now_unix_timestamp()`, D19/D19a):
    - `in_window`: `start <= now_local < end`
    - `preempt`: `start - preempt_buffer <= now_local < start`
    - `available`: otherwise, or the connector has no configured windows
@@ -69,9 +69,9 @@ Failure mode: F1 — all blocked → degrade to original order (E10); F2 — inv
 
 - Module inside router routing code, following existing patterns (D17), using `RoutableConnectorChoice` directly (D20).
 - Config struct in router settings, validated at startup (D13); absent section = off (D14).
-- Public fn reads `Utc::now()` itself; a private inner fn takes `now` for boundary tests (D19).
-- Call site: right after `perform_eligibility_analysis_with_fallback` in `route_connector_v1`, both call sites (D18).
-- Tests: unit tests in the module (all of section 5); `make test-routing` → `cargo test -p router maintenance_window` (D22). The first build is slow.
+- Public fn reads the clock itself (`now_unix_timestamp()`, D19a); a private inner fn takes `now` for boundary tests (D19).
+- Call site: `decide_connector` (v1 payments), right before `log_connectors("eligibility", ...)` (D18a).
+- Tests: unit tests in the module (all of section 5); `make test-routing` → `cargo test -p router --lib --features email maintenance_window` (D22a). The first build is slow.
 
 ## 7. Demo
 
