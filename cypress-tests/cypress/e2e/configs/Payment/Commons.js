@@ -3625,6 +3625,33 @@ export const connectorDetails = {
         },
       },
     }),
+    // MIT payment with `mit_category: "subscription"` — a fixed-amount
+    // payment at a fixed interval, forwarded to UCS on Authorize/SetupMandate
+    // (added by #14682). On a non-UCS connector this is accepted as a valid
+    // request field with no behavioural change.
+    MITAutoCaptureWithSubscriptionCategory: getCustomExchange({
+      Request: {
+        amount: 6000,
+        mit_category: "subscription",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          mit_category: "subscription",
+        },
+      },
+      ResponseCustom: {
+        status: 400,
+        body: {
+          error: {
+            message:
+              "No eligible connector was found for the current payment method configuration",
+            type: "invalid_request",
+          },
+        },
+      },
+    }),
     MITWithoutBillingAddress: getCustomExchange({
       Request: {
         amount: 6000,
