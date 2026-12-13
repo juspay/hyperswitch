@@ -245,8 +245,9 @@ pub struct NumValue {
 
 impl NumValue {
     pub fn fits(&self, other: &Self) -> bool {
-        let this_num = self.number;
-        let other_num = other.number;
+        // Widen before shifting a strict bound by one minor unit.
+        let this_num = i128::from(self.number.get_amount_as_i64());
+        let other_num = i128::from(other.number.get_amount_as_i64());
 
         match (&self.refinement, &other.refinement) {
             (None, None) => this_num == other_num,
@@ -273,13 +274,13 @@ impl NumValue {
             // A strict bound fits an inclusive one (and vice versa) when every amount it
             // allows is also allowed by `self`.
             (Some(NumValueRefinement::GreaterThanEqual), Some(NumValueRefinement::GreaterThan)) => {
-                other_num >= this_num
+                other_num + 1 >= this_num
             }
             (Some(NumValueRefinement::GreaterThan), Some(NumValueRefinement::GreaterThanEqual)) => {
                 other_num > this_num
             }
             (Some(NumValueRefinement::LessThanEqual), Some(NumValueRefinement::LessThan)) => {
-                other_num <= this_num
+                other_num - 1 <= this_num
             }
             (Some(NumValueRefinement::LessThan), Some(NumValueRefinement::LessThanEqual)) => {
                 other_num < this_num
@@ -409,114 +410,44 @@ mod global_type_tests {
     }
 
     #[test]
-    fn test_num_value_fits_equal_strict_bounds() {
-        for refinement in [
-            NumValueRefinement::GreaterThan,
-            NumValueRefinement::LessThan,
-        ] {
-            let val = NumValue {
-                number: MinorUnit::new(100),
-                refinement: Some(refinement),
-            };
-
-            assert!(
-                val.fits(&val.clone()),
-                "{:?} 100 should fit itself",
-                val.refinement
-            );
-        }
-    }
-
-    #[test]
-    fn test_num_value_inclusive_bound_fits_narrower_strict_bound() {
-        // e.g. a connector's minimum amount (>= 100) and a routing rule `amount > 500`
-        let at_least_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::GreaterThanEqual),
-        };
-        let greater_than_500 = NumValue {
-            number: MinorUnit::new(500),
-            refinement: Some(NumValueRefinement::GreaterThan),
-        };
-        let at_most_10000 = NumValue {
-            number: MinorUnit::new(10000),
-            refinement: Some(NumValueRefinement::LessThanEqual),
-        };
-        let less_than_5000 = NumValue {
-            number: MinorUnit::new(5000),
-            refinement: Some(NumValueRefinement::LessThan),
-        };
-        let greater_than_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::GreaterThan),
-        };
-        let at_least_101 = NumValue {
-            number: MinorUnit::new(101),
-            refinement: Some(NumValueRefinement::GreaterThanEqual),
-        };
-        let less_than_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::LessThan),
-        };
-        let at_most_99 = NumValue {
-            number: MinorUnit::new(99),
-            refinement: Some(NumValueRefinement::LessThanEqual),
+    fn test_num_value_fits_amount_bounds() {
+        use NumValueRefinement::{
+            GreaterThan as Gt, GreaterThanEqual as Ge, LessThan as Lt, LessThanEqual as Le,
         };
 
-        assert!(at_least_100.fits(&greater_than_500));
-        assert!(at_least_100.fits(&greater_than_100));
-        assert!(at_most_10000.fits(&less_than_5000));
-        assert!(greater_than_100.fits(&at_least_101));
-        assert!(less_than_100.fits(&at_most_99));
-    }
+        let bound = |refinement, number| NumValue {
+            number: MinorUnit::new(number),
+            refinement,
+        };
+        let cases = [
+            (bound(Some(Ge), 100), bound(Some(Gt), 99), true),
+            (bound(Some(Le), 100), bound(Some(Lt), 101), true),
+            (bound(Some(Ge), 100), bound(Some(Gt), 98), false),
+            (bound(Some(Le), 100), bound(Some(Lt), 102), false),
+            (bound(Some(Ge), 100), bound(Some(Gt), 500), true),
+            (bound(Some(Ge), 100), bound(Some(Gt), 100), true),
+            (bound(Some(Le), 10000), bound(Some(Lt), 5000), true),
+            (bound(Some(Gt), 100), bound(Some(Ge), 101), true),
+            (bound(Some(Lt), 100), bound(Some(Le), 99), true),
+            (bound(Some(Gt), 100), bound(Some(Gt), 100), true),
+            (bound(Some(Lt), 100), bound(Some(Lt), 100), true),
+            (bound(Some(Gt), 100), bound(Some(Gt), 99), false),
+            (bound(Some(Lt), 100), bound(Some(Lt), 101), false),
+            (bound(Some(Gt), 100), bound(Some(Ge), 100), false),
+            (bound(Some(Lt), 100), bound(Some(Le), 100), false),
+            (bound(Some(Gt), 100), bound(None, 100), false),
+            (bound(Some(Lt), 100), bound(None, 100), false),
+            (bound(Some(Ge), i64::MAX), bound(Some(Gt), i64::MAX), true),
+            (bound(Some(Le), i64::MIN), bound(Some(Lt), i64::MIN), true),
+        ];
 
-    #[test]
-    fn test_num_value_strict_bounds_reject_wider_ranges() {
-        let greater_than_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::GreaterThan),
-        };
-        let greater_than_99 = NumValue {
-            number: MinorUnit::new(99),
-            refinement: Some(NumValueRefinement::GreaterThan),
-        };
-        let less_than_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::LessThan),
-        };
-        let less_than_101 = NumValue {
-            number: MinorUnit::new(101),
-            refinement: Some(NumValueRefinement::LessThan),
-        };
-        let exactly_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: None,
-        };
-
-        let at_least_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::GreaterThanEqual),
-        };
-        let at_least_101 = NumValue {
-            number: MinorUnit::new(101),
-            refinement: Some(NumValueRefinement::GreaterThanEqual),
-        };
-        let at_most_100 = NumValue {
-            number: MinorUnit::new(100),
-            refinement: Some(NumValueRefinement::LessThanEqual),
-        };
-        let at_most_99 = NumValue {
-            number: MinorUnit::new(99),
-            refinement: Some(NumValueRefinement::LessThanEqual),
-        };
-
-        assert!(!greater_than_100.fits(&greater_than_99));
-        assert!(!greater_than_100.fits(&at_least_100));
-        assert!(!less_than_100.fits(&at_most_100));
-        assert!(!at_least_101.fits(&greater_than_99));
-        assert!(!at_most_99.fits(&less_than_101));
-        assert!(!less_than_100.fits(&less_than_101));
-        assert!(!greater_than_100.fits(&exactly_100));
-        assert!(!less_than_100.fits(&exactly_100));
+        let mismatches = cases
+            .iter()
+            .filter(|(graph, rule, expected)| graph.fits(rule) != *expected)
+            .collect::<Vec<_>>();
+        assert!(
+            mismatches.is_empty(),
+            "Unexpected fits results: {mismatches:?}"
+        );
     }
 }

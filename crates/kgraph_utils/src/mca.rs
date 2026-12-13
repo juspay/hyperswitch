@@ -1100,12 +1100,6 @@ mod tests {
     use crate::types as kgraph_types;
 
     fn build_test_data() -> ConstraintGraph<dir::DirValue> {
-        build_test_data_with_credit_maximum(Some(MinorUnit::new(1000)))
-    }
-
-    fn build_test_data_with_credit_maximum(
-        credit_maximum: Option<MinorUnit>,
-    ) -> ConstraintGraph<dir::DirValue> {
         use api_models::{admin::*, payment_methods::*};
 
         // #[cfg(feature = "v2")]
@@ -1181,7 +1175,7 @@ mod tests {
                         ])),
                         accepted_countries: None,
                         minimum_amount: Some(MinorUnit::new(10)),
-                        maximum_amount: credit_maximum,
+                        maximum_amount: Some(MinorUnit::new(1000)),
                         recurring_enabled: Some(true),
                         installment_payment_enabled: Some(true),
                         pay_via_single_use_token: None,
@@ -1250,14 +1244,14 @@ mod tests {
     }
 
     #[test]
-    fn test_routing_amount_above_connector_minimum() {
-        let graph = build_test_data_with_credit_maximum(None);
+    fn test_routing_amount_at_connector_bounds() {
+        let graph = build_test_data();
         let stripe = ConnectorSelection::Priority(vec![RoutableConnectorChoice {
             choice_kind: RoutableChoiceKind::OnlyConnector,
             connector: euclid::enums::RoutableConnectors::Stripe,
             merchant_connector_id: None,
         }]);
-        let mut condition = [
+        let condition = [
             ("payment_method", "card"),
             ("card_type", "credit"),
             ("card_network", "Visa"),
@@ -1271,27 +1265,39 @@ mod tests {
             metadata: Default::default(),
         })
         .collect::<Vec<_>>();
-        condition.push(ast::Comparison {
-            lhs: "amount".to_string(),
-            comparison: ast::ComparisonType::GreaterThan,
-            value: ast::ValueType::Number(MinorUnit::new(500)),
-            metadata: Default::default(),
-        });
-        let program = ast::Program {
-            default_selection: stripe.clone(),
-            rules: vec![ast::Rule {
-                name: "large_credit_card_payment".to_string(),
-                connector_selection: stripe,
-                statements: vec![ast::IfStatement {
-                    condition,
-                    nested: None,
-                }],
-            }],
-            metadata: Default::default(),
-        };
 
-        analyzer::analyze(program, Some(&graph))
-            .expect("amount > 500 should satisfy Stripe's minimum amount");
+        let cases = [(9, 1001, true), (8, 1001, false), (9, 1002, false)];
+        let results = cases.map(|(lower, upper, _)| {
+            let mut condition = condition.clone();
+            condition.extend(
+                [
+                    (ast::ComparisonType::GreaterThan, lower),
+                    (ast::ComparisonType::LessThan, upper),
+                ]
+                .map(|(comparison, threshold)| ast::Comparison {
+                    lhs: "amount".to_string(),
+                    comparison,
+                    value: ast::ValueType::Number(MinorUnit::new(threshold)),
+                    metadata: Default::default(),
+                }),
+            );
+            let program = ast::Program {
+                default_selection: stripe.clone(),
+                rules: vec![ast::Rule {
+                    name: "credit_card_payment".to_string(),
+                    connector_selection: stripe.clone(),
+                    statements: vec![ast::IfStatement {
+                        condition,
+                        nested: None,
+                    }],
+                }],
+                metadata: Default::default(),
+            };
+
+            analyzer::analyze(program, Some(&graph)).is_ok()
+        });
+
+        assert_eq!(results, cases.map(|(_, _, expected)| expected));
     }
 
     #[test]
