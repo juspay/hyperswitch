@@ -221,6 +221,52 @@ export const connectorDetails = {
         },
       },
     },
+    // MOTO (Mail Order / Telephone Order) support (#15139): a `mail_order` or
+    // `telephone_order` payment_channel adds Authorize.net's `retail` element
+    // (marketType MOTO) to the request. Asserting payment_channel itself,
+    // not just status, since that's the field the PR actually changes.
+    No3DSAutoCaptureWithMotoMailOrder: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+        payment_channel: "mail_order",
+        email: generateRandomEmail(),
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          payment_channel: "mail_order",
+          payment_method_data: paymentMethodData,
+        },
+      },
+    },
+    No3DSAutoCaptureWithMotoTelephoneOrder: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+        payment_channel: "telephone_order",
+        email: generateRandomEmail(),
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          payment_channel: "telephone_order",
+          payment_method_data: paymentMethodData,
+        },
+      },
+    },
     No3DSFailPayment: {
       Request: {
         payment_method: "card",
