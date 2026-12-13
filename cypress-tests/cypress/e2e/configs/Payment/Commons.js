@@ -3625,6 +3625,20 @@ export const connectorDetails = {
         },
       },
     }),
+    // Only run against connectors in CONNECTOR_LISTS.INCLUDE.CROSS_CURRENCY_MIT
+    // (mandates.cross_currency_mit_supported_connectors, #15320): the CIT and
+    // this MIT reuse the same card across different currencies.
+    MITCrossCurrency: getCustomExchange({
+      Request: { amount: 6000, currency: "CAD" },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          currency: "CAD",
+          connector: "stripe",
+        },
+      },
+    }),
     MITWithoutBillingAddress: getCustomExchange({
       Request: {
         amount: 6000,
