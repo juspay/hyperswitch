@@ -233,6 +233,7 @@ pub enum Connector {
     Zen,
     Zift,
     Zsl,
+    Eron,
 }
 
 impl Connector {
@@ -256,6 +257,7 @@ impl Connector {
                 | (Self::Deutschebank, Some(PayoutType::Bank))
                 | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
                 | (Self::Paysafe, Some(PayoutType::GiftCard))
+                | (Self::Eron, Some(PayoutType::Bank))
         )
     }
     #[cfg(feature = "payouts")]
@@ -264,7 +266,7 @@ impl Connector {
         payout_method: Option<PayoutType>,
         is_passthrough: bool,
     ) -> bool {
-        if matches!(self, Self::Mifinity) {
+        if matches!(self, Self::Mifinity | Self::Eron) {
             false
         } else if matches!(self, Self::Trustly) {
             !is_passthrough
@@ -531,7 +533,8 @@ impl Connector {
             | Self::JpmorganOrbital
             | Self::Payhound
             | Self::Ipay
-            | Self::Givepayments => false,
+            | Self::Givepayments
+            | Self::Eron => false,
             Self::Stripe | Self::Checkout | Self::Zift | Self::Nmi | Self::Braintree|
             Self::Cybersource | Self::Archipel | Self::Nuvei | Self::Adyen | Self::Fiservcommercehub | Self::Worldpayxml
             | Self::Peachpayments
@@ -618,4 +621,24 @@ pub enum InvoiceStatus {
     InvoicePaid,
     ManualReview,
     Voided,
+}
+
+impl Connector {
+    /// Whether a completed payout can be reconciled for a later reversal.
+    #[cfg(feature = "payouts")]
+    pub fn supports_payout_reversal_sync(self) -> bool {
+        matches!(self, Self::Eron)
+    }
+
+    /// Whether payout notifications require Get even when their source is trusted.
+    #[cfg(feature = "payouts")]
+    pub fn requires_payout_webhook_sync(self) -> bool {
+        matches!(self, Self::Eron)
+    }
+
+    /// Whether an already-submitted payout can be cancelled at the connector.
+    #[cfg(feature = "payouts")]
+    pub fn supports_payout_cancellation(self) -> bool {
+        !matches!(self, Self::Eron)
+    }
 }

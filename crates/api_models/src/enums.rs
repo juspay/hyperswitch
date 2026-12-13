@@ -70,6 +70,7 @@ pub enum PayoutConnectors {
     Envoy,
     Itaubank,
     Santander,
+    Eron,
 }
 
 #[cfg(feature = "v2")]
@@ -123,6 +124,7 @@ impl From<PayoutConnectors> for RoutableConnectors {
             PayoutConnectors::Envoy => Self::Envoy,
             PayoutConnectors::Itaubank => Self::Itaubank,
             PayoutConnectors::Santander => Self::Santander,
+            PayoutConnectors::Eron => Self::Eron,
         }
     }
 }
@@ -155,6 +157,7 @@ impl From<PayoutConnectors> for Connector {
             PayoutConnectors::Envoy => Self::Envoy,
             PayoutConnectors::Itaubank => Self::Itaubank,
             PayoutConnectors::Santander => Self::Santander,
+            PayoutConnectors::Eron => Self::Eron,
         }
     }
 }
@@ -188,6 +191,7 @@ impl TryFrom<Connector> for PayoutConnectors {
             Connector::Envoy => Ok(Self::Envoy),
             Connector::Itaubank => Ok(Self::Itaubank),
             Connector::Santander => Ok(Self::Santander),
+            Connector::Eron => Ok(Self::Eron),
             _ => Err(format!("Invalid payout connector {value}")),
         }
     }

@@ -987,7 +987,13 @@ pub async fn payouts_retrieve_core(
     let payout_attempt = payout_data.payout_attempt.to_owned();
     let status = payout_attempt.status;
 
-    if matches!(req.force_sync, Some(true)) && helpers::should_call_retrieve(status) {
+    if matches!(req.force_sync, Some(true))
+        && (helpers::should_call_retrieve(status)
+            || helpers::should_sync_payout_after_success(
+                payout_attempt.connector.as_deref(),
+                status,
+            ))
+    {
         // Form connector data
         let connector_call_type = get_connector_choice(
             &state,
@@ -1091,6 +1097,12 @@ pub async fn payouts_cancel_core(
 
     // Trigger connector's cancellation
     } else {
+        if connector_name.is_some_and(|connector| !connector.supports_payout_cancellation()) {
+            return Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: "Connector does not support cancellation after payout submission".into(),
+            }
+            .into());
+        }
         // Form connector data
         let connector_data = match &payout_attempt.connector {
             Some(connector) => api::ConnectorData::get_payout_connector_by_name(
@@ -2735,6 +2747,17 @@ pub async fn update_retrieve_payout_tracker<F, T>(
             let status = payout_response_data
                 .status
                 .unwrap_or(payout_attempt.status.to_owned());
+            if helpers::should_sync_payout_after_success(
+                payout_attempt.connector.as_deref(),
+                payout_attempt.status,
+            ) && !matches!(
+                status,
+                api_enums::PayoutStatus::Success | api_enums::PayoutStatus::Reversed
+            ) {
+                return Err(errors::ApiErrorResponse::PreconditionFailed {
+                    message: "Connector returned an incompatible status for a completed payout; stored success is preserved".into(),
+                }.into());
+            }
 
             let updated_payout_attempt = if helpers::is_payout_err_state(status) {
                 let (error_code, error_message) = (

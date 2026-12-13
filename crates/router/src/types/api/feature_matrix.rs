@@ -515,6 +515,7 @@ impl FeatureMatrixConnectorData {
                         .attach_printable(format!("invalid connector name: {connector_name}")))
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                 }
+                enums::Connector::Eron => Ok(ConnectorEnum::Old(Box::new(connector::Eron::new()))),
             },
             Err(_) => Err(report!(errors::ConnectorError::InvalidConnectorName)
                 .attach_printable(format!("invalid connector name: {connector_name}")))

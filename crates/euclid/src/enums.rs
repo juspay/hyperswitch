@@ -127,6 +127,7 @@ pub enum PayoutBankTransferType {
     Ach,
     Bacs,
     SepaBankTransfer,
+    Tes,
 }
 
 #[cfg(feature = "payouts")]
@@ -390,6 +391,7 @@ pub enum RoutableConnectors {
     Vgs,
     Cardinal,
     Threedsecureio,
+    Eron,
 }
 
 impl TryFrom<Connector> for RoutableConnectors {
@@ -564,6 +566,7 @@ impl TryFrom<Connector> for RoutableConnectors {
             Connector::Phonepe => Ok(Self::Phonepe),
             Connector::Payjustnow => Ok(Self::Payjustnow),
             Connector::Payjustnowinstore => Ok(Self::Payjustnowinstore),
+            Connector::Eron => Ok(Self::Eron),
             Connector::CtpMastercard
             | Connector::Gpayments
             | Connector::HyperswitchVault
@@ -759,6 +762,7 @@ impl From<RoutableConnectors> for Connector {
             RoutableConnectors::Cardinal => Self::Cardinal,
             RoutableConnectors::Threedsecureio => Self::Threedsecureio,
             RoutableConnectors::SanlamPayshield => Self::SanlamPayshield,
+            RoutableConnectors::Eron => Self::Eron,
         }
     }
 }

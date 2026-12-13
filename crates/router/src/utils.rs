@@ -497,6 +497,28 @@ pub async fn get_mca_from_payout_attempt(
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::PayoutNotFound)?,
+        webhooks::PayoutIdType::PayoutId(payout_id) => {
+            let merchant = platform.get_processor().get_account();
+            let payout = db
+                .find_payout_by_merchant_id_payout_id(
+                    merchant.get_id(),
+                    &payout_id,
+                    platform.get_processor().get_key_store(),
+                    merchant.storage_scheme,
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PayoutNotFound)?;
+            let attempt_id =
+                get_payout_attempt_id(payout_id.get_string_repr(), payout.attempt_count);
+            db.find_payout_attempt_by_merchant_id_payout_id_payout_attempt_id(
+                merchant.get_id(),
+                &payout_id,
+                &attempt_id,
+                merchant.storage_scheme,
+            )
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::PayoutNotFound)?
+        }
     };
     match payout.merchant_connector_id {
         Some(merchant_connector_id) => {

@@ -100,6 +100,8 @@ pub enum BankAdditionalData {
     OpenBanking(Box<OpenBankingAdditionalData>),
     /// Additional data for TED bank transfer payout method
     Ted(Box<TedBankTransferAdditionalData>),
+    /// Additional data for Chile TES bank transfer.
+    Tes(Box<TesBankTransferAdditionalData>),
 }
 
 #[cfg(feature = "diesel")]
@@ -306,6 +308,28 @@ pub struct TedBankTransferAdditionalData {
 
     /// Name of the account holder
     #[schema(value_type = Option<String>, example = "João Silva")]
+    pub account_holder_name: Option<Secret<String>>,
+}
+
+/// Masked payout method details for TES bank transfer payout method
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct TesBankTransferAdditionalData {
+    /// Partially masked bank account number
+    #[schema(value_type = Option<String>, example = "0001****3456")]
+    pub bank_account_number: MaskedBankAccount,
+
+    /// The Chilean bank code
+    #[schema(value_type = Option<String>, example = "001")]
+    pub bank_code: Option<String>,
+
+    /// The bank account type
+    #[schema(value_type = Option<BankType>)]
+    pub bank_account_type: Option<common_enums::BankType>,
+
+    /// Name of the account holder
+    #[schema(value_type = Option<String>, example = "Maria Gonzalez")]
     pub account_holder_name: Option<Secret<String>>,
 }
 
@@ -525,6 +549,7 @@ impl From<&AdditionalPayoutMethodData> for common_enums::PaymentMethodType {
                 BankAdditionalData::Payshap(_) => Self::Payshap,
                 BankAdditionalData::PayshapProxy(_) => Self::PayshapProxy,
                 BankAdditionalData::Ted(_) => Self::Ted,
+                BankAdditionalData::Tes(_) => Self::Tes,
             },
             AdditionalPayoutMethodData::Wallet(wallet) => match **wallet {
                 WalletAdditionalData::ApplePayDecrypt(_) => Self::ApplePay,

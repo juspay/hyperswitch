@@ -6351,6 +6351,12 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
                             connector: std::borrow::Cow::Borrowed("Adyen"),
                         })?
                     }
+                    payouts::BankTransfer::Tes(..) => {
+                        Err(errors::ConnectorError::NotSupported {
+                            message: "Bank transfer via TES is not supported".to_string(),
+                            connector: std::borrow::Cow::Borrowed("Adyen"),
+                        })?
+                    }
                 };
                 let bank_data = PayoutBankData { bank: bank_details };
                 let address: &hyperswitch_domain_models::address::AddressDetails =

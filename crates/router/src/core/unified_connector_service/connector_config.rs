@@ -976,6 +976,12 @@ pub enum ConnectorSpecificConfig {
         #[serde(skip_serializing_if = "Option::is_none")]
         webhook_key: Option<Secret<String>>,
     },
+    /// Eron Cashouts credentials. The API root is configured in Prism.
+    Eron {
+        api_key: Secret<String>,
+        passphrase: Secret<String>,
+        api_secret: Secret<String>,
+    },
 }
 
 impl
@@ -2432,6 +2438,15 @@ impl
                 }),
                 _ => Err(err("GlobalpaymentsHeartland requires HeaderKey auth type")),
             },
+            Connector::Eron => {
+                let auth = crate::connector::eron::transformers::EronAuthType::try_from(auth)
+                    .map_err(|_| err("Eron Cashouts requires SignatureKey auth: login, pass and signature secret"))?;
+                Ok(Self::Eron {
+                    api_key: auth.login,
+                    passphrase: auth.pass,
+                    api_secret: auth.secret,
+                })
+            }
             // --- Unsupported connectors ---
             _ => Err(
                 error_stack::report!(errors::ApiErrorResponse::InternalServerError)

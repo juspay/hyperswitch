@@ -772,6 +772,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 finix::transformers::FinixAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Eron => {
+                eron::transformers::EronAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
         }
     }
 }

@@ -1257,6 +1257,23 @@ enum PaoyoutWebhookAction {
 
 #[cfg(feature = "payouts")]
 impl PayoutWebhookPreCondition {
+    fn for_payout(
+        connector: Option<&str>,
+        status: common_enums::PayoutStatus,
+        source_verified: bool,
+    ) -> Self {
+        // Source authentication does not necessarily authenticate the payout outcome.
+        let requires_sync = connector
+            .and_then(|name| name.parse::<common_enums::Connector>().ok())
+            .is_some_and(common_enums::Connector::requires_payout_webhook_sync);
+        let source_verified = source_verified && !requires_sync;
+        Self::new(
+            status.is_non_terminal_status()
+                || payouts::helpers::should_sync_payout_after_success(connector, status),
+            source_verified,
+        )
+    }
+
     pub fn new(is_non_terminal_status: bool, is_source_verified: bool) -> Self {
         Self {
             is_non_terminal_status,
@@ -1303,6 +1320,8 @@ async fn get_payout_id_from_object_reference_id(
                 .await
                 .change_context(errors::ApiErrorResponse::WebhookResourceNotFound)
                 .attach_printable("Failed to fetch the payout attempt")?,
+            // make_payout_data performs the merchant-scoped payout lookup and validation.
+            webhooks::PayoutIdType::PayoutId(id) => return Ok(id),
         },
         _ => Err(errors::ApiErrorResponse::WebhookProcessingFailure)
             .attach_printable("received a non-payout id when processing payout webhooks")?,
@@ -1343,8 +1362,9 @@ async fn process_payout_incoming_webhook(
     ))
     .await?;
 
-    let payout_webhook_action = PayoutWebhookPreCondition::new(
-        payout_data.payout_attempt.status.is_non_terminal_status(),
+    let payout_webhook_action = PayoutWebhookPreCondition::for_payout(
+        payout_data.payout_attempt.connector.as_deref(),
+        payout_data.payout_attempt.status,
         source_verified,
     )
     .get_payout_webhook_action();

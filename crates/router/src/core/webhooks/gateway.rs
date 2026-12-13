@@ -1021,7 +1021,12 @@ fn event_reference_to_object_ref(
         Resource::Payout(payout) => {
             if let Some(merchant_payout_id) = payout.merchant_payout_id.as_ref() {
                 Some(ObjectReferenceId::PayoutId(
-                    api_webhooks::PayoutIdType::PayoutAttemptId(merchant_payout_id.clone()),
+                    api_webhooks::PayoutIdType::PayoutId(
+                        common_utils::id_type::PayoutId::try_from(std::borrow::Cow::Owned(
+                            merchant_payout_id.clone(),
+                        ))
+                        .change_context(errors::ApiErrorResponse::WebhookResourceNotFound)?,
+                    ),
                 ))
             } else {
                 payout.connector_payout_id.as_ref().map(|cid| {
@@ -1102,4 +1107,25 @@ fn ucs_ack_to_webhook_response(
         Ok(text) => WebhookResponse::TextPlain(text),
         Err(_) => WebhookResponse::FileData((body, mime::APPLICATION_OCTET_STREAM)),
     })
+}
+
+#[cfg(all(test, feature = "payouts"))]
+mod payout_reference_tests {
+    use super::*;
+
+    #[test]
+    fn merchant_payout_reference_resolves_to_payout_id() {
+        let reference = payments_grpc::EventReference {
+            resource: Some(payments_grpc::event_reference::Resource::Payout(
+                payments_grpc::PayoutEventReference {
+                    merchant_payout_id: Some("payout_123".to_string()),
+                    connector_payout_id: None,
+                },
+            )),
+        };
+        let result = event_reference_to_object_ref(&reference).expect("payout reference");
+        assert!(matches!(result, Some(ObjectReferenceId::PayoutId(
+            api_models::webhooks::PayoutIdType::PayoutId(id)
+        )) if id.get_string_repr() == "payout_123"));
+    }
 }

@@ -13984,6 +13984,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransfer"
+          },
+          {
+            "$ref": "#/components/schemas/TesBankTransfer"
           }
         ],
         "description": "Deprecated - Use `BankTransfer` instead"
@@ -14016,6 +14019,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransferAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/TesBankTransferAdditionalData"
           }
         ],
         "description": "Masked payout method details for bank payout method"
@@ -16043,6 +16049,27 @@
                     "type": "string",
                     "enum": [
                       "ted"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TesBankTransfer"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "payout_method_type"
+                ],
+                "properties": {
+                  "payout_method_type": {
+                    "type": "string",
+                    "enum": [
+                      "tes"
                     ]
                   }
                 }
@@ -20079,7 +20106,8 @@
           "xendit",
           "zen",
           "zift",
-          "zsl"
+          "zsl",
+          "eron"
         ]
       },
       "ConnectorChargeResponseData": {
@@ -35344,7 +35372,8 @@
           "network_token",
           "payshap",
           "payshap_proxy",
-          "ted"
+          "ted",
+          "tes"
         ]
       },
       "PaymentMethodUpdate": {
@@ -41048,7 +41077,8 @@
           "worldpayxml",
           "envoy",
           "itaubank",
-          "santander"
+          "santander",
+          "eron"
         ]
       },
       "PayoutCreatePayoutLinkConfig": {
@@ -47166,7 +47196,8 @@
           "netcetera",
           "vgs",
           "cardinal",
-          "threedsecureio"
+          "threedsecureio",
+          "eron"
         ]
       },
       "RoutingAlgorithmKind": {
@@ -49939,6 +49970,78 @@
           }
         ],
         "description": "The IVR's `<Parameter>` tags. The ones read by Hyperswitch are named below; the rest ride along\ninto the payment's `metadata`. Keys must be lowercase — Twilio lowercases parameter names, so a\ncamelCase one lands in the passthrough instead. A tag's value is always a string, so the\nstructured keys — `customer_acceptance` and `billing` — carry their JSON as text, which\n`JsonString` reads back into the type."
+      },
+      "TesBankTransfer": {
+        "type": "object",
+        "description": "Chilean electronic funds transfer. Supply it under `bank_transfer` with `payout_method_type: \"tes\"`.",
+        "required": [
+          "bank_account_number"
+        ],
+        "properties": {
+          "bank_account_number": {
+            "type": "string",
+            "description": "Beneficiary bank account, preserving leading zeros (6 to 16 digits for Eron).",
+            "example": "0012345678"
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "Eron's three-digit Chile bank code, preserving leading zeros.",
+            "example": "001",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Beneficiary name, at most 100 characters for Eron.",
+            "example": "Maria Gonzalez",
+            "nullable": true
+          },
+          "tax_id": {
+            "type": "string",
+            "description": "Unformatted Chilean ID / RUN / RUT, 8 or 9 characters for Eron.",
+            "example": "123456785",
+            "nullable": true
+          }
+        }
+      },
+      "TesBankTransferAdditionalData": {
+        "type": "object",
+        "description": "Masked payout method details for TES bank transfer payout method",
+        "properties": {
+          "bank_account_number": {
+            "type": "string",
+            "description": "Partially masked bank account number",
+            "example": "0001****3456",
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The Chilean bank code",
+            "example": "001",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Name of the account holder",
+            "example": "Maria Gonzalez",
+            "nullable": true
+          }
+        }
       },
       "ThirdPartySdkSessionResponse": {
         "type": "object",

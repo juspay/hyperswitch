@@ -369,7 +369,8 @@ default_imp_for_authorize_session_token!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_payment_settlement_split_create {
@@ -555,7 +556,8 @@ default_imp_for_payment_settlement_split_create!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_calculate_tax {
@@ -741,7 +743,8 @@ default_imp_for_calculate_tax!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_session_update {
@@ -927,7 +930,8 @@ default_imp_for_session_update!(
     connectors::Tsys,
     connectors::Deutschebank,
     connectors::Volt,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_post_session_tokens {
@@ -1113,7 +1117,8 @@ default_imp_for_post_session_tokens!(
     connectors::Volt,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_create_order {
@@ -1295,7 +1300,8 @@ default_imp_for_create_order!(
     connectors::Volt,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_update_metadata {
@@ -1493,7 +1499,8 @@ default_imp_for_update_post_confirm!(
     connectors::Zen,
     connectors::Zsl,
     connectors::CtpMastercard,
-    connectors::Razorpay
+    connectors::Razorpay,
+    connectors::Eron
 );
 
 default_imp_for_update_metadata!(
@@ -1665,7 +1672,8 @@ default_imp_for_update_metadata!(
     connectors::Volt,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_cancel_post_capture {
@@ -1857,7 +1865,8 @@ default_imp_for_cancel_post_capture!(
     connectors::Volt,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_cancel_post_capture_sync {
@@ -2050,7 +2059,8 @@ default_imp_for_cancel_post_capture_sync!(
     connectors::Volt,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 use crate::connectors;
@@ -2213,7 +2223,8 @@ default_imp_for_complete_authorize!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_incremental_authorization {
@@ -2396,7 +2407,8 @@ default_imp_for_incremental_authorization!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_extend_authorization {
@@ -2581,7 +2593,8 @@ default_imp_for_extend_authorization!(
     connectors::Volt,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_create_customer {
@@ -2756,7 +2769,8 @@ default_imp_for_create_customer!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_connector_redirect_response {
@@ -2917,7 +2931,8 @@ default_imp_for_connector_redirect_response!(
     connectors::Worldpayvantiv,
     connectors::Volt,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_pre_authenticate_steps{
@@ -3096,7 +3111,8 @@ default_imp_for_pre_authenticate_steps!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_authenticate_steps{
@@ -3281,7 +3297,8 @@ default_imp_for_authenticate_steps!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_post_authenticate_steps{
@@ -3465,7 +3482,8 @@ default_imp_for_post_authenticate_steps!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_post_processing_steps{
@@ -3652,7 +3670,8 @@ default_imp_for_post_processing_steps!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_approve {
@@ -3840,7 +3859,8 @@ default_imp_for_approve!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_reject {
@@ -4028,7 +4048,8 @@ default_imp_for_reject!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_webhook_source_verification {
@@ -4214,7 +4235,8 @@ default_imp_for_webhook_source_verification!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_accept_dispute {
@@ -4399,7 +4421,8 @@ default_imp_for_accept_dispute!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_submit_evidence {
@@ -4583,7 +4606,8 @@ default_imp_for_submit_evidence!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_defend_dispute {
@@ -4769,7 +4793,8 @@ default_imp_for_defend_dispute!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_fetch_disputes {
@@ -4956,7 +4981,8 @@ default_imp_for_fetch_disputes!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_dispute_sync {
@@ -5143,7 +5169,8 @@ default_imp_for_dispute_sync!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_file_upload {
@@ -5336,7 +5363,8 @@ default_imp_for_file_upload!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_payouts {
@@ -5497,7 +5525,8 @@ default_imp_for_payouts!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -5679,7 +5708,8 @@ default_imp_for_payouts_create!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -5860,7 +5890,8 @@ default_imp_for_payouts_retrieve!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -6046,7 +6077,8 @@ default_imp_for_payouts_eligibility!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -6218,7 +6250,8 @@ default_imp_for_payouts_fulfill!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -6402,7 +6435,8 @@ default_imp_for_payouts_cancel!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -6588,7 +6622,8 @@ default_imp_for_payouts_quote!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -6773,7 +6808,8 @@ default_imp_for_payouts_recipient!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "payouts")]
@@ -6961,7 +6997,8 @@ default_imp_for_payouts_recipient_account!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -7147,7 +7184,8 @@ default_imp_for_frm_sale!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -7332,7 +7370,8 @@ default_imp_for_frm_checkout!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -7520,7 +7559,8 @@ default_imp_for_po_frm!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -7705,7 +7745,8 @@ default_imp_for_frm_transaction!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -7891,7 +7932,8 @@ default_imp_for_frm_fulfillment!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -8077,7 +8119,8 @@ default_imp_for_frm_record_return!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_revoking_mandates {
@@ -8258,7 +8301,8 @@ default_imp_for_revoking_mandates!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_uas_pre_authentication {
@@ -8444,7 +8488,8 @@ default_imp_for_uas_pre_authentication!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_uas_webhook {
@@ -8629,7 +8674,8 @@ default_imp_for_uas_webhook!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_uas_post_authentication {
@@ -8814,7 +8860,8 @@ default_imp_for_uas_post_authentication!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_uas_authentication_confirmation {
@@ -9000,7 +9047,8 @@ default_imp_for_uas_authentication_confirmation!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_connector_request_id {
@@ -9178,7 +9226,8 @@ default_imp_for_connector_request_id!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 #[cfg(feature = "frm")]
@@ -9355,7 +9404,8 @@ default_imp_for_fraud_check!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_connector_authentication {
@@ -9564,7 +9614,8 @@ default_imp_for_connector_authentication!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_uas_authentication {
@@ -9748,7 +9799,8 @@ default_imp_for_uas_authentication!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_revenue_recovery {
@@ -9947,7 +9999,8 @@ default_imp_for_revenue_recovery_dispute_record_back!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 default_imp_for_revenue_recovery!(
@@ -10120,7 +10173,8 @@ default_imp_for_revenue_recovery!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_subscriptions {
@@ -10357,7 +10411,8 @@ default_imp_for_subscriptions!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 #[cfg(all(feature = "v2", feature = "revenue_recovery"))]
@@ -10545,7 +10600,8 @@ default_imp_for_billing_connector_payment_sync!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 #[cfg(all(feature = "v2", feature = "revenue_recovery"))]
@@ -10725,7 +10781,8 @@ default_imp_for_revenue_recovery_record_back!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 #[cfg(all(feature = "v2", feature = "revenue_recovery"))]
@@ -10914,7 +10971,8 @@ default_imp_for_billing_connector_invoice_sync!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_external_vault {
@@ -11093,7 +11151,8 @@ default_imp_for_external_vault!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_external_vault_insert {
@@ -11279,7 +11338,8 @@ default_imp_for_external_vault_insert!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_gift_card_balance_check {
@@ -11464,7 +11524,8 @@ default_imp_for_gift_card_balance_check!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_external_vault_retrieve {
@@ -11650,7 +11711,8 @@ default_imp_for_external_vault_retrieve!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_external_vault_delete {
@@ -11838,7 +11900,8 @@ default_imp_for_external_vault_delete!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_external_vault_create {
@@ -12025,7 +12088,8 @@ default_imp_for_external_vault_create!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_connector_authentication_token {
@@ -12211,7 +12275,8 @@ default_imp_for_connector_authentication_token!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_external_vault_proxy_payments_create {
@@ -12399,7 +12464,8 @@ default_imp_for_external_vault_proxy_payments_create!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_connector_webhook_register {
@@ -12593,7 +12659,8 @@ default_imp_for_connector_webhook_register!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 #[cfg(feature = "dummy_connector")]
@@ -13623,7 +13690,8 @@ default_imp_for_generate_qr_flow!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_push_notification_flow {
@@ -13810,7 +13878,8 @@ default_imp_for_push_notification_flow!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard
+    connectors::CtpMastercard,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_pre_authorize_void {
@@ -14004,7 +14073,8 @@ default_imp_for_pre_authorize_void!(
     connectors::Saferpay,
     connectors::Betterpayment,
     connectors::AbsaSanlam,
-    connectors::Trustly
+    connectors::Trustly,
+    connectors::Eron
 );
 
 macro_rules! default_imp_for_refund_void_post_refund {
@@ -14207,7 +14277,8 @@ default_imp_for_refund_void_post_refund!(
     connectors::Xendit,
     connectors::Zen,
     connectors::Zift,
-    connectors::Zsl
+    connectors::Zsl,
+    connectors::Eron
 );
 
 #[cfg(feature = "dummy_connector")]

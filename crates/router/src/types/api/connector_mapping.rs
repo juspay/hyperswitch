@@ -580,6 +580,7 @@ impl ConnectorData {
                     Ok(ConnectorEnum::Old(Box::new(Worldpayraft::new())))
                 }
                 enums::Connector::Paynearme => Ok(ConnectorEnum::Old(Box::new(Paynearme::new()))),
+                enums::Connector::Eron => Ok(ConnectorEnum::Old(Box::new(connector::Eron::new()))),
             },
             Err(_) => Err(report!(errors::ConnectorError::InvalidConnectorName)
                 .attach_printable(format!("invalid connector name: {connector_name}")))

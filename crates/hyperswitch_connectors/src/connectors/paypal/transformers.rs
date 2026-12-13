@@ -1512,7 +1512,8 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                     | enums::PaymentMethodType::Payjustnow
                     | enums::PaymentMethodType::OpenBanking
                     | enums::PaymentMethodType::NetworkToken
-                    | enums::PaymentMethodType::Ted => Err(errors::ConnectorError::NotImplemented(
+                    | enums::PaymentMethodType::Ted
+                    | enums::PaymentMethodType::Tes => Err(errors::ConnectorError::NotImplemented(
                         utils::get_unimplemented_payment_method_error_message("paypal"),
                     )),
                 };

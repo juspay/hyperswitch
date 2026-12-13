@@ -1345,7 +1345,8 @@ impl TryFrom<enums::PaymentMethodType> for StripePaymentMethodType {
             | enums::PaymentMethodType::UpiQr
             | enums::PaymentMethodType::OpenBanking
             | enums::PaymentMethodType::NetworkToken
-            | enums::PaymentMethodType::Ted => Err(ConnectorError::NotImplemented(
+            | enums::PaymentMethodType::Ted
+            | enums::PaymentMethodType::Tes => Err(ConnectorError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
             )
             .into()),

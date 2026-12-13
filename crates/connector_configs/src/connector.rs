@@ -550,6 +550,8 @@ pub struct ConnectorConfig {
     pub tesouro: Option<ConnectorTomlConfig>,
     pub ctp_mastercard: Option<ConnectorTomlConfig>,
     pub unified_authentication_service: Option<ConnectorTomlConfig>,
+    #[cfg(feature = "payouts")]
+    pub eron_payout: Option<ConnectorTomlConfig>,
 }
 
 impl ConnectorConfig {
@@ -598,6 +600,7 @@ impl ConnectorConfig {
             PayoutConnectors::GotymeSanlam => Ok(connector_data.gotyme_sanlam_payout),
             PayoutConnectors::Mifinity => Ok(connector_data.mifinity_payout),
             PayoutConnectors::Paysafe => Ok(connector_data.paysafe_payout),
+            PayoutConnectors::Eron => Ok(connector_data.eron_payout),
         }
     }
 
@@ -806,6 +809,7 @@ impl ConnectorConfig {
             Connector::Volt => Ok(connector_data.volt),
             Connector::Wellsfargo => Ok(connector_data.wellsfargo),
             Connector::Wise => Err("Use get_payout_connector_config".to_string()),
+            Connector::Eron => Err("Use get_payout_connector_config".to_string()),
             Connector::Worldline => Ok(connector_data.worldline),
             Connector::Worldpay => Ok(connector_data.worldpay),
             Connector::Worldpaymodular => Ok(connector_data.worldpaymodular),

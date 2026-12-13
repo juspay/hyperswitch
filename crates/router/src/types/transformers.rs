@@ -440,6 +440,7 @@ impl ForeignFrom<api_enums::PaymentMethodType> for api_enums::PaymentMethod {
             | api_enums::PaymentMethodType::Qris => Self::RealTimePayment,
             api_enums::PaymentMethodType::DirectCarrierBilling => Self::MobilePayment,
             api_enums::PaymentMethodType::NetworkToken => Self::NetworkToken,
+            api_enums::PaymentMethodType::Tes => Self::BankTransfer,
         }
     }
 }
@@ -1567,6 +1568,7 @@ impl ForeignFrom<&api_models::payouts::Bank> for api_enums::PaymentMethodType {
             api_models::payouts::Bank::Payshap(_) => Self::Payshap,
             api_models::payouts::Bank::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::Bank::Ted(_) => Self::Ted,
+            api_models::payouts::Bank::Tes(_) => Self::Tes,
         }
     }
 }
@@ -1586,6 +1588,7 @@ impl ForeignFrom<&api_models::payouts::BankTransfer> for api_enums::PaymentMetho
             api_models::payouts::BankTransfer::Payshap(_) => Self::Payshap,
             api_models::payouts::BankTransfer::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::BankTransfer::Ted(_) => Self::Ted,
+            api_models::payouts::BankTransfer::Tes(_) => Self::Tes,
         }
     }
 }
