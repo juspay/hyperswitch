@@ -77,10 +77,6 @@ Failure mode: F1 — all blocked → degrade to original order (E10); F2 — inv
 
 `make demo`: pulls the prebuilt fork image (D8), starts compose with a demo config that puts connector A in maintenance "now" (and connector B outside any window), creates a merchant + 2 connector accounts, sends a payment, and prints the routed connector + trace log line.
 
-## 8. Out of scope (candidates for "another 4 hours")
-
-Per-merchant/profile windows via API, hot reload, ad-hoc one-off windows, metrics, routing-trace endpoint, load test (bonus items, separate approval).
-
-## 9. Open questions
+## 8. Open questions
 
 All resolved: D9–D23 in `docs/decision-log.md`. `dummy_connector` is a default router feature and `config/docker_compose.toml` has a `[dummy_connector]` section; demo plumbing gets verified in the implementation plan.
