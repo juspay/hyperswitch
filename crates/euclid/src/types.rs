@@ -259,15 +259,32 @@ impl NumValue {
                 other_num == this_num
             }
 
+            // Every amount above (or below) `other_num` is also above (or below) `this_num`
+            // when the bounds are equal, so an identical strict bound fits.
             (Some(NumValueRefinement::GreaterThan), Some(NumValueRefinement::GreaterThan)) => {
-                other_num > this_num
+                other_num >= this_num
             }
             (Some(NumValueRefinement::LessThan), Some(NumValueRefinement::LessThan)) => {
-                other_num < this_num
+                other_num <= this_num
             }
 
             (Some(NumValueRefinement::GreaterThanEqual), None) => other_num >= this_num,
             (Some(NumValueRefinement::LessThanEqual), None) => other_num <= this_num,
+            // A strict bound fits an inclusive one (and vice versa) when every amount it
+            // allows is also allowed by `self`.
+            (Some(NumValueRefinement::GreaterThanEqual), Some(NumValueRefinement::GreaterThan)) => {
+                other_num >= this_num
+            }
+            (Some(NumValueRefinement::GreaterThan), Some(NumValueRefinement::GreaterThanEqual)) => {
+                other_num > this_num
+            }
+            (Some(NumValueRefinement::LessThanEqual), Some(NumValueRefinement::LessThan)) => {
+                other_num <= this_num
+            }
+            (Some(NumValueRefinement::LessThan), Some(NumValueRefinement::LessThanEqual)) => {
+                other_num < this_num
+            }
+
             (
                 Some(NumValueRefinement::GreaterThanEqual),
                 Some(NumValueRefinement::GreaterThanEqual),
@@ -389,5 +406,117 @@ mod global_type_tests {
         };
 
         assert!(val1.fits(&val2));
+    }
+
+    #[test]
+    fn test_num_value_fits_equal_strict_bounds() {
+        for refinement in [
+            NumValueRefinement::GreaterThan,
+            NumValueRefinement::LessThan,
+        ] {
+            let val = NumValue {
+                number: MinorUnit::new(100),
+                refinement: Some(refinement),
+            };
+
+            assert!(
+                val.fits(&val.clone()),
+                "{:?} 100 should fit itself",
+                val.refinement
+            );
+        }
+    }
+
+    #[test]
+    fn test_num_value_inclusive_bound_fits_narrower_strict_bound() {
+        // e.g. a connector's minimum amount (>= 100) and a routing rule `amount > 500`
+        let at_least_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::GreaterThanEqual),
+        };
+        let greater_than_500 = NumValue {
+            number: MinorUnit::new(500),
+            refinement: Some(NumValueRefinement::GreaterThan),
+        };
+        let at_most_10000 = NumValue {
+            number: MinorUnit::new(10000),
+            refinement: Some(NumValueRefinement::LessThanEqual),
+        };
+        let less_than_5000 = NumValue {
+            number: MinorUnit::new(5000),
+            refinement: Some(NumValueRefinement::LessThan),
+        };
+        let greater_than_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::GreaterThan),
+        };
+        let at_least_101 = NumValue {
+            number: MinorUnit::new(101),
+            refinement: Some(NumValueRefinement::GreaterThanEqual),
+        };
+        let less_than_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::LessThan),
+        };
+        let at_most_99 = NumValue {
+            number: MinorUnit::new(99),
+            refinement: Some(NumValueRefinement::LessThanEqual),
+        };
+
+        assert!(at_least_100.fits(&greater_than_500));
+        assert!(at_least_100.fits(&greater_than_100));
+        assert!(at_most_10000.fits(&less_than_5000));
+        assert!(greater_than_100.fits(&at_least_101));
+        assert!(less_than_100.fits(&at_most_99));
+    }
+
+    #[test]
+    fn test_num_value_strict_bounds_reject_wider_ranges() {
+        let greater_than_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::GreaterThan),
+        };
+        let greater_than_99 = NumValue {
+            number: MinorUnit::new(99),
+            refinement: Some(NumValueRefinement::GreaterThan),
+        };
+        let less_than_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::LessThan),
+        };
+        let less_than_101 = NumValue {
+            number: MinorUnit::new(101),
+            refinement: Some(NumValueRefinement::LessThan),
+        };
+        let exactly_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: None,
+        };
+
+        let at_least_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::GreaterThanEqual),
+        };
+        let at_least_101 = NumValue {
+            number: MinorUnit::new(101),
+            refinement: Some(NumValueRefinement::GreaterThanEqual),
+        };
+        let at_most_100 = NumValue {
+            number: MinorUnit::new(100),
+            refinement: Some(NumValueRefinement::LessThanEqual),
+        };
+        let at_most_99 = NumValue {
+            number: MinorUnit::new(99),
+            refinement: Some(NumValueRefinement::LessThanEqual),
+        };
+
+        assert!(!greater_than_100.fits(&greater_than_99));
+        assert!(!greater_than_100.fits(&at_least_100));
+        assert!(!less_than_100.fits(&at_most_100));
+        assert!(!at_least_101.fits(&greater_than_99));
+        assert!(!at_most_99.fits(&less_than_101));
+        assert!(!less_than_100.fits(&less_than_101));
+        assert!(!greater_than_100.fits(&exactly_100));
+        assert!(!less_than_100.fits(&exactly_100));
     }
 }
