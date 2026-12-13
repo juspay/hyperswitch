@@ -15,6 +15,7 @@ Needs Docker (about 8 GB free for Docker), `make`, `curl` and `bash`.
 
 ```sh
 git clone <this repo> && cd hyperswitch
+git checkout feat/maintenance-window-routing
 make demo
 ```
 
