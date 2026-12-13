@@ -167,14 +167,6 @@ pub enum FinixState {
     UNKNOWN,
     // RETURNED
 }
-impl FinixState {
-    pub fn is_failure(&self) -> bool {
-        match self {
-            Self::PENDING | Self::SUCCEEDED => false,
-            Self::FAILED | Self::CANCELED | Self::UNKNOWN => true,
-        }
-    }
-}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FinixPaymentType {
     DEBIT,
