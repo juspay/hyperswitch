@@ -1049,6 +1049,7 @@ shift4.payment_method = "card"
 stripe.payment_method = "bank_transfer"
 bankofamerica = { payment_method = "card" }
 cybersource = { payment_method = "card" }
+paypal = { payment_method = "card" }
 barclaycard = { payment_method = "card" }
 globalpayments_realex = { payment_method = "card" }
 nmi.payment_method = "card"
