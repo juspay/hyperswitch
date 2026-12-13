@@ -534,7 +534,7 @@ fn get_attempt_status(state: FinixState, flow: FinixFlow, is_void: Option<bool>)
             FinixState::FAILED | FinixState::CANCELED | FinixState::UNKNOWN => {
                 AttemptStatus::VoidFailed
             }
-            FinixState::PENDING => AttemptStatus::Voided,
+            FinixState::PENDING => AttemptStatus::VoidInitiated,
             FinixState::SUCCEEDED => AttemptStatus::Voided,
         };
     }
@@ -888,5 +888,26 @@ impl FinixWebhookBody {
             | FinixEmbedded::Evidences { .. } => Err(ConnectorError::ResponseDeserializationFailed)
                 .attach_printable("Expected Dispute webhooks, but found other webhooks")?,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{get_attempt_status, AttemptStatus, FinixFlow, FinixState};
+
+    #[test]
+    fn pending_void_is_void_initiated() {
+        assert_eq!(
+            get_attempt_status(FinixState::PENDING, FinixFlow::Transfer, Some(true)),
+            AttemptStatus::VoidInitiated
+        );
+    }
+
+    #[test]
+    fn succeeded_void_is_voided() {
+        assert_eq!(
+            get_attempt_status(FinixState::SUCCEEDED, FinixFlow::Transfer, Some(true)),
+            AttemptStatus::Voided
+        );
     }
 }
