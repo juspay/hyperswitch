@@ -3872,6 +3872,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
+            enable_avs_check: router_data.request.enable_avs_check,
         })
     }
 }
@@ -7866,7 +7867,8 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
         Ok(Self {
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
-            cb_score: value.cb_score,
+            cb_score: Some(value.cb_score),
+            transaction_status_reason: None,
         })
     }
 }
