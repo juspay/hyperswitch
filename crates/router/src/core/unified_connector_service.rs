@@ -3248,7 +3248,7 @@ pub fn build_unified_connector_service_auth_metadata_without_mca(
 pub fn build_connector_feature_data_from_auth_mca(
     merchant_connector_account: &MerchantConnectorAccountType,
     force_3ds_challenge: Option<bool>,
-    results_response_notification_url: Option<String>,
+    results_response_notification_url: Option<Secret<String>>,
     notification_url: Option<Secret<common_utils::types::Url>>,
     acquirer_metadata: Option<serde_json::Value>,
 ) -> CustomResult<Option<Secret<String>>, UnifiedConnectorServiceError> {
@@ -3266,7 +3266,7 @@ pub fn build_connector_feature_data_from_auth_mca(
                 if let Some(url) = results_response_notification_url {
                     obj.insert(
                         "results_response_notification_url".to_string(),
-                        serde_json::Value::String(url),
+                        serde_json::Value::String(url.expose()),
                     );
                 }
                 if let Some(url) = notification_url {
