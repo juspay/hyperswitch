@@ -234,7 +234,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         _flow_kind: operations::PaymentFlowKind,
         header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         payment_method_fetch_data: PaymentMethodFetchData,
-        _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
+        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
         payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<operations::GetTrackerResponse<'a, F, PaymentsRequest, PaymentData<F>>> {
@@ -482,18 +482,29 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         payment_attempt.payment_method = Some(payment_method);
         payment_attempt.payment_method_type = Some(payment_method_subtype);
 
-        // A vault wallet converts to no domain payment method data; record its masked display
-        // details from the request instead.
-        if let Some(additional_pm_data) = proxy_wallet.and_then(|wallet| {
-            helpers::get_wallet_additional_payment_data(
-                wallet.get_wallet_info(),
-                Some(wallet.get_payment_method_type()),
-            )
-        }) {
+        let additional_pm_data = match request
+            .payment_method_data
+            .as_ref()
+            .and_then(|pmd| pmd.payment_method_data.clone())
+        {
+            Some(payment_method_data) => {
+                helpers::get_additional_payment_data(
+                    &domain::PaymentMethodData::from(payment_method_data),
+                    db,
+                    state.superposition_service.as_ref(),
+                    &dimensions.with_profile_id(profile_id.clone()),
+                    payment_intent.customer_id.as_ref(),
+                    None,
+                )
+                .await?
+            }
+            None => None,
+        };
+        if let Some(additional_pm_data) = additional_pm_data {
             payment_attempt.payment_method_data = Some(
                 Encode::encode_to_value(&additional_pm_data)
                     .change_context(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to encode vault wallet additional pm data")?,
+                    .attach_printable("Failed to encode additional pm data")?,
             );
         }
 

@@ -1516,40 +1516,30 @@ impl PaymentCreate {
         let status = helpers::payment_attempt_status_fsm(payment_method_data, request.confirm);
         let (amount, currency) = (money.0, Some(money.1));
 
-        // A vault wallet converts to the `MandatePayment` sentinel, which yields no masked data;
-        // its masked display details come from the request instead.
-        let mut additional_pm_data = match payment_method_data {
-            Some(api_models::payments::PaymentMethodData::ProxyWallet(wallet)) => {
-                helpers::get_wallet_additional_payment_data(
-                    wallet.get_wallet_info(),
-                    Some(wallet.get_payment_method_type()),
+        let mut additional_pm_data = request
+            .payment_method_data
+            .as_ref()
+            .and_then(|payment_method_data_request| {
+                payment_method_data_request.payment_method_data.clone()
+            })
+            .map(domain::PaymentMethodData::from)
+            .or(payment_method_recurring_details)
+            .or(modular_raw_payment_method_data)
+            .zip(Some(profile_id.clone())) // since data is consumed by async move, profile_id needs to be send separately
+            .async_map(|(payment_method_data, _)| async move {
+                helpers::get_additional_payment_data(
+                    &payment_method_data,
+                    &*state.store,
+                    state.superposition_service.as_ref(),
+                    &dimensions,
+                    customer_id,
+                    None,
                 )
-            }
-            _ => request
-                .payment_method_data
-                .as_ref()
-                .and_then(|payment_method_data_request| {
-                    payment_method_data_request.payment_method_data.clone()
-                })
-                .map(domain::PaymentMethodData::from)
-                .or(payment_method_recurring_details)
-                .or(modular_raw_payment_method_data)
-                .zip(Some(profile_id.clone())) // since data is consumed by async move, profile_id needs to be send separately
-                .async_map(|(payment_method_data, _)| async move {
-                    helpers::get_additional_payment_data(
-                        &payment_method_data,
-                        &*state.store,
-                        state.superposition_service.as_ref(),
-                        &dimensions,
-                        customer_id,
-                        None,
-                    )
-                    .await
-                })
                 .await
-                .transpose()?
-                .flatten(),
-        };
+            })
+            .await
+            .transpose()?
+            .flatten();
 
         if additional_pm_data.is_none() {
             // If recurring payment is made using payment_method_id, then fetch payment_method_data from retrieved payment_method object

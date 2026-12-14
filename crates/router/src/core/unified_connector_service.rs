@@ -3204,11 +3204,10 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
         hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
             wallet,
         ) => {
-            let card_network = |card_network: Option<common_enums::CardNetwork>| {
-                card_network.map(|card_network| {
-                    payments_grpc::CardNetwork::foreign_from(card_network).into()
-                })
-            };
+            let card_network = wallet
+                .card_network()
+                .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+            let last4 = wallet.wallet_info().last4;
             let wallet_proxy = match *wallet {
                 hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
                     apple_pay,
@@ -3235,8 +3234,8 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                                 device_manufacturer_identifier.expose().into()
                             }),
                         transaction_identifier: apple_pay.transaction_identifier,
-                        card_network: card_network(apple_pay.card_network),
-                        last4: apple_pay.last4,
+                        card_network,
+                        last4,
                     },
                 ),
                 hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
@@ -3255,8 +3254,8 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                         auth_method: google_pay
                             .auth_method
                             .map(|auth_method| auth_method.expose().into()),
-                        card_network: card_network(google_pay.card_network),
-                        last4: google_pay.last4,
+                        card_network,
+                        last4,
                     },
                 ),
             };

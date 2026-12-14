@@ -3303,18 +3303,6 @@ impl ProxyWalletData {
             }
         }
     }
-
-    pub fn get_wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
-        match self {
-            Self::ApplePay(apple_pay) => apple_pay.payment_method.clone().into(),
-            Self::GooglePay(google_pay) => payment_methods::PaymentMethodDataWalletInfo {
-                last4: Some(google_pay.info.card_details.clone()),
-                card_network: Some(google_pay.info.card_network.clone()),
-                card_type: Some(google_pay.pm_type.clone()),
-                ..Default::default()
-            },
-        }
-    }
 }
 
 #[derive(

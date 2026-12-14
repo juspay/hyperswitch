@@ -7212,6 +7212,19 @@ impl From<PaymentMethodData> for PaymentMethodDataType {
             PaymentMethodData::Crypto(_) => Self::Crypto,
             PaymentMethodData::MandatePayment => Self::MandatePayment,
             PaymentMethodData::Reward => Self::Reward,
+            PaymentMethodData::ExternalVaultProxy(external_vault_data) => match external_vault_data
+            {
+                payment_method_data::ExternalVaultProxyPaymentMethodData::Card(_)
+                | payment_method_data::ExternalVaultProxyPaymentMethodData::SavedCard(_) => {
+                    Self::Card
+                }
+                payment_method_data::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => {
+                    match *wallet {
+                        payment_method_data::ExternalVaultWallet::ApplePay(_) => Self::ApplePay,
+                        payment_method_data::ExternalVaultWallet::GooglePay(_) => Self::GooglePay,
+                    }
+                }
+            },
             PaymentMethodData::Upi(_) => Self::Upi,
             PaymentMethodData::Voucher(voucher_data) => match voucher_data {
                 payment_method_data::VoucherData::Boleto(_) => Self::Boleto,

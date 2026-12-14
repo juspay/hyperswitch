@@ -6742,6 +6742,33 @@ pub async fn get_additional_payment_data(
         domain::PaymentMethodData::MandatePayment => Ok(Some(
             api_models::payments::AdditionalPaymentData::MandatePayment {},
         )),
+        domain::PaymentMethodData::ExternalVaultProxy(external_vault_data) => {
+            Ok(match external_vault_data {
+                domain::ExternalVaultProxyPaymentMethodData::Card(card) => {
+                    Some(api_models::payments::AdditionalPaymentData::Card(Box::new(
+                        api_models::payments::AdditionalCardInfo {
+                            card_issuer: card.card_issuer.clone(),
+                            card_network: card.card_network.clone(),
+                            card_type: card.card_type.clone(),
+                            card_issuing_country: card.card_issuing_country.clone(),
+                            bank_code: card.bank_code.clone(),
+                            last4: card.last_four.clone(),
+                            card_isin: card.bin_number.clone(),
+                            card_holder_name: card.card_holder_name.clone(),
+                            ..Default::default()
+                        },
+                    )))
+                }
+                // The saved card's display details come from its stored payment method.
+                domain::ExternalVaultProxyPaymentMethodData::SavedCard(_) => None,
+                domain::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => {
+                    get_wallet_additional_payment_data(
+                        wallet.wallet_info(),
+                        Some(wallet.payment_method_type()),
+                    )
+                }
+            })
+        }
         domain::PaymentMethodData::Reward => {
             Ok(Some(api_models::payments::AdditionalPaymentData::Reward {}))
         }
@@ -8424,7 +8451,8 @@ pub fn get_key_params_for_surcharge_details(
         | domain::PaymentMethodData::CardDetailsForNetworkTransactionId(_)
         | domain::PaymentMethodData::CardWithLimitedDetails(_)
         | domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => None,
+        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+        | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
     }
 }
 

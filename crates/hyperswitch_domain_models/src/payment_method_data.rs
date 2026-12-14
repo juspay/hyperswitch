@@ -53,6 +53,7 @@ pub enum PaymentMethodData {
     OpenBanking(OpenBankingData),
     NetworkToken(NetworkTokenData),
     MobilePayment(MobilePaymentData),
+    ExternalVaultProxy(ExternalVaultProxyPaymentMethodData),
 }
 
 pub trait ApiPaymentMethodDataMandateIds {
@@ -389,7 +390,8 @@ impl PaymentMethodData {
             | Self::CardToken(_)
             | Self::OpenBanking(_)
             | Self::NetworkToken(_)
-            | Self::MobilePayment(_) => None,
+            | Self::MobilePayment(_)
+            | Self::ExternalVaultProxy(_) => None,
         }
     }
 
@@ -424,7 +426,8 @@ impl PaymentMethodData {
             | Self::CardToken(_)
             | Self::OpenBanking(_)
             | Self::NetworkToken(_)
-            | Self::MobilePayment(_) => None,
+            | Self::MobilePayment(_)
+            | Self::ExternalVaultProxy(_) => None,
         }
     }
 
@@ -490,6 +493,13 @@ impl PaymentMethodData {
             Self::GiftCard(_) => Some(common_enums::PaymentMethod::GiftCard),
             Self::OpenBanking(_) => Some(common_enums::PaymentMethod::OpenBanking),
             Self::MobilePayment(_) => Some(common_enums::PaymentMethod::MobilePayment),
+            Self::ExternalVaultProxy(
+                ExternalVaultProxyPaymentMethodData::Card(_)
+                | ExternalVaultProxyPaymentMethodData::SavedCard(_),
+            ) => Some(common_enums::PaymentMethod::Card),
+            Self::ExternalVaultProxy(ExternalVaultProxyPaymentMethodData::Wallet(_)) => {
+                Some(common_enums::PaymentMethod::Wallet)
+            }
             Self::CardToken(_) | Self::MandatePayment => None,
         }
     }
@@ -864,11 +874,39 @@ pub struct VaultToken {
     pub card_holder_name: Option<Secret<String>>,
 }
 
+/// Payment method data of an external vault proxy request; it holds vault tokens, never PCI values.
+#[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub enum ExternalVaultProxyPaymentMethodData {
+    Card(Box<ExternalVaultCard>),
+    SavedCard(ExternalVaultSavedCard),
+    Wallet(Box<ExternalVaultWallet>),
+}
+
+/// A card saved in the external vault; its vault tokens are fetched by the request's `payment_token`.
+#[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct ExternalVaultSavedCard {
+    pub card_holder_name: Option<Secret<String>>,
+    pub card_cvc: Option<Secret<String>>,
+}
+
+impl From<api_models::payments::VaultCardToken> for ExternalVaultSavedCard {
+    fn from(value: api_models::payments::VaultCardToken) -> Self {
+        let api_models::payments::VaultCardToken {
+            card_holder_name,
+            card_cvc,
+        } = value;
+        Self {
+            card_holder_name,
+            card_cvc,
+        }
+    }
+}
+
 /// The token fields hold vault tokens; the vault fills the real values into the processor request.
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub enum ExternalVaultWallet {
-    ApplePay(ExternalVaultApplePay),
-    GooglePay(ExternalVaultGooglePay),
+    ApplePay(Box<ExternalVaultApplePay>),
+    GooglePay(Box<ExternalVaultGooglePay>),
 }
 
 impl ExternalVaultWallet {
@@ -893,6 +931,41 @@ impl ExternalVaultWallet {
             ],
         }
     }
+
+    pub fn payment_method_type(&self) -> common_enums::PaymentMethodType {
+        match self {
+            Self::ApplePay(_) => common_enums::PaymentMethodType::ApplePay,
+            Self::GooglePay(_) => common_enums::PaymentMethodType::GooglePay,
+        }
+    }
+
+    /// Display details shown in the wallet sheet; masked, safe to store and return.
+    pub fn wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
+        match self {
+            Self::ApplePay(apple_pay) => apple_pay.payment_method.clone().into(),
+            Self::GooglePay(google_pay) => payment_methods::PaymentMethodDataWalletInfo {
+                last4: Some(google_pay.info.card_details.clone()),
+                card_network: Some(google_pay.info.card_network.clone()),
+                card_type: Some(google_pay.pm_type.clone()),
+                ..Default::default()
+            },
+        }
+    }
+
+    pub fn card_network(&self) -> Option<common_enums::CardNetwork> {
+        let network = match self {
+            Self::ApplePay(apple_pay) => &apple_pay.payment_method.network,
+            Self::GooglePay(google_pay) => &google_pay.info.card_network,
+        };
+        common_enums::CardNetwork::from_str(network)
+            .inspect_err(|err| {
+                router_env::logger::warn!(
+                    ?err,
+                    "unrecognized vault wallet card network; omitting it"
+                )
+            })
+            .ok()
+    }
 }
 
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
@@ -905,8 +978,7 @@ pub struct ExternalVaultApplePay {
     pub device_manufacturer_identifier: Option<Secret<String>>,
     /// The Apple Pay transaction identifier, sent to processors that screen on it
     pub transaction_identifier: Option<String>,
-    pub card_network: Option<common_enums::CardNetwork>,
-    pub last4: Option<String>,
+    pub payment_method: api_models::payments::ApplepayPaymentMethod,
 }
 
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
@@ -917,26 +989,18 @@ pub struct ExternalVaultGooglePay {
     pub cryptogram: Secret<String>,
     pub eci_indicator: Option<Secret<String>>,
     pub auth_method: Option<Secret<String>>,
-    pub card_network: Option<common_enums::CardNetwork>,
-    pub last4: Option<String>,
-}
-
-fn parse_vault_wallet_card_network(network: &str) -> Option<common_enums::CardNetwork> {
-    common_enums::CardNetwork::from_str(network)
-        .inspect_err(|err| {
-            router_env::logger::warn!(?err, "unrecognized vault wallet card network; omitting it")
-        })
-        .ok()
+    pub pm_type: String,
+    pub info: api_models::payments::GooglePayPaymentMethodInfo,
 }
 
 impl From<api_models::payments::ProxyWalletData> for ExternalVaultWallet {
     fn from(value: api_models::payments::ProxyWalletData) -> Self {
         match value {
             api_models::payments::ProxyWalletData::ApplePay(apple_pay) => {
-                Self::ApplePay(ExternalVaultApplePay::from(*apple_pay))
+                Self::ApplePay(Box::new(ExternalVaultApplePay::from(*apple_pay)))
             }
             api_models::payments::ProxyWalletData::GooglePay(google_pay) => {
-                Self::GooglePay(ExternalVaultGooglePay::from(*google_pay))
+                Self::GooglePay(Box::new(ExternalVaultGooglePay::from(*google_pay)))
             }
         }
     }
@@ -960,8 +1024,6 @@ impl From<api_models::payments::ProxyApplePayData> for ExternalVaultApplePay {
             payment_method,
             transaction_identifier,
         } = value;
-        let card_network = parse_vault_wallet_card_network(&payment_method.network);
-        let wallet_info = payment_methods::PaymentMethodDataWalletInfo::from(payment_method);
 
         Self {
             application_primary_account_number,
@@ -971,8 +1033,7 @@ impl From<api_models::payments::ProxyApplePayData> for ExternalVaultApplePay {
             eci_indicator,
             device_manufacturer_identifier,
             transaction_identifier,
-            card_network,
-            last4: wallet_info.last4,
+            payment_method,
         }
     }
 }
@@ -980,7 +1041,7 @@ impl From<api_models::payments::ProxyApplePayData> for ExternalVaultApplePay {
 impl From<api_models::payments::ProxyGooglePayData> for ExternalVaultGooglePay {
     fn from(value: api_models::payments::ProxyGooglePayData) -> Self {
         let api_models::payments::ProxyGooglePayData {
-            pm_type: _,
+            pm_type,
             description: _,
             info,
             tokenization_data:
@@ -1001,8 +1062,8 @@ impl From<api_models::payments::ProxyGooglePayData> for ExternalVaultGooglePay {
             cryptogram,
             eci_indicator,
             auth_method,
-            card_network: parse_vault_wallet_card_network(&info.card_network),
-            last4: Some(info.card_details),
+            pm_type,
+            info,
         }
     }
 }
@@ -2686,15 +2747,18 @@ impl From<api_models::payments::PaymentMethodData> for PaymentMethodData {
             ) => Self::DecryptedWalletTokenDetailsForNetworkTransactionId(
                 (*decrypted_wallet_token_details).into(),
             ),
-            // ProxyCard / VaultCardTokenData / ProxyWallet are handled before reaching domain
-            // conversion (routed to external_vault_proxy_for_payments_core). These branches should
-            // not be reached in normal flow, but we handle them gracefully.
-            api_models::payments::PaymentMethodData::ProxyCard(_)
-            | api_models::payments::PaymentMethodData::VaultCardTokenData(_)
-            | api_models::payments::PaymentMethodData::ProxyWallet(_) => {
-                // These variants are intercepted at the routing layer and should not reach here.
-                // Falling back to MandatePayment as a safe no-op sentinel value.
-                Self::MandatePayment
+            api_models::payments::PaymentMethodData::ProxyCard(card) => Self::ExternalVaultProxy(
+                ExternalVaultProxyPaymentMethodData::Card(Box::new(ExternalVaultCard::from(*card))),
+            ),
+            api_models::payments::PaymentMethodData::VaultCardTokenData(token) => {
+                Self::ExternalVaultProxy(ExternalVaultProxyPaymentMethodData::SavedCard(
+                    ExternalVaultSavedCard::from(token),
+                ))
+            }
+            api_models::payments::PaymentMethodData::ProxyWallet(wallet) => {
+                Self::ExternalVaultProxy(ExternalVaultProxyPaymentMethodData::Wallet(Box::new(
+                    ExternalVaultWallet::from(*wallet),
+                )))
             }
         }
     }
@@ -3058,9 +3122,8 @@ impl From<PaymentMethodData> for EligibilityPaymentMethodData {
             PaymentMethodData::CardDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardWithLimitedDetails(_)
             | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
-            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
-                Self::MandatePayment
-            }
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::ExternalVaultProxy(_) => Self::MandatePayment,
         }
     }
 }
