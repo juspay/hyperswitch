@@ -1043,6 +1043,13 @@ impl RevenueRecoveryAttempt {
             .is_none_or(|card| self.0.processor_payment_method_token.as_ref() == Some(card));
         let response = (recovery_attempt, updated_recovery_intent);
 
+        let card_last_mit_failure = RedisTokenManager::get_last_mit_failure(
+            state,
+            &self.0.connector_customer_id,
+            self.0.processor_payment_method_token.as_deref(),
+        )
+        .await;
+
         let stored_in_redis = self
             .store_payment_processor_tokens_in_redis(
                 state,
@@ -1054,13 +1061,13 @@ impl RevenueRecoveryAttempt {
 
         // Recorded after the card is stored, as its issuer and funding type are read from there.
         if response.0.attempt_status.is_terminal_status() && is_on_invoice_card {
+            let previous_mit_failure = retry_stats::events::mit_failure_before(
+                card_last_mit_failure,
+                response.0.created_at,
+            );
             let cluster_key = retry_stats::events::get_cluster_key_for_card(
                 state,
-                payment_intent
-                    .feature_metadata
-                    .as_ref()
-                    .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
-                    .and_then(|recovery_metadata| recovery_metadata.last_failure_code),
+                previous_mit_failure.and_then(|failure| failure.standardised_error_code),
                 recorded_payment_intent.get_billing_country(),
                 recorded_payment_intent
                     .extract_connector_customer_id_from_payment_intent()
@@ -1072,6 +1079,7 @@ impl RevenueRecoveryAttempt {
             retry_stats::RetryOutcomeEvent::from_retry_outcome(
                 response.0.created_at,
                 cluster_key,
+                previous_mit_failure,
                 matches!(
                     response.0.attempt_status,
                     common_enums::AttemptStatus::Charged
@@ -1103,13 +1111,13 @@ impl RevenueRecoveryAttempt {
     pub(crate) async fn get_recovery_gsm_record(
         &self,
         state: &SessionState,
-        connector: common_enums::connector_enums::Connector,
+        connector: String,
     ) -> Option<GatewayStatusMap> {
         let attempt_data = &self.0;
         let error_code = attempt_data.error_code.clone()?;
         helpers::get_gsm_record(
             state,
-            connector.to_string(),
+            connector,
             REVENUE_RECOVERY,
             consts::DEFAULT_SUBFLOW_STR,
             Some(error_code),
@@ -1860,7 +1868,7 @@ impl RecoveryPaymentTuple {
                 .and_then(|info| info.card_network.as_ref()),
             card_issuer: card_info.and_then(|data| data.card_issuer.clone()),
             retry_count,
-            payment_gateway: revenue_recovery_feature_metadata.map(|data| data.connector),
+            payment_gateway: revenue_recovery_feature_metadata.map(|data| data.connector.as_str()),
         };
         state.event_handler.log_event(&event);
         Ok(())
