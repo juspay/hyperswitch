@@ -1097,12 +1097,6 @@ pub async fn payouts_cancel_core(
 
     // Trigger connector's cancellation
     } else {
-        if connector_name.is_some_and(|connector| !connector.supports_payout_cancellation()) {
-            return Err(errors::ApiErrorResponse::InvalidRequestData {
-                message: "Connector does not support cancellation after payout submission".into(),
-            }
-            .into());
-        }
         // Form connector data
         let connector_data = match &payout_attempt.connector {
             Some(connector) => api::ConnectorData::get_payout_connector_by_name(

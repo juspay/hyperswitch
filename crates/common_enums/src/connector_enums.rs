@@ -635,10 +635,4 @@ impl Connector {
     pub fn requires_payout_webhook_sync(self) -> bool {
         matches!(self, Self::Eron)
     }
-
-    /// Whether an already-submitted payout can be cancelled at the connector.
-    #[cfg(feature = "payouts")]
-    pub fn supports_payout_cancellation(self) -> bool {
-        !matches!(self, Self::Eron)
-    }
 }
