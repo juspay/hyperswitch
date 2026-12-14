@@ -1248,7 +1248,7 @@ async fn payouts_incoming_webhook_flow(
 struct PayoutWebhookPreCondition {
     is_non_terminal_status: bool,
     is_source_verified: bool,
-    should_sync_terminal_payouts: bool,
+    should_sync_payout_webhook: bool,
 }
 
 #[cfg(feature = "payouts")]
@@ -1263,25 +1263,27 @@ impl PayoutWebhookPreCondition {
     pub fn new(
         is_non_terminal_status: bool,
         is_source_verified: bool,
-        should_sync_terminal_payouts: bool,
+        should_sync_payout_webhook: bool,
     ) -> Self {
         Self {
             is_non_terminal_status,
             is_source_verified,
-            should_sync_terminal_payouts,
+            should_sync_payout_webhook,
         }
     }
 
-    // Non-terminal payouts use source verification to choose update or retrieval.
-    // Terminal payouts can only be retrieved, when the connector opts in.
+    // Connector-directed retrieval takes precedence for verified webhooks.
+    // Unverified webhooks can only trigger retrieval for non-terminal payouts.
     pub fn get_payout_webhook_action(&self) -> PaoyoutWebhookAction {
-        match (self.is_non_terminal_status, self.is_source_verified) {
-            (true, true) => PaoyoutWebhookAction::UpdateStatus,
-            (true, false) => PaoyoutWebhookAction::RetrieveStatus,
-            (false, true) | (false, false) => match self.should_sync_terminal_payouts {
-                false => PaoyoutWebhookAction::NoAction,
-                true => PaoyoutWebhookAction::RetrieveStatus,
-            },
+        match (
+            self.should_sync_payout_webhook,
+            self.is_non_terminal_status,
+            self.is_source_verified,
+        ) {
+            (true, _, true) => PaoyoutWebhookAction::RetrieveStatus,
+            (_, true, true) => PaoyoutWebhookAction::UpdateStatus,
+            (_, true, false) => PaoyoutWebhookAction::RetrieveStatus,
+            (_, false, true) | (_, false, false) => PaoyoutWebhookAction::NoAction,
         }
     }
 }
@@ -1353,10 +1355,14 @@ async fn process_payout_incoming_webhook(
     ))
     .await?;
 
+    if !source_verified {
+        metrics::INCOMING_PAYOUT_WEBHOOK_SIGNATURE_FAILURE_METRIC.add(1, &[]);
+    }
+
     let payout_webhook_action = PayoutWebhookPreCondition::new(
         payout_data.payout_attempt.status.is_non_terminal_status(),
         source_verified,
-        connector.should_sync_terminal_payouts(),
+        connector.should_sync_payout_webhook(payout_data.payout_attempt.status),
     )
     .get_payout_webhook_action();
     match payout_webhook_action {
@@ -1528,7 +1534,6 @@ async fn payout_incoming_webhook_retrieve_status(
     business_profile: domain::Profile,
     payout_data: &mut payouts::PayoutData,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
-    metrics::INCOMING_PAYOUT_WEBHOOK_SIGNATURE_FAILURE_METRIC.add(1, &[]);
     // Form connector data
     let connector_data = match &payout_data.payout_attempt.connector {
         Some(connector) => ConnectorData::get_payout_connector_by_name(

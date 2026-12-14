@@ -1029,10 +1029,10 @@ impl ConnectorSpecifications for ConnectorEnum {
     }
 
     #[cfg(feature = "payouts")]
-    fn should_sync_terminal_payouts(&self) -> bool {
+    fn should_sync_payout_webhook(&self, status: common_enums::PayoutStatus) -> bool {
         match self {
-            Self::Old(connector) => connector.should_sync_terminal_payouts(),
-            Self::New(connector) => connector.should_sync_terminal_payouts(),
+            Self::Old(connector) => connector.should_sync_payout_webhook(status),
+            Self::New(connector) => connector.should_sync_payout_webhook(status),
         }
     }
 }

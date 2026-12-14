@@ -746,10 +746,10 @@ pub trait ConnectorSpecifications {
         Ok(Vec::new())
     }
 
-    /// Whether terminal payout webhooks should trigger a status retrieval.
-    /// Connectors with later status changes, such as reversals, can opt in.
+    /// Whether a verified payout webhook should trigger retrieval for the stored status.
+    /// Connectors can opt in for terminal or non-terminal statuses.
     #[cfg(feature = "payouts")]
-    fn should_sync_terminal_payouts(&self) -> bool {
+    fn should_sync_payout_webhook(&self, _status: common_enums::PayoutStatus) -> bool {
         false
     }
 }
