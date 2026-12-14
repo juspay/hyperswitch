@@ -47,6 +47,7 @@ pub mod tokenization;
 pub mod transformers;
 pub mod type_encryption;
 pub mod types;
+pub mod user;
 pub mod vault;
 pub mod webhooks;
 

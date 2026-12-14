@@ -3009,6 +3009,7 @@ impl User {
             .service(web::resource("/v2/signin").route(web::post().to(user::user_signin)))
             // signin/signup with sso using openidconnect
             .service(web::resource("/oidc").route(web::post().to(user::sso_sign)))
+            .service(web::resource("/v2/oidc").route(web::post().to(user::sso_signin_v2)))
             .service(web::resource("/signout").route(web::post().to(user::signout)))
             .service(web::resource("/rotate_password").route(web::post().to(user::rotate_password)))
             .service(web::resource("/change_password").route(web::post().to(user::change_password)))
@@ -3145,6 +3146,25 @@ impl User {
                     web::resource("/{id}")
                         .route(web::get().to(user::get_user_authentication_method))
                         .route(web::delete().to(user::delete_user_authentication_method)),
+                )
+                .service(
+                    web::scope("/v2")
+                        .service(
+                            web::resource("/url").route(web::get().to(user::get_sso_auth_url_v2)),
+                        )
+                        .service(
+                            web::resource("/select")
+                                .route(web::post().to(user::terminate_auth_select_v2)),
+                        )
+                        .service(
+                            web::resource("/owner")
+                                .route(web::get().to(user::get_auth_config_by_owner_name)),
+                        )
+                        .service(
+                            web::resource("/{id}")
+                                .route(web::get().to(user::get_auth_config))
+                                .route(web::put().to(user::update_auth_config)),
+                        ),
                 ),
         );
 
@@ -3155,6 +3175,10 @@ impl User {
                 .service(
                     web::resource("/connect_account")
                         .route(web::post().to(user::user_connect_account)),
+                )
+                .service(
+                    web::resource("/v2/connect_account")
+                        .route(web::post().to(user::user_connect_account_v2)),
                 )
                 .service(
                     web::resource("/forgot_password").route(web::post().to(user::forgot_password)),

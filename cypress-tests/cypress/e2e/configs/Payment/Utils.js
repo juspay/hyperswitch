@@ -615,6 +615,7 @@ export const CONNECTOR_LISTS = {
       // "cybersource",    // issues with MULTIPLE_CONNECTORS handling
       "paypal",
       // "stripe",
+      "tesouro",
     ],
     DDC_RACE_CONDITION: ["worldpay"],
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
@@ -630,6 +631,7 @@ export const CONNECTOR_LISTS = {
       "stripe",
       "truelayer",
       "trustly",
+      "tesouro",
     ],
     OVERCAPTURE: ["adyen"],
     IFRAME_REDIRECTION: [
@@ -840,6 +842,7 @@ export const CONNECTOR_LISTS = {
     WEBHOOK_CONFIG: ["stripe"],
     REQUIRES_CVV: ["bankofamerica"],
     PAYMENT_ACCOUNT_REFERENCE: ["stripe", "checkout"],
+    CARD_WITH_NO_CVC: ["stripe"],
     AUTH_CODE: ["checkout", "worldpayxml"],
     ZERO_AUTH_MANDATE: ["peachpayments"],
     BLOCK_IMPLICIT_CUSTOMER_CREATION: ["adyen"],

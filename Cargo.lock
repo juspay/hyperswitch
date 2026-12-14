@@ -2305,6 +2305,8 @@ dependencies = [
  "indexmap 2.9.0",
  "serde",
  "serde_json",
+ "superposition_core",
+ "superposition_types",
  "toml 0.8.22",
 ]
 
