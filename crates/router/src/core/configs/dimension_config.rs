@@ -1524,8 +1524,8 @@ impl DatabaseBackedConfig for PayoutBlocklistGuard {
 
 config! {
     superposition_key = PAYOUT_CARD_TESTING_GUARD_CONFIG,
-    output = hyperswitch_domain_models::card_testing_guard_data::PayoutCardTestingGuardConfig,
-    default = hyperswitch_domain_models::card_testing_guard_data::PayoutCardTestingGuardConfig::default(),
+    output = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig,
+    default = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig::default(),
     object = true,
     requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
     targeting_key = id_type::ProfileId

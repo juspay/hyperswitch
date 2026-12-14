@@ -153,7 +153,7 @@ pub async fn is_payout_blocked(
     payout_data: &mut PayoutData,
     dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<bool> {
-    payout_data.reset_card_testing_guard_data();
+    payout_data.reset_guard_data();
 
     let profile_dimensions =
         dimensions.with_profile_id(payout_data.business_profile.get_id().clone());

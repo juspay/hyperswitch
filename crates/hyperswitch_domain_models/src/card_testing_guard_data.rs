@@ -18,10 +18,10 @@ pub struct CardTestingGuardData {
     pub guest_ip_blocking_cache_key: Option<String>,
 }
 
-/// Payout card testing guard config, read from `payouts.card_testing_guard_config`
+/// Payout guard config, read from `payouts.card_testing_guard_config`
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct PayoutCardTestingGuardConfig {
+pub struct PayoutGuardConfig {
     /// Count and block failures per card
     pub card_blocking_status: CardTestingGuardStatus,
     /// Failures per card before its payouts are blocked
@@ -34,7 +34,7 @@ pub struct PayoutCardTestingGuardConfig {
     pub card_testing_guard_expiry: i32,
 }
 
-impl Default for PayoutCardTestingGuardConfig {
+impl Default for PayoutGuardConfig {
     fn default() -> Self {
         Self {
             card_blocking_status: CardTestingGuardStatus::Disabled,
@@ -46,7 +46,7 @@ impl Default for PayoutCardTestingGuardConfig {
     }
 }
 
-impl PayoutCardTestingGuardConfig {
+impl PayoutGuardConfig {
     pub fn is_card_blocking_enabled(&self) -> bool {
         matches!(self.card_blocking_status, CardTestingGuardStatus::Enabled)
     }
@@ -70,10 +70,10 @@ impl PayoutCardTestingGuardConfig {
     }
 }
 
-/// Counter keys of a payout the card testing guard allowed
+/// Counter keys of a payout the guard allowed
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct PayoutCardTestingGuardData {
+pub struct PayoutGuardData {
     pub card_blocking_cache_key: Option<String>,
     pub customer_id_blocking_cache_key: Option<String>,
-    pub card_testing_guard_expiry: i32,
+    pub guard_expiry: i32,
 }

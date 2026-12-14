@@ -170,10 +170,9 @@ pub struct PayoutData {
     pub source_bank_data: Option<api_models::payouts::BankTransfer>,
     pub attempts: Option<Vec<storage::PayoutAttempt>>,
     pub fraud_check: Option<storage::FraudCheck>,
-    /// Card testing guard counter keys, set when the guard allows the payout
+    /// Payout guard counter keys, set when the guard allows the payout
     #[cfg(feature = "v1")]
-    pub card_testing_guard_data:
-        Option<domain_models::card_testing_guard_data::PayoutCardTestingGuardData>,
+    pub guard_data: Option<domain_models::card_testing_guard_data::PayoutGuardData>,
 }
 
 impl PayoutData {
@@ -199,8 +198,8 @@ impl PayoutData {
 
     /// Clears an earlier attempt's counter keys so a blocked payout isn't counted
     #[cfg(feature = "v1")]
-    fn reset_card_testing_guard_data(&mut self) {
-        self.card_testing_guard_data = None;
+    fn reset_guard_data(&mut self) {
+        self.guard_data = None;
     }
 
     /// Runs the card testing guard on card payouts, allowing all others
@@ -225,24 +224,22 @@ impl PayoutData {
     #[cfg(feature = "v1")]
     #[instrument(skip_all)]
     async fn record_card_testing_failure(&self, state: &SessionState) {
-        let card_testing_guard_data = self
-            .card_testing_guard_data
+        let guard_data = self
+            .guard_data
             .as_ref()
             .filter(|_| self.payout_attempt.status.is_card_testing_failure());
 
-        if let Some(card_testing_guard_data) = card_testing_guard_data {
+        if let Some(guard_data) = guard_data {
             let cache_keys = [
-                card_testing_guard_data.card_blocking_cache_key.as_deref(),
-                card_testing_guard_data
-                    .customer_id_blocking_cache_key
-                    .as_deref(),
+                guard_data.card_blocking_cache_key.as_deref(),
+                guard_data.customer_id_blocking_cache_key.as_deref(),
             ];
 
             for cache_key in cache_keys.into_iter().flatten() {
                 if let Err(error) = services::card_testing_guard::increment_blocked_count_in_cache(
                     state,
                     cache_key,
-                    card_testing_guard_data.card_testing_guard_expiry.into(),
+                    guard_data.guard_expiry.into(),
                 )
                 .await
                 {
@@ -3954,7 +3951,7 @@ pub async fn payout_create_db_entries(
         source_bank_data: req.source_bank_data.clone(),
         attempts: None,
         fraud_check: None,
-        card_testing_guard_data: None,
+        guard_data: None,
     })
 }
 
@@ -4376,7 +4373,7 @@ pub(crate) async fn make_payout_data(
         source_bank_data,
         attempts,
         fraud_check,
-        card_testing_guard_data: None,
+        guard_data: None,
     })
 }
 

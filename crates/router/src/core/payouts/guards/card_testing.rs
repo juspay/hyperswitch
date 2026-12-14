@@ -1,9 +1,7 @@
 //! Card testing guard for card payouts
 
 use common_utils::id_type;
-use hyperswitch_domain_models::card_testing_guard_data::{
-    PayoutCardTestingGuardConfig, PayoutCardTestingGuardData,
-};
+use hyperswitch_domain_models::card_testing_guard_data::{PayoutGuardConfig, PayoutGuardData};
 use hyperswitch_masking::PeekInterface;
 use router_env::logger;
 
@@ -23,7 +21,7 @@ use crate::{
 
 /// Blocks a card or customer after too many failed or ineligible card payouts
 pub(in crate::core::payouts) struct CardTestingGuard {
-    config: PayoutCardTestingGuardConfig,
+    config: PayoutGuardConfig,
 }
 
 impl CardTestingGuard {
@@ -199,10 +197,10 @@ impl PayoutGuard for CardTestingGuard {
                 }))
             }
             false => {
-                payout_data.card_testing_guard_data = Some(PayoutCardTestingGuardData {
+                payout_data.guard_data = Some(PayoutGuardData {
                     card_blocking_cache_key,
                     customer_id_blocking_cache_key,
-                    card_testing_guard_expiry: self.config.card_testing_guard_expiry,
+                    guard_expiry: self.config.card_testing_guard_expiry,
                 });
                 Ok(PayoutGuardOutcome::Allow)
             }
