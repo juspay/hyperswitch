@@ -723,6 +723,7 @@ impl RecoveryRequestOutcome {
     fn from_next_retry(next_retry: &RecoveryNextRetry) -> Self {
         match next_retry.reason {
             None => Self::RetryScheduled,
+            #[allow(deprecated)]
             Some(
                 reason @ (RecoveryNoRetryReason::RetriesExhausted
                 | RecoveryNoRetryReason::GracePeriodExpired
@@ -810,6 +811,7 @@ fn reason_name(reason: RecoveryNoRetryReason) -> &'static str {
         RecoveryNoRetryReason::Recovered => "recovered",
         RecoveryNoRetryReason::RetriesExhausted => "retries_exhausted",
         RecoveryNoRetryReason::GracePeriodExpired => "grace_period_expired",
+        #[allow(deprecated)]
         RecoveryNoRetryReason::HardDeclined => "hard_declined",
         RecoveryNoRetryReason::HardDeclineLimitExceeded => "hard_decline_limit_exceeded",
         RecoveryNoRetryReason::Monitoring => "monitoring",

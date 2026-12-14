@@ -1152,8 +1152,11 @@ pub enum RecoveryNoRetryReason {
     /// The grace period of the invoice is over, or would be over by the time of the next retry.
     #[serde(alias = "grace_period_exceeded")]
     GracePeriodExpired,
-    /// The card was hard declined, and the retries the profile allows after that are used up. No
-    /// longer given; invoices decided with it keep it.
+    /// Deprecated, use `hard_decline_limit_exceeded`. The card was hard declined, and the retries
+    /// the profile allows after that are used up. No longer given; invoices decided with it keep it.
+    #[deprecated(
+        note = "use HardDeclineLimitExceeded; kept so invoices decided with it can be read"
+    )]
     #[serde(alias = "hard_decline")]
     HardDeclined,
     /// The invoice has more merchant-initiated hard declined transactions than the

@@ -2139,6 +2139,7 @@ fn map_external_trigger_recovery_status(
             RecoveryNoRetryReason::Monitoring | RecoveryNoRetryReason::BelowRetryThreshold => {
                 RecoveryStatus::Monitoring
             }
+            #[allow(deprecated)]
             RecoveryNoRetryReason::RetriesExhausted
             | RecoveryNoRetryReason::GracePeriodExpired
             | RecoveryNoRetryReason::HardDeclined
