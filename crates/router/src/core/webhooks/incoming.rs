@@ -842,8 +842,11 @@ fn handle_incoming_webhook_error(
         })
         .attach_printable_lazy(|| format!("unable to parse connector name {connector_name:?}"))?;
 
+    let flow_error = IncomingWebhookFlowError::from(error.current_context());
+    let is_resource_not_found = matches!(flow_error, IncomingWebhookFlowError::ResourceNotFound);
+
     // get the error response from the connector
-    if connector_enum.should_acknowledge_webhook_for_resource_not_found_errors() {
+    if connector_enum.should_acknowledge_webhook_for_flow_error(is_resource_not_found) {
         metrics::WEBHOOK_FLOW_FAILED_BUT_ACKNOWLEDGED.add(
             1,
             router_env::metric_attributes!(
@@ -852,11 +855,7 @@ fn handle_incoming_webhook_error(
             ),
         );
         let response = connector
-            .get_webhook_api_response(
-                request_details,
-                Some(IncomingWebhookFlowError::from(error.current_context())),
-                None,
-            )
+            .get_webhook_api_response(request_details, Some(flow_error), None)
             .switch()
             .attach_printable("Failed to get incoming webhook api response from connector")?;
         Ok((
@@ -4244,3 +4243,6 @@ pub async fn process_uas_incoming_webhook<'a>(
         ack_response,
     })
 }
+
+#[cfg(test)]
+mod tests;
