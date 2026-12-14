@@ -691,8 +691,35 @@ pub enum Wallet {
     ApplePayDecrypt(ApplePayDecrypt),
     GooglePayDecrypt(GooglePayDecrypt),
     Mifinity(Mifinity),
+    Skrill(Skrill),
+    SkrillOneTap(SkrillOneTap),
+    Neteller(Neteller),
     Paypal(Paypal),
     Venmo(Venmo),
+}
+
+/// Skrill wallet receiving the payout.
+#[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct Skrill {
+    /// Recipient's Skrill account email.
+    #[schema(value_type = String, example = "recipient@example.com")]
+    pub email: Email,
+}
+
+/// Existing Skrill 1-Tap subscription receiving the payout.
+#[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct SkrillOneTap {
+    /// Exact identifier used when establishing the subscription; not necessarily email.
+    #[schema(value_type = String, example = "subscription-user-123")]
+    pub consumer_id: Secret<String>,
+}
+
+/// Neteller wallet receiving the payout.
+#[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct Neteller {
+    /// Recipient's Neteller account email.
+    #[schema(value_type = String, example = "recipient@example.com")]
+    pub email: Email,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -1837,6 +1864,21 @@ impl From<Wallet> for payout_method_utils::WalletAdditionalData {
                     telephone_number: telephone_number.map(From::from),
                 }))
             }
+            Wallet::Skrill(Skrill { email }) => {
+                Self::Skrill(Box::new(payout_method_utils::SkrillAdditionalData {
+                    skrill_email: ForeignFrom::foreign_from(email),
+                }))
+            }
+            Wallet::Neteller(Neteller { email }) => {
+                Self::Neteller(Box::new(payout_method_utils::NetellerAdditionalData {
+                    neteller_email: ForeignFrom::foreign_from(email),
+                }))
+            }
+            Wallet::SkrillOneTap(SkrillOneTap { consumer_id }) => {
+                Self::SkrillOneTap(Box::new(payout_method_utils::SkrillOneTapAdditionalData {
+                    consumer_id: consumer_id.into(),
+                }))
+            }
             Wallet::Mifinity(Mifinity {
                 destination_account,
             }) => Self::Mifinity(Box::new(payout_method_utils::MifinityAdditionalData {
@@ -2027,6 +2069,8 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 Wallet::Venmo(_) => Self::Venmo,
                 Wallet::GooglePayDecrypt(_) => Self::GooglePay,
                 Wallet::Mifinity(_) => Self::Mifinity,
+                Wallet::Skrill(_) | Wallet::SkrillOneTap(_) => Self::Skrill,
+                Wallet::Neteller(_) => Self::Neteller,
             },
             PayoutMethodData::BankRedirect(bank_redirect) => match bank_redirect {
                 BankRedirect::Interac(_) => Self::Interac,

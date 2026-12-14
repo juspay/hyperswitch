@@ -11363,6 +11363,25 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                         payments_grpc::Venmo::foreign_try_from(venmo)?,
                     )
                 }
+                api_models::payouts::Wallet::Skrill(skrill) => {
+                    payments_grpc::payout_method::PayoutMethodData::Skrill(payments_grpc::Skrill {
+                        email: Some(Secret::new(skrill.email.clone().expose().expose())),
+                    })
+                }
+                api_models::payouts::Wallet::Neteller(neteller) => {
+                    payments_grpc::payout_method::PayoutMethodData::Neteller(
+                        payments_grpc::Neteller {
+                            email: Some(Secret::new(neteller.email.clone().expose().expose())),
+                        },
+                    )
+                }
+                api_models::payouts::Wallet::SkrillOneTap(one_tap) => {
+                    payments_grpc::payout_method::PayoutMethodData::SkrillOneTap(
+                        payments_grpc::SkrillOneTap {
+                            consumer_id: Some(one_tap.consumer_id.clone()),
+                        },
+                    )
+                }
                 api_models::payouts::Wallet::Mifinity(mifinity) => {
                     payments_grpc::payout_method::PayoutMethodData::Mifinity(
                         payments_grpc::Mifinity::foreign_from(mifinity),

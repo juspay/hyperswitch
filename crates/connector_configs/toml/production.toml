@@ -8431,6 +8431,10 @@ key1 = "Password"
 merchant_secret = "Source verification key"
 [[paysafe_payout.gift_card]]
 payment_method_type = "pay_safe_card"
+[[paysafe_payout.wallet]]
+payment_method_type="skrill"
+[[paysafe_payout.wallet]]
+payment_method_type="neteller"
 [[paysafe_payout.metadata.account_id.pay_safe_card.USD]]
 name="USD"
 label="USD"
@@ -8444,6 +8448,69 @@ placeholder="Enter CAD Account ID"
 required=true
 type="Text"
 [[paysafe_payout.metadata.account_id.pay_safe_card.EUR]]
+name="EUR"
+label="EUR"
+placeholder="Enter EUR Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.skrill.USD]]
+name="USD"
+label="USD"
+placeholder="Enter USD Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.skrill.CAD]]
+name="CAD"
+label="CAD"
+placeholder="Enter CAD Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.skrill.EUR]]
+name="EUR"
+label="EUR"
+placeholder="Enter EUR Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.skrill_one_tap.USD]]
+name="USD"
+label="USD"
+placeholder="Enter USD Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.skrill_one_tap.CAD]]
+name="CAD"
+label="CAD"
+placeholder="Enter CAD Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.skrill_one_tap.EUR]]
+name="EUR"
+label="EUR"
+placeholder="Enter EUR Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.neteller.USD]]
+name="USD"
+label="USD"
+placeholder="Enter USD Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.neteller.CAD]]
+name="CAD"
+label="CAD"
+placeholder="Enter CAD Account ID"
+required=true
+type="Text"
+
+[[paysafe_payout.metadata.account_id.neteller.EUR]]
 name="EUR"
 label="EUR"
 placeholder="Enter EUR Account ID"
