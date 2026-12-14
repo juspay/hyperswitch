@@ -1113,18 +1113,22 @@ impl RevenueRecoveryAttempt {
             )
             .await;
 
+        let billing_country = recorded_payment_intent.get_billing_country();
+        let connector_customer_id = recorded_payment_intent
+            .extract_connector_customer_id_from_payment_intent()
+            .ok();
+        let payment_processor_token = self.0.processor_payment_method_token.clone();
+
         // Recorded after the card is stored, as its issuer and funding type are read from there.
         if recovery_attempt.is_terminal() && is_merchant_retry && is_on_invoice_card {
             retry_stats::ObservedOutcome {
                 kind: OutcomeKind::MerchantRetry,
                 made_at: recovery_attempt.created_at,
-                succeeded: recovery_attempt.is_charged(),
+                success: recovery_attempt.is_charged(),
                 card_last_mit_failure,
-                billing_country: recorded_payment_intent.get_billing_country(),
-                connector_customer_id: recorded_payment_intent
-                    .extract_connector_customer_id_from_payment_intent()
-                    .ok(),
-                payment_processor_token: self.0.processor_payment_method_token.clone(),
+                billing_country,
+                connector_customer_id: connector_customer_id.clone(),
+                payment_processor_token: payment_processor_token.clone(),
             }
             .record(state)
             .await;
@@ -1154,13 +1158,11 @@ impl RevenueRecoveryAttempt {
             retry_stats::ObservedOutcome {
                 kind: OutcomeKind::CustomerAttempt,
                 made_at: recovery_attempt.created_at,
-                succeeded: is_paid_in_full,
+                success: is_paid_in_full,
                 card_last_mit_failure: Some(previous_mit_failure),
-                billing_country: recorded_payment_intent.get_billing_country(),
-                connector_customer_id: recorded_payment_intent
-                    .extract_connector_customer_id_from_payment_intent()
-                    .ok(),
-                payment_processor_token: self.0.processor_payment_method_token.clone(),
+                billing_country,
+                connector_customer_id,
+                payment_processor_token,
             }
             .record(state)
             .await;

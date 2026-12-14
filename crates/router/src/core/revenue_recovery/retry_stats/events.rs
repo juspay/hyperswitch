@@ -34,7 +34,7 @@ pub struct RetryOutcomeEvent {
 pub struct ObservedOutcome {
     pub kind: OutcomeKind,
     pub made_at: PrimitiveDateTime,
-    pub succeeded: bool,
+    pub success: bool,
     pub card_last_mit_failure: Option<LastTransactionDetails>,
     pub billing_country: Option<CountryAlpha2>,
     pub connector_customer_id: Option<String>,
@@ -48,20 +48,22 @@ impl ObservedOutcome {
         payment_attempt: &PaymentAttempt,
         payment_intent: &PaymentIntent,
         card_last_mit_failure: Option<LastTransactionDetails>,
-        succeeded: bool,
+        success: bool,
     ) -> Self {
+        let billing_country = payment_intent.get_billing_country();
+        let connector_customer_id = payment_intent
+            .extract_connector_customer_id_from_payment_intent()
+            .ok();
+        let payment_processor_token =
+            get_payment_processor_token_id_from_payment_attempt(payment_attempt);
         Self {
             kind: OutcomeKind::MerchantRetry,
             made_at: payment_attempt.created_at,
-            succeeded,
+            success,
             card_last_mit_failure,
-            billing_country: payment_intent.get_billing_country(),
-            connector_customer_id: payment_intent
-                .extract_connector_customer_id_from_payment_intent()
-                .ok(),
-            payment_processor_token: get_payment_processor_token_id_from_payment_attempt(
-                payment_attempt,
-            ),
+            billing_country,
+            connector_customer_id,
+            payment_processor_token,
         }
     }
 
@@ -90,14 +92,14 @@ impl RetryOutcomeEvent {
     ) -> Result<Self, SlotFamily> {
         let made_at = outcome.made_at.min(common_utils::date_time::now());
         let previous_mit_failure = mit_failure_before(outcome.card_last_mit_failure, made_at);
-        let slots = EventSlots::from_utc(
-            made_at,
-            previous_mit_failure.map(|failure| failure.transaction_at),
-        );
-        let delta = StatsDelta::for_outcome(outcome.kind, &slots, outcome.succeeded)?;
+        let previous_failure_at = previous_mit_failure.map(|failure| failure.transaction_at);
+        let slots = EventSlots::from_utc(made_at, previous_failure_at);
+        let delta = StatsDelta::for_outcome(outcome.kind, &slots, outcome.success)?;
+        let standardised_error_code =
+            previous_mit_failure.and_then(|failure| failure.standardised_error_code);
         let key = get_cluster_key_for_card(
             state,
-            previous_mit_failure.and_then(|failure| failure.standardised_error_code),
+            standardised_error_code,
             outcome.billing_country,
             outcome.connector_customer_id.as_deref(),
             outcome.payment_processor_token.as_deref(),
@@ -106,7 +108,7 @@ impl RetryOutcomeEvent {
         Ok(Self {
             key,
             delta,
-            success: outcome.succeeded,
+            success: outcome.success,
         })
     }
 
@@ -121,13 +123,12 @@ impl RetryOutcomeEvent {
     }
 }
 
-/// `card_last_mit_failure` when it is not later than `at` (capped at now): the MIT failure a
-/// transaction at `at` came after.
+/// `card_last_mit_failure` when it is not later than `at`: the MIT failure a transaction at `at`
+/// came after.
 fn mit_failure_before(
     card_last_mit_failure: Option<LastTransactionDetails>,
     at: PrimitiveDateTime,
 ) -> Option<LastTransactionDetails> {
-    let at = at.min(common_utils::date_time::now());
     card_last_mit_failure.filter(|failure| failure.transaction_at <= at)
 }
 

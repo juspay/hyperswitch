@@ -250,6 +250,10 @@ impl StatsDelta {
 }
 
 /// An outcome the stats count, and the families it fills: one definition per kind.
+///
+/// Each kind fills families of its own: a family shared with another kind can make the totals
+/// `validate_invariants` compares disagree, and it would then reject valid rows. It checks the
+/// kinds in declaration order, so the order decides which error a row with two disagreements gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumIter)]
 #[strum(serialize_all = "snake_case")]
 pub enum OutcomeKind {
@@ -312,10 +316,12 @@ pub enum SlotFamily {
     CustomerHod,
 }
 
-/// Everything about one slot family: the field it is stored under, how many buckets it has and
-/// which bucket an outcome falls in.
+/// Everything about one slot family: its name, how many buckets it has and which bucket an outcome
+/// falls in.
 pub struct SlotFamilySpec {
-    /// The field the family is stored under; renaming it orphans the counts already stored.
+    /// The family's name in logs and in `validate_invariants`' errors, which the CSV migration
+    /// returns. It must equal the `StatsDocument` field the family is stored under: stored rows
+    /// use that field's name, not this one.
     pub name: &'static str,
     /// How many buckets the family has: the length of its stored array.
     pub slot_count: usize,
@@ -414,9 +420,10 @@ impl StatsDocument {
     /// from `StatsDocument::default()` when there is no existing document.
     pub fn merge(mut self, delta: &StatsDelta) -> Self {
         for (family, update) in &delta.updates {
+            let slots = self.family_mut(*family);
             // Out-of-range slots are dropped rather than panicking; valid time-derived
             // slots always fall within the statically-sized bucket range.
-            if let Some(counter) = self.family_mut(*family).get_mut(usize::from(update.slot)) {
+            if let Some(counter) = slots.get_mut(usize::from(update.slot)) {
                 counter.record(update.success);
             }
         }
