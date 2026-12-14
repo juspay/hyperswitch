@@ -71,85 +71,38 @@ pub struct ScheduleDecision {
     pub source: ScheduleSource,
 }
 
-/// A decision that leaves the ladder where it is, so the same rung is offered again.
-fn keep_rung(
-    schedule: &StaticLadderProgress,
-    schedule_time: PrimitiveDateTime,
-    source: ScheduleSource,
-) -> ScheduleDecision {
-    ScheduleDecision {
-        schedule_time,
-        next_progress: StaticLadderProgress {
-            consumed_rungs: schedule.consumed_rungs,
-        },
-        source,
+impl ScheduleDecision {
+    /// A decision that leaves the ladder where it is, so the same rung is offered again.
+    pub fn keep_rung(
+        static_ladder_progress: &StaticLadderProgress,
+        schedule_time: PrimitiveDateTime,
+        source: ScheduleSource,
+    ) -> Self {
+        Self {
+            schedule_time,
+            next_progress: StaticLadderProgress {
+                consumed_rungs: static_ladder_progress.consumed_rungs,
+            },
+            source,
+        }
     }
-}
 
-/// A decision taken off the ladder, which uses up the rung it supplied. The only way the ladder
-/// advances, and so the only way it is spent.
-fn spend_rung(queried_rung: u32, schedule_time: PrimitiveDateTime) -> ScheduleDecision {
-    ScheduleDecision {
-        schedule_time,
-        next_progress: StaticLadderProgress {
-            consumed_rungs: queried_rung,
-        },
-        source: ScheduleSource::Static,
-    }
-}
-
-/// Pick the next retry time under the role the invoice's variant assigns the static ladder.
-/// `None` when every source in play has declined.
-///
-/// Under `Standby` the model's time stands and the ladder is not consulted, so callers pass
-/// `None` for `static_time`. Under `Ceiling` the earlier calendar day wins and a tie goes to the
-/// ladder, since it already covers that day. Only the static branch spends a rung.
-pub fn decide_next_retry(
-    schedule: &StaticLadderProgress,
-    ladder: StaticLadderRole,
-    queried_rung: u32,
-    model_time: Option<PrimitiveDateTime>,
-    static_time: Option<PrimitiveDateTime>,
-    fallback_time: Option<PrimitiveDateTime>,
-) -> Option<ScheduleDecision> {
-    match ladder {
-        StaticLadderRole::Standby => model_time
-            .map(|schedule_time| keep_rung(schedule, schedule_time, ScheduleSource::Model))
-            .or_else(|| {
-                fallback_time.map(|schedule_time| {
-                    keep_rung(schedule, schedule_time, ScheduleSource::Fallback)
-                })
-            }),
-
-        StaticLadderRole::Ceiling => match (static_time, model_time) {
-            (Some(static_time), Some(model_time)) if model_time.date() < static_time.date() => {
-                Some(keep_rung(schedule, model_time, ScheduleSource::Model))
-            }
-            (Some(static_time), _) => Some(spend_rung(queried_rung, static_time)),
-            (None, Some(model_time)) => {
-                Some(keep_rung(schedule, model_time, ScheduleSource::Model))
-            }
-            (None, None) => fallback_time
-                .map(|schedule_time| keep_rung(schedule, schedule_time, ScheduleSource::Fallback)),
-        },
+    /// A decision taken off the ladder, which uses up the rung it supplied. The only way the ladder
+    /// advances, and so the only way it is spent.
+    pub fn spend_rung(queried_rung: u32, schedule_time: PrimitiveDateTime) -> Self {
+        Self {
+            schedule_time,
+            next_progress: StaticLadderProgress {
+                consumed_rungs: queried_rung,
+            },
+            source: ScheduleSource::Static,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use time::Duration;
-
     use super::*;
-
-    /// `hours` past a fixed epoch, so tests read as a timeline.
-    fn at(hours: i64) -> PrimitiveDateTime {
-        let epoch = PrimitiveDateTime::new(
-            time::Date::from_calendar_date(2026, time::Month::January, 1)
-                .expect("valid calendar date"),
-            time::Time::MIDNIGHT,
-        );
-        epoch + Duration::hours(hours)
-    }
 
     fn at_rung(consumed_rungs: u32) -> StaticLadderProgress {
         StaticLadderProgress { consumed_rungs }
@@ -231,72 +184,6 @@ mod tests {
             StaticLadderProgress::seed_for_existing_invoice(4, 0).next_rung(),
             1
         );
-    }
-
-    // ---- the decision rule ------------------------------------------------
-
-    /// Every arm of both rules, with the roles interleaved: a model time later than the other
-    /// candidate is overridden under `Ceiling` and survives under `Standby`.
-    #[test]
-    fn each_arm_picks_its_source_and_only_static_spends_a_position() {
-        use ScheduleSource::{Fallback, Model, Static};
-        use StaticLadderRole::{Ceiling, Standby};
-
-        // 2 rungs used throughout, so `queried_rung` is 3: a spent rung leaves the count at 3,
-        // a kept one at 2.
-        #[rustfmt::skip]
-        let cases = [
-            // role,    model,          static,         fallback,       expected (source, rungs)
-            (Ceiling,   Some(at(72)),   Some(at(240)),  None,           Some((Model, 2))),
-            (Ceiling,   Some(at(336)),  Some(at(240)),  None,           Some((Static, 3))),
-            (Ceiling,   Some(at(249)),  Some(at(258)),  None,           Some((Static, 3))),
-            (Ceiling,   Some(at(336)),  None,           None,           Some((Model, 2))),
-            (Ceiling,   None,           Some(at(240)),  None,           Some((Static, 3))),
-            (Ceiling,   None,           None,           Some(at(240)),  Some((Fallback, 2))),
-            (Ceiling,   None,           None,           None,           None),
-            (Standby,   Some(at(336)),  None,           Some(at(240)),  Some((Model, 2))),
-            (Standby,   None,           None,           Some(at(240)),  Some((Fallback, 2))),
-            (Standby,   None,           None,           None,           None),
-        ];
-
-        for (ladder, model_time, static_time, fallback_time, expected) in cases {
-            let schedule = at_rung(2);
-            let row = format!(
-                "{ladder:?} model={model_time:?} static={static_time:?} fallback={fallback_time:?}"
-            );
-            let decision = decide_next_retry(
-                &schedule,
-                ladder,
-                schedule.next_rung(),
-                model_time,
-                static_time,
-                fallback_time,
-            );
-
-            match expected {
-                None => assert_eq!(
-                    decision, None,
-                    "{row} has nothing to offer, so must decline"
-                ),
-                Some((source, consumed_rungs)) => {
-                    let decision = decision.expect(&row);
-                    assert_eq!(decision.source, source, "{row} picked the wrong source");
-
-                    let expected_time = match source {
-                        Model => model_time,
-                        Static => static_time,
-                        Fallback => fallback_time,
-                    }
-                    .expect("the winning source must have been given a time");
-                    assert_eq!(decision.schedule_time, expected_time, "{row} wrong time");
-
-                    assert_eq!(
-                        decision.next_progress.consumed_rungs, consumed_rungs,
-                        "{row} spent the wrong number of ladder positions"
-                    );
-                }
-            }
-        }
     }
 
     // ---- persistence ------------------------------------------------------

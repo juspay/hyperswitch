@@ -3,11 +3,83 @@ use std::collections::BTreeMap;
 use hyperswitch_domain_models::revenue_recovery::retry_stats_document::{
     SlotCounter, StatsDocument,
 };
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
+use time::PrimitiveDateTime;
 
-use crate::core::revenue_recovery::retry_model::types::model::{
-    DayCombine, DaySelection, RetryModelVariant,
+use crate::core::revenue_recovery::retry_model::types::{
+    ladder::{ScheduleDecision, ScheduleSource, StaticLadderProgress, StaticLadderRole},
+    model::{
+        DayCombine, DaySelection, RetryModel, RetryModelAnswer, RetryModelInputs, RetryModelVariant,
+    },
 };
+
+/// The day-slot model: a day from the weekday and month-day success stats of the card's cluster
+/// and an hour from its hour-of-day stats, then the static ladder's rule for the variant.
+impl RetryModel for RetryModelVariant {
+    fn static_ladder_role(&self) -> StaticLadderRole {
+        self.ladder
+    }
+
+    fn decide_retry_time(&self, inputs: &RetryModelInputs<'_>) -> RetryModelAnswer {
+        let model_time = inputs
+            .stats
+            .and_then(|stats| {
+                compute_predicted_retry_time(
+                    stats,
+                    inputs.remaining_budget,
+                    inputs.remaining_grace_days,
+                    inputs.settings.default_retry_hour_utc,
+                    *self,
+                    inputs.settings.exploration_floor,
+                    inputs.settings.tie_tolerance,
+                )
+            })
+            .map(common_utils::date_time::convert_to_pdt);
+        let decision = decide_next_retry(
+            inputs.static_ladder_progress,
+            self.ladder,
+            model_time,
+            inputs.static_time,
+        );
+
+        RetryModelAnswer {
+            model_time,
+            decision,
+        }
+    }
+}
+
+/// Pick the next retry time under the role the variant assigns the static ladder. `None` when
+/// neither the model nor the ladder has a time, which leaves the invoice to the cascading
+/// fallback.
+///
+/// Under `Standby` the model's time stands and the ladder is not consulted, so no static time is
+/// read for it. Under `Ceiling` the earlier calendar day wins and a tie goes to the ladder, since
+/// it already covers that day. Only the static branch spends a rung.
+fn decide_next_retry(
+    static_ladder_progress: &StaticLadderProgress,
+    ladder: StaticLadderRole,
+    model_time: Option<PrimitiveDateTime>,
+    static_time: Option<PrimitiveDateTime>,
+) -> Option<ScheduleDecision> {
+    let queried_rung = static_ladder_progress.next_rung();
+    let keep_rung_for_model = |model_time| {
+        ScheduleDecision::keep_rung(static_ladder_progress, model_time, ScheduleSource::Model)
+    };
+
+    match ladder {
+        StaticLadderRole::Standby => model_time.map(keep_rung_for_model),
+
+        StaticLadderRole::Ceiling => match (static_time, model_time) {
+            (Some(static_time), Some(model_time)) if model_time.date() < static_time.date() => {
+                Some(keep_rung_for_model(model_time))
+            }
+            (Some(static_time), _) => Some(ScheduleDecision::spend_rung(queried_rung, static_time)),
+            (None, Some(model_time)) => Some(keep_rung_for_model(model_time)),
+            (None, None) => None,
+        },
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Retry-time prediction — the data-driven half of the Cascading strategy.
@@ -565,7 +637,7 @@ fn select_systematic_k_day(
 /// later version will handle that edge (e.g. a same-day retry after a delay). The caller takes the
 /// result as it stands, rather than bounding it by the cascading ladder.
 #[instrument(skip_all)]
-pub fn compute_predicted_retry_time(
+fn compute_predicted_retry_time(
     stats: &StatsDocument,
     budget: u32,
     grace_days: u32,
@@ -708,7 +780,6 @@ pub fn compute_predicted_retry_time(
 #[cfg(test)]
 mod retry_model_tests {
     use super::*;
-    use crate::core::revenue_recovery::retry_model::types::ladder::StaticLadderRole;
 
     // The values the production config supplies, passed explicitly so the tests do not depend on
     // config plumbing. Kept in step with the defaults on `RevenueRecoverySettings`.
@@ -1234,104 +1305,6 @@ mod retry_model_tests {
     }
 
     #[test]
-    fn control_arm_is_pinned_and_does_not_track_the_default() {
-        // AdaptiveRetry is persisted on live invoices, so it must keep its pairing whatever the
-        // default becomes — otherwise an in-flight invoice switches algorithm mid-recovery.
-        assert_eq!(
-            RetryModelVariant::from(common_enums::RevenueRecoveryABAlgorithm::AdaptiveRetry),
-            RetryModelVariant {
-                combine: DayCombine::MaxAtSoftmax,
-                selection: DaySelection::PerTick,
-                ladder: StaticLadderRole::Standby,
-            }
-        );
-    }
-
-    #[test]
-    fn the_unenrolled_default_is_the_pairing_production_ran_before_systematic_sampling() {
-        // This `Default` is the only thing selecting an unenrolled invoice's algorithm, so moving
-        // it re-points every invoice outside the experiment.
-        assert_eq!(
-            RetryModelVariant::default(),
-            RetryModelVariant {
-                combine: DayCombine::MaxAtSoftmax,
-                selection: DaySelection::PerTick,
-                ladder: StaticLadderRole::Ceiling,
-            }
-        );
-    }
-
-    #[test]
-    fn each_arm_varies_at_most_one_axis_from_its_reference() {
-        // Attributability: SystematicKMaxAtSoftmax moves only the sampler from control,
-        // SystematicKMaxAtScore only the combine from it, and HybridAdaptiveRetry only the
-        // ladder's role. An arm moving two axes leaves nothing able to say which change caused
-        // a result.
-        use common_enums::RevenueRecoveryABAlgorithm as Arm;
-        let control = RetryModelVariant::from(Arm::AdaptiveRetry);
-        let hybrid = RetryModelVariant::from(Arm::HybridAdaptiveRetry);
-        let softmax_k = RetryModelVariant::from(Arm::SystematicKMaxAtSoftmax);
-        let score_k = RetryModelVariant::from(Arm::SystematicKMaxAtScore);
-
-        let axes_differing = |a: RetryModelVariant, b: RetryModelVariant| {
-            usize::from(a.combine != b.combine)
-                + usize::from(a.selection != b.selection)
-                + usize::from(a.ladder != b.ladder)
-        };
-        assert_eq!(
-            axes_differing(control, softmax_k),
-            1,
-            "sampler comparison must hold the combine and the ladder fixed"
-        );
-        assert_eq!(
-            axes_differing(softmax_k, score_k),
-            1,
-            "combine comparison must hold the sampler and the ladder fixed"
-        );
-        assert_eq!(
-            axes_differing(control, hybrid),
-            1,
-            "ladder comparison must hold the combine and the sampler fixed"
-        );
-    }
-
-    #[test]
-    fn arms_map_to_distinct_variants() {
-        // Two arms on the same pairing compare an arm against itself, which reads as a null.
-        use strum::IntoEnumIterator;
-        let mut seen: Vec<RetryModelVariant> = Vec::new();
-        for arm in common_enums::RevenueRecoveryABAlgorithm::iter() {
-            let variant = RetryModelVariant::from(arm);
-            assert!(
-                !seen.contains(&variant),
-                "{arm:?} duplicates an earlier arm's variant: {variant:?}"
-            );
-            seen.push(variant);
-        }
-    }
-
-    #[test]
-    fn arm_config_strings_are_pinned() {
-        // These are the values configured in the Superposition workspace, derived by strum rather
-        // than written out — the trailing K is the kind of thing a derive can render either way.
-        use common_enums::RevenueRecoveryABAlgorithm as Arm;
-        for (arm, expected) in [
-            (Arm::AdaptiveRetry, "adaptive_retry"),
-            (Arm::HybridAdaptiveRetry, "hybrid_adaptive_retry"),
-            (Arm::SystematicKMaxAtSoftmax, "systematic_k_max_at_softmax"),
-            (Arm::SystematicKMaxAtScore, "systematic_k_max_at_score"),
-        ] {
-            assert_eq!(arm.to_string(), expected);
-            assert_eq!(
-                expected.parse::<Arm>().expect("config string must parse"),
-                arm,
-                "a config value that does not round-trip falls back to the configured default, \
-                 silently enrolling the invoice in an arm nobody chose"
-            );
-        }
-    }
-
-    #[test]
     fn entropy_seams_match_what_the_sampler_assumes() {
         // Two `common_utils` contracts the exactly-k guarantee rests on and the type system does
         // not enforce, pinned here so a seam change fails in this module.
@@ -1471,5 +1444,72 @@ mod retry_model_tests {
             approx(pi, 1.0, 1e-9),
             "every day should be certain, got {pi}"
         );
+    }
+
+    // ---- the static ladder rule -------------------------------------------
+
+    /// `hours` past a fixed epoch, so tests read as a timeline.
+    fn at(hours: i64) -> PrimitiveDateTime {
+        let epoch = PrimitiveDateTime::new(
+            time::Date::from_calendar_date(2026, time::Month::January, 1)
+                .expect("valid calendar date"),
+            time::Time::MIDNIGHT,
+        );
+        epoch + time::Duration::hours(hours)
+    }
+
+    /// Every arm of both rules, with the roles interleaved: under `Ceiling` a model time on a later
+    /// day than the ladder's is overridden, and only the ladder's time spends a rung. What follows
+    /// when both decline is the framework's cascading fallback, tested with it.
+    #[test]
+    fn each_arm_picks_its_source_and_only_static_spends_a_position() {
+        use ScheduleSource::{Fallback, Model, Static};
+        use StaticLadderRole::{Ceiling, Standby};
+
+        // 2 rungs used throughout, so the queried rung is 3: a spent rung leaves the count at 3,
+        // a kept one at 2.
+        #[rustfmt::skip]
+        let cases = [
+            // role,    model,          static,         expected (source, rungs)
+            (Ceiling,   Some(at(72)),   Some(at(240)),  Some((Model, 2))),
+            (Ceiling,   Some(at(336)),  Some(at(240)),  Some((Static, 3))),
+            (Ceiling,   Some(at(249)),  Some(at(258)),  Some((Static, 3))),
+            (Ceiling,   Some(at(336)),  None,           Some((Model, 2))),
+            (Ceiling,   None,           Some(at(240)),  Some((Static, 3))),
+            (Ceiling,   None,           None,           None),
+            (Standby,   Some(at(336)),  None,           Some((Model, 2))),
+            (Standby,   None,           None,           None),
+        ];
+
+        for (ladder, model_time, static_time, expected) in cases {
+            let static_ladder_progress = StaticLadderProgress { consumed_rungs: 2 };
+            let row = format!("{ladder:?} model={model_time:?} static={static_time:?}");
+            let decision =
+                decide_next_retry(&static_ladder_progress, ladder, model_time, static_time);
+
+            match expected {
+                None => assert_eq!(
+                    decision, None,
+                    "{row} has nothing to offer, so must decline"
+                ),
+                Some((source, consumed_rungs)) => {
+                    let decision = decision.expect(&row);
+                    assert_eq!(decision.source, source, "{row} picked the wrong source");
+
+                    let expected_time = match source {
+                        Model => model_time,
+                        Static => static_time,
+                        Fallback => None,
+                    }
+                    .expect("the winning source must have been given a time");
+                    assert_eq!(decision.schedule_time, expected_time, "{row} wrong time");
+
+                    assert_eq!(
+                        decision.next_progress.consumed_rungs, consumed_rungs,
+                        "{row} spent the wrong number of ladder positions"
+                    );
+                }
+            }
+        }
     }
 }

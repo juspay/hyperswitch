@@ -3,464 +3,405 @@ pub mod types;
 
 use api_models::enums::RevenueRecoveryAlgorithmType;
 use common_utils::errors::CustomResult;
+use diesel_models::types::PaymentRevenueRecoveryMetadata;
 use hyperswitch_domain_models::{
-    payments::PaymentIntent, revenue_recovery::retry_stats_cluster_key::RetryStatsClusterKey,
+    payments::PaymentIntent,
+    revenue_recovery::{
+        retry_stats::RevenueRecoveryRetryStats, retry_stats_cluster_key::RetryStatsClusterKey,
+    },
 };
 use router_env::logger;
 use scheduler::{errors, utils as scheduler_utils};
-use storage_impl::revenue_recovery_retry_stats::RevenueRecoveryRetryStatsInterface;
+use time::PrimitiveDateTime;
 
 use self::{
-    models::day_slot::compute_predicted_retry_time,
+    models::get_retry_model,
     types::{
-        ladder::{self, StaticLadderRole},
-        model::RetryModelVariant,
+        ladder::{ScheduleDecision, ScheduleSource, StaticLadderProgress, StaticLadderRole},
+        model::{
+            RetryModel, RetryModelInputs, RetryModelSelection, RetryModelSettings,
+            SelectedRetryModel,
+        },
         timing::{RetryTiming, RetryTimingParams},
     },
 };
 use crate::{
-    core::revenue_recovery::retry_stats::events::get_cluster_key_for_card,
-    db::StorageInterface,
-    routes::SessionState,
-    types::{
-        storage::{
-            revenue_recovery as pcr_storage_types,
-            revenue_recovery_redis_operation::RedisTokenManager,
+    core::{
+        configs::dimension_state::{
+            self, DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+            DimensionsWithProcessorMerchantIdAndConnector,
         },
-        transformers::ForeignFrom,
+        revenue_recovery::retry_stats::events::get_cluster_key_for_card,
+    },
+    db::StorageInterface,
+    routes::{metrics, SessionState},
+    types::{
+        storage::revenue_recovery_redis_operation::RedisTokenManager, transformers::ForeignFrom,
     },
 };
 
-/// When the next retry of an invoice runs, under the retry algorithm.
+/// When the next retry of an invoice runs, under the retry algorithm of its profile.
 pub(crate) async fn get_retry_timing(
     state: &SessionState,
     params: RetryTimingParams<'_>,
-    dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorMerchantIdAndConnector,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
 ) -> CustomResult<RetryTiming, errors::ProcessTrackerError> {
-    let RetryTimingParams {
-        payment_intent,
-        retry_algorithm_type,
-        retry_count,
-        prev_attempt_error_code,
-        static_ladder_progress,
-        remaining_grace_days,
-        remaining_budget,
-        provider_merchant_id,
-        merchant_context,
-    } = params;
-
-    let retry_timing = match retry_algorithm_type {
+    match params.retry_algorithm_type {
         RevenueRecoveryAlgorithmType::Monitoring => {
             logger::error!("Monitoring type found for Revenue Recovery retry payment");
-            RetryTiming::NoRetries
+            Ok(RetryTiming::NoRetries)
         }
 
         RevenueRecoveryAlgorithmType::Cascading => {
-            let schedule_time = get_schedule_time_to_retry_mit_payments(
-                state.store.as_ref(),
-                state.superposition_service.as_ref(),
-                dimensions,
-                retry_count,
-            )
-            .await;
-
-            match schedule_time {
-                Some(time) => RetryTiming::At {
-                    retry_time: time,
-                    next_static_ladder_progress: None,
-                    assigned_ab_algorithm: None,
-                },
-                None => {
-                    logger::info!(retry_count, "Retry ladder exhausted for this invoice");
-                    RetryTiming::LadderExhausted
-                }
-            }
+            Ok(get_cascading_retry_timing(state, dimensions, params.retry_count).await)
         }
 
         RevenueRecoveryAlgorithmType::Smart => {
-            let adaptive_retry_enabled = dimensions
-                .get_adaptive_retry_enabled(
-                    state.store.as_ref(),
-                    state.superposition_service.as_ref(),
-                    None,
-                )
-                .await;
+            let recovery_metadata = get_invoice_recovery_metadata(params.payment_intent);
 
-            let ab_dimensions = crate::core::configs::dimension_state::Dimensions::new()
-                .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                .with_provider_merchant_id(provider_merchant_id.clone())
-                .with_organization_id(payment_intent.organization_id.clone())
-                .with_profile_id(payment_intent.profile_id.clone());
-
-            let ab_enabled = ab_dimensions
-                .get_revenue_recovery_ab_enabled(
-                    state.store.as_ref(),
-                    state.superposition_service.as_ref(),
-                    None,
-                )
-                .await;
-
-            if ab_enabled || adaptive_retry_enabled {
-                let connector_customer_id = payment_intent
-                    .extract_connector_customer_id_from_payment_intent()
-                    .ok();
-                let invoice_card = payment_intent
-                    .feature_metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
-                    .map(|metadata| {
-                        metadata
-                            .billing_connector_payment_details
-                            .payment_processor_token
-                            .as_str()
-                    });
-                // Keyed on the invoice's card, as the card the retry is made with is chosen after
-                // its time.
-                let error_code = match connector_customer_id.as_deref() {
-                    Some(connector_customer_id) => {
-                        RedisTokenManager::get_last_mit_failure(
-                            state,
-                            connector_customer_id,
-                            invoice_card,
-                        )
-                        .await
-                    }
-                    None => None,
-                }
-                .and_then(|failure| failure.standardised_error_code);
-                let cluster_key = get_cluster_key_for_card(
-                    state,
-                    error_code,
-                    payment_intent.get_billing_country(),
-                    connector_customer_id.as_deref(),
-                    invoice_card,
-                )
-                .await;
-                // Same shape as the cascading arm — compute the schedule time, then gate on the
-                // token. The addition is the model's candidate, and the variant says both how it
-                // is produced and whether the static ladder bounds it; the cascading ladder covers
-                // only what every source in play declines.
-                //
-                // Enrolled and unenrolled invoices differ ONLY in that variant. The allowances it
-                // works against arrive as arguments, and everything after it — the fallback, the
-                // decision, the token — is shared, so enrolling an invoice cannot change whether
-                // it gets retried at all.
-                let (model_time, assigned_algorithm) = if ab_enabled {
-                    let (time, algorithm) = get_ab_routed_retry_time(
+            match select_retry_model(state, &params, recovery_metadata, dimensions).await {
+                RetryModelSelection::Decider => Ok(RetryTiming::Decider),
+                RetryModelSelection::Model(selected_model) => {
+                    Box::pin(get_model_retry_timing(
                         state,
-                        payment_intent,
-                        &cluster_key,
-                        error_code,
-                        remaining_grace_days,
-                        remaining_budget,
-                        merchant_context,
-                        &ab_dimensions,
-                    )
-                    .await;
-                    (time, Some(algorithm))
-                } else {
-                    let time = match error_code {
-                        // Not enrolled in A/B routing, so this runs the baseline pairing.
-                        Some(error_code) => compute_model_retry_time(
-                            state,
-                            &cluster_key,
-                            error_code,
-                            remaining_grace_days,
-                            remaining_budget,
-                            RetryModelVariant::default(),
-                        )
-                        .await
-                        .map(common_utils::date_time::convert_to_pdt),
-                        // Counted here as well as on the A/B branch: the condition is the same,
-                        // and with A/B off this is the branch every invoice takes, so counting it
-                        // only there would read zero exactly when it matters.
-                        None => {
-                            crate::routes::metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
-                                1,
-                                router_env::metric_attributes!(("algorithm", "unenrolled")),
-                            );
-                            logger::info!(
-                                payment_id = %payment_intent.id.get_string_repr(),
-                                "retry model: the invoice's card has no failure with a \
-                                 standardised error code, so the model cannot be consulted — \
-                                 falling back to the cascading ladder"
-                            );
-                            None
-                        }
-                    };
-                    (time, None)
-                };
-
-                let ladder_role = assigned_algorithm.map_or_else(
-                    || RetryModelVariant::default().ladder,
-                    |arm| RetryModelVariant::from(arm).ladder,
-                );
-                let queried_rung = static_ladder_progress.next_rung();
-
-                // Read only where it can win, and only while the merchant's configured length
-                // still has the rung being asked for. Rungs run 1..=max.
-                let static_time = match ladder_role {
-                    StaticLadderRole::Standby => None,
-                    StaticLadderRole::Ceiling => {
-                        let max_hybrid_cascading_retry_count = {
-                            let dimensions =
-                                crate::core::configs::dimension_state::Dimensions::new()
-                                    .with_processor_merchant_id(
-                                        payment_intent.merchant_id.clone().into(),
-                                    )
-                                    .with_provider_merchant_id(provider_merchant_id)
-                                    .with_profile_id(payment_intent.profile_id.clone());
-                            dimensions
-                                .get_recovery_max_hybrid_cascading_retry_count(
-                                    state.store.as_ref(),
-                                    state.superposition_service.as_ref(),
-                                    None,
-                                )
-                                .await
-                        };
-
-                        if queried_rung <= max_hybrid_cascading_retry_count {
-                            get_schedule_time_to_retry_adaptive_payments(
-                                state.store.as_ref(),
-                                state.superposition_service.as_ref(),
-                                dimensions,
-                                queried_rung,
-                            )
-                            .await
-                        } else {
-                            logger::info!(
-                                queried_rung,
-                                max_hybrid_cascading_retry_count,
-                                "hybrid ladder spent for this invoice — the merchant's configured \
-                                 length is reached, so the model's time stands unbounded"
-                            );
-                            None
-                        }
-                    }
-                };
-
-                // The global fallback for everything the sources above decline, indexed by the
-                // invoice's overall retry count. `None` means "not consulted", not "nothing left".
-                let fallback_time = match (model_time, static_time) {
-                    (None, None) => {
-                        get_schedule_time_to_retry_mit_payments(
-                            state.store.as_ref(),
-                            state.superposition_service.as_ref(),
-                            dimensions,
-                            retry_count,
-                        )
-                        .await
-                    }
-                    _ => None,
-                };
-
-                let decision = ladder::decide_next_retry(
-                    static_ladder_progress,
-                    ladder_role,
-                    queried_rung,
-                    model_time,
-                    static_time,
-                    fallback_time,
-                )
-                .ok_or_else(|| {
-                    logger::error!(
-                        retry_count = retry_count,
-                        queried_rung = queried_rung,
-                        ladder_role = ?ladder_role,
-                        error_code = ?error_code,
-                        invoice_error_code = ?prev_attempt_error_code,
-                        remaining_grace_days = remaining_grace_days,
-                        remaining_budget = remaining_budget,
-                        "No retry time available — every source in play declined and the MIT \
-                         cascading ladder had nothing left"
-                    );
-                    // Counted, not just logged: an arm that loses invoices at a different rate
-                    // from another is measuring its own drop rate rather than retry quality, and
-                    // an aggregate count cannot show that.
-                    crate::routes::metrics::REVENUE_RECOVERY_NO_SCHEDULE_TIME.add(
-                        1,
-                        router_env::metric_attributes!((
-                            "algorithm",
-                            assigned_algorithm
-                                .map_or_else(|| "unenrolled".to_string(), |arm| arm.to_string())
-                        )),
-                    );
-                    errors::ProcessTrackerError::FlowExecutionError {
-                        flow: "revenue_recovery_no_schedule_time",
-                    }
-                })?;
-
-                logger::info!(
-                    source = ?decision.source,
-                    retry_count = retry_count,
-                    ladder_role = ?ladder_role,
-                    queried_rung = queried_rung,
-                    model_time = ?model_time,
-                    static_time = ?static_time,
-                    fallback_time = ?fallback_time,
-                    consumed_rungs = decision.next_progress.consumed_rungs,
-                    error_code = ?error_code,
-                    invoice_error_code = ?prev_attempt_error_code,
-                    remaining_grace_days = remaining_grace_days,
-                    remaining_budget = remaining_budget,
-                    ab_enabled = ab_enabled,
-                    schedule_time = ?decision.schedule_time,
-                    "Retry decision"
-                );
-
-                RetryTiming::At {
-                    retry_time: decision.schedule_time,
-                    next_static_ladder_progress: Some(decision.next_progress),
-                    assigned_ab_algorithm: assigned_algorithm,
+                        &params,
+                        recovery_metadata,
+                        dimensions,
+                        selected_model,
+                    ))
+                    .await
                 }
-            } else {
-                RetryTiming::Decider
             }
         }
-    };
-
-    Ok(retry_timing)
+    }
 }
 
-/// Picks the retry time for an invoice enrolled in A/B routing, then finds a token for it.
-#[allow(clippy::too_many_arguments)]
-async fn get_ab_routed_retry_time(
-    state: &SessionState,
+/// The invoice's recovery metadata, read once for every step of the Smart flow.
+fn get_invoice_recovery_metadata(
     payment_intent: &PaymentIntent,
-    cluster_key: &RetryStatsClusterKey,
-    error_code: Option<common_enums::StandardisedCode>,
-    remaining_grace_days: u32,
-    remaining_budget: u32,
-    // Both needed only to assign an implementation to an invoice that arrives without one
-    merchant_context: pcr_storage_types::RecoveryMerchantContext<'_>,
-    ab_dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
-) -> (
-    Option<time::PrimitiveDateTime>,
-    common_enums::RevenueRecoveryABAlgorithm,
-) {
-    let algorithm = payment_intent
+) -> Option<&PaymentRevenueRecoveryMetadata> {
+    payment_intent
         .feature_metadata
         .as_ref()
         .and_then(|feature_metadata| feature_metadata.payment_revenue_recovery_metadata.as_ref())
-        .and_then(|revenue_recovery_metadata| {
-            revenue_recovery_metadata.revenue_recovery_ab_routing
-        });
+}
+
+/// The cascading ladder's time for the invoice's retry count.
+async fn get_cascading_retry_timing(
+    state: &SessionState,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
+    retry_count: u32,
+) -> RetryTiming {
+    let schedule_time = get_schedule_time_to_retry_mit_payments(
+        state.store.as_ref(),
+        state.superposition_service.as_ref(),
+        dimensions,
+        retry_count,
+    )
+    .await;
+
+    match schedule_time {
+        Some(time) => RetryTiming::At {
+            retry_time: time,
+            next_static_ladder_progress: None,
+            assigned_ab_algorithm: None,
+        },
+        None => {
+            logger::info!(retry_count, "Retry ladder exhausted for this invoice");
+            RetryTiming::LadderExhausted
+        }
+    }
+}
+
+/// What gives the invoice its retry time under the Smart algorithm: the arm saved on the invoice
+/// under A/B routing, the baseline model when only adaptive retry is on, and the decider, card by
+/// card, when neither is.
+async fn select_retry_model(
+    state: &SessionState,
+    params: &RetryTimingParams<'_>,
+    recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
+) -> RetryModelSelection {
+    let is_adaptive_retry_enabled = dimensions
+        .get_adaptive_retry_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    let ab_dimensions = get_ab_routing_dimensions(params);
+    let is_ab_routing_enabled = ab_dimensions
+        .get_revenue_recovery_ab_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+
+    match (is_ab_routing_enabled, is_adaptive_retry_enabled) {
+        (true, _) => {
+            let assigned_ab_algorithm =
+                get_or_assign_ab_algorithm(state, params, recovery_metadata, &ab_dimensions).await;
+            RetryModelSelection::Model(SelectedRetryModel::Assigned(assigned_ab_algorithm))
+        }
+        (false, true) => RetryModelSelection::Model(SelectedRetryModel::Unenrolled),
+        (false, false) => RetryModelSelection::Decider,
+    }
+}
+
+/// The dimensions A/B routing is configured under.
+fn get_ab_routing_dimensions(
+    params: &RetryTimingParams<'_>,
+) -> DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId {
+    dimension_state::Dimensions::new()
+        .with_processor_merchant_id(params.payment_intent.merchant_id.clone().into())
+        .with_provider_merchant_id(params.provider_merchant_id.clone())
+        .with_organization_id(params.payment_intent.organization_id.clone())
+        .with_profile_id(params.payment_intent.profile_id.clone())
+}
+
+/// The arm saved on the invoice, or one assigned and saved now when it has none, so that every
+/// later retry replays it. Resolved before the model runs, so a just-assigned invoice takes the
+/// same path as every other.
+async fn get_or_assign_ab_algorithm(
+    state: &SessionState,
+    params: &RetryTimingParams<'_>,
+    recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
+    ab_dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+) -> common_enums::RevenueRecoveryABAlgorithm {
+    let payment_intent = params.payment_intent;
+    let saved_ab_algorithm =
+        recovery_metadata.and_then(|metadata| metadata.revenue_recovery_ab_routing);
 
     logger::info!(
         payment_id = %payment_intent.id.get_string_repr(),
-        ?algorithm,
+        algorithm = ?saved_ab_algorithm,
         "A/B routing read the retry implementation assigned to this invoice"
     );
 
-    // Resolve the arm first, then run it once. Dispatching inside the arms would leave the
-    // just-assigned invoice on a second path, and an arm added to only one of them would run the
-    // wrong algorithm on an invoice's FIRST retry and the right one thereafter.
-    let assigned_algorithm = match algorithm {
-        Some(assigned_algorithm) => assigned_algorithm,
+    match saved_ab_algorithm {
+        Some(saved_ab_algorithm) => saved_ab_algorithm,
         None => {
-            crate::routes::metrics::REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM.add(1, &[]);
+            metrics::REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM.add(1, &[]);
+            let feature_metadata = payment_intent
+                .feature_metadata
+                .as_ref()
+                .map(api_models::payments::FeatureMetadata::foreign_from);
 
             super::assign_and_record_ab_routing(
                 state,
                 &payment_intent.id,
-                payment_intent
-                    .feature_metadata
-                    .as_ref()
-                    .map(api_models::payments::FeatureMetadata::foreign_from),
-                merchant_context,
+                feature_metadata,
+                params.merchant_context,
                 ab_dimensions,
             )
             .await
         }
+    }
+}
+
+/// The time from the invoice's retry model, or from the cascading ladder when the model has none.
+/// The fallback is the same for every model, so enrolling an invoice never changes whether it is
+/// retried at all.
+async fn get_model_retry_timing(
+    state: &SessionState,
+    params: &RetryTimingParams<'_>,
+    recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
+    selected_model: SelectedRetryModel,
+) -> CustomResult<RetryTiming, errors::ProcessTrackerError> {
+    let model = get_retry_model(selected_model);
+    let model_label = selected_model.label();
+    let ladder_role = model.static_ladder_role();
+    let queried_rung = params.static_ladder_progress.next_rung();
+
+    let card_failure =
+        get_invoice_card_failure(state, params.payment_intent, recovery_metadata).await;
+    let stats_record = find_retry_stats(state, params, &card_failure, &model_label).await;
+    let static_time = match ladder_role {
+        StaticLadderRole::Standby => None,
+        StaticLadderRole::Ceiling => {
+            get_static_ladder_time(state, params, dimensions, queried_rung).await
+        }
     };
 
-    let schedule_time = get_retry_time_for_error_code(
+    let stats = stats_record.as_ref().map(|record| &record.stats);
+    let settings = get_retry_model_settings(state);
+    let answer = model.decide_retry_time(&RetryModelInputs {
+        stats,
+        static_time,
+        static_ladder_progress: params.static_ladder_progress,
+        remaining_grace_days: params.remaining_grace_days,
+        remaining_budget: params.remaining_budget,
+        settings,
+    });
+
+    // A model logs why it declined at debug, which is off in production. Log the decline once here
+    // at info so the rate is visible.
+    let has_model_declined = stats.is_some() && answer.model_time.is_none();
+    if has_model_declined {
+        logger::info!(
+            error_code = ?card_failure.error_code,
+            remaining_grace_days = params.remaining_grace_days,
+            remaining_budget = params.remaining_budget,
+            algorithm = %model_label,
+            "retry model: declined to schedule — falling back to the cascading ladder"
+        );
+    }
+
+    // The global fallback for everything the model declines, indexed by the invoice's overall
+    // retry count. `None` means "not consulted", not "nothing left".
+    let has_model_decision = answer.decision.is_some();
+    let fallback_time = if has_model_decision {
+        None
+    } else {
+        get_schedule_time_to_retry_mit_payments(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            dimensions,
+            params.retry_count,
+        )
+        .await
+    };
+
+    let decision = decide_with_cascading_fallback(
+        answer.decision,
+        params.static_ladder_progress,
+        fallback_time,
+    )
+    .ok_or_else(|| {
+        logger::error!(
+            retry_count = params.retry_count,
+            queried_rung = queried_rung,
+            ladder_role = ?ladder_role,
+            error_code = ?card_failure.error_code,
+            invoice_error_code = ?params.prev_attempt_error_code,
+            remaining_grace_days = params.remaining_grace_days,
+            remaining_budget = params.remaining_budget,
+            "No retry time available — every source in play declined and the MIT cascading \
+             ladder had nothing left"
+        );
+        // Counted, not just logged: an arm that loses invoices at a different rate from another
+        // is measuring its own drop rate rather than retry quality, and an aggregate count cannot
+        // show that.
+        metrics::REVENUE_RECOVERY_NO_SCHEDULE_TIME.add(
+            1,
+            router_env::metric_attributes!(("algorithm", model_label.clone())),
+        );
+        errors::ProcessTrackerError::FlowExecutionError {
+            flow: "revenue_recovery_no_schedule_time",
+        }
+    })?;
+
+    let assigned_ab_algorithm = selected_model.assigned_ab_algorithm();
+    let is_ab_routing_enabled = assigned_ab_algorithm.is_some();
+    logger::info!(
+        source = ?decision.source,
+        algorithm = %model_label,
+        retry_count = params.retry_count,
+        ladder_role = ?ladder_role,
+        queried_rung = queried_rung,
+        model_time = ?answer.model_time,
+        static_time = ?static_time,
+        fallback_time = ?fallback_time,
+        consumed_rungs = decision.next_progress.consumed_rungs,
+        error_code = ?card_failure.error_code,
+        invoice_error_code = ?params.prev_attempt_error_code,
+        remaining_grace_days = params.remaining_grace_days,
+        remaining_budget = params.remaining_budget,
+        ab_enabled = is_ab_routing_enabled,
+        schedule_time = ?decision.schedule_time,
+        "Retry decision"
+    );
+
+    Ok(RetryTiming::At {
+        retry_time: decision.schedule_time,
+        next_static_ladder_progress: Some(decision.next_progress),
+        assigned_ab_algorithm,
+    })
+}
+
+/// The last failure of the invoice's card and the cluster its stats are kept under. Keyed on the
+/// invoice's card, as the card the retry is made with is chosen after its time.
+struct InvoiceCardFailure {
+    error_code: Option<common_enums::StandardisedCode>,
+    cluster_key: RetryStatsClusterKey,
+}
+
+async fn get_invoice_card_failure(
+    state: &SessionState,
+    payment_intent: &PaymentIntent,
+    recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
+) -> InvoiceCardFailure {
+    let connector_customer_id = payment_intent
+        .extract_connector_customer_id_from_payment_intent()
+        .ok();
+    let invoice_card = recovery_metadata.map(|metadata| {
+        metadata
+            .billing_connector_payment_details
+            .payment_processor_token
+            .as_str()
+    });
+    let error_code = match connector_customer_id.as_deref() {
+        Some(connector_customer_id) => {
+            RedisTokenManager::get_last_mit_failure(state, connector_customer_id, invoice_card)
+                .await
+        }
+        None => None,
+    }
+    .and_then(|failure| failure.standardised_error_code);
+    let billing_country = payment_intent.get_billing_country();
+    let cluster_key = get_cluster_key_for_card(
         state,
-        assigned_algorithm,
-        cluster_key,
         error_code,
-        remaining_grace_days,
-        remaining_budget,
+        billing_country,
+        connector_customer_id.as_deref(),
+        invoice_card,
     )
     .await;
 
-    logger::info!(
-        ?assigned_algorithm,
-        schedule_time = ?schedule_time,
-        "A/B routing ran the invoice's assigned arm"
-    );
-
-    (schedule_time, assigned_algorithm)
+    InvoiceCardFailure {
+        error_code,
+        cluster_key,
+    }
 }
 
-/// The assigned arm's retry time for an invoice, or `None` when the model cannot be consulted.
-async fn get_retry_time_for_error_code(
+/// The success stats a model decides from: those of the card's cluster, or of its standardised
+/// error code alone when that cluster has no retry outcomes. `None` when the card has no
+/// standardised error code, nothing is recorded yet, or the lookup fails. A missing cluster and a
+/// failed lookup are different problems, so they are logged apart: a cluster with no history yet is
+/// the ordinary reason a model has no time.
+async fn find_retry_stats(
     state: &SessionState,
-    algorithm: common_enums::RevenueRecoveryABAlgorithm,
-    cluster_key: &RetryStatsClusterKey,
-    error_code: Option<common_enums::StandardisedCode>,
-    remaining_grace_days: u32,
-    remaining_budget: u32,
-) -> Option<time::PrimitiveDateTime> {
-    let Some(error_code) = error_code else {
-        crate::routes::metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
+    params: &RetryTimingParams<'_>,
+    card_failure: &InvoiceCardFailure,
+    model_label: &str,
+) -> Option<RevenueRecoveryRetryStats> {
+    let Some(error_code) = card_failure.error_code else {
+        metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
             1,
-            router_env::metric_attributes!(("algorithm", algorithm.to_string())),
+            router_env::metric_attributes!(("algorithm", model_label.to_owned())),
         );
         logger::info!(
-            ?algorithm,
+            payment_id = %params.payment_intent.id.get_string_repr(),
+            algorithm = %model_label,
             "retry model: the invoice's card has no failure with a standardised error code, so \
              the model cannot be consulted — falling back to the cascading ladder"
         );
         return None;
     };
 
-    compute_model_retry_time(
-        state,
-        cluster_key,
-        error_code,
-        remaining_grace_days,
-        remaining_budget,
-        RetryModelVariant::from(algorithm),
-    )
-    .await
-    .map(common_utils::date_time::convert_to_pdt)
-}
-
-/// Retry time for a failed invoice: fetch the success stats of the invoice's cluster, or of its
-/// (standardised) error code alone when that cluster has none, and ask the assigned retry model
-/// when to retry.
-///
-/// `remaining_grace_days` and `remaining_budget` are resolved by the caller (from the invoice's
-/// grace window and retry allowance) and passed straight through to the model.
-///
-/// Returns `None` on every "no opinion" case — no stats recorded for the cluster yet, a lookup
-/// failure (a corrupt stored key/document surfaces as one), or the model itself declining — so the
-/// caller always has the global fallback behind it. The returned instant is UTC
-/// (`OffsetDateTime`); the codebase stays in explicit UTC and only converts to a naive
-/// `PrimitiveDateTime` at the schedule boundary.
-pub async fn compute_model_retry_time(
-    state: &SessionState,
-    cluster_key: &RetryStatsClusterKey,
-    error_code: common_enums::StandardisedCode,
-    remaining_grace_days: u32,
-    remaining_budget: u32,
-    variant: RetryModelVariant,
-) -> Option<time::OffsetDateTime> {
-    // The store builds the cluster key and parses the stored document internally. A missing cluster
-    // and a failed lookup both decline, but they are different problems, so they are logged apart —
-    // a cluster with no history yet is the ordinary reason this path produces no time.
     let store = state.store.get_revenue_recovery_retry_stats_store();
     let cluster_record = store
-        .find_revenue_recovery_retry_stats_by_cluster_key(cluster_key)
+        .find_revenue_recovery_retry_stats_by_cluster_key(&card_failure.cluster_key)
         .await
         .unwrap_or_else(|error| {
             logger::error!(
                 ?error,
-                ?cluster_key,
+                cluster_key = ?card_failure.cluster_key,
                 "retry model: failed to fetch cluster stats"
             );
-            crate::routes::metrics::REVENUE_RECOVERY_STATS_LOOKUP_FAILED.add(
+            metrics::REVENUE_RECOVERY_STATS_LOOKUP_FAILED.add(
                 1,
                 router_env::metric_attributes!(("cluster", error_code.to_string())),
             );
@@ -474,71 +415,114 @@ pub async fn compute_model_retry_time(
             .await
             .map(|record| record.filter(|record| record.stats.has_retry_outcomes())),
     };
-    let record = match stats_record {
-        Ok(Some(record)) => record,
+
+    match stats_record {
+        Ok(Some(record)) => {
+            logger::debug!(
+                cluster_key = %record.cluster_key.as_db_string(),
+                remaining_grace_days = params.remaining_grace_days,
+                remaining_budget = params.remaining_budget,
+                "retry model: stats fetched — running the model"
+            );
+            Some(record)
+        }
         Ok(None) => {
             logger::info!(
                 ?error_code,
-                remaining_grace_days,
-                remaining_budget,
+                remaining_grace_days = params.remaining_grace_days,
+                remaining_budget = params.remaining_budget,
                 "retry model: no retry outcomes recorded for this cluster yet — declining"
             );
-            return None;
+            None
         }
         Err(error) => {
             logger::error!(?error, ?error_code, "retry model: failed to fetch stats");
             // Counted apart from the cold-start decline above: that one is expected and shrinks as
             // clusters accumulate history, this one is the store failing and does not.
-            crate::routes::metrics::REVENUE_RECOVERY_STATS_LOOKUP_FAILED.add(
+            metrics::REVENUE_RECOVERY_STATS_LOOKUP_FAILED.add(
                 1,
                 router_env::metric_attributes!(("cluster", error_code.to_string())),
             );
-            return None;
+            None
         }
-    };
-
-    logger::debug!(
-        cluster_key = %record.cluster_key.as_db_string(),
-        remaining_grace_days,
-        remaining_budget,
-        "retry model: stats fetched — running the model"
-    );
-
-    // Each tunable validates itself and warns on the way past, so a misconfigured deployment is
-    // visible rather than silently degraded. See the `resolve` methods for what each rejects.
-    let retry_time = compute_predicted_retry_time(
-        &record.stats,
-        remaining_budget,
-        remaining_grace_days,
-        state.conf.revenue_recovery.default_retry_hour_utc.resolve(),
-        variant,
-        state.conf.revenue_recovery.exploration_floor.resolve(),
-        state.conf.revenue_recovery.tie_tolerance.resolve(),
-    );
-
-    // Every reason the model itself declines (empty grace window, spent budget, a sampler that
-    // fired nothing) is logged at debug inside the model, which is off in production. Log the
-    // decline once here at info so the rate is visible; the reason stays at debug.
-    if retry_time.is_none() {
-        logger::info!(
-            ?error_code,
-            remaining_grace_days,
-            remaining_budget,
-            combine = ?variant.combine,
-            selection = ?variant.selection,
-            "retry model: declined to schedule — falling back to the cascading ladder"
-        );
     }
+}
 
-    retry_time
+/// The static ladder's time for the queried rung, while the profile's hybrid allowance still has
+/// that rung. Rungs run 1..=max.
+async fn get_static_ladder_time(
+    state: &SessionState,
+    params: &RetryTimingParams<'_>,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
+    queried_rung: u32,
+) -> Option<PrimitiveDateTime> {
+    let max_hybrid_cascading_retry_count = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(params.payment_intent.merchant_id.clone().into())
+        .with_provider_merchant_id(params.provider_merchant_id.clone())
+        .with_profile_id(params.payment_intent.profile_id.clone())
+        .get_recovery_max_hybrid_cascading_retry_count(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    let is_rung_within_hybrid_allowance = queried_rung <= max_hybrid_cascading_retry_count;
+
+    if is_rung_within_hybrid_allowance {
+        get_schedule_time_to_retry_adaptive_payments(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            dimensions,
+            queried_rung,
+        )
+        .await
+    } else {
+        logger::info!(
+            queried_rung,
+            max_hybrid_cascading_retry_count,
+            "hybrid ladder spent for this invoice — the merchant's configured length is reached, \
+             so the model's time stands unbounded"
+        );
+        None
+    }
+}
+
+/// The model tunables of the deployment. Each validates itself and warns on the way past, so a
+/// misconfigured deployment is visible rather than silently degraded.
+fn get_retry_model_settings(state: &SessionState) -> RetryModelSettings {
+    let revenue_recovery_settings = &state.conf.revenue_recovery;
+
+    RetryModelSettings {
+        default_retry_hour_utc: revenue_recovery_settings.default_retry_hour_utc.resolve(),
+        exploration_floor: revenue_recovery_settings.exploration_floor.resolve(),
+        tie_tolerance: revenue_recovery_settings.tie_tolerance.resolve(),
+    }
+}
+
+/// The model's decision, or the cascading ladder's time when the model has none, which leaves the
+/// static ladder where it is. `None` when neither has a time.
+fn decide_with_cascading_fallback(
+    model_decision: Option<ScheduleDecision>,
+    static_ladder_progress: &StaticLadderProgress,
+    fallback_time: Option<PrimitiveDateTime>,
+) -> Option<ScheduleDecision> {
+    model_decision.or_else(|| {
+        fallback_time.map(|fallback_time| {
+            ScheduleDecision::keep_rung(
+                static_ladder_progress,
+                fallback_time,
+                ScheduleSource::Fallback,
+            )
+        })
+    })
 }
 
 pub(crate) async fn get_schedule_time_to_retry_mit_payments(
     db: &dyn StorageInterface,
     superposition_client: &external_services::superposition::SuperpositionClient,
-    dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorMerchantIdAndConnector,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
     retry_count: u32,
-) -> Option<time::PrimitiveDateTime> {
+) -> Option<PrimitiveDateTime> {
     let mapping = dimensions
         .get_pt_mapping_pcr_retries(db, superposition_client, None)
         .await;
@@ -554,9 +538,9 @@ pub(crate) async fn get_schedule_time_to_retry_mit_payments(
 pub(crate) async fn get_schedule_time_to_retry_adaptive_payments(
     db: &dyn StorageInterface,
     superposition_client: &external_services::superposition::SuperpositionClient,
-    dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorMerchantIdAndConnector,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
     queried_rung: u32,
-) -> Option<time::PrimitiveDateTime> {
+) -> Option<PrimitiveDateTime> {
     let mapping = dimensions
         .get_pt_mapping_adaptive_retries(db, superposition_client, None)
         .await;
@@ -564,4 +548,64 @@ pub(crate) async fn get_schedule_time_to_retry_adaptive_payments(
     let time_delta = scheduler_utils::get_pcr_payments_retry_schedule_time(mapping, queried_rung);
 
     scheduler_utils::get_time_from_delta(time_delta)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `hours` past a fixed epoch, so tests read as a timeline.
+    fn at(hours: i64) -> PrimitiveDateTime {
+        let epoch = PrimitiveDateTime::new(
+            time::Date::from_calendar_date(2026, time::Month::January, 1)
+                .expect("valid calendar date"),
+            time::Time::MIDNIGHT,
+        );
+        epoch + time::Duration::hours(hours)
+    }
+
+    /// The model's decision stands whenever it has one, even when the cascading ladder's time is
+    /// earlier. Only when it has none does the cascading ladder's time take over, and that leaves
+    /// the static ladder where it is.
+    #[test]
+    fn the_fallback_fills_in_only_when_the_model_has_no_time() {
+        use ScheduleSource::{Fallback, Model};
+
+        // 2 rungs used throughout, so a kept position leaves the count at 2.
+        let static_ladder_progress = StaticLadderProgress { consumed_rungs: 2 };
+        let model_decision = ScheduleDecision::keep_rung(&static_ladder_progress, at(336), Model);
+
+        #[rustfmt::skip]
+        let cases = [
+            // model decision,           fallback,        expected (source, time, rungs)
+            (Some(model_decision),       Some(at(240)),   Some((Model, at(336), 2))),
+            (None,                       Some(at(240)),   Some((Fallback, at(240), 2))),
+            (None,                       None,            None),
+        ];
+
+        for (model_decision, fallback_time, expected) in cases {
+            let row = format!("model={model_decision:?} fallback={fallback_time:?}");
+            let decision = decide_with_cascading_fallback(
+                model_decision,
+                &static_ladder_progress,
+                fallback_time,
+            );
+
+            match expected {
+                None => assert_eq!(
+                    decision, None,
+                    "{row} has nothing to offer, so must decline"
+                ),
+                Some((source, schedule_time, consumed_rungs)) => {
+                    let decision = decision.expect(&row);
+                    assert_eq!(decision.source, source, "{row} picked the wrong source");
+                    assert_eq!(decision.schedule_time, schedule_time, "{row} wrong time");
+                    assert_eq!(
+                        decision.next_progress.consumed_rungs, consumed_rungs,
+                        "{row} spent the wrong number of ladder positions"
+                    );
+                }
+            }
+        }
+    }
 }
