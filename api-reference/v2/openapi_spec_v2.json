@@ -32375,7 +32375,11 @@
                 "description": "The base64-encoded encryption key: the public key for an asymmetric scheme, or the secret\nkey for a symmetric one. `rsa_oaep_sha256` takes a DER SubjectPublicKeyInfo (SPKI) RSA\npublic key of at least 2048 bits."
               },
               "encoding": {
-                "$ref": "#/components/schemas/ProxyEncoding"
+                "type": "string",
+                "description": "Encodings for ciphertexts and signatures",
+                "enum": [
+                  "base64"
+                ]
               },
               "operation": {
                 "type": "string",

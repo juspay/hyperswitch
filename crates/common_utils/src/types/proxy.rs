@@ -30,6 +30,7 @@ pub enum ProxyTransformInstruction {
         #[schema(value_type = String)]
         key: Secret<String>,
         /// The encoding of the ciphertext. Only `base64` is valid for encryption.
+        #[schema(schema_with = encrypt_encoding_schema)]
         encoding: ProxyEncoding,
     },
     /// Serialize the JSON body to the bytes that are signed and sent
@@ -86,6 +87,17 @@ pub enum ProxyEncoding {
     Base64,
     /// Encode the signature as lowercase hexadecimal, then as padded URL-safe base64.
     LowerHexThenBase64UrlPadded,
+}
+
+// Keep the shared injector type, but exclude signature-only encodings from encryption requests.
+fn encrypt_encoding_schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+    use utoipa::openapi::{RefOr, Schema};
+
+    let mut schema = ProxyEncoding::schema().1;
+    if let RefOr::T(Schema::Object(object)) = &mut schema {
+        object.enum_values = Some(vec![serde_json::json!(ProxyEncoding::Base64)]);
+    }
+    schema
 }
 
 /// A part of a signed message.
