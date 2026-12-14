@@ -1,6 +1,7 @@
 //! Card testing guard for card payouts
 
 use common_utils::id_type;
+use error_stack::ResultExt;
 use hyperswitch_domain_models::card_testing_guard_data::{PayoutGuardConfig, PayoutGuardData};
 use hyperswitch_masking::PeekInterface;
 use router_env::logger;
@@ -120,6 +121,31 @@ impl CardTestingGuard {
                 .is_some_and(|failure_count| failure_count >= threshold),
             None => false,
         }
+    }
+
+    /// Adds a failure to a counter atomically, then restarts its expiry window
+    pub(in crate::core::payouts) async fn increment_blocked_count(
+        state: &SessionState,
+        cache_key: &str,
+        expiry: i64,
+    ) -> RouterResult<()> {
+        let redis_conn = state
+            .store
+            .get_redis_conn()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to get redis connection")?;
+
+        redis_conn
+            .increment_key_with_expiry(&cache_key.into(), expiry)
+            .await
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to increment the counter")?;
+
+        redis_conn
+            .set_expiry(&cache_key.into(), expiry)
+            .await
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to restart the counter's expiry")
     }
 }
 

@@ -173,16 +173,12 @@ pub async fn is_payout_blocked(
             .await?;
     }
 
-    match guard_outcome {
-        PayoutGuardOutcome::Block(block_details) => {
-            update_blocked_payout_tracker(state, platform, payout_data, block_details).await?;
-            Ok(true)
-        }
-        PayoutGuardOutcome::Allow => Ok(false),
-    }
+    payout_data
+        .apply_guard_outcome(state, platform, guard_outcome)
+        .await
 }
 
-async fn update_blocked_payout_tracker(
+pub(super) async fn update_blocked_payout_tracker(
     state: &SessionState,
     platform: &domain::Platform,
     payout_data: &mut PayoutData,
