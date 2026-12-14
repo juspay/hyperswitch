@@ -9,7 +9,20 @@ ARG VERSION_FEATURE_SET="v1"
 ARG CARGO_BUILD_PROFILE=release
 
 RUN apt-get update \
-    && apt-get install -y libpq-dev libssl-dev pkg-config protobuf-compiler
+    && apt-get install -y ca-certificates curl libpq-dev libssl-dev pkg-config unzip
+
+# The shared Prism schema uses field options introduced in protoc 22.
+RUN set -eu; \
+    protoc_version=32.0; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) archive=linux-x86_64; checksum=7ca037bfe5e5cabd4255ccd21dd265f79eb82d3c010117994f5dc81d2140ee88 ;; \
+        arm64) archive=linux-aarch_64; checksum=56af3fc2e43a0230802e6fadb621d890ba506c5c17a1ae1070f685fe79ba12d0 ;; \
+        *) echo "Unsupported protoc build architecture: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/protocolbuffers/protobuf/releases/download/v${protoc_version}/protoc-${protoc_version}-${archive}.zip" -o /tmp/protoc.zip; \
+    echo "$checksum  /tmp/protoc.zip" | sha256sum -c -; \
+    unzip -q /tmp/protoc.zip 'bin/protoc' 'include/*' -d /usr/local; \
+    rm /tmp/protoc.zip
 
 # Copying codebase from current dir to /router dir
 # and creating a fresh build

@@ -3855,6 +3855,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::RecipientDetails::foreign_try_from)
                 .transpose()?,
+            enable_avs_check: None,
             purpose_of_payment: router_data
                 .request
                 .connector_intent_metadata
@@ -7866,7 +7867,8 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
         Ok(Self {
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
-            cb_score: value.cb_score,
+            cb_score: (value.cb_score != 0).then_some(value.cb_score),
+            transaction_status_reason: None,
         })
     }
 }
