@@ -33,7 +33,7 @@ impl CardTestingGuard {
     ) -> Self {
         let config = dimensions
             .with_organization_id(platform.get_processor().get_account().get_org_id().clone())
-            .get_payout_card_testing_guard_config(
+            .get_payout_guard_config(
                 state.store.as_ref(),
                 state.superposition_service.as_ref(),
                 None,

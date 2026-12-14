@@ -18,7 +18,7 @@ pub struct CardTestingGuardData {
     pub guest_ip_blocking_cache_key: Option<String>,
 }
 
-/// Payout guard config, read from `payouts.card_testing_guard_config`
+/// Payout guard config, read from `payouts.guard_config`
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PayoutGuardConfig {

@@ -646,7 +646,7 @@ pub mod superposition {
     /// Payout blocklist guard configuration key
     pub const PAYOUT_BLOCKLIST_GUARD: &str = "payouts.payout_blocklist_guard";
     /// Payout card testing guard configuration key
-    pub const PAYOUT_CARD_TESTING_GUARD_CONFIG: &str = "payouts.card_testing_guard_config";
+    pub const PAYOUT_GUARD_CONFIG: &str = "payouts.guard_config";
     /// Accept connector payment amount mismatch configuration key (scoped by processor merchant
     /// and payment method type). When enabled, a connector-reported payment amount that differs
     /// from the requested amount does not fail the integrity check. Refunds are not affected.
@@ -675,7 +675,7 @@ pub mod superposition {
         MAX_AUTO_PAYOUT_RETRIES,
         PAYOUT_MIN_AMOUNT,
         PAYOUT_BLOCKLIST_GUARD,
-        PAYOUT_CARD_TESTING_GUARD_CONFIG,
+        PAYOUT_GUARD_CONFIG,
         PAYOUT_FRM_CALL,
         PAYOUT_TRACKER_MAPPING,
         PT_MAPPING_ADAPTIVE_RETRIES,

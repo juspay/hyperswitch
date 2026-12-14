@@ -1523,7 +1523,7 @@ impl DatabaseBackedConfig for PayoutBlocklistGuard {
 }
 
 config! {
-    superposition_key = PAYOUT_CARD_TESTING_GUARD_CONFIG,
+    superposition_key = PAYOUT_GUARD_CONFIG,
     output = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig,
     default = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig::default(),
     object = true,
@@ -1531,8 +1531,8 @@ config! {
     targeting_key = id_type::ProfileId
 }
 
-impl DatabaseBackedConfig for PayoutCardTestingGuardConfig {
-    const KEY: &'static str = "payout_card_testing_guard_config";
+impl DatabaseBackedConfig for PayoutGuardConfig {
+    const KEY: &'static str = "payout_guard_config";
 }
 
 config! {
