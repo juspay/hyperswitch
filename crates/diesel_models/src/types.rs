@@ -511,7 +511,7 @@ pub struct PaymentRevenueRecoveryMetadata {
     /// PaymentMethod Subtype
     pub payment_method_subtype: common_enums::enums::PaymentMethodType,
     /// The name of the payment connector through which the payment attempt was made.
-    pub connector: common_enums::connector_enums::Connector,
+    pub connector: String,
     /// Time at which next invoice will be created
     pub invoice_next_billing_time: Option<time::PrimitiveDateTime>,
     /// Time at which invoice started
