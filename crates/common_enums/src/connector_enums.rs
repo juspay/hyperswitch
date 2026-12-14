@@ -629,10 +629,4 @@ impl Connector {
     pub fn supports_payout_reversal_sync(self) -> bool {
         matches!(self, Self::Eron)
     }
-
-    /// Whether payout notifications require Get even when their source is trusted.
-    #[cfg(feature = "payouts")]
-    pub fn requires_payout_webhook_sync(self) -> bool {
-        matches!(self, Self::Eron)
-    }
 }

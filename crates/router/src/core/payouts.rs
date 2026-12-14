@@ -988,11 +988,7 @@ pub async fn payouts_retrieve_core(
     let status = payout_attempt.status;
 
     if matches!(req.force_sync, Some(true))
-        && (helpers::should_call_retrieve(status)
-            || helpers::should_sync_payout_after_success(
-                payout_attempt.connector.as_deref(),
-                status,
-            ))
+        && helpers::should_call_retrieve(status, payout_attempt.connector.as_deref())
     {
         // Form connector data
         let connector_call_type = get_connector_choice(
@@ -2741,17 +2737,6 @@ pub async fn update_retrieve_payout_tracker<F, T>(
             let status = payout_response_data
                 .status
                 .unwrap_or(payout_attempt.status.to_owned());
-            if helpers::should_sync_payout_after_success(
-                payout_attempt.connector.as_deref(),
-                payout_attempt.status,
-            ) && !matches!(
-                status,
-                api_enums::PayoutStatus::Success | api_enums::PayoutStatus::Reversed
-            ) {
-                return Err(errors::ApiErrorResponse::PreconditionFailed {
-                    message: "Connector returned an incompatible status for a completed payout; stored success is preserved".into(),
-                }.into());
-            }
 
             let updated_payout_attempt = if helpers::is_payout_err_state(status) {
                 let (error_code, error_message) = (

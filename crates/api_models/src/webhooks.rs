@@ -384,7 +384,6 @@ pub enum AuthenticationIdType {
 pub enum PayoutIdType {
     PayoutAttemptId(String),
     ConnectorPayoutId(String),
-    PayoutId(common_utils::id_type::PayoutId),
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
