@@ -1257,7 +1257,7 @@ enum PaoyoutWebhookAction {
 
 #[cfg(feature = "payouts")]
 impl PayoutWebhookPreCondition {
-    fn new(
+    pub fn new(
         connector: Option<&str>,
         status: common_enums::PayoutStatus,
         source_verified: bool,
