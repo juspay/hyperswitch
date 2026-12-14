@@ -1223,6 +1223,7 @@ async fn apply_recovery_request_to_invoice(
         platform,
         profile,
         request,
+        retry_config,
         ..
     } = context;
     let req_state = state.get_req_state();
@@ -1293,6 +1294,7 @@ async fn apply_recovery_request_to_invoice(
                     &RecoveryConnectorDetails::ReportedByMerchant {
                         connector: tracking_data.connector,
                     },
+                    retry_config.grace_period_days,
                     tracking_data.recovery_request_id.clone(),
                 )
                 .await
