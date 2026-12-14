@@ -247,20 +247,6 @@ impl StatsDelta {
         }
         Ok(Self { updates })
     }
-
-    /// A merchant retry: one attempt in `dow`, `dom`, `hod` and, when present, `delta_hours`.
-    pub fn for_event(slots: EventSlots, success: bool) -> Self {
-        Self::for_outcome(OutcomeKind::MerchantRetry, &slots, success).unwrap_or(Self {
-            updates: Vec::new(),
-        })
-    }
-
-    /// The same for a customer attempt, in the four `customer_` families.
-    pub fn for_customer_attempt(slots: EventSlots, success: bool) -> Self {
-        Self::for_outcome(OutcomeKind::CustomerAttempt, &slots, success).unwrap_or(Self {
-            updates: Vec::new(),
-        })
-    }
 }
 
 /// An outcome the stats count, and the families it fills: one definition per kind.
