@@ -4233,7 +4233,7 @@ dependencies = [
 [[package]]
 name = "grpc-api-types"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?branch=refactor%2Fmandate-reference-handling#a696cf5e33dc530df85eeef526e8b9660e937f17"
+source = "git+https://github.com/juspay/connector-service?branch=refactor%2Fmandate-reference-handling#7b4bb4e644865f8c0b89bd7a4ce0c9872c7a20c8"
 dependencies = [
  "axum 0.8.4",
  "bytes",
@@ -8273,7 +8273,7 @@ dependencies = [
 [[package]]
 name = "rust-grpc-client"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?branch=refactor%2Fmandate-reference-handling#a696cf5e33dc530df85eeef526e8b9660e937f17"
+source = "git+https://github.com/juspay/connector-service?branch=refactor%2Fmandate-reference-handling#7b4bb4e644865f8c0b89bd7a4ce0c9872c7a20c8"
 dependencies = [
  "grpc-api-types",
 ]
@@ -10858,7 +10858,7 @@ checksum = "ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9"
 [[package]]
 name = "ucs_cards"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?branch=refactor%2Fmandate-reference-handling#a696cf5e33dc530df85eeef526e8b9660e937f17"
+source = "git+https://github.com/juspay/connector-service?branch=refactor%2Fmandate-reference-handling#7b4bb4e644865f8c0b89bd7a4ce0c9872c7a20c8"
 dependencies = [
  "bytes",
  "error-stack 0.4.1",
