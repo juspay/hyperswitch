@@ -1,6 +1,7 @@
 use router_env::logger;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use strum::IntoEnumIterator;
 use time::PrimitiveDateTime;
 
 /// Success counter for a single slot. Invariant: `k <= n` — every successful retry
@@ -104,35 +105,32 @@ impl StatsDocument {
         self.dow.iter().any(|slot| slot.n > 0)
     }
 
-    /// Checks `k <= n` in every slot, and that `dow`/`dom`/`hod` and the four `customer_`
-    /// families each agree on `Σn` and `Σk`. For documents that bypass `merge` (e.g. a CSV).
+    /// Checks `k <= n` in every slot, and that the families each outcome kind always fills agree
+    /// on `Σn` and `Σk`. For documents that bypass `merge` (e.g. a CSV).
     pub fn validate_invariants(&self) -> Result<(), String> {
-        let every_slot_valid = self
-            .dow
-            .iter()
-            .chain(self.dom.iter())
-            .chain(self.hod.iter())
-            .chain(self.delta_hours.iter())
-            .chain(self.customer_delta_hours.iter())
-            .chain(self.customer_dow.iter())
-            .chain(self.customer_dom.iter())
-            .chain(self.customer_hod.iter())
+        let every_slot_valid = SlotFamily::iter()
+            .flat_map(|family| self.family(family).iter())
             .all(|slot| slot.k <= slot.n);
         if !every_slot_valid {
             return Err("slot counter has k>n".to_string());
         }
 
-        check_totals_agree(&[
-            ("dow", &self.dow[..]),
-            ("dom", &self.dom[..]),
-            ("hod", &self.hod[..]),
-        ])?;
-        check_totals_agree(&[
-            ("customer_dow", &self.customer_dow[..]),
-            ("customer_dom", &self.customer_dom[..]),
-            ("customer_hod", &self.customer_hod[..]),
-            ("customer_delta_hours", &self.customer_delta_hours[..]),
-        ])
+        OutcomeKind::iter().try_for_each(|kind| {
+            let always_filled = kind
+                .always_filled()
+                .map(|family| (family.name(), self.family(family)))
+                .collect::<Vec<_>>();
+            check_totals_agree(&always_filled)
+        })
+    }
+
+    /// The counters of `family`, read through its spec: the one place a family meets its field.
+    fn family(&self, family: SlotFamily) -> &[SlotCounter] {
+        (family.spec().counters)(self)
+    }
+
+    fn family_mut(&mut self, family: SlotFamily) -> &mut [SlotCounter] {
+        (family.spec().counters_mut)(self)
     }
 }
 
@@ -230,47 +228,93 @@ pub struct StatsDelta {
 }
 
 impl StatsDelta {
-    const RETRY_FAMILIES: [SlotFamily; 4] = [
-        SlotFamily::Dow,
-        SlotFamily::Dom,
-        SlotFamily::Hod,
-        SlotFamily::DeltaHours,
-    ];
-    const CUSTOMER_FAMILIES: [SlotFamily; 4] = [
-        SlotFamily::CustomerDow,
-        SlotFamily::CustomerDom,
-        SlotFamily::CustomerHod,
-        SlotFamily::CustomerDeltaHours,
-    ];
+    /// One update per family `kind` fills, at the bucket `slots` gives it. A family the kind fills
+    /// only when known is skipped without a bucket; `Err` names a family it always fills that has
+    /// none, and then the outcome is not counted.
+    pub fn for_outcome(
+        kind: OutcomeKind,
+        slots: &EventSlots,
+        success: bool,
+    ) -> Result<Self, SlotFamily> {
+        let mut updates = Vec::new();
+        for &(family, filled) in kind.families() {
+            let bucket = (family.spec().bucket)(slots);
+            match (bucket, filled) {
+                (Some(slot), _) => updates.push((family, SlotUpdate { slot, success })),
+                (None, Filled::WhenKnown) => {}
+                (None, Filled::Always) => return Err(family),
+            }
+        }
+        Ok(Self { updates })
+    }
 
     /// A merchant retry: one attempt in `dow`, `dom`, `hod` and, when present, `delta_hours`.
     pub fn for_event(slots: EventSlots, success: bool) -> Self {
-        Self::from_slots(Self::RETRY_FAMILIES, slots, success)
+        Self::for_outcome(OutcomeKind::MerchantRetry, &slots, success).unwrap_or(Self {
+            updates: Vec::new(),
+        })
     }
 
     /// The same for a customer attempt, in the four `customer_` families.
     pub fn for_customer_attempt(slots: EventSlots, success: bool) -> Self {
-        Self::from_slots(Self::CUSTOMER_FAMILIES, slots, success)
-    }
-
-    /// One update per family at its slot in `slots`; none for the last without a `delta_hours`.
-    fn from_slots(families: [SlotFamily; 4], slots: EventSlots, success: bool) -> Self {
-        let [dow, dom, hod, delta_hours] = families;
-        let calendar = [(dow, slots.dow), (dom, slots.dom), (hod, slots.hod)]
-            .into_iter()
-            .map(|(family, slot)| (family, u16::from(slot)));
-        let delta_hours = slots.delta_hours.map(|slot| (delta_hours, slot));
-
-        Self {
-            updates: calendar
-                .chain(delta_hours)
-                .map(|(family, slot)| (family, SlotUpdate { slot, success }))
-                .collect(),
-        }
+        Self::for_outcome(OutcomeKind::CustomerAttempt, &slots, success).unwrap_or(Self {
+            updates: Vec::new(),
+        })
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// An outcome the stats count, and the families it fills: one definition per kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumIter)]
+#[strum(serialize_all = "snake_case")]
+pub enum OutcomeKind {
+    /// A merchant-initiated retry on the invoice's card; it succeeds when it charges the card.
+    MerchantRetry,
+    /// A customer's own payment on the invoice's card after the card's last MIT failure; it
+    /// succeeds when it pays the invoice in full.
+    CustomerAttempt,
+}
+
+/// Whether an outcome kind fills a family on every outcome or only when the outcome has a bucket
+/// there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filled {
+    /// Every counted outcome fills it, so an outcome without a bucket here is not counted.
+    Always,
+    /// Filled when the outcome has a bucket here, and skipped when it has none.
+    WhenKnown,
+}
+
+impl OutcomeKind {
+    /// The families this kind fills, in the order its updates and its invariant errors list them.
+    pub const fn families(self) -> &'static [(SlotFamily, Filled)] {
+        match self {
+            Self::MerchantRetry => &[
+                (SlotFamily::Dow, Filled::Always),
+                (SlotFamily::Dom, Filled::Always),
+                (SlotFamily::Hod, Filled::Always),
+                (SlotFamily::DeltaHours, Filled::WhenKnown),
+            ],
+            Self::CustomerAttempt => &[
+                (SlotFamily::CustomerDow, Filled::Always),
+                (SlotFamily::CustomerDom, Filled::Always),
+                (SlotFamily::CustomerHod, Filled::Always),
+                (SlotFamily::CustomerDeltaHours, Filled::Always),
+            ],
+        }
+    }
+
+    /// The families this kind fills on every counted outcome, whose totals therefore agree.
+    fn always_filled(self) -> impl Iterator<Item = SlotFamily> {
+        self.families()
+            .iter()
+            .filter(|(_, filled)| *filled == Filled::Always)
+            .map(|(family, _)| *family)
+    }
+}
+
+/// One stored array of counters, one counter per bucket. [`Self::spec`] holds everything about
+/// each family; the outcome kinds that fill it list it in [`OutcomeKind::families`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::EnumIter)]
 pub enum SlotFamily {
     Dow,
     Dom,
@@ -280,6 +324,20 @@ pub enum SlotFamily {
     CustomerDow,
     CustomerDom,
     CustomerHod,
+}
+
+/// Everything about one slot family: the field it is stored under, how many buckets it has and
+/// which bucket an outcome falls in.
+pub struct SlotFamilySpec {
+    /// The field the family is stored under; renaming it orphans the counts already stored.
+    pub name: &'static str,
+    /// How many buckets the family has: the length of its stored array.
+    pub slot_count: usize,
+    /// The bucket an outcome with these slots falls in, or `None` when it has none here. It is
+    /// not checked against `slot_count`: `merge` drops an out-of-range bucket for this family alone.
+    pub bucket: fn(&EventSlots) -> Option<u16>,
+    counters: fn(&StatsDocument) -> &[SlotCounter],
+    counters_mut: fn(&mut StatsDocument) -> &mut [SlotCounter],
 }
 
 impl SlotFamily {
@@ -292,27 +350,75 @@ impl SlotFamily {
     /// `delta_hours` and `customer_delta_hours` buckets (0..=359, i.e. 15 days).
     pub const DELTA_HOURS_SLOT_COUNT: usize = 360;
 
-    /// The statically-known number of buckets for this family.
-    pub const fn slot_count(self) -> usize {
+    /// Everything about this family, in one place.
+    pub const fn spec(self) -> SlotFamilySpec {
         match self {
-            Self::Dow | Self::CustomerDow => Self::DOW_SLOT_COUNT,
-            Self::Dom | Self::CustomerDom => Self::DOM_SLOT_COUNT,
-            Self::Hod | Self::CustomerHod => Self::HOD_SLOT_COUNT,
-            Self::DeltaHours | Self::CustomerDeltaHours => Self::DELTA_HOURS_SLOT_COUNT,
+            Self::Dow => SlotFamilySpec {
+                name: "dow",
+                slot_count: Self::DOW_SLOT_COUNT,
+                bucket: |slots| Some(u16::from(slots.dow)),
+                counters: |document| &document.dow,
+                counters_mut: |document| &mut document.dow,
+            },
+            Self::Dom => SlotFamilySpec {
+                name: "dom",
+                slot_count: Self::DOM_SLOT_COUNT,
+                bucket: |slots| Some(u16::from(slots.dom)),
+                counters: |document| &document.dom,
+                counters_mut: |document| &mut document.dom,
+            },
+            Self::Hod => SlotFamilySpec {
+                name: "hod",
+                slot_count: Self::HOD_SLOT_COUNT,
+                bucket: |slots| Some(u16::from(slots.hod)),
+                counters: |document| &document.hod,
+                counters_mut: |document| &mut document.hod,
+            },
+            Self::DeltaHours => SlotFamilySpec {
+                name: "delta_hours",
+                slot_count: Self::DELTA_HOURS_SLOT_COUNT,
+                bucket: |slots| slots.delta_hours,
+                counters: |document| &document.delta_hours,
+                counters_mut: |document| &mut document.delta_hours,
+            },
+            Self::CustomerDeltaHours => SlotFamilySpec {
+                name: "customer_delta_hours",
+                slot_count: Self::DELTA_HOURS_SLOT_COUNT,
+                bucket: |slots| slots.delta_hours,
+                counters: |document| &document.customer_delta_hours,
+                counters_mut: |document| &mut document.customer_delta_hours,
+            },
+            Self::CustomerDow => SlotFamilySpec {
+                name: "customer_dow",
+                slot_count: Self::DOW_SLOT_COUNT,
+                bucket: |slots| Some(u16::from(slots.dow)),
+                counters: |document| &document.customer_dow,
+                counters_mut: |document| &mut document.customer_dow,
+            },
+            Self::CustomerDom => SlotFamilySpec {
+                name: "customer_dom",
+                slot_count: Self::DOM_SLOT_COUNT,
+                bucket: |slots| Some(u16::from(slots.dom)),
+                counters: |document| &document.customer_dom,
+                counters_mut: |document| &mut document.customer_dom,
+            },
+            Self::CustomerHod => SlotFamilySpec {
+                name: "customer_hod",
+                slot_count: Self::HOD_SLOT_COUNT,
+                bucket: |slots| Some(u16::from(slots.hod)),
+                counters: |document| &document.customer_hod,
+                counters_mut: |document| &mut document.customer_hod,
+            },
         }
     }
 
+    /// The statically-known number of buckets for this family.
+    pub const fn slot_count(self) -> usize {
+        self.spec().slot_count
+    }
+
     pub fn name(&self) -> &'static str {
-        match self {
-            Self::Dow => "dow",
-            Self::Dom => "dom",
-            Self::Hod => "hod",
-            Self::DeltaHours => "delta_hours",
-            Self::CustomerDeltaHours => "customer_delta_hours",
-            Self::CustomerDow => "customer_dow",
-            Self::CustomerDom => "customer_dom",
-            Self::CustomerHod => "customer_hod",
-        }
+        self.spec().name
     }
 }
 
@@ -322,19 +428,9 @@ impl StatsDocument {
     /// from `StatsDocument::default()` when there is no existing document.
     pub fn merge(mut self, delta: &StatsDelta) -> Self {
         for (family, update) in &delta.updates {
-            let slots: &mut [SlotCounter] = match family {
-                SlotFamily::Dow => &mut self.dow,
-                SlotFamily::Dom => &mut self.dom,
-                SlotFamily::Hod => &mut self.hod,
-                SlotFamily::DeltaHours => &mut self.delta_hours,
-                SlotFamily::CustomerDeltaHours => &mut self.customer_delta_hours,
-                SlotFamily::CustomerDow => &mut self.customer_dow,
-                SlotFamily::CustomerDom => &mut self.customer_dom,
-                SlotFamily::CustomerHod => &mut self.customer_hod,
-            };
             // Out-of-range slots are dropped rather than panicking; valid time-derived
             // slots always fall within the statically-sized bucket range.
-            if let Some(counter) = slots.get_mut(usize::from(update.slot)) {
+            if let Some(counter) = self.family_mut(*family).get_mut(usize::from(update.slot)) {
                 counter.record(update.success);
             }
         }
