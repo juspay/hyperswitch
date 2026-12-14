@@ -176,14 +176,35 @@ pub struct PayoutData {
         Option<domain_models::card_testing_guard_data::PayoutCardTestingGuardData>,
 }
 
-#[cfg(feature = "v1")]
 impl PayoutData {
+    pub fn validate_customer(&self) -> RouterResult<()> {
+        let customer =
+            self.customer_details
+                .as_ref()
+                .ok_or_else(|| match self.payouts.customer_id {
+                    None => report!(errors::ApiErrorResponse::MissingRequiredField {
+                        field_name: "customer_id".into(),
+                    }),
+                    Some(_) => report!(errors::ApiErrorResponse::CustomerNotFound),
+                })?;
+
+        fp_utils::when(
+            customer
+                .name
+                .as_ref()
+                .is_some_and(|name| name.peek() == pii::REDACTED),
+            || Err(report!(errors::ApiErrorResponse::CustomerRedacted)),
+        )
+    }
+
     /// Clears an earlier attempt's counter keys so a blocked payout isn't counted
+    #[cfg(feature = "v1")]
     fn reset_card_testing_guard_data(&mut self) {
         self.card_testing_guard_data = None;
     }
 
     /// Runs the card testing guard on card payouts, allowing all others
+    #[cfg(feature = "v1")]
     async fn run_card_testing_guard(
         &mut self,
         state: &SessionState,
@@ -201,6 +222,7 @@ impl PayoutData {
     }
 
     /// Increments the card testing guard counters if the payout failed or is ineligible
+    #[cfg(feature = "v1")]
     #[instrument(skip_all)]
     async fn record_card_testing_failure(&self, state: &SessionState) {
         let card_testing_guard_data = self
@@ -231,28 +253,6 @@ impl PayoutData {
                 }
             }
         }
-    }
-}
-
-impl PayoutData {
-    pub fn validate_customer(&self) -> RouterResult<()> {
-        let customer =
-            self.customer_details
-                .as_ref()
-                .ok_or_else(|| match self.payouts.customer_id {
-                    None => report!(errors::ApiErrorResponse::MissingRequiredField {
-                        field_name: "customer_id".into(),
-                    }),
-                    Some(_) => report!(errors::ApiErrorResponse::CustomerNotFound),
-                })?;
-
-        fp_utils::when(
-            customer
-                .name
-                .as_ref()
-                .is_some_and(|name| name.peek() == pii::REDACTED),
-            || Err(report!(errors::ApiErrorResponse::CustomerRedacted)),
-        )
     }
 }
 
