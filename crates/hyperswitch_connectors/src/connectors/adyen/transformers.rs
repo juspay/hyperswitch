@@ -5565,6 +5565,7 @@ pub enum WebhookEventCode {
     Refund,
     CancelOrRefund,
     Cancellation,
+    Expire,
     Capture,
     CaptureFailed,
     RefundFailed,
@@ -5695,6 +5696,9 @@ pub(crate) fn get_adyen_webhook_event(
             } else {
                 api_models::webhooks::IncomingWebhookEvent::PaymentIntentCancelFailure
             }
+        }
+        WebhookEventCode::Expire => {
+            api_models::webhooks::IncomingWebhookEvent::PaymentIntentExpired
         }
         WebhookEventCode::AuthorisationAdjustment => {
             if is_success_scenario(is_success) {
@@ -5934,7 +5938,9 @@ impl From<AdyenNotificationRequestItemWH> for AdyenWebhookResponse {
                         AdyenWebhookStatus::AdjustAuthorizationFailed
                     }
                 }
-                WebhookEventCode::OfferClosed => AdyenWebhookStatus::Expired,
+                WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
+                    AdyenWebhookStatus::Expired
+                }
                 WebhookEventCode::Capture => {
                     if is_success_scenario(notif.success) {
                         AdyenWebhookStatus::Captured
