@@ -8,7 +8,10 @@ use std::{
 use analytics::{opensearch::OpenSearchConfig, ReportConfig};
 use api_models::enums;
 use common_enums;
-use common_types::{primitive_wrappers::SafeString, user::theme::EmailThemeConfig};
+use common_types::{
+    primitive_wrappers::SafeString,
+    user::{theme::EmailThemeConfig, user_auth::MagicLinkConfigV1},
+};
 use common_utils::{ext_traits::ConfigExt, id_type, types::Url};
 use config::{Environment, File};
 use error_stack::ResultExt;
@@ -203,6 +206,8 @@ pub struct Settings<S: SecretState> {
     pub superposition: SecretStateContainer<SuperpositionClientConfig, S>,
     pub offer_engine: Option<SecretStateContainer<OfferEngineConfig, S>>,
     pub proxy_status_mapping: ProxyStatusMapping,
+    #[serde(default)]
+    pub health_check: HealthCheckConfig,
     pub trace_header: TraceHeaderConfig,
     pub internal_services: InternalServicesConfig,
     #[serde(default)]
@@ -1032,6 +1037,7 @@ pub struct UserSettings {
     pub forgot_password_attempts_window_in_secs: i64,
     pub signup_disabled: bool,
     pub signup_contact_email: String,
+    pub default_magic_link_config: MagicLinkConfigV1,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1270,6 +1276,21 @@ pub struct DrainerSettings {
 #[serde(default)]
 pub struct MerchantIdAuthSettings {
     pub merchant_id_auth_enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct HealthCheckConfig {
+    /// External URL called by the deep health check to verify outgoing connectivity
+    pub outgoing_call_url: String,
+}
+
+impl Default for HealthCheckConfig {
+    fn default() -> Self {
+        Self {
+            outgoing_call_url: "https://api.stripe.com/healthcheck".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

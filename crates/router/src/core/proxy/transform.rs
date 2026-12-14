@@ -122,7 +122,9 @@ impl ValidatedPlan {
     ) -> Result<Self, TransformError> {
         let template = match body {
             ProxyBody::Json(template) => Ok(template),
-            ProxyBody::Xml(_) => Err(TransformError::UnsupportedBody),
+            ProxyBody::Xml(_) | ProxyBody::FormUrlEncoded(_) => {
+                Err(TransformError::UnsupportedBody)
+            }
         }?;
         validate_order(&transformation.steps)?;
         validate_encrypt_fields(&transformation.steps)?;

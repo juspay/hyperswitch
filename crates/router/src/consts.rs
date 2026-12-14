@@ -126,9 +126,6 @@ pub const LOCKER_DELETE_CARD_PATH: &str = "/cards/delete";
 
 pub const AUTHENTICATION_ID_PREFIX: &str = "authn";
 
-// URL for checking the outgoing call
-pub const OUTGOING_CALL_URL: &str = "https://api.stripe.com/healthcheck";
-
 // 15 minutes = 900 seconds
 pub const POLL_ID_TTL: i64 = 900;
 
@@ -632,6 +629,8 @@ pub mod superposition {
         "payouts.rerun_payout_frm_before_auto_retry";
     /// Maximum number of card issuers a list request reads
     pub const CARD_ISSUER_LIST_MAX_LIMIT: &str = "card_issuer.list_max_limit";
+    /// Whether the v2 user auth flow is enabled
+    pub const USER_AUTH_V2_ENABLED: &str = "user.auth_v2_enabled";
     /// Preferred-connector routing enablement configuration key per profile
     pub const PREFERRED_CONNECTORS_ROUTING_ENABLED: &str =
         "routing.preferred_connectors_routing_enabled";
@@ -705,6 +704,12 @@ pub mod superposition {
     /// Key prefixes merchants may update via the Superposition proxy
     pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 2] =
         ["dynamic_fields.billing", "dynamic_fields.email"];
+    /// Whether the dashboard password flow (sign in, sign up, change, rotate, forgot and reset
+    /// password) is disabled.
+    pub const PASSWORD_FLOW_DISABLED: &str = "user.password_flow_disabled";
+    /// Whether 2FA recovery codes are disabled. When `true`, the recovery code generate and
+    /// verify APIs respond with 404.
+    pub const RECOVERY_CODES_DISABLED: &str = "user.recovery_codes_disabled";
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.

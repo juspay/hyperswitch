@@ -3639,15 +3639,62 @@ function threeDsRedirection(
               cy.get('button[type="submit"]').click();
             });
           break;
-        case "adyen":
-          cy.get("iframe")
-            .its("0.contentDocument.body")
+        case "adyen": {
+          // The challenge (old page: #buttonSubmit; newer "Test Simulator":
+          // a "Continue" button) is served from the ACS domain inside nested
+          // iframes on threeDS2.shtml, so search every frame and shadow root
+          // until the password input shows up, then work inside the document
+          // that holds it. Frames that cannot be read are skipped.
+          const passwordSelector = 'input[type="password"]';
+          const findInRoot = (root, find, depth = 0) => {
+            if (!root || depth > 6) return undefined;
+            const hit = find(root);
+            if (hit) return hit;
+            for (const el of root.querySelectorAll("*")) {
+              let nested;
+              if (el.shadowRoot) {
+                nested = findInRoot(el.shadowRoot, find, depth + 1);
+              } else if (el.tagName === "IFRAME") {
+                try {
+                  nested = findInRoot(el.contentDocument, find, depth + 1);
+                } catch {
+                  nested = undefined;
+                }
+              }
+              if (nested) return nested;
+            }
+            return undefined;
+          };
+          const findPasswordInput = (doc) =>
+            findInRoot(doc, (root) => root.querySelector(passwordSelector));
+          const isSubmitButton = (button) =>
+            button.id === "buttonSubmit" ||
+            /^\s*continue\s*$/i.test(button.textContent);
+
+          cy.document({ timeout: constants.TIMEOUT })
+            .should((doc) => {
+              expect(findPasswordInput(doc), "Adyen 3DS password input").to
+                .exist;
+            })
+            // Scope into the body that holds the input and query from there:
+            // .type() on a raw element from another frame fails with
+            // "options.$el.is is not a function".
+            .then((doc) => {
+              const root = findPasswordInput(doc).getRootNode();
+              return root.body || root.host;
+            })
             .within(() => {
-              cy.get('input[type="password"]').click();
-              cy.get('input[type="password"]').type("password");
-              cy.get("#buttonSubmit").click();
+              cy.get(passwordSelector, { includeShadowDom: true })
+                .should("be.visible")
+                .type("password");
+              cy.get("button", { includeShadowDom: true })
+                .filter((_, button) => isSubmitButton(button))
+                .first()
+                .should("be.visible")
+                .click();
             });
           break;
+        }
 
         case "airwallex":
           // The Airwallex 3DS challenge renders inside #issuer-iframe on
