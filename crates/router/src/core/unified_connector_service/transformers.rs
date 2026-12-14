@@ -3855,7 +3855,6 @@ impl
                 .as_ref()
                 .map(payments_grpc::RecipientDetails::foreign_try_from)
                 .transpose()?,
-            enable_avs_check: None,
             purpose_of_payment: router_data
                 .request
                 .connector_intent_metadata
