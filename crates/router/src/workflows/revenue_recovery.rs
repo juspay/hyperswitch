@@ -73,7 +73,6 @@ use crate::{
             },
         },
     },
-    db::StorageInterface,
     errors::StorageError,
     types::{
         api as api_types, domain,
