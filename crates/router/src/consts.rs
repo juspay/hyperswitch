@@ -124,6 +124,13 @@ pub const LOCKER_ADD_CARD_PATH: &str = "/cards/add";
 pub const LOCKER_RETRIEVE_CARD_PATH: &str = "/cards/retrieve";
 pub const LOCKER_DELETE_CARD_PATH: &str = "/cards/delete";
 
+/// Upper bound for each component check in `/health/olap`
+pub const DEEP_HEALTH_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long each pod reuses a `/health/olap` report, so repeated calls don't each call out to
+/// every dependency
+pub const OLAP_HEALTH_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub const AUTHENTICATION_ID_PREFIX: &str = "authn";
 
 // 15 minutes = 900 seconds

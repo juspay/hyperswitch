@@ -317,3 +317,48 @@ pub enum HealthCheckUnifiedConnectorServiceError {
     #[error("Failed to establish Unified Connector Service connection")]
     FailedToCallUnifiedConnectorService,
 }
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckKafkaError {
+    #[error("Failed to fetch metadata from the Kafka brokers")]
+    FailedToFetchMetadata,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckSuperpositionError {
+    #[error("Failed to call Superposition")]
+    FailedToCallSuperposition,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckEncryptionServiceError {
+    #[error("Failed to call the encryption service")]
+    FailedToCallEncryptionService,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckFileStorageError {
+    #[error("Failed to reach the file storage backend")]
+    FailedToReachStorage,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckEmailError {
+    #[error("Failed to reach the email provider")]
+    FailedToReachEmailService,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckProcessTrackerError {
+    #[error("Scheduler {service} health check failed: {message}")]
+    FailedToCallScheduler {
+        service: &'static str,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HealthCheckIdentityProviderError {
+    #[error("Request to the identity provider through the proxy failed: {message}")]
+    FailedToReachIdentityProvider { message: String },
+}

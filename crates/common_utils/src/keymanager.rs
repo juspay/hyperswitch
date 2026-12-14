@@ -90,6 +90,28 @@ fn get_api_encryption_client(
     Ok(ENCRYPTION_API_CLIENT.get_or_try_init(get_client)?.clone())
 }
 
+#[instrument(skip_all)]
+pub async fn health_check(
+    state: &KeyManagerState,
+) -> errors::CustomResult<(), errors::KeyManagerClientError> {
+    let client = get_api_encryption_client(state)?;
+    let url = reqwest::Url::parse(&format!("{}/health", state.url))
+        .change_context(errors::KeyManagerClientError::UrlEncodingFailed)?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .change_context(errors::KeyManagerClientError::RequestSendFailed)?;
+
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(error_stack::report!(
+            errors::KeyManagerClientError::Unexpected(response.bytes().await.unwrap_or_default())
+        ))
+    }
+}
+
 /// Generic function to send the request to keymanager
 #[instrument(skip_all)]
 pub async fn send_encryption_request<T>(

@@ -1635,6 +1635,9 @@ proxy_connector_http_status_code = false    # If enabled, the http status code o
 
 [health_check]
 outgoing_call_url = "https://api.stripe.com/healthcheck" # External URL called to verify outgoing connectivity
+# scheduler_producer_url = "http://hyperswitch-producer:3000/health/ready" # Scheduler producer's deep health endpoint, checked by /health/olap. Needs [scheduler.server] host = "0.0.0.0"
+# scheduler_consumer_url = "http://hyperswitch-consumer:3000/health/ready" # Scheduler consumer's deep health endpoint. Needs [scheduler.server] host = "0.0.0.0"
+# identity_provider_url = "https://<your-idp>/.well-known/openid-configuration" # Requested through [proxy] by /health/olap; needs a proxy configured
 
 [list_dispute_supported_connectors]
 connector_list = "worldpayvantiv"
