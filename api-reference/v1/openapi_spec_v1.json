@@ -12997,6 +12997,11 @@
             "type": "string",
             "description": "Optional email address of the customer.\nUsed for customer identification, communication, and possibly for 3DS or fraud checks.",
             "nullable": true
+          },
+          "merchant_name": {
+            "type": "string",
+            "description": "Merchant Name to be sent to ACS",
+            "nullable": true
           }
         }
       },
@@ -38008,7 +38013,7 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method\nWhen provided, the system will fetch the payment method data from the locker/vault",
+            "description": "The payment token to look up the saved payment method\nWhen provided, the system will fetch the payment method data from the locker/vault.\nMust not be blank, and must not be sent together with `payment_method_data`.",
             "example": "token_abc123xyz"
           }
         }
@@ -38072,7 +38077,7 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method",
+            "description": "The payment token to look up the saved payment method.\nMust not be blank, and must not be sent together with `payment_method_data`.",
             "example": "token_abc123xyz"
           }
         }
