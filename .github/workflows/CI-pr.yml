@@ -127,7 +127,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: sccache
           checksum: true
@@ -233,7 +233,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: sccache
           checksum: true
@@ -256,7 +256,7 @@ jobs:
         run: .github/scripts/sccache-restore-s3.sh test "${CACHE_SCOPE}"
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: just
           checksum: true
@@ -384,7 +384,7 @@ jobs:
         run: .github/scripts/sccache-mask-s3-env.sh
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: sccache
           checksum: true
@@ -407,7 +407,7 @@ jobs:
         run: .github/scripts/sccache-restore-s3.sh check-v2 "${CACHE_SCOPE}"
 
       - name: Install just
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.90.16
         with:
           tool: just
           checksum: true
