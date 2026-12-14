@@ -549,6 +549,7 @@ pub async fn get_token_pm_type_mandate_details(
     pm_info: Option<domain::PaymentMethod>,
 ) -> RouterResult<MandateGenericData> {
     let mandate_data = request.mandate_data.clone().map(MandateData::foreign_from);
+    let mut fetched_mandate = None;
     let (
         payment_token,
         payment_method,
@@ -629,6 +630,7 @@ pub async fn get_token_pm_type_mandate_details(
                             mandate_id.to_owned(),
                         ))
                         .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
 
                         (
                             mandate_generic_data.token,
@@ -725,6 +727,7 @@ pub async fn get_token_pm_type_mandate_details(
                             state, request, platform, mandate_id,
                         ))
                         .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
                         (
                             mandate_generic_data.token,
                             mandate_generic_data.payment_method,
@@ -897,6 +900,7 @@ pub async fn get_token_pm_type_mandate_details(
         recurring_mandate_payment_data: recurring_payment_data,
         mandate_connector: mandate_connector_details,
         payment_method_info,
+        fetched_mandate,
     })
 }
 
@@ -991,8 +995,8 @@ pub async fn get_token_for_recurring_mandate(
     let token = common_utils::generate_uuid_v4().to_string();
     let payment_method_type = payment_method.get_payment_method_subtype();
     let mandate_connector_details = payments::MandateConnectorDetails {
-        connector: mandate.connector,
-        merchant_connector_id: mandate.merchant_connector_id,
+        connector: mandate.connector.clone(),
+        merchant_connector_id: mandate.merchant_connector_id.clone(),
     };
 
     if let Some(enums::PaymentMethod::Card) = payment_method.get_payment_method_type() {
@@ -1034,6 +1038,7 @@ pub async fn get_token_for_recurring_mandate(
             mandate_connector: Some(mandate_connector_details),
             mandate_data: None,
             payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
         })
     } else {
         Ok(MandateGenericData {
@@ -1049,6 +1054,7 @@ pub async fn get_token_for_recurring_mandate(
             mandate_connector: Some(mandate_connector_details),
             mandate_data: None,
             payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
         })
     }
 }
@@ -7560,8 +7566,8 @@ pub struct EncryptedData {
     signature: String,
     intermediate_signing_key: IntermediateSigningKey,
     protocol_version: GooglePayProtocolVersion,
-    #[serde(with = "common_utils::custom_serde::json_string")]
-    signed_message: GooglePaySignedMessage,
+    // Google's signature covers the original string, including JSON escapes and field ordering.
+    signed_message: hyperswitch_masking::Secret<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -7710,9 +7716,14 @@ impl GooglePayTokenDecryptor {
             self.verify_signature(&encrypted_data)?;
         }
 
-        let ephemeral_public_key = encrypted_data.signed_message.ephemeral_public_key.peek();
-        let tag = encrypted_data.signed_message.tag.peek();
-        let encrypted_message = encrypted_data.signed_message.encrypted_message.peek();
+        let signed_message: GooglePaySignedMessage = encrypted_data
+            .signed_message
+            .peek()
+            .parse_struct("GooglePaySignedMessage")
+            .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
+        let ephemeral_public_key = signed_message.ephemeral_public_key.peek();
+        let tag = signed_message.tag.peek();
+        let encrypted_message = signed_message.encrypted_message.peek();
 
         // derive the shared key
         let shared_key = self.get_shared_key(ephemeral_public_key)?;
@@ -7941,15 +7952,11 @@ impl GooglePayTokenDecryptor {
         let sender_id = String::from_utf8(consts::SENDER_ID.to_vec())
             .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
 
-        // serialize the signed message to string
-        let signed_message = serde_json::to_string(&encrypted_data.signed_message)
-            .change_context(errors::GooglePayDecryptionError::SignedKeyParsingFailure)?;
-
         // construct the signed data
         let signed_data = self.construct_signed_data_for_signature_verification(
             &sender_id,
             consts::PROTOCOL,
-            &signed_message,
+            encrypted_data.signed_message.peek(),
         )?;
 
         // hash the signed data

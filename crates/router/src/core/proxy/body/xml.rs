@@ -1,7 +1,8 @@
 //! XML and SOAP bodies: `quick_xml` reads and writes the document, and placeholders are
 //! resolved in text, attribute values and CDATA.
 
-use common_utils::{fp_utils::when, request::is_utf8_label};
+use common_utils::{errors::CustomResult, fp_utils::when, request::is_utf8_label};
+use error_stack::report;
 use quick_xml::{
     escape::escape,
     events::{BytesCData, BytesStart, BytesText, Event},
@@ -33,8 +34,8 @@ fn as_text(bytes: &[u8]) -> Result<&str, ProxyBodyError> {
 /// Check that the template is well-formed UTF-8 XML whose placeholders are valid and sit in
 /// text or attribute values only. Being well-formed keeps them out of element and attribute
 /// names, as `{` is not allowed in a name.
-pub(super) fn validate(template: &str) -> Result<(), ProxyBodyError> {
-    let invalid = || Err(ProxyBodyError::InvalidXml);
+pub(super) fn validate(template: &str) -> CustomResult<(), ProxyBodyError> {
+    let invalid = || Err(report!(ProxyBodyError::InvalidXml));
     validate_placeholders(template)?;
     let options = ParsingOptions {
         allow_dtd: true,
@@ -73,7 +74,7 @@ fn declares_utf8(template: &str) -> bool {
 
 /// Replace placeholders with escaped vault values. The template has passed [`validate`],
 /// so placeholders appear only in text, attribute values and CDATA.
-pub(super) fn render(template: &str, vault: &Value) -> Result<Vec<u8>, ProxyBodyError> {
+pub(super) fn render(template: &str, vault: &Value) -> CustomResult<Vec<u8>, ProxyBodyError> {
     let fill = |raw: &str| substitute(raw, vault, |value| escape(value).into_owned());
     let mut reader = Reader::from_str(template);
     let mut writer = Writer::new(Vec::with_capacity(template.len()));

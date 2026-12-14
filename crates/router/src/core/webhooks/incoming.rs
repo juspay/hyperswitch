@@ -103,6 +103,7 @@ pub async fn incoming_webhooks_wrapper(
             connector: connector_name_or_mca_id.to_string(),
             payment_id: webhooks_response_tracker.get_payment_id(),
             refund_id: webhooks_response_tracker.get_refund_id(),
+            payout_id: webhooks_response_tracker.get_payout_id(),
         },
         serialized_request: serialized_req,
         webhook_tracker_data: serde_json::to_value(&webhooks_response_tracker)
@@ -2326,6 +2327,7 @@ async fn update_authentication_and_resume_payment(
                     external_vault_req,
                     services::api::AuthFlow::Merchant,
                     payments::CallConnectorAction::Trigger,
+                    None,
                     HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                     None,
                 ))
