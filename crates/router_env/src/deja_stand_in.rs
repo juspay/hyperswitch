@@ -80,6 +80,20 @@ fn document_hash(document: &Value) -> u64 {
 const MIN_KNOWN_LEN: usize = 3;
 const MIN_KNOWN_INSIDE_LEN: usize = 6;
 
+/// The length of the version in front of ciphertext (`v1:`), colon included: a `v`, one to
+/// three digits and a colon, as `split_version_prefix` in `hyperswitch_domain_models` reads it.
+fn version_prefix(bytes: &[u8]) -> Option<usize> {
+    let digits = bytes
+        .get(1..)?
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    (bytes.first() == Some(&b'v')
+        && (1..=3).contains(&digits)
+        && bytes.get(1 + digits) == Some(&b':'))
+    .then_some(digits + 2)
+}
+
 /// Random stand-ins given to values too short for FF1: each value's stand-in, and the stand-ins
 /// already given, by radix.
 #[derive(Default)]
@@ -205,6 +219,22 @@ impl RequestKey {
     pub fn text(&self, value: &str) -> String {
         if let Some(card) = self.card_number(value) {
             return card;
+        }
+        // Ciphertext from the key manager is text with a version in front (`v1:`), which the
+        // code reads to choose how to decrypt. The version is kept and the rest replaced.
+        if let Some((version, rest)) = version_prefix(value.as_bytes())
+            .and_then(|at| value.split_at_checked(at))
+            .filter(|(_, rest)| !rest.is_empty())
+        {
+            // The rest is base64 of the encrypted bytes; its stand-in is base64 of theirs, so it
+            // still decodes.
+            use base64::Engine;
+            let engine = base64::engine::general_purpose::STANDARD;
+            let rest = match engine.decode(rest) {
+                Ok(encrypted) => engine.encode(self.bytes(&encrypted)),
+                Err(_) => self.text(rest),
+            };
+            return format!("{version}{rest}");
         }
         if (12..=19).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit()) {
             // Digits the length of a card number that fail the Luhn check, such as a card
@@ -350,11 +380,13 @@ impl RequestKey {
     fn base64_text(&self, value: &str) -> Option<String> {
         use base64::Engine;
         let engine = base64::engine::general_purpose::STANDARD;
-        if value.len() < 8 || !value.len().is_multiple_of(4) {
+        // At any length: the key manager is sent each value as base64, a three-letter name
+        // included, and replay sends the base64 of that name's stand-in.
+        if value.len() < 4 || !value.len().is_multiple_of(4) {
             return None;
         }
         let decoded = String::from_utf8(engine.decode(value).ok()?).ok()?;
-        let readable = decoded.len() >= 3
+        let readable = !decoded.is_empty()
             && decoded
                 .chars()
                 .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'));
@@ -364,6 +396,13 @@ impl RequestKey {
     /// The stand-in for bytes: the same length, with no structure kept. Bytes that are
     /// readable text are replaced as text, so they stay readable.
     pub fn bytes(&self, value: &[u8]) -> Vec<u8> {
+        // Ciphertext with its version in front, as in [`Self::text`], when the rest is not text.
+        if let Some((version, rest)) = version_prefix(value)
+            .and_then(|at| value.split_at_checked(at))
+            .filter(|(_, rest)| !rest.is_empty() && std::str::from_utf8(rest).is_err())
+        {
+            return [version, self.bytes(rest).as_slice()].concat();
+        }
         if let Some(text) = std::str::from_utf8(value).ok().filter(|text| {
             text.len() >= 3
                 && text
@@ -1558,6 +1597,40 @@ mod tests {
             .map(|pair| key.text(&pair))
             .collect();
         assert_eq!(letters.len(), 676);
+    }
+
+    #[test]
+    fn values_the_key_manager_handles_keep_their_form() {
+        use base64::Engine;
+        let key = key();
+        let engine = base64::engine::general_purpose::STANDARD;
+        // Ciphertext keeps its version, so the code can still tell how to decrypt it.
+        let cipher = "v1:dGhpcyBpcyBub3QgcmVhbGx5IGNpcGhlcnRleHQ/+w==";
+        let stand_in = key.text(cipher);
+        assert!(
+            stand_in.starts_with("v1:") && stand_in != cipher && stand_in.len() == cipher.len()
+        );
+        assert!(
+            engine.decode(stand_in.trim_start_matches("v1:")).is_ok(),
+            "{stand_in}"
+        );
+        let raw = [b"v12:".as_slice(), &[0xff, 0x00, 0xfe, 0x9c, 0x80, 0x81]].concat();
+        let raw_stand_in = key.bytes(&raw);
+        assert!(
+            raw_stand_in.starts_with(b"v12:")
+                && raw_stand_in != raw
+                && raw_stand_in.len() == raw.len()
+        );
+        // A name that is not ciphertext is not taken for it.
+        assert!(!key.text("vivian").starts_with("vi"));
+        // A short value sent as base64 becomes the base64 of its own stand-in.
+        for name in ["Doe", "Li", "577"] {
+            assert_eq!(
+                key.text(&engine.encode(name)),
+                engine.encode(key.text(name)),
+                "{name}"
+            );
+        }
     }
 
     #[test]
