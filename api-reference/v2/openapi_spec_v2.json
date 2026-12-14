@@ -33143,6 +33143,7 @@
           "recovered",
           "retries_exhausted",
           "grace_period_expired",
+          "hard_declined",
           "hard_decline_limit_exceeded",
           "monitoring",
           "cancelled",

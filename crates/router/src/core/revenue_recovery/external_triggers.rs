@@ -726,6 +726,7 @@ impl RecoveryRequestOutcome {
             Some(
                 reason @ (RecoveryNoRetryReason::RetriesExhausted
                 | RecoveryNoRetryReason::GracePeriodExpired
+                | RecoveryNoRetryReason::HardDeclined
                 | RecoveryNoRetryReason::HardDeclineLimitExceeded),
             ) => Self::LimitsExhausted(reason),
             Some(
@@ -809,6 +810,7 @@ fn reason_name(reason: RecoveryNoRetryReason) -> &'static str {
         RecoveryNoRetryReason::Recovered => "recovered",
         RecoveryNoRetryReason::RetriesExhausted => "retries_exhausted",
         RecoveryNoRetryReason::GracePeriodExpired => "grace_period_expired",
+        RecoveryNoRetryReason::HardDeclined => "hard_declined",
         RecoveryNoRetryReason::HardDeclineLimitExceeded => "hard_decline_limit_exceeded",
         RecoveryNoRetryReason::Monitoring => "monitoring",
         RecoveryNoRetryReason::Cancelled => "cancelled",
