@@ -621,6 +621,8 @@ export const CONNECTOR_LISTS = {
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
     VOID_PAYMENT_SYNC: ["zift"],
     POST_CAPTURE_VOID: ["authorizedotnet"],
+    // Connectors listed in mandates.cross_currency_mit_supported_connectors (#15320)
+    CROSS_CURRENCY_MIT: ["stripe"],
     CONNECTOR_TESTING_DATA: ["adyen", "airwallex", "braintree", "noon"],
     // ucs connectors
     UCS_CONNECTORS: [

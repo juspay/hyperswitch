@@ -135,6 +135,108 @@ describe("Card - Mandates using Payment Method Id flow test", () => {
     }
   );
 
+  context("Card - Cross-currency MIT (#15320)", function () {
+    before(
+      "skip connectors not in mandates.cross_currency_mit_supported_connectors",
+      function () {
+        if (
+          utils.shouldIncludeConnector(
+            globalState.get("connectorId"),
+            utils.CONNECTOR_LISTS.INCLUDE.CROSS_CURRENCY_MIT
+          )
+        ) {
+          this.skip();
+        }
+      }
+    );
+
+    it("customer-create-call-test -> Create No 3DS Payment Intent -> Confirm No 3DS CIT -> Confirm MIT in a different currency -> retrieve-payment-call-test", () => {
+      let shouldContinue = true;
+
+      cy.step("customer-create-call-test", () => {
+        cy.createCustomerCallTest(fixtures.customerCreateBody, globalState);
+      });
+
+      cy.step("Create No 3DS Payment Intent", () => {
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "card_pm"
+        ]["PaymentIntentOffSession"];
+
+        cy.createPaymentIntentTest(
+          fixtures.createPaymentBody,
+          data,
+          "no_three_ds",
+          "automatic",
+          globalState
+        );
+
+        if (!utils.should_continue_further(data)) {
+          shouldContinue = false;
+        }
+      });
+
+      cy.step("Confirm No 3DS CIT", () => {
+        if (!shouldContinue) {
+          cy.task("cli_log", "Skipping step: Confirm No 3DS CIT");
+          return;
+        }
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "card_pm"
+        ]["PaymentMethodIdMandateNo3DSAutoCapture"];
+
+        cy.citForMandatesCallTest(
+          fixtures.citConfirmBody,
+          data,
+          true,
+          "automatic",
+          "new_mandate",
+          globalState
+        );
+
+        if (!utils.should_continue_further(data)) {
+          shouldContinue = false;
+        }
+      });
+
+      cy.step("Confirm MIT in a different currency, same card", () => {
+        if (!shouldContinue) {
+          cy.task(
+            "cli_log",
+            "Skipping step: Confirm MIT in a different currency"
+          );
+          return;
+        }
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "card_pm"
+        ]["MITCrossCurrency"];
+
+        cy.mitUsingPMId(
+          fixtures.pmIdConfirmBody,
+          data,
+          true,
+          "automatic",
+          globalState
+        );
+
+        if (!utils.should_continue_further(data)) {
+          shouldContinue = false;
+        }
+      });
+
+      cy.step("retrieve-payment-call-test", () => {
+        if (!shouldContinue) {
+          cy.task("cli_log", "Skipping step: retrieve-payment-call-test");
+          return;
+        }
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "card_pm"
+        ]["MITCrossCurrency"];
+
+        cy.retrievePaymentCallTest({ globalState, data });
+      });
+    });
+  });
+
   context(
     "Card - NoThreeDS Create and Confirm Manual CIT and MIT payment flow test",
     () => {
