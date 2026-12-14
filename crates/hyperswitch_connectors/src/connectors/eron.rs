@@ -172,4 +172,9 @@ impl api::ConnectorSpecifications for Eron {
     fn get_supported_webhook_flows(&self) -> Option<&'static [common_enums::EventClass]> {
         Some(&ERON_SUPPORTED_WEBHOOK_FLOWS)
     }
+
+    #[cfg(feature = "payouts")]
+    fn should_sync_terminal_payouts(&self) -> bool {
+        true
+    }
 }

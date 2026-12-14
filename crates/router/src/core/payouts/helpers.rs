@@ -1335,15 +1335,11 @@ pub fn is_payout_terminal_state(status: api_enums::PayoutStatus) -> bool {
     )
 }
 
-/// Retrieve submitted payouts, including completed payouts when reversals are supported.
-pub fn should_call_retrieve(status: api_enums::PayoutStatus, connector: Option<&str>) -> bool {
+pub fn should_call_retrieve(status: api_enums::PayoutStatus) -> bool {
     matches!(
         status,
         api_enums::PayoutStatus::Pending | api_enums::PayoutStatus::Initiated
-    ) || (status == api_enums::PayoutStatus::Success
-        && connector
-            .and_then(|name| name.parse::<api_enums::Connector>().ok())
-            .is_some_and(api_enums::Connector::supports_payout_reversal_sync))
+    )
 }
 
 pub fn is_payout_err_state(status: api_enums::PayoutStatus) -> bool {

@@ -987,9 +987,7 @@ pub async fn payouts_retrieve_core(
     let payout_attempt = payout_data.payout_attempt.to_owned();
     let status = payout_attempt.status;
 
-    if matches!(req.force_sync, Some(true))
-        && helpers::should_call_retrieve(status, payout_attempt.connector.as_deref())
-    {
+    if matches!(req.force_sync, Some(true)) && helpers::should_call_retrieve(status) {
         // Form connector data
         let connector_call_type = get_connector_choice(
             &state,

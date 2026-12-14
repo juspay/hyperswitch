@@ -745,6 +745,13 @@ pub trait ConnectorSpecifications {
     ) -> CustomResult<Vec<(ScopeIdentifier, String)>, errors::ConnectorError> {
         Ok(Vec::new())
     }
+
+    /// Whether terminal payout webhooks should trigger a status retrieval.
+    /// Connectors with later status changes, such as reversals, can opt in.
+    #[cfg(feature = "payouts")]
+    fn should_sync_terminal_payouts(&self) -> bool {
+        false
+    }
 }
 
 /// Extended trait for connector common to allow functions with generic type

@@ -1027,6 +1027,14 @@ impl ConnectorSpecifications for ConnectorEnum {
             Self::New(connector) => connector.get_webhook_registration_plan(scope, connectors),
         }
     }
+
+    #[cfg(feature = "payouts")]
+    fn should_sync_terminal_payouts(&self) -> bool {
+        match self {
+            Self::Old(connector) => connector.should_sync_terminal_payouts(),
+            Self::New(connector) => connector.should_sync_terminal_payouts(),
+        }
+    }
 }
 
 impl ConnectorEnum {

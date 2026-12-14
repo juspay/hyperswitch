@@ -622,11 +622,3 @@ pub enum InvoiceStatus {
     ManualReview,
     Voided,
 }
-
-impl Connector {
-    /// Whether a completed payout can be reconciled for a later reversal.
-    #[cfg(feature = "payouts")]
-    pub fn supports_payout_reversal_sync(self) -> bool {
-        matches!(self, Self::Eron)
-    }
-}
