@@ -735,6 +735,7 @@ export const CONNECTOR_LISTS = {
       "payload",
     ],
     BILLING_DESCRIPTOR_INVALID_PHONE: ["nuvei"],
+    MOTO: ["authorizedotnet"],
     FEATURE_METADATA: ["bankofamerica"],
     AUTO_RETRY: [
       "cybersource",
