@@ -96,7 +96,6 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
     }
 
     /// apply the percentage to amount and ceil the result
-    #[allow(clippy::as_conversions)]
     pub fn apply_and_ceil_result(
         &self,
         amount: MinorUnit,
@@ -113,7 +112,25 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
                 "Cannot calculate percentage for amount greater than {max_amount}",
             ))
         } else {
-            let result = (amount as f64 * (self.percentage / 100.0)).ceil() as i64;
+            // Compute in `Decimal` (not `f64`) so an exact result is not nudged over an
+            // integer boundary by binary-float error and then wrongly ceiled up. For
+            // example 7% of 100 is exactly 7, but `100.0 * (7.0 / 100.0)` is
+            // `7.000000000000001` in `f64`, which `ceil`s to 8 and overcharges by a unit.
+            let percentage_decimal = Decimal::from_f64(self.percentage).ok_or_else(|| {
+                report!(PercentageError::UnableToApplyPercentage {
+                    percentage: self.percentage,
+                    amount: MinorUnit::new(amount),
+                })
+            })?;
+            let result = (Decimal::from(amount) * percentage_decimal / Decimal::from(100))
+                .ceil()
+                .to_i64()
+                .ok_or_else(|| {
+                    report!(PercentageError::UnableToApplyPercentage {
+                        percentage: self.percentage,
+                        amount: MinorUnit::new(amount),
+                    })
+                })?;
             Ok(MinorUnit::new(result))
         }
     }
@@ -865,6 +882,24 @@ mod amount_conversion_tests {
             .convert_back(converted_amount, ZERO_DECIMAL_CURRENCY)
             .unwrap();
         assert_eq!(converted_back_amount, request_amount);
+    }
+
+    #[test]
+    fn apply_and_ceil_result_does_not_overround_exact_whole_result() {
+        // 7% of 100 minor units is exactly 7. `ceil` must leave an exact integer
+        // untouched, so the result has to be 7 (not 8).
+        let percentage = Percentage::<2>::from_string("7".to_string()).unwrap();
+        let result = percentage
+            .apply_and_ceil_result(MinorUnit::new(100))
+            .unwrap();
+        assert_eq!(result, MinorUnit::new(7));
+
+        // A genuinely fractional surcharge still rounds up: 7.5% of 101 = 7.575 -> 8.
+        let percentage = Percentage::<2>::from_string("7.5".to_string()).unwrap();
+        let result = percentage
+            .apply_and_ceil_result(MinorUnit::new(101))
+            .unwrap();
+        assert_eq!(result, MinorUnit::new(8));
     }
 
     #[test]
