@@ -3633,7 +3633,9 @@ impl ProfileCreateBridge for api::ProfileCreate {
         let payment_response_hash_key = self
             .payment_response_hash_key
             .or(processor.get_account().payment_response_hash_key.clone())
-            .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+            .unwrap_or(Secret::new(
+                common_utils::crypto::generate_cryptographically_secure_random_string(64),
+            ));
 
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
@@ -3875,9 +3877,9 @@ impl ProfileCreateBridge for api::ProfileCreate {
 
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
-        let payment_response_hash_key = self
-            .payment_response_hash_key
-            .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+        let payment_response_hash_key = self.payment_response_hash_key.unwrap_or(Secret::new(
+            common_utils::crypto::generate_cryptographically_secure_random_string(64),
+        ));
 
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();

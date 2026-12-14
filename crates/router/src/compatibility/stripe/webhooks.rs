@@ -11,6 +11,7 @@ use common_utils::{
     pii::{self, Email},
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::PeekInterface;
 use router_env::logger;
 use serde::Serialize;
 
@@ -40,7 +41,7 @@ pub struct StripeOutgoingWebhook {
 impl OutgoingWebhookType for StripeOutgoingWebhook {
     fn get_outgoing_webhooks_signature(
         &self,
-        payment_response_hash_key: Option<impl AsRef<[u8]>>,
+        payment_response_hash_key: Option<hyperswitch_masking::Secret<String>>,
     ) -> errors::CustomResult<OutgoingWebhookPayloadWithSignature, errors::WebhooksFlowError> {
         let timestamp = self.created;
 
@@ -57,7 +58,7 @@ impl OutgoingWebhookType for StripeOutgoingWebhook {
         let v1 = hex::encode(
             common_utils::crypto::HmacSha256::sign_message(
                 &common_utils::crypto::HmacSha256,
-                payment_response_hash_key.as_ref(),
+                payment_response_hash_key.peek().as_bytes(),
                 new_signature_payload.as_bytes(),
             )
             .change_context(errors::WebhooksFlowError::OutgoingWebhookSigningFailed)

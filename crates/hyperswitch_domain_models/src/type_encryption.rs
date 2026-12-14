@@ -30,7 +30,7 @@ mod encrypt {
     };
     use error_stack::ResultExt;
     use http::Method;
-    use hyperswitch_masking::{PeekInterface, Secret};
+    use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
     use router_env::{instrument, logger};
     use rustc_hash::FxHashMap;
 
@@ -208,7 +208,7 @@ mod encrypt {
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-            let value: String = std::str::from_utf8(&data)
+            let value: String = std::str::from_utf8(data.peek())
                 .change_context(errors::CryptoError::DecodingFailed)?
                 .to_string();
 
@@ -329,7 +329,7 @@ mod encrypt {
                     let original = v.into_inner();
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-                    let value: String = std::str::from_utf8(&data)
+                    let value: String = std::str::from_utf8(data.peek())
                         .change_context(errors::CryptoError::DecodingFailed)?
                         .to_string();
                     Ok((k, Self::new(value.into(), original)))
@@ -448,7 +448,7 @@ mod encrypt {
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-            let value: serde_json::Value = serde_json::from_slice(&data)
+            let value: serde_json::Value = serde_json::from_slice(data.peek())
                 .change_context(errors::CryptoError::DecodingFailed)?;
             Ok(Self::new(value.into(), original))
         }
@@ -567,7 +567,7 @@ mod encrypt {
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-                    let value: serde_json::Value = serde_json::from_slice(&data)
+                    let value: serde_json::Value = serde_json::from_slice(data.peek())
                         .change_context(errors::CryptoError::DecodingFailed)?;
                     Ok((k, Self::new(value.into(), original)))
                 })
@@ -918,7 +918,7 @@ mod encrypt {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-            Ok(Self::new(data.into(), original))
+            Ok(Self::new(data.expose().into(), original))
         }
 
         // Do not remove the `skip_all` as the key would be logged otherwise
@@ -1032,7 +1032,7 @@ mod encrypt {
                     let original = v.into_inner();
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-                    Ok((k, Self::new(data.into(), original)))
+                    Ok((k, Self::new(data.expose().into(), original)))
                 })
                 .collect()
         }
@@ -1389,18 +1389,19 @@ fn decrypt_resolving_format_ambiguity<V: crypto::DecodeMessage>(
     original: Secret<Vec<u8>, EncryptionStrategy>,
     key: &[u8],
     crypt_algo: &V,
-) -> CustomResult<Vec<u8>, CryptoError> {
+) -> CustomResult<Secret<Vec<u8>>, CryptoError> {
+    // The plaintext is a secret from the moment it exists.
     if split_version_prefix(original.peek()).is_some() {
         let remote_format_attempt = obtain_data_to_decrypt_locally(original.clone())
             .and_then(|stripped| crypt_algo.decode_message(key, stripped));
 
         match remote_format_attempt {
-            Ok(data) => Ok(data),
+            Ok(data) => Ok(Secret::new(data)),
             Err(first_err) => match crypt_algo.decode_message(key, original) {
                 Ok(data) => {
                     metrics::LOCAL_DECRYPT_PREFIX_COLLISION_RECOVERED.add(1, &[]);
                     logger::info!("Recovered from a version-prefix collision on local ciphertext");
-                    Ok(data)
+                    Ok(Secret::new(data))
                 }
                 Err(_) => Err(first_err),
             },
@@ -1408,7 +1409,7 @@ fn decrypt_resolving_format_ambiguity<V: crypto::DecodeMessage>(
     } else {
         // No prefix match at all means there was never a second interpretation to try — this
         // *is* the local-format attempt. Decode directly: no retry, no extra clone.
-        crypt_algo.decode_message(key, original)
+        crypt_algo.decode_message(key, original).map(Secret::new)
     }
 }
 

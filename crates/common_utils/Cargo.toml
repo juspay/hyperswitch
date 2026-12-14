@@ -24,7 +24,7 @@ v1 = []
 v2 = []
 crypto_openssl = ["dep:openssl"]
 tokenization_v2 = []
-deja = ["dep:deja"]
+deja = ["dep:deja", "router_env/deja"]
 
 [dependencies]
 async-trait = { version = "0.1.92", optional = true }

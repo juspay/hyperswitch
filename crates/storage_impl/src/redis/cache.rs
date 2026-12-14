@@ -757,7 +757,7 @@ impl Cache {
             operation = "in_memory_get",
             replay = Substitute,
             effect = Imc,
-            codec = SerdeCodec,
+            codec = router_env::deja_stand_in::Codec::<Option<T>>,
             args = deja_in_memory_args(self.name, &key),
             on_miss = None,
         )

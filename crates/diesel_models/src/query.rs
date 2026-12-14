@@ -17,6 +17,8 @@ pub mod blocklist_fingerprint;
 pub mod callback_mapper;
 pub mod customers;
 pub mod dashboard_metadata;
+#[cfg(feature = "deja")]
+mod deja_rows;
 pub mod dispute;
 pub mod dynamic_routing_stats;
 pub mod events;

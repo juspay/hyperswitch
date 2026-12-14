@@ -197,6 +197,13 @@ where
         .attach_printable("Failed to serialize json request")
         .change_context(errors::ApiErrorResponse::InternalServerError.switch())?;
 
+    // deja: a recording holds the request's secrets as stand-ins. The payload's type says which
+    // parts are secret; the middleware that records the request holds only bytes.
+    #[cfg(feature = "deja")]
+    if let Some(typed) = router_env::deja_stand_in::typed_request(&payload) {
+        actix_web::HttpMessage::extensions_mut(request).insert(typed);
+    }
+
     let mut event_type = payload.get_api_event_type();
     let tenant_id = if !state.conf.multitenancy.enabled {
         common_utils::id_type::TenantId::try_from_string(DEFAULT_TENANT.to_owned())
@@ -295,6 +302,16 @@ where
     let status_code = match output.as_ref() {
         Ok(res) => {
             let mut extracted_status_code: Option<http::StatusCode> = None;
+
+            // deja: the response as a recording holds it, its secrets replaced by type.
+            #[cfg(feature = "deja")]
+            if let ApplicationResponse::Json(data)
+            | ApplicationResponse::JsonWithHeaders((data, _)) = res
+            {
+                if let Some(body) = router_env::deja_stand_in::response_body(data) {
+                    actix_web::HttpMessage::extensions_mut(request).insert(body);
+                }
+            }
 
             if let ApplicationResponse::Json(data) = res {
                 serialized_response.replace(

@@ -197,7 +197,7 @@ where
         operation = "call_encryption_service",
         replay = Substitute,
         effect = Http,
-        codec = deja::codec::ResultCodec::<R, errors::KeyManagerClientError>,
+        codec = router_env::deja_stand_in::ResultCodec::<R, errors::KeyManagerClientError>,
         // Identity is the request body via `ConvertRaw::wire_image`, not a
         // masked `Debug` — a masked capture collapses every encrypt/decrypt of
         // one merchant into a single args_hash.
@@ -309,7 +309,12 @@ pub trait ConvertRaw {
 
 /// `to_value` at a capture site; a serialization failure names itself so it
 /// cannot collide with other failures.
-fn capture_json<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Value {
+///
+/// deja: a recording holds the request with every secret replaced by its stand-in.
+fn capture_json<T: serde::Serialize>(value: &T) -> serde_json::Value {
+    #[cfg(feature = "deja")]
+    return router_env::deja_stand_in::capture(value);
+    #[cfg(not(feature = "deja"))]
     serde_json::to_value(value).unwrap_or_else(|error| {
         serde_json::json!({
             "capture_failed": error.to_string(),

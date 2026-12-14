@@ -120,9 +120,12 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                key.chars()
-                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                    .collect()
+                Secret::new(
+                    key.peek()
+                        .chars()
+                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                        .collect(),
+                )
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             merchant_details: item.merchant_details,
@@ -218,9 +221,12 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                key.chars()
-                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                    .collect()
+                Secret::new(
+                    key.peek()
+                        .chars()
+                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                        .collect(),
+                )
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
@@ -345,9 +351,12 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                key.chars()
-                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                    .collect()
+                Secret::new(
+                    key.peek()
+                        .chars()
+                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                        .collect(),
+                )
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
@@ -445,7 +454,9 @@ pub async fn create_profile_from_merchant_account(
     let payment_response_hash_key = request
         .payment_response_hash_key
         .or(merchant_account.payment_response_hash_key)
-        .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+        .unwrap_or(Secret::new(
+            common_utils::crypto::generate_cryptographically_secure_random_string(64),
+        ));
 
     let payment_link_config = request.payment_link_config.map(ForeignInto::foreign_into);
     let key_manager_state = state.into();
