@@ -114,7 +114,7 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterS
         payment_processor_token: &str,
     ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
-        let row = RevenueRecoveryPaymentProcessorToken::find_by_key(
+        let row = RevenueRecoveryPaymentProcessorToken::find_optional_by_merchant_id_payment_processor_customer_id_payment_processor_token(
             &conn,
             merchant_id,
             payment_processor_customer_id,

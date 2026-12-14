@@ -48,7 +48,7 @@ impl RevenueRecoveryPaymentProcessorTokenNew {
 
 impl RevenueRecoveryPaymentProcessorToken {
     /// The card stored under the merchant, payment processor customer and token, if any
-    pub async fn find_by_key(
+    pub async fn find_optional_by_merchant_id_payment_processor_customer_id_payment_processor_token(
         conn: &DatabaseConnectionWithContext<'_>,
         merchant_id: &id_type::MerchantId,
         payment_processor_customer_id: &str,
