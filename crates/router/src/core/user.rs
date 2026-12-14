@@ -7,8 +7,10 @@ use api_models::{
     payments::RedirectionResponse,
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
-use common_enums::{connector_enums, EntityType, MerchantProductType, UserAuthType};
+use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, UserAuthType};
+use common_types::user::user_auth::OwnerName;
 use common_utils::{
+    ext_traits::{Encode, StringExt},
     fp_utils, type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
@@ -39,7 +41,7 @@ use crate::{
         offer_engine,
     },
     db::{
-        domain::user_authentication_method::DEFAULT_USER_AUTH_METHOD,
+        domain::user_authentication_method::{AuthMethodExt, DEFAULT_USER_AUTH_METHOD},
         user_role::ListUserRolesByUserIdPayload,
     },
     routes::{app::ReqState, SessionState},
@@ -51,7 +53,10 @@ use crate::{
     types::{domain, transformers::ForeignInto},
     utils::{
         self,
-        user::{end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils},
+        user::{
+            end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils,
+            user_auth::UserAuthenticationMethodExt,
+        },
     },
 };
 #[cfg(feature = "v1")]
@@ -344,12 +349,208 @@ pub async fn signin_token_only_flow(
 }
 
 #[cfg(feature = "email")]
+pub async fn connect_account_v2(
+    state: SessionState,
+    request: user_api::ConnectAccountRequest,
+    auth_owner_name: Option<OwnerName>,
+    theme_id: Option<String>,
+) -> UserResponse<user_api::ConnectAccountResponse> {
+    let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
+
+    let find_user = state
+        .global_store
+        .find_active_user_by_user_email(&user_email)
+        .await;
+
+    if let Ok(found_user) = find_user {
+        let user_from_db: domain::UserFromStorage = found_user.into();
+
+        let role_ids =
+            utils::user::user_auth::get_role_ids_for_user(&state, user_from_db.get_user_id())
+                .await?;
+
+        utils::user::user_auth::get_default_magic_link(&state)
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+
+        if let Some(auth_owner_name) = auth_owner_name.clone() {
+            let auth_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method)
+                .await?
+                .get_auth_method(AuthType::MagicLink)?
+                .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+
+        let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+        let email_contents = email_types::MagicLink {
+            recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+            settings: state.conf.clone(),
+            user_name: domain::UserName::new(user_from_db.get_name())?,
+            auth_id: auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string()),
+            theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
+            theme_config: theme
+                .map(|theme| theme.email_config())
+                .unwrap_or(state.conf.theme.email_config.clone()),
+        };
+
+        let send_email_result = state
+            .email_client
+            .compose_and_send_email(
+                user_utils::get_base_url(&state),
+                Box::new(email_contents),
+                state.conf.proxy.https_url.as_ref(),
+            )
+            .await;
+        logger::info!(?send_email_result);
+
+        Ok(ApplicationResponse::Json(
+            user_api::ConnectAccountResponse {
+                is_email_sent: send_email_result.is_ok(),
+                user_id: user_from_db.get_user_id().to_string(),
+            },
+        ))
+    } else if find_user
+        .as_ref()
+        .map_err(|e| e.current_context().is_db_not_found())
+        .err()
+        .unwrap_or(false)
+    {
+        let signup_role_id = common_utils::consts::ROLE_ID_ORGANIZATION_ADMIN;
+
+        utils::user::user_auth::get_default_magic_link(&state)
+            .validate_new_user(&request.email, signup_role_id)?;
+
+        if let Some(auth_owner_name) = auth_owner_name.clone() {
+            let auth_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method)
+                .await?
+                .get_auth_method(AuthType::MagicLink)?
+                .validate_new_user(&request.email, signup_role_id)?;
+        }
+
+        // TODO: Should be moved to user_auth
+        if state.conf.user.signup_disabled {
+            let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+            let email_contents = email_types::SignupContact {
+                recipient_email: user_email,
+                contact_email: state.conf.user.signup_contact_email.clone(),
+                theme_config: theme
+                    .map(|theme| theme.email_config())
+                    .unwrap_or(state.conf.theme.email_config.clone()),
+            };
+
+            let send_email_result = state
+                .email_client
+                .compose_and_send_email(
+                    user_utils::get_base_url(&state),
+                    Box::new(email_contents),
+                    state.conf.proxy.https_url.as_ref(),
+                )
+                .await;
+            logger::info!(?send_email_result);
+
+            return Ok(ApplicationResponse::Json(
+                user_api::ConnectAccountResponse {
+                    is_email_sent: send_email_result.is_ok(),
+                    user_id: String::new(),
+                },
+            ));
+        }
+
+        let new_user = domain::NewUser::try_from(request)?;
+        let _ = new_user
+            .get_new_merchant()
+            .get_new_organization()
+            .insert_org_in_db(state.clone())
+            .await?;
+        let user_from_db = new_user
+            .insert_user_and_merchant_in_db(state.clone())
+            .await?;
+        let _user_role = new_user
+            .insert_org_level_user_role_in_db(
+                state.clone(),
+                signup_role_id.to_string(),
+                UserStatus::Active,
+                user_from_db.get_user_id().to_string(),
+            )
+            .await?;
+
+        let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+        let magic_link_email = email_types::VerifyEmail {
+            recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+            settings: state.conf.clone(),
+            auth_id: auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string()),
+            theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
+            theme_config: theme
+                .map(|theme| theme.email_config())
+                .unwrap_or(state.conf.theme.email_config.clone()),
+        };
+
+        let magic_link_result = state
+            .email_client
+            .compose_and_send_email(
+                user_utils::get_base_url(&state),
+                Box::new(magic_link_email),
+                state.conf.proxy.https_url.as_ref(),
+            )
+            .await;
+
+        logger::info!(?magic_link_result);
+
+        if state.tenant.tenant_id.get_string_repr() == common_utils::consts::DEFAULT_TENANT
+            && !matches!(env::which(), env::Env::Production)
+        {
+            let welcome_to_community_email = email_types::WelcomeToCommunity {
+                recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+            };
+
+            let welcome_email_result = state
+                .email_client
+                .compose_and_send_email(
+                    user_utils::get_base_url(&state),
+                    Box::new(welcome_to_community_email),
+                    state.conf.proxy.https_url.as_ref(),
+                )
+                .await;
+
+            logger::info!(?welcome_email_result);
+        }
+
+        Ok(ApplicationResponse::Json(
+            user_api::ConnectAccountResponse {
+                is_email_sent: magic_link_result.is_ok(),
+                user_id: user_from_db.get_user_id().to_string(),
+            },
+        ))
+    } else {
+        Err(find_user
+            .err()
+            .map(|e| e.change_context(UserErrors::InternalServerError))
+            .unwrap_or(UserErrors::InternalServerError.into()))
+    }
+}
+
+#[cfg(feature = "email")]
 pub async fn connect_account(
     state: SessionState,
     request: user_api::ConnectAccountRequest,
     auth_id: Option<String>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
 
     utils::user::validate_email_domain_auth_type_using_db(
@@ -3176,11 +3377,135 @@ pub async fn list_user_authentication_methods(
     ))
 }
 
+pub async fn get_auth_config_by_owner_name(
+    state: SessionState,
+    request: user_api::user_auth::GetAuthConfigByOwnerNameRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigByOwnerNameResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(request.owner_name.clone())
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigByOwnerNameResponse {
+            owner_name: request.owner_name,
+            auth_methods: auth_method.configured_auth_types(),
+        },
+    ))
+}
+
+pub async fn get_auth_config(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
+}
+
+pub async fn update_auth_config(
+    state: SessionState,
+    id: String,
+    request: user_api::user_auth::UpdateAuthConfigRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method = if let Some(owner_name) = request.owner_name {
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::OwnerName { owner_name },
+            )
+            .await
+            .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "Owner name already in use".to_string(),
+            ))?
+    } else {
+        auth_method
+    };
+
+    let auth_method = if let Some(org_id) = request.org_id {
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::OrgId { org_id },
+            )
+            .await
+            .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "Org id already in use".to_string(),
+            ))?
+    } else {
+        auth_method
+    };
+
+    let auth_method = if let Some(config) = request.config {
+        if utils::user::user_auth::has_repeated_auth_types(&config) {
+            return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "An auth method is listed more than once".to_string()
+            )));
+        }
+        let auth_config = config.foreign_into();
+        let config =
+            utils::user::user_auth::encrypt_auth_config(&state, auth_config, id.clone()).await?;
+
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::AuthConfig { config },
+            )
+            .await
+            .change_context(UserErrors::InternalServerError)?
+    } else {
+        auth_method
+    };
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
+}
+
 #[cfg(feature = "v1")]
 pub async fn get_sso_auth_url(
     state: SessionState,
     request: user_api::GetSsoAuthUrlRequest,
 ) -> UserResponse<()> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let user_authentication_method = state
         .store
         .get_user_authentication_method_by_id(request.id.as_str())
@@ -3229,11 +3554,67 @@ pub async fn get_sso_auth_url(
     })
 }
 
+#[cfg(feature = "v1")]
+pub async fn get_sso_auth_url_v2(
+    state: SessionState,
+    request: user_api::user_auth::GetSsoAuthUrlV2Request,
+) -> UserResponse<()> {
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(request.auth_owner_name)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
+        &state,
+        user_authentication_method,
+    )
+    .await?;
+
+    let sso_config = user_authentication_method
+        .get_auth_method(AuthType::Sso(request.sso_type))?
+        .get_sso_config()?;
+
+    let oidc_state = Secret::new(common_utils::generate_nanoid_with_default_alphabet(21));
+    let sso_state = domain::user_authentication_method::SsoStateV2 {
+        id: user_authentication_method.id.clone(),
+        sso_type: request.sso_type,
+    }
+    .encode_to_string_of_json()
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to serialize sso state")?;
+    utils::user::set_sso_id_in_redis(&state, oidc_state.clone(), sso_state).await?;
+
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, request.sso_type.into());
+
+    openidconnect::get_authorization_url(
+        state,
+        redirect_url,
+        oidc_state,
+        sso_config.base_url.clone().into(),
+        sso_config.client_id.clone(),
+    )
+    .await
+    .map(|url| {
+        ApplicationResponse::JsonForRedirection(RedirectionResponse {
+            headers: Vec::with_capacity(0),
+            return_url: String::new(),
+            http_method: String::new(),
+            params: Vec::with_capacity(0),
+            return_url_with_query_params: url.to_string().into(),
+        })
+    })
+}
+
 pub async fn sso_sign(
     state: SessionState,
     request: user_api::SsoSignInRequest,
     user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
 ) -> UserResponse<user_api::TokenResponse> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let authentication_method_id =
         utils::user::get_sso_id_from_redis(&state, request.state.clone()).await?;
 
@@ -3315,11 +3696,100 @@ pub async fn sso_sign(
     auth::cookies::set_cookie_response(response, token)
 }
 
+pub async fn sso_signin_v2(
+    state: SessionState,
+    request: user_api::SsoSignInRequest,
+    user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
+) -> UserResponse<user_api::TokenResponse> {
+    let sso_state: domain::user_authentication_method::SsoStateV2 =
+        utils::user::get_sso_id_from_redis(&state, request.state.clone())
+            .await?
+            .parse_struct("SsoStateV2")
+            .change_context(UserErrors::InternalServerError)
+            .attach_printable("Failed to parse sso state")?;
+
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&sso_state.id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
+        &state,
+        user_authentication_method,
+    )
+    .await?;
+    let auth_method =
+        user_authentication_method.get_auth_method(AuthType::Sso(sso_state.sso_type))?;
+    let sso_config = auth_method.get_sso_config()?;
+
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.into());
+    let email = openidconnect::get_user_email_from_oidc_provider(
+        &state,
+        redirect_url,
+        request.state,
+        sso_config.base_url.clone().into(),
+        sso_config.client_id.clone(),
+        request.code,
+        sso_config.client_secret.clone(),
+    )
+    .await?;
+
+    let user_from_db: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_email(&email)
+        .await
+        .map(Into::into)
+        .to_not_found_response(UserErrors::UserNotFound)?;
+
+    if user_from_single_purpose_token
+        .as_ref()
+        .is_some_and(|token_user| token_user.user_id != user_from_db.get_user_id())
+    {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
+    auth_method
+        .validate_existing_user(&state, &user_from_db)
+        .await?;
+
+    if !user_from_db.is_verified() {
+        state
+            .global_store
+            .update_active_user_by_user_id(
+                user_from_db.get_user_id(),
+                storage_user::UserUpdate::VerifyUser,
+            )
+            .await
+            .change_context(UserErrors::InternalServerError)?;
+    }
+
+    let next_flow = if let Some(user_from_single_purpose_token) = user_from_single_purpose_token {
+        let current_flow =
+            domain::CurrentFlow::new(user_from_single_purpose_token, domain::SPTFlow::SSO.into())?;
+        current_flow.next(user_from_db, &state).await?
+    } else {
+        domain::NextFlow::from_origin(domain::Origin::SignInWithSSOV2, user_from_db, &state).await?
+    };
+
+    let token = next_flow.get_token(&state).await?;
+    let response = user_api::TokenResponse {
+        token: token.clone(),
+        token_type: next_flow.get_flow().into(),
+    };
+
+    auth::cookies::set_cookie_response(response, token)
+}
+
 pub async fn terminate_auth_select(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
     req: user_api::AuthSelectRequest,
 ) -> UserResponse<user_api::TokenResponse> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let user_from_db: domain::UserFromStorage = state
         .global_store
         .find_active_user_by_user_id(&user_token.user_id)
@@ -3352,6 +3822,81 @@ pub async fn terminate_auth_select(
     {
         next_flow = next_flow.skip(user_from_db, &state).await?;
     }
+    let token = next_flow.get_token(&state).await?;
+
+    auth::cookies::set_cookie_response(
+        user_api::TokenResponse {
+            token: token.clone(),
+            token_type: next_flow.get_flow().into(),
+        },
+        token,
+    )
+}
+
+pub async fn terminate_auth_select_v2(
+    state: SessionState,
+    user_token: auth::UserFromSinglePurposeToken,
+    req: user_api::user_auth::AuthSelectV2Request,
+) -> UserResponse<user_api::TokenResponse> {
+    let user_from_db: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_id(&user_token.user_id)
+        .await
+        .change_context(UserErrors::InternalServerError)?
+        .into();
+
+    let role_ids =
+        utils::user::user_auth::get_role_ids_for_user(&state, user_from_db.get_user_id()).await?;
+
+    match (req.auth_owner_name, req.auth_type) {
+        (Some(auth_owner_name), AuthType::MagicLink) => {
+            utils::user::user_auth::get_default_magic_link(&state)
+                .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+
+            let user_authentication_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+            utils::user::user_auth::decrypt_user_authentication_method(
+                &state,
+                user_authentication_method,
+            )
+            .await?
+            .get_auth_method(AuthType::MagicLink)?
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+        (Some(auth_owner_name), AuthType::Sso(sso_type)) => {
+            let user_authentication_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+            utils::user::user_auth::decrypt_user_authentication_method(
+                &state,
+                user_authentication_method,
+            )
+            .await?
+            .get_auth_method(AuthType::Sso(sso_type))?
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+        (None, AuthType::MagicLink) => utils::user::user_auth::get_default_magic_link(&state)
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?,
+        (None, AuthType::Sso(_)) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
+    }
+
+    let current_flow = domain::CurrentFlow::new(user_token, domain::SPTFlow::AuthSelect.into())?;
+    let next_flow = current_flow.next(user_from_db.clone(), &state).await?;
+
+    let next_flow = if next_flow.get_flow() == domain::UserFlow::SPTFlow(domain::SPTFlow::SSO)
+        && req.auth_type == AuthType::MagicLink
+    {
+        next_flow.skip(user_from_db, &state).await?
+    } else {
+        next_flow
+    };
     let token = next_flow.get_token(&state).await?;
 
     auth::cookies::set_cookie_response(

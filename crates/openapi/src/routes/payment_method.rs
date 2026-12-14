@@ -32,6 +32,7 @@
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn create_payment_method_api() {}
 
 /// List payment methods for a Merchant
@@ -60,6 +61,7 @@ pub async fn create_payment_method_api() {}
     operation_id = "List all Payment Methods for a Merchant",
     security(("api_key" = []), ("publishable_key" = []))
 )]
+#[deprecated]
 pub async fn list_payment_method_api() {}
 
 /// List payment methods for a Customer
@@ -89,6 +91,7 @@ pub async fn list_payment_method_api() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn list_customer_payment_method_api() {}
 
 /// List customer saved payment methods for a Payment
@@ -116,6 +119,7 @@ pub async fn list_customer_payment_method_api() {}
     operation_id = "List Customer Payment Methods via Client Secret",
     security(("publishable_key" = []))
 )]
+#[deprecated]
 pub async fn list_customer_payment_method_api_client() {}
 
 /// List payment methods for a Payment
@@ -172,6 +176,7 @@ pub async fn list_payment_methods_for_payments_client() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn payment_method_retrieve_api() {}
 
 /// Payment Method - Update
@@ -194,6 +199,7 @@ pub async fn payment_method_retrieve_api() {}
     security(("api_key" = []), ("publishable_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn payment_method_update_api() {}
 
 /// Payment Method - Delete
@@ -214,6 +220,7 @@ pub async fn payment_method_update_api() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn payment_method_delete_api() {}
 
 /// Payment Method - Set Default Payment Method for Customer
@@ -236,6 +243,7 @@ pub async fn payment_method_delete_api() {}
     security(("api_key" = []))
 )]
 #[cfg(feature = "v1")]
+#[deprecated]
 pub async fn default_payment_method_set_api() {}
 
 /// Payment Method - Set Default Payment Method for Customer

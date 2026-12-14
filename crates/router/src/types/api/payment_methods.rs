@@ -162,6 +162,13 @@ impl PaymentMethodSessionExt for api_models::payment_methods::PaymentMethodSessi
                 self.payment_method_type == api_models::enums::PaymentMethod::BankDebit
             }
             api_models::payment_methods::PaymentMethodSessionData::Wallet(
+                api_models::payment_methods::PaymentMethodSessionWalletData::GooglePay(_),
+            ) => {
+                self.payment_method_type == api_models::enums::PaymentMethod::Wallet
+                    && self.payment_method_subtype
+                        == Some(api_models::enums::PaymentMethodType::GooglePay)
+            }
+            api_models::payment_methods::PaymentMethodSessionData::Wallet(
                 api_models::payment_methods::PaymentMethodSessionWalletData::ApplePay(_),
             ) => {
                 self.payment_method_type == api_models::enums::PaymentMethod::Wallet

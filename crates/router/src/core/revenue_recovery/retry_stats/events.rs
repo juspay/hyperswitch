@@ -19,7 +19,7 @@ use crate::{
         },
     },
     routes::SessionState,
-    types::storage::revenue_recovery_redis_operation::RedisTokenManager,
+    types::storage::revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
 };
 
 pub struct RetryOutcomeEvent {
@@ -30,46 +30,65 @@ pub struct RetryOutcomeEvent {
 
 impl RetryOutcomeEvent {
     /// Build an event from the retry's freshly resolved attempt, its invoice's billing country and
-    /// customer at the billing connector, and the previous attempt's standardised error code,
-    /// resolved once at ingestion time (see [`resolve_standardised_error_code`]) and carried on the
-    /// workflow tracking data, so the recorder never re-reads the previous attempt from the
-    /// payments store. A `None` code maps to the `Unknown` error-code dimension. The card is the
-    /// one the retry was made with.
+    /// customer at the billing connector, and its card's last MIT failure read before the retry
+    /// was written to the card. That failure's error code picks the row (`Unknown` without one).
     pub async fn from_attempt(
         state: &SessionState,
         payment_attempt: &PaymentAttempt,
         billing_country: Option<CountryAlpha2>,
         connector_customer_id: Option<&str>,
-        standardised_error_code: Option<StandardisedCode>,
+        card_last_mit_failure: Option<LastTransactionDetails>,
         success: bool,
     ) -> Self {
         let payment_processor_token =
             get_payment_processor_token_id_from_payment_attempt(payment_attempt);
+        let previous_mit_failure =
+            mit_failure_before(card_last_mit_failure, payment_attempt.created_at);
         let key = get_cluster_key_for_card(
             state,
-            standardised_error_code,
+            previous_mit_failure.and_then(|failure| failure.standardised_error_code),
             billing_country,
             connector_customer_id,
             payment_processor_token.as_deref(),
         )
         .await;
-        Self::from_retry_outcome(payment_attempt.created_at, key, success)
+        Self::from_retry_outcome(
+            payment_attempt.created_at,
+            key,
+            previous_mit_failure,
+            success,
+        )
     }
 
-    /// Build an event from when a transaction ran, the cluster key of the card it was made with
-    /// and whether it succeeded.
+    /// Build an event from when a transaction ran, the cluster key of the card it was made with,
+    /// the MIT failure it came after (for `delta_hours`) and whether it succeeded.
     pub fn from_retry_outcome(
         created_at: PrimitiveDateTime,
         key: RetryStatsClusterKey,
+        previous_mit_failure: Option<LastTransactionDetails>,
         success: bool,
     ) -> Self {
-        Self::build(key, created_at, success)
+        let created_at = created_at.min(common_utils::date_time::now());
+        Self::build(
+            key,
+            created_at,
+            previous_mit_failure.map(|failure| failure.transaction_at),
+            success,
+        )
     }
 
-    fn build(key: RetryStatsClusterKey, created_at: PrimitiveDateTime, success: bool) -> Self {
+    fn build(
+        key: RetryStatsClusterKey,
+        created_at: PrimitiveDateTime,
+        previous_failure_at: Option<PrimitiveDateTime>,
+        success: bool,
+    ) -> Self {
         Self {
             key,
-            delta: StatsDelta::for_event(EventSlots::from_utc(created_at), success),
+            delta: StatsDelta::for_event(
+                EventSlots::from_utc(created_at, previous_failure_at),
+                success,
+            ),
             success,
         }
     }
@@ -83,6 +102,16 @@ impl RetryOutcomeEvent {
             success: self.success,
         })
     }
+}
+
+/// `card_last_mit_failure` when it is not later than `at` (capped at now): the MIT failure a
+/// transaction at `at` came after.
+pub fn mit_failure_before(
+    card_last_mit_failure: Option<LastTransactionDetails>,
+    at: PrimitiveDateTime,
+) -> Option<LastTransactionDetails> {
+    let at = at.min(common_utils::date_time::now());
+    card_last_mit_failure.filter(|failure| failure.transaction_at <= at)
 }
 
 /// The cluster key of a card, with its funding type and issuer read from its record in redis,

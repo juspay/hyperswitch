@@ -22,7 +22,9 @@ use router_env::{env, instrument, logger, tracing::Instrument};
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
     core::{
-        configs::dimension_config::{PasswordFlowDisabled, RecoveryCodesDisabled},
+        configs::dimension_config::{
+            PasswordFlowDisabled, RecoveryCodesDisabled, UserAuthV2Enabled,
+        },
         errors::{StorageError, UserErrors, UserResult},
     },
     routes::SessionState,
@@ -42,6 +44,7 @@ pub mod password;
 pub mod sample_data;
 pub mod theme;
 pub mod two_factor_auth;
+pub mod user_auth;
 
 impl UserFromToken {
     pub async fn get_merchant_account_from_db(
@@ -270,6 +273,12 @@ pub async fn decrypt_oidc_private_config(
     serde_json::from_value::<user_api::OpenIdConnectPrivateConfig>(private_config)
         .change_context(UserErrors::InternalServerError)
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
+}
+
+pub async fn is_auth_v2_enabled(superposition_client: &SuperpositionClient) -> bool {
+    UserAuthV2Enabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| UserAuthV2Enabled::default_value())
 }
 
 pub async fn set_sso_id_in_redis(
