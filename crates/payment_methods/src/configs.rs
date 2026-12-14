@@ -46,6 +46,7 @@ impl MicroServicesConfig {
 pub struct AuthenticationServiceConfig {
     pub base_url: AuthenticationServiceUrl,
     pub api_key: Secret<String>,
+    pub merchant_name: String,
 }
 
 /// Base URL wrapper for the modular payment methods service.

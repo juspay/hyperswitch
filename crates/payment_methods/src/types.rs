@@ -357,6 +357,7 @@ impl From<AltIdResponsePayload>
             token_exp_month: payload.alt_id_details.exp_month,
             token_exp_year: payload.alt_id_details.exp_year,
             token_cryptogram: Some(payload.alt_id_details.tavv),
+            card_holder_name: None,
             nick_name: None,
             card_issuer: payload.card_issuer_bank,
             card_network: Some(payload.card_brand),

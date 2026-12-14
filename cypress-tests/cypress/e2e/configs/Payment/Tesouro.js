@@ -1,21 +1,8 @@
 import { customerAcceptance } from "./Commons";
 
-const captureMethodNotSupportedError = {
-  type: "invalid_request",
-  message: "Capture method not supported is not implemented",
-  code: "IR_00",
-};
-
 const cardsThreeDsNotSupportedError = {
   type: "invalid_request",
   message: "Cards 3DS is not supported by Tesouro is not implemented",
-  code: "IR_00",
-};
-
-const refundNotImplementedError = {
-  type: "invalid_request",
-  message:
-    "This feature is not implemented: refund flow for tesouro is not implemented",
   code: "IR_00",
 };
 
@@ -135,7 +122,7 @@ export const connectorDetails = {
       Response: {
         status: 501,
         body: {
-          error: captureMethodNotSupportedError,
+          error: cardsThreeDsNotSupportedError,
         },
       },
     },
@@ -170,9 +157,9 @@ export const connectorDetails = {
         setup_future_usage: "on_session",
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
@@ -223,6 +210,29 @@ export const connectorDetails = {
           amount_received: 6000,
         },
       },
+      ResponseCustom: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount: 8000,
+          amount_capturable: 0,
+          amount_received: 8000,
+        },
+      },
+    },
+    IncrementalAuth: {
+      Request: {
+        amount: 8000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+          amount: 8000,
+          amount_capturable: 8000,
+          amount_received: null,
+        },
+      },
     },
     PartialCapture: {
       Request: {
@@ -243,7 +253,7 @@ export const connectorDetails = {
       Response: {
         status: 200,
         body: {
-          status: "processing", // this is an async process
+          status: "cancelled",
         },
       },
     },
@@ -261,9 +271,9 @@ export const connectorDetails = {
         amount: 6000,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: refundNotImplementedError,
+          status: "succeeded",
         },
       },
     },
@@ -272,9 +282,9 @@ export const connectorDetails = {
         amount: 2000,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: refundNotImplementedError,
+          status: "succeeded",
         },
       },
     },
@@ -283,9 +293,9 @@ export const connectorDetails = {
         amount: 6000,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: refundNotImplementedError,
+          status: "succeeded",
         },
       },
     },
@@ -294,9 +304,9 @@ export const connectorDetails = {
         amount: 2000,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: refundNotImplementedError,
+          status: "succeeded",
         },
       },
     },
@@ -385,9 +395,9 @@ export const connectorDetails = {
         customer_acceptance: customerAcceptance,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
@@ -401,30 +411,24 @@ export const connectorDetails = {
         customer_acceptance: customerAcceptance,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
     SaveCardConfirmManualCaptureOffSession: {
-      Configs: {
-        TRIGGER_SKIP: true,
-      },
       Request: {
         setup_future_usage: "off_session",
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
     SaveCardUseNo3DSAutoCaptureOffSession: {
-      Configs: {
-        TRIGGER_SKIP: true,
-      },
       Request: {
         payment_method: "card",
         payment_method_type: "debit",
@@ -509,9 +513,9 @@ export const connectorDetails = {
         mandate_data: multiUseMandateData,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
@@ -543,9 +547,9 @@ export const connectorDetails = {
         mandate_data: singleUseMandateData,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
@@ -561,18 +565,18 @@ export const connectorDetails = {
         customer_acceptance: customerAcceptance,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
     MITManualCapture: {
       Request: { amount: 6000 },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: captureMethodNotSupportedError,
+          status: "requires_capture",
         },
       },
     },
@@ -625,7 +629,7 @@ export const connectorDetails = {
       Response: {
         status: 501,
         body: {
-          error: captureMethodNotSupportedError,
+          error: cardsThreeDsNotSupportedError,
         },
       },
     },
@@ -650,9 +654,14 @@ export const connectorDetails = {
         amount: 2000,
       },
       Response: {
-        status: 501,
+        status: 400,
         body: {
-          error: refundNotImplementedError,
+          error: {
+            type: "invalid_request",
+            message:
+              "Duplicate refund request. Refund already attempted with the refund ID",
+            code: "HE_01",
+          },
         },
       },
     },

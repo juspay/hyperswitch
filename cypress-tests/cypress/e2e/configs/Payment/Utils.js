@@ -577,6 +577,10 @@ export const CONNECTOR_LISTS = {
       "tsys_transit",
     ],
     SAVE_CARD: ["helcim"],
+    // No-3DS unsupported (redsys), auto-capture unsupported with our creds
+    // (ilixium), flow already marked TRIGGER_SKIP in its own config (noon) -
+    // pre-existing gaps the surcharge spec's no-3DS confirm can't work around.
+    EXTERNAL_SURCHARGE: ["redsys", "ilixium", "noon"],
     // fiservcommercehub's RSA card-encryption block requires
     // card_holder_name, which the external vault proxy flow (VGS) never
     // supplies (it only vaults PAN/expiry) — and unlike most connectors,
@@ -611,6 +615,7 @@ export const CONNECTOR_LISTS = {
       // "cybersource",    // issues with MULTIPLE_CONNECTORS handling
       "paypal",
       // "stripe",
+      "tesouro",
     ],
     DDC_RACE_CONDITION: ["worldpay"],
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
@@ -626,6 +631,7 @@ export const CONNECTOR_LISTS = {
       "stripe",
       "truelayer",
       "trustly",
+      "tesouro",
     ],
     OVERCAPTURE: ["adyen"],
     IFRAME_REDIRECTION: [
@@ -836,6 +842,7 @@ export const CONNECTOR_LISTS = {
     WEBHOOK_CONFIG: ["stripe"],
     REQUIRES_CVV: ["bankofamerica"],
     PAYMENT_ACCOUNT_REFERENCE: ["stripe", "checkout"],
+    CARD_WITH_NO_CVC: ["stripe"],
     AUTH_CODE: ["checkout", "worldpayxml"],
     ZERO_AUTH_MANDATE: ["peachpayments"],
     BLOCK_IMPLICIT_CUSTOMER_CREATION: ["adyen"],

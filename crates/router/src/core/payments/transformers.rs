@@ -8434,7 +8434,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                     payment_connector_transmission: Some(
                         payment_revenue_recovery_metadata.payment_connector_transmission,
                     ),
-                    connector: payment_revenue_recovery_metadata.connector,
+                    connector: payment_revenue_recovery_metadata.connector.clone(),
                     billing_connector_id: payment_revenue_recovery_metadata
                         .billing_connector_id
                         .clone(),
@@ -8821,6 +8821,7 @@ impl From<pm_types::TokenResponse> for domain::NetworkTokenData {
             card_type: None,
             card_issuing_country: None,
             bank_code: None,
+            card_holder_name: None,
             nick_name: None,
             eci: None,
             par: token_response
