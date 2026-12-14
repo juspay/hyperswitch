@@ -796,10 +796,10 @@ impl From<&EventType> for enums::AttemptStatus {
             EventType::SentForSettlement => Self::Charged,
             EventType::Settled => Self::Charged,
             EventType::Authorized => Self::Authorized,
+            EventType::Cancelled => Self::Voided,
             EventType::Refused
             | EventType::SettlementFailed
             | EventType::Expired
-            | EventType::Cancelled
             | EventType::Error => Self::Failure,
             EventType::SentForRefund
             | EventType::RefundFailed
@@ -1078,5 +1078,29 @@ impl TryFrom<&types::PaymentsCompleteAuthorizeRouterData> for WorldpayCompleteAu
                 .into(),
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payment_sync_maps_cancelled_to_voided() {
+        let response: WorldpayEventResponse = serde_json::from_str(r#"{"lastEvent":"cancelled"}"#)
+            .expect("valid payment sync response");
+
+        assert_eq!(
+            enums::AttemptStatus::from(&response.last_event),
+            enums::AttemptStatus::Voided
+        );
+    }
+
+    #[test]
+    fn payment_sync_maps_refused_to_failure() {
+        assert_eq!(
+            enums::AttemptStatus::from(&EventType::Refused),
+            enums::AttemptStatus::Failure
+        );
     }
 }
