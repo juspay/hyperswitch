@@ -4,6 +4,31 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.14.0
+
+### Features
+
+- **revenue_recovery:**
+  - Keep the recovery connector list apart from Hyperswitch's connectors and add yuno ([#15613](https://github.com/juspay/hyperswitch/pull/15613)) ([`cef8527`](https://github.com/juspay/hyperswitch/commit/cef8527e2f4c266dbaf8d5313e27e1fdc8eeb96f))
+  - Record retries by hours since the card's last merchant failure ([#15399](https://github.com/juspay/hyperswitch/pull/15399)) ([`e93493e`](https://github.com/juspay/hyperswitch/commit/e93493e37bf81ef656b56a972ddd094c4d3dc00c))
+
+### Bug Fixes
+
+- **payments:** Reject blank payment_token and payment_token with payment_method_data in eligibility ([#15618](https://github.com/juspay/hyperswitch/pull/15618)) ([`afdf00c`](https://github.com/juspay/hyperswitch/commit/afdf00ca9774270971e1401b255ae7de0de5a16a))
+- **routing:** Make default fallback config creation idempotent ([#15619](https://github.com/juspay/hyperswitch/pull/15619)) ([`c63da07`](https://github.com/juspay/hyperswitch/commit/c63da072d00e4754b15b82d87f9e67411a4c3927))
+
+### Documentation
+
+- **revenue_recovery:** Show the real error body and a duplicate example for the recovery 400 ([#15612](https://github.com/juspay/hyperswitch/pull/15612)) ([`5738a3c`](https://github.com/juspay/hyperswitch/commit/5738a3c34f7b238e18b2621bc78cf8e9b4380f2a))
+
+### Miscellaneous Tasks
+
+- **connector:** [BANKOFAMERICA] Mark BOA as UCS Only Connector ([#15615](https://github.com/juspay/hyperswitch/pull/15615)) ([`2f1fc8a`](https://github.com/juspay/hyperswitch/commit/2f1fc8a5c840eb34537238596c2a4bb1980fe784))
+
+**Full Changelog:** [`2026.12.11.0...2026.12.14.0`](https://github.com/juspay/hyperswitch/compare/2026.12.11.0...2026.12.14.0)
+
+- - -
+
 ## 2026.12.11.0
 
 ### Features

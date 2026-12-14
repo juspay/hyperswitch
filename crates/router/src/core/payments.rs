@@ -45,6 +45,8 @@ use api_models::payments::RevenueRecoveryGetIntentResponse;
 use api_models::{self, enums, mandates::RecurringDetails, payments as payments_api};
 pub use common_enums::enums::{CallConnectorAction, ExecutionMode, ExecutionPath, GatewaySystem};
 use common_types::payments as common_payments_types;
+#[cfg(feature = "v1")]
+use common_utils::errors::ReportSwitchExt;
 use common_utils::{
     ext_traits::{AsyncExt, StringExt},
     id_type, pii,
@@ -11254,9 +11256,7 @@ impl PaymentEligibilityData {
     ) -> CustomResult<Self, errors::ApiErrorResponse> {
         payments_eligibility_request
             .validate_payment_method_input()
-            .change_context(errors::ApiErrorResponse::MissingRequiredField {
-                field_name: "Either payment_token or payment_method_data".into(),
-            })?;
+            .switch()?;
         let payment_intent = state
             .store
             .find_payment_intent_by_payment_id_processor_merchant_id(
