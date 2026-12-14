@@ -11060,11 +11060,7 @@ macro_rules! impl_ucs_payout_response_transformation {
                     .map(Secret::new);
 
                 let router_response = if let Some(error_info) = response.error.as_ref() {
-                    // An explicit Pending outcome means the submission is unresolved,
-                    // regardless of the transport error. Reconcile it through Get.
-                    let is_pending = response.payout_status()
-                        == payments_grpc::payout_enums::PayoutStatus::Pending;
-                    if (400..=599).contains(&status_code) && !is_pending {
+                    if (400..=599).contains(&status_code) {
                         Err(build_ucs_connector_error_response(
                             error_info,
                             status_code,
