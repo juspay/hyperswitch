@@ -1,8 +1,8 @@
 pub mod api;
 pub mod card_selection;
 pub(crate) mod external_triggers;
+pub mod retry_model;
 pub mod retry_stats;
-pub mod schedule;
 pub mod transformers;
 mod trigger_model;
 pub mod types;
@@ -44,8 +44,9 @@ use crate::{
             operations::{GetTrackerResponse, Operation},
             transformers::GenerateResponse,
         },
-        revenue_recovery::types::{
-            reopen_calculate_workflow_on_payment_failure, RevenueRecoveryOutgoingWebhook,
+        revenue_recovery::{
+            retry_model::types::ladder::StaticLadderProgress,
+            types::{reopen_calculate_workflow_on_payment_failure, RevenueRecoveryOutgoingWebhook},
         },
         revenue_recovery_data_backfill::unlock_connector_customer_status_handler,
     },
@@ -223,7 +224,7 @@ pub async fn upsert_calculate_pcr_task(
                 payment_attempt_id,
                 revenue_recovery_retry,
                 invoice_scheduled_time: None,
-                static_ladder_progress: Some(schedule::StaticLadderProgress::seed_for_new_invoice(
+                static_ladder_progress: Some(StaticLadderProgress::seed_for_new_invoice(
                     intent_retry_count,
                     max_hybrid_cascading_retry_count,
                 )),
@@ -660,7 +661,7 @@ async fn insert_psync_pcr_task_to_pt(
     runner: storage::ProcessTrackerRunner,
     revenue_recovery_retry: diesel_enum::RevenueRecoveryAlgorithmType,
     application_source: common_enums::ApplicationSource,
-    static_ladder_progress: Option<schedule::StaticLadderProgress>,
+    static_ladder_progress: Option<StaticLadderProgress>,
 ) -> RouterResult<storage::ProcessTracker> {
     let task = PSYNC_WORKFLOW;
     let process_tracker_id = payment_attempt_id.get_psync_revenue_recovery_id(task, runner);
@@ -884,7 +885,7 @@ pub async fn perform_calculate_workflow(
                     None,
                 )
                 .await;
-            schedule::StaticLadderProgress::seed_for_existing_invoice(
+            StaticLadderProgress::seed_for_existing_invoice(
                 total_retry_count,
                 max_hybrid_cascading_retry_count,
             )
@@ -1230,7 +1231,7 @@ pub async fn perform_calculate_workflow(
 async fn finish_calculate_workflow_with_progress(
     db: &dyn StorageInterface,
     process: &storage::ProcessTracker,
-    next_static_ladder_progress: Option<schedule::StaticLadderProgress>,
+    next_static_ladder_progress: Option<StaticLadderProgress>,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     let pt_update = match next_static_ladder_progress {
         // A ladder position was supplied, so it and the finish go out in one write rather than
@@ -1354,7 +1355,7 @@ async fn insert_execute_pcr_task_to_pt(
     runner: storage::ProcessTrackerRunner,
     revenue_recovery_retry: diesel_enum::RevenueRecoveryAlgorithmType,
     schedule_time: time::PrimitiveDateTime,
-    static_ladder_progress: Option<schedule::StaticLadderProgress>,
+    static_ladder_progress: Option<StaticLadderProgress>,
     payment_processor_token: String,
 ) -> Result<storage::ProcessTracker, sch_errors::ProcessTrackerError> {
     let task = "EXECUTE_WORKFLOW";
