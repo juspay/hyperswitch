@@ -690,9 +690,7 @@ mod storage {
                         external_surcharge_refund_details: new
                             .external_surcharge_refund_details
                             .clone(),
-                        connector_request_reference_id: new
-                            .connector_request_reference_id
-                            .clone(),
+                        connector_request_reference_id: new.connector_request_reference_id.clone(),
                         refund_status: new.refund_status,
                         sent_to_gateway: new.sent_to_gateway,
                         refund_error_message: None,

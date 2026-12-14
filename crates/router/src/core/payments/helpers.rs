@@ -4139,14 +4139,10 @@ async fn get_saved_wallet_token_for_network_transaction_id_flow(
         .get_required_value("locker_id")?;
     let customer_id = customer_id.get_required_value("customer_id")?;
 
-    let wallet_detail = cards::get_wallet_from_hs_locker(
-        state,
-        platform.get_provider(),
-        &customer_id,
-        &locker_id,
-    )
-    .await
-    .attach_printable("failed to fetch the saved wallet token from the locker")?;
+    let wallet_detail =
+        cards::get_wallet_from_hs_locker(state, platform.get_provider(), &customer_id, &locker_id)
+            .await
+            .attach_printable("failed to fetch the saved wallet token from the locker")?;
     let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
         domain::WalletDetail::ApplePayDecryptedData {
             application_primary_account_number,
@@ -4270,7 +4266,8 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
                 .payment_method_info
                 .as_ref()
                 .map(|payment_method_info| payment_method_info.get_id().clone());
-            payment_data.payment_attempt.payment_method = Some(storage_enums::PaymentMethod::Wallet);
+            payment_data.payment_attempt.payment_method =
+                Some(storage_enums::PaymentMethod::Wallet);
             return Ok((operation, Some(payment_method_data), pm_id));
         }
     }
