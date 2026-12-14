@@ -648,6 +648,7 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsConfirmIntentRequest, PaymentConf
                     billing: None,
                     network_tokenization: None,
                     storage_type: common_enums::StorageType::Persistent, //since customer acceptance is present, we always store it persistently
+                    is_migration: false,
                 };
 
                 let (_pm_response, payment_method) = payment_methods::create_payment_method_core(
