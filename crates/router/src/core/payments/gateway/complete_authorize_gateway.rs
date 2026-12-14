@@ -75,13 +75,19 @@ where
             .ok_or(ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to fetch Unified Connector Service client")?;
 
-        let granular_authorize_request =
+        let mut granular_authorize_request =
             payments_grpc::PaymentServiceAuthorizeRequest::foreign_try_from((
                 router_data,
                 call_connector_action,
             ))
             .change_context(ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to construct Payment Authorize Request")?;
+        // The router data of this path is built without the request headers
+        granular_authorize_request.client_platform = granular_authorize_request
+            .client_platform
+            .or(unified_connector_service::transformers::get_grpc_client_platform(
+                Some(&header_payload),
+            ));
 
         let connector_auth_metadata =
             unified_connector_service::build_unified_connector_service_auth_metadata(

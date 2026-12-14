@@ -1832,7 +1832,7 @@ pub async fn validate_and_create_refund(
     // Validate refund support before creating the refund record
     validator::validate_for_valid_refunds(
         payment_attempt,
-        connector_enum.connector,
+        &connector_enum.connector,
         connector_enum.connector_name,
     )?;
 

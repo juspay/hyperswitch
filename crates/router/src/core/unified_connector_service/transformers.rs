@@ -1390,6 +1390,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -1700,6 +1701,7 @@ impl
             split_payments: None,
             split_settlement: None,
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -2838,6 +2840,30 @@ struct OriginalPaymentGrpcDetails {
     original_payment_off_session: Option<bool>,
 }
 
+/// Maps the `X-Client-Platform` header value to Prism's `ClientPlatform`. Connectors such as Rapid
+/// Connect use it to tell in-app wallet payments from web ones. `Unknown` is not sent.
+fn client_platform_to_grpc(
+    client_platform: &common_enums::ClientPlatform,
+) -> Option<payments_grpc::ClientPlatform> {
+    match client_platform {
+        common_enums::ClientPlatform::Web => Some(payments_grpc::ClientPlatform::Web),
+        common_enums::ClientPlatform::Ios => Some(payments_grpc::ClientPlatform::Ios),
+        common_enums::ClientPlatform::Android => Some(payments_grpc::ClientPlatform::Android),
+        common_enums::ClientPlatform::Unknown => None,
+    }
+}
+
+/// `client_platform` for the Prism Authorize and SetupRecurring requests, from the request's
+/// `X-Client-Platform` header. Left unset when the header is missing or `Unknown`.
+pub(crate) fn get_grpc_client_platform(
+    header_payload: Option<&hyperswitch_domain_models::payments::HeaderPayload>,
+) -> Option<i32> {
+    header_payload
+        .and_then(|header_payload| header_payload.x_client_platform.as_ref())
+        .and_then(client_platform_to_grpc)
+        .map(i32::from)
+}
+
 fn build_original_payment_grpc_details(
     network_transaction_link_id: Option<&String>,
     setup_future_usage: Option<storage_enums::FutureUsage>,
@@ -2845,6 +2871,8 @@ fn build_original_payment_grpc_details(
     mit_category: Option<common_enums::MitCategory>,
     original_payment_off_session: Option<bool>,
 ) -> Result<OriginalPaymentGrpcDetails, error_stack::Report<UnifiedConnectorServiceError>> {
+    use transformers::ForeignTryFrom;
+
     Ok(OriginalPaymentGrpcDetails {
         network_transaction_link_id: network_transaction_link_id.cloned(),
         setup_future_usage: setup_future_usage
@@ -3230,6 +3258,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -3484,6 +3513,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -3688,6 +3718,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -3935,6 +3966,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }

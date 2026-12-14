@@ -9,21 +9,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::utils;
 
-/// Maximum length of the Fiserv Reference Number / Order Number (UMF 3.1.7)
-pub const RAPIDCONNECT_REFERENCE_NUMBER_LENGTH: usize = 12;
+/// Smallest 12-digit Fiserv Reference Number.
+pub const RAPIDCONNECT_REFERENCE_NUMBER_MIN: i64 = 100_000_000_000;
+/// Largest Fiserv Reference Number: RefNum must be numeric and no more than 12 digits (UMF 3.1.7).
+pub const RAPIDCONNECT_REFERENCE_NUMBER_MAX: i64 = 999_999_999_999;
 
-/// Generates a Fiserv Reference Number (RefNum / OrderNum): numeric only, exactly
-/// [`RAPIDCONNECT_REFERENCE_NUMBER_LENGTH`] digits, first digit non-zero.
+/// Generates a Fiserv Reference Number (RefNum / OrderNum): a number in
+/// [`RAPIDCONNECT_REFERENCE_NUMBER_MIN`]..=[`RAPIDCONNECT_REFERENCE_NUMBER_MAX`], so always
+/// exactly 12 numeric digits and never all zeroes.
 ///
 /// Fiserv requires the value to be unique within a day per Merchant ID + Terminal ID. The value
 /// is drawn uniformly from 9 * 10^11 values, so a collision needs two transactions of the same
 /// MID + TID on the same day drawing the same number. The caller must not fail, so this never does.
 pub fn generate_reference_number() -> String {
-    const DIGITS: [char; 10] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    const NON_ZERO_DIGITS: [char; 9] = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    let first = nanoid::nanoid!(1, &NON_ZERO_DIGITS);
-    let rest = nanoid::nanoid!(RAPIDCONNECT_REFERENCE_NUMBER_LENGTH - 1, &DIGITS);
-    format!("{first}{rest}")
+    common_utils::generate_random_number_in_range(
+        RAPIDCONNECT_REFERENCE_NUMBER_MIN,
+        RAPIDCONNECT_REFERENCE_NUMBER_MAX,
+    )
+    .to_string()
 }
 
 /// Rapid Connect credentials shared across all payment channels of a merchant connector account.

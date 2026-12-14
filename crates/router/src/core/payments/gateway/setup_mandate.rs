@@ -74,10 +74,16 @@ where
             .ok_or(ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to fetch Unified Connector Service client")?;
 
-        let payment_setup_recurring_request =
+        let mut payment_setup_recurring_request =
             payments_grpc::PaymentServiceSetupRecurringRequest::foreign_try_from(router_data)
                 .change_context(ConnectorError::RequestEncodingFailed)
                 .attach_printable("Failed to construct Payment Get Request")?;
+        // The router data of this path is built without the request headers
+        payment_setup_recurring_request.client_platform = payment_setup_recurring_request
+            .client_platform
+            .or(unified_connector_service::transformers::get_grpc_client_platform(
+                Some(&header_payload),
+            ));
 
         let connector_auth_metadata =
             unified_connector_service::build_unified_connector_service_auth_metadata(

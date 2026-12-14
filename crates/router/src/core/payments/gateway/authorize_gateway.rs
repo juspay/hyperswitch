@@ -216,13 +216,19 @@ where
             .map_err(payment_gateway::convert_ucs_error_to_connector_error)?
         } else {
             logger::debug!("Granular Gateway: Regular authorize flow");
-            let granular_authorize_request =
+            let mut granular_authorize_request =
                 payments_grpc::PaymentServiceAuthorizeRequest::foreign_try_from((
                     router_data,
                     call_connector_action,
                 ))
                 .change_context(ConnectorError::RequestEncodingFailed)
                 .attach_printable("Failed to construct Payment Authorize Request")?;
+            // The router data of this path is built without the request headers
+            granular_authorize_request.client_platform = granular_authorize_request
+                .client_platform
+                .or(unified_connector_service::transformers::get_grpc_client_platform(
+                    Some(&header_payload),
+                ));
 
             Box::pin(unified_connector_service::ucs_logging_wrapper_granular(
                 router_data.clone(),
