@@ -108,28 +108,19 @@ pub async fn revoke_connector_mandates(
 
     let requested_merchant_connector_ids = req.merchant_connector_ids;
     let merchant_connector_ids: Vec<_> = (if requested_merchant_connector_ids.is_empty() {
-        let active_mca_ids = mandate_reference
+        let mca_ids = mandate_reference
             .payments
             .as_ref()
-            .map(|mcas| {
-                mcas.iter()
-                    .filter_map(|(mca_id, mandate_record)| {
-                        (mandate_record.connector_mandate_status
-                            == Some(api_enums::ConnectorMandateStatus::Active)
-                            && !mandate_record.connector_mandate_id.is_empty())
-                        .then_some(mca_id.clone())
-                    })
-                    .collect::<Vec<_>>()
-            })
+            .map(|mcas| mcas.keys().cloned().collect::<Vec<_>>())
             .unwrap_or_default();
 
-        match active_mca_ids.as_slice() {
+        match mca_ids.as_slice() {
             [mca_id] => Ok(vec![mca_id.clone()]),
             [] => Err(errors::ApiErrorResponse::InvalidRequestData {
-                message: "no active connector mandate found on the payment method".to_string(),
+                message: "no connector mandate found on the payment method".to_string(),
             }),
             _ => Err(errors::ApiErrorResponse::InvalidRequestData {
-                message: "merchant_connector_ids is required when the payment method has multiple active connector mandates".to_string(),
+                message: "merchant_connector_ids is required when the payment method has multiple connector mandates".to_string(),
             }),
         }
     } else {
