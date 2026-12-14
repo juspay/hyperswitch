@@ -43,6 +43,7 @@ pub struct MigrationCapabilities {
     modular_customer_creation: bool,
     modular_card_storage: bool,
     modular_connector_token_storage: bool,
+    modular_wallet_storage: bool,
 }
 
 impl events::ApiEventMetric for MigrationCapabilities {}
@@ -55,6 +56,7 @@ pub fn capabilities() -> MigrationCapabilities {
         modular_customer_creation: true,
         modular_card_storage: true,
         modular_connector_token_storage: true,
+        modular_wallet_storage: true,
     }
 }
 

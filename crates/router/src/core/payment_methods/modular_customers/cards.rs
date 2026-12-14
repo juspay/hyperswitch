@@ -259,7 +259,7 @@ impl CardBackend for ServiceCardBackend<'_> {
             && created.merchant_id == *self.merchant_id
             && created.customer_id.as_ref().map(|id| id.get_string_repr())
                 == Some(customer.get_string_repr())
-            && created.payment_method == Some(common_enums::PaymentMethod::Card)
+            && created.payment_method == Some(card.payment_method())
             && created.storage_type == Some(common_enums::StorageType::Persistent);
         is_expected
             .then_some(StoredCard {

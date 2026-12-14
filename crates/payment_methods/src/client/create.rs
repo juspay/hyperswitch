@@ -48,6 +48,9 @@ pub struct ModularPMCreateRequest {
     pub billing: Option<payments::Address>,
     pub network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     pub storage_type: Option<common_enums::StorageType>,
+    /// Batch migration only: the service stores a card even after its expiry date.
+    #[serde(default)]
+    pub is_migration: bool,
 }
 
 //This struct will be deprecated when we fully migrate to Modular PMs
@@ -368,6 +371,7 @@ impl TryFrom<&CreatePaymentMethodV1Request> for ModularPMCreateRequest {
                 .map(|billing| billing.clone().into()),
             network_tokenization: request.network_tokenization.clone(),
             storage_type: request.storage_type,
+            is_migration: false,
         })
     }
 }

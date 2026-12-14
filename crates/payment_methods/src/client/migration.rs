@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use api_models::{payment_methods as pm_api, payments};
-use common_utils::{date_time, fp_utils, id_type, request};
+use common_utils::{fp_utils, id_type, request};
 use hyperswitch_interfaces::micro_service;
 use hyperswitch_masking::PeekInterface;
 
@@ -37,6 +37,9 @@ pub struct MigrationCardInput {
     pub card: create::CardDetail,
     pub billing: Option<payments::Address>,
     pub subtype: Option<common_enums::PaymentMethodType>,
+    /// `Some` for a wallet row: the card number is the wallet's device number, stored as a
+    /// decrypted Apple Pay or Google Pay wallet instead of a card.
+    pub wallet: Option<common_enums::PaymentMethodType>,
     pub connector_details: MigrationConnectorDetails,
 }
 
@@ -88,25 +91,45 @@ fn unsupported_fields(row: &pm_api::PaymentMethodRecord) -> Vec<&'static str> {
     .chain([
         (
             "payment_method",
-            row.payment_method
-                .is_some_and(|method| method != common_enums::PaymentMethod::Card),
+            row.payment_method.is_some_and(|method| {
+                !matches!(
+                    method,
+                    common_enums::PaymentMethod::Card | common_enums::PaymentMethod::Wallet
+                )
+            }),
         ),
         (
             "payment_method_type",
-            row.payment_method_type.is_some_and(|kind| {
-                !matches!(
-                    kind,
-                    common_enums::PaymentMethodType::Credit
-                        | common_enums::PaymentMethodType::Debit
-                )
-            }),
+            !is_supported_kind(row.payment_method, row.payment_method_type),
         ),
     ])
     .filter_map(|(field, unsupported)| unsupported.then_some(field))
     .collect()
 }
 
-/// Normalizes the source expiry formats to `MM` and `YYYY` and rejects expired cards.
+/// Cards (credit, debit, or inferred from the BIN) and Apple Pay or Google Pay wallets.
+fn is_supported_kind(
+    method: Option<common_enums::PaymentMethod>,
+    kind: Option<common_enums::PaymentMethodType>,
+) -> bool {
+    use common_enums::{PaymentMethod, PaymentMethodType};
+    match (method.unwrap_or(PaymentMethod::Card), kind) {
+        (
+            PaymentMethod::Card,
+            None | Some(PaymentMethodType::Credit | PaymentMethodType::Debit),
+        )
+        | (
+            PaymentMethod::Wallet,
+            Some(PaymentMethodType::ApplePay | PaymentMethodType::GooglePay),
+        ) => true,
+        // Another method is reported under `payment_method` alone.
+        (PaymentMethod::Card | PaymentMethod::Wallet, _) => false,
+        _ => true,
+    }
+}
+
+/// Normalizes the source expiry formats to `MM` and `YYYY`. A past expiry is kept: the card is
+/// stored as exported and the connector decides whether it can still be charged.
 fn card_expiry(
     month: &hyperswitch_masking::Secret<String>,
     year: &hyperswitch_masking::Secret<String>,
@@ -124,11 +147,7 @@ fn card_expiry(
             _ => number,
         })
         .map_err(|_| invalid_input("card_expiry_year"))?;
-    // Match the v2 validator, including expiry in the current month.
-    let now = date_time::now();
-    ((i32::from(year_number), month_number) >= (now.year(), u8::from(now.month())))
-        .then_some((month_number, year_number))
-        .ok_or_else(|| invalid_input("card_expiry"))
+    Ok((month_number, year_number))
 }
 
 impl TryFrom<&pm_api::PaymentMethodRecord> for MigrationCardInput {
@@ -205,6 +224,9 @@ impl TryFrom<&pm_api::PaymentMethodRecord> for MigrationCardInput {
             },
             billing,
             subtype: row.payment_method_type,
+            wallet: (row.payment_method == Some(common_enums::PaymentMethod::Wallet))
+                .then_some(row.payment_method_type)
+                .flatten(),
             connector_details: MigrationConnectorDetails::try_from(row)?,
         })
     }
@@ -312,20 +334,85 @@ impl MigrationConnectorDetails {
 }
 
 impl MigrationCardInput {
+    pub fn payment_method(&self) -> common_enums::PaymentMethod {
+        match self.wallet {
+            Some(_) => common_enums::PaymentMethod::Wallet,
+            None => common_enums::PaymentMethod::Card,
+        }
+    }
+
     // Always bind permanent storage to the resolved global ID, not the merchant reference.
     pub fn payload(
         &self,
         customer_id: id_type::GlobalCustomerId,
     ) -> create::ModularPMCreateRequest {
+        let payment_method_data = match self.wallet {
+            Some(wallet) => create::PaymentMethodCreateData::Wallet(self.wallet_data(wallet)),
+            None => create::PaymentMethodCreateData::Card(self.card.clone()),
+        };
         create::ModularPMCreateRequest {
-            payment_method_type: common_enums::PaymentMethod::Card,
+            payment_method_type: self.payment_method(),
             payment_method_subtype: self.subtype,
             metadata: None,
             customer_id,
-            payment_method_data: create::PaymentMethodCreateData::Card(self.card.clone()),
+            payment_method_data,
             billing: self.billing.clone(),
             network_tokenization: None,
             storage_type: Some(common_enums::StorageType::Persistent),
+            is_migration: true,
+        }
+    }
+
+    /// The device number and expiry are vaulted; the export has no cryptogram, which is only
+    /// needed for a payment made with the device number itself.
+    fn wallet_data(
+        &self,
+        wallet: common_enums::PaymentMethodType,
+    ) -> create::WalletPaymentMethodData {
+        let card = &self.card;
+        let wallet_info = pm_api::PaymentMethodDataWalletInfo {
+            last4: Some(card.card_number.get_last4()),
+            card_network: card.card_network.as_ref().map(ToString::to_string),
+            card_type: None,
+            card_exp_month: Some(card.card_exp_month.clone()),
+            card_exp_year: Some(card.card_exp_year.clone()),
+            auth_code: None,
+            email: None,
+            provider_details: None,
+        };
+        match wallet {
+            common_enums::PaymentMethodType::GooglePay => {
+                create::WalletPaymentMethodData::GooglePayDecrypted(Box::new(
+                    pm_api::GooglePayDecryptedInfo {
+                        decrypted_data: common_types::payments::GPayPredecryptData {
+                            auth_method: None,
+                            card_exp_month: card.card_exp_month.clone(),
+                            card_exp_year: card.card_exp_year.clone(),
+                            application_primary_account_number: card.card_number.clone(),
+                            cryptogram: None,
+                            eci_indicator: None,
+                        },
+                        wallet_info,
+                    },
+                ))
+            }
+            _ => create::WalletPaymentMethodData::ApplePayDecrypted(Box::new(
+                pm_api::ApplePayDecryptedInfo {
+                    decrypted_data: common_types::payments::ApplePayPredecryptData {
+                        application_primary_account_number: card.card_number.clone(),
+                        application_expiration_month: card.card_exp_month.clone(),
+                        application_expiration_year: card.card_exp_year.clone(),
+                        payment_data: common_types::payments::ApplePayCryptogramData {
+                            online_payment_cryptogram: hyperswitch_masking::Secret::new(
+                                String::new(),
+                            ),
+                            eci_indicator: None,
+                        },
+                        device_manufacturer_identifier: None,
+                    },
+                    wallet_info,
+                },
+            )),
         }
     }
 }

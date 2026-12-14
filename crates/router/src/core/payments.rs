@@ -8402,6 +8402,20 @@ struct ApplePayWallet;
 struct PazeWallet;
 struct GooglePayWallet;
 
+/// A saved wallet charged through the connector's stored mandate: the connector holds the
+/// instrument, so an expired device number in the vault does not block the payment.
+fn is_connector_mandate_payment<F, D: OperationSessionGetters<F>>(payment_data: &D) -> bool {
+    payment_data
+        .get_mandate_id()
+        .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
+        .is_some_and(|reference| {
+            matches!(
+                reference,
+                mandates::MandateReferenceId::ConnectorMandateId(_)
+            )
+        })
+}
+
 #[async_trait::async_trait]
 pub trait WalletFlow<F, D>: Send + Sync
 where
@@ -8526,10 +8540,12 @@ where
                 common_payments_types::ApplePayPaymentData::Decrypted(
                     apple_pay_predecrypt_data,
                 ) => {
-                    helpers::validate_card_expiry(
-                        &apple_pay_predecrypt_data.application_expiration_month,
-                        &apple_pay_predecrypt_data.application_expiration_year,
-                    )?;
+                    if !is_connector_mandate_payment(payment_data) {
+                        helpers::validate_card_expiry(
+                            &apple_pay_predecrypt_data.application_expiration_month,
+                            &apple_pay_predecrypt_data.application_expiration_year,
+                        )?;
+                    }
 
                     if is_applepay_predecrypted_flow_supported(
                         merchant_connector_account.get_metadata(),
@@ -8637,10 +8653,12 @@ where
                     if is_googlepay_predecrypted_flow_supported(
                         merchant_connector_account.get_metadata(),
                     ) {
-                        helpers::validate_card_expiry(
-                            &google_pay_predecrypt_data.card_exp_month,
-                            &google_pay_predecrypt_data.card_exp_year,
-                        )?;
+                        if !is_connector_mandate_payment(payment_data) {
+                            helpers::validate_card_expiry(
+                                &google_pay_predecrypt_data.card_exp_month,
+                                &google_pay_predecrypt_data.card_exp_year,
+                            )?;
+                        }
                         Ok(Some(PaymentMethodToken::GooglePayDecrypt(Box::new(
                             google_pay_predecrypt_data.clone(),
                         ))))
