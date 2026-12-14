@@ -2,7 +2,7 @@ import { getCustomExchange, getIframeRedirectionConfig } from "./Modifiers";
 import { standardBillingAddress } from "./Commons";
 
 const successfulNo3DSCardDetails = {
-  card_number: "4012000033330026",
+  card_number: "4111111111111111",
   card_exp_month: "01",
   card_exp_year: "50",
   card_holder_name: "joseph Doe",

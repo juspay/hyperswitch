@@ -215,6 +215,86 @@ const payment_method_data_no3ds = {
   billing: null,
 };
 
+// PR #15201/#15231: card_with_no_cvc payment_method_data has no card_cvc field
+// at all, so each variant is the matching existing card const with card_cvc
+// stripped, rather than a new literal.
+const omitCardCvc = (card) => {
+  const rest = { ...card };
+  delete rest.card_cvc;
+  return rest;
+};
+const noCvcCardDetails = omitCardCvc(externalThreeDSCardDetails);
+const noCvcFailCardDetails = omitCardCvc(failedNo3DSCardDetails);
+const noCvc3DSCardDetails = omitCardCvc(successfulThreeDSTestCardDetails);
+
+// CVC-check-fail test card; with card_with_no_cvc, Stripe never receives a
+// CVC to check, so cvc_check must come back null instead of "fail".
+const noCvcCvcCheckFailCardDetails = {
+  card_number: "4000000000000101",
+  card_exp_month: "12",
+  card_exp_year: "2030",
+  card_holder_name: "John Doe",
+};
+
+// Full nested shape for the 4000000000000101 card via card_with_no_cvc,
+// captured live on integ (2026-12-08). cvc_check is null (Stripe never
+// received a CVC), unlike the card_cvc path where this card yields "fail".
+const payment_method_data_no_cvc_check_fail = {
+  card: {
+    last4: "0101",
+    card_type: "CREDIT",
+    card_subtype: "VISA TRADITIONAL",
+    card_segment_type: "consumer",
+    funding_source: "CREDIT",
+    card_network: "Visa",
+    card_issuer: "INTL HDQTRS CENTER OWNED",
+    card_issuing_country: "UNITED STATES OF AMERICA",
+    card_isin: "400000",
+    card_extended_bin: null,
+    card_exp_month: "12",
+    card_exp_year: "2030",
+    card_holder_name: "John Doe",
+    payment_checks: {
+      cvc_check: null,
+      address_line1_check: "pass",
+      address_postal_code_check: "pass",
+    },
+    authentication_data: null,
+    auth_code: null,
+  },
+  billing: null,
+};
+
+// payment_method_data for noCvcCardDetails (externalThreeDSCardDetails minus
+// card_cvc), captured live on integ (2026-12-08). cvc_check is null since no
+// CVC was sent at all. Shared by NoCVCAutoCapture and NoCVCManualCapture -
+// the connector response is identical regardless of capture_method.
+const payment_method_data_no_cvc = {
+  card: {
+    last4: "4242",
+    card_type: "CREDIT",
+    card_subtype: null,
+    card_segment_type: null,
+    funding_source: null,
+    card_network: "Visa",
+    card_issuer: "STRIPE PAYMENTS UK LIMITED",
+    card_issuing_country: "UNITEDKINGDOM",
+    card_isin: "424242",
+    card_extended_bin: null,
+    card_exp_month: "12",
+    card_exp_year: "2030",
+    card_holder_name: "Test User",
+    payment_checks: {
+      cvc_check: null,
+      address_line1_check: "pass",
+      address_postal_code_check: "pass",
+    },
+    authentication_data: null,
+    auth_code: null,
+  },
+  billing: null,
+};
+
 const requiredFields = {
   payment_methods: [
     {
@@ -434,6 +514,169 @@ export const connectorDetails = {
           payment_method: "card",
           attempt_count: 1,
           payment_method_data: payment_method_data_no3ds,
+        },
+      },
+    },
+    // PR #15201/#15231: card_with_no_cvc support. Verified live on integ
+    // (2026-12-08): succeeded, and the CVC-check-fail card (4000000000000101)
+    // comes back with cvc_check null instead of fail, proving Stripe never
+    // received a CVC.
+    NoCVCAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          payment_method_data: payment_method_data_no_cvc,
+        },
+      },
+    },
+    NoCVCManualCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+          payment_method_data: payment_method_data_no_cvc,
+        },
+      },
+    },
+    NoCVCCapture: {
+      Request: {
+        amount_to_capture: 6000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount: 6000,
+          amount_capturable: 0,
+          amount_received: 6000,
+        },
+      },
+    },
+    NoCVCCvcCheckFailAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCvcCheckFailCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          payment_method_data: payment_method_data_no_cvc_check_fail,
+        },
+      },
+    },
+    NoCVCFailPayment: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcFailCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "failed",
+          error_code: "card_declined",
+          error_message:
+            "message - Your card was declined., decline_code - generic_decline",
+        },
+      },
+    },
+    NoCVC3DSManualCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvc3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_customer_action",
+        },
+      },
+    },
+    // card_cvc is ignored outright when payment_method_data uses
+    // card_with_no_cvc - verified live, Stripe never receives it.
+    NoCVCExtraCvcFieldIgnored: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: {
+            ...noCvcCardDetails,
+            card_cvc: "999",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    NoCVCSaveCardUseAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        mandate_data: null,
+        setup_future_usage: "off_session",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    NoCVCZeroAuthMandate: {
+      Request: {
+        amount: 0,
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        mandate_data: null,
+        setup_future_usage: "off_session",
+        payment_type: "setup_mandate",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
         },
       },
     },

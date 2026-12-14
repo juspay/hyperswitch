@@ -8434,7 +8434,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                     payment_connector_transmission: Some(
                         payment_revenue_recovery_metadata.payment_connector_transmission,
                     ),
-                    connector: payment_revenue_recovery_metadata.connector,
+                    connector: payment_revenue_recovery_metadata.connector.clone(),
                     billing_connector_id: payment_revenue_recovery_metadata
                         .billing_connector_id
                         .clone(),
