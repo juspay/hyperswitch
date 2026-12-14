@@ -11,7 +11,10 @@ use std::str::FromStr;
 
 use api_models::proxy::{Headers, ProxyEncoding, ProxyTransformInstruction, ProxyTransformation};
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, fp_utils::when};
+use common_utils::{
+    consts::{BASE64_ENGINE, BASE64_ENGINE_URL_SAFE},
+    fp_utils::when,
+};
 use hyperswitch_masking::Maskable;
 use reqwest::header::HeaderName;
 use serde_json::Value;
@@ -34,6 +37,9 @@ pub enum TransformError {
         "Transformation steps must be encrypt steps, then one serialize step, then sign steps"
     )]
     InvalidOrder,
+    /// The selected operation does not support this encoding.
+    #[error("Unsupported transformation encoding")]
+    InvalidEncoding,
     /// An encrypt field is missing or not a string.
     #[error("Encrypt field is missing or not a string")]
     InvalidField,
@@ -90,6 +96,9 @@ impl<A> EncodedAlgorithm<A> {
     fn encode(&self, bytes: &[u8]) -> String {
         match self.encoding {
             ProxyEncoding::Base64 => BASE64_ENGINE.encode(bytes),
+            ProxyEncoding::LowerHexThenBase64UrlPadded => {
+                BASE64_ENGINE_URL_SAFE.encode(hex::encode(bytes))
+            }
         }
     }
 }
@@ -162,6 +171,10 @@ fn step(
     headers: &Headers,
 ) -> Result<Box<dyn Step>, TransformError> {
     match instruction {
+        ProxyTransformInstruction::Encrypt {
+            encoding: ProxyEncoding::LowerHexThenBase64UrlPadded,
+            ..
+        } => Err(TransformError::InvalidEncoding),
         ProxyTransformInstruction::Encrypt {
             field,
             scheme,

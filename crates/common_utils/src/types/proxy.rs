@@ -29,7 +29,7 @@ pub enum ProxyTransformInstruction {
         /// public key of at least 2048 bits.
         #[schema(value_type = String)]
         key: Secret<String>,
-        /// The encoding of the ciphertext written to the field
+        /// The encoding of the ciphertext. Only `base64` is valid for encryption.
         encoding: ProxyEncoding,
     },
     /// Serialize the JSON body to the bytes that are signed and sent
@@ -84,12 +84,18 @@ pub enum ProxySerializeFormat {
 pub enum ProxyEncoding {
     /// Standard base64 with padding
     Base64,
+    /// Encode the signature as lowercase hexadecimal, then as padded URL-safe base64.
+    LowerHexThenBase64UrlPadded,
 }
 
-/// A part of a signed message: `{"header": "Api-Key"}` or `"body"`
+/// A part of a signed message.
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyMessagePart {
+    /// Non-secret text of 1 to 256 bytes, such as an HTTP method and path.
+    Literal(String),
+    /// Include the signing key in the message once, without a separate header.
+    SigningKey,
     /// Name of a request header whose value is signed. `Content-Length` signs the length of the
     /// body that is sent, which the proxy computes, as the caller's value no longer matches the
     /// changed body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked.

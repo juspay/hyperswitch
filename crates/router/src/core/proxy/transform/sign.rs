@@ -11,6 +11,8 @@ use hyperswitch_masking::{Mask, PeekInterface, Secret};
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
 use crate::consts::proxy::{CONTENT_LENGTH, TRANSFER_ENCODING};
 
+const MAX_LITERAL_BYTES: usize = 256;
+
 /// A signing algorithm with its key, checked when the algorithm is built.
 pub trait Signing: std::fmt::Debug + Send + Sync {
     /// Sign the message.
@@ -92,6 +94,7 @@ impl SignStep {
         headers: &Headers,
     ) -> Result<Self, TransformError> {
         when(message.is_empty(), || Err(TransformError::InvalidMessage))?;
+        let mut signing_key = Some(key);
         let scheme = EncodedAlgorithm {
             algorithm: algorithm(scheme, key)?,
             encoding,
@@ -99,6 +102,16 @@ impl SignStep {
         message
             .iter()
             .map(|part| match part {
+                ProxyMessagePart::Literal(text) => {
+                    when(text.is_empty() || text.len() > MAX_LITERAL_BYTES, || {
+                        Err(TransformError::InvalidMessage)
+                    })?;
+                    Ok(Part::Text(Secret::new(text.clone())))
+                }
+                ProxyMessagePart::SigningKey => signing_key
+                    .take()
+                    .map(|key| Part::Text(key.clone()))
+                    .ok_or(TransformError::InvalidMessage),
                 ProxyMessagePart::Header(name) if name.eq_ignore_ascii_case(CONTENT_LENGTH) => {
                     Ok(Part::BodyLength)
                 }
