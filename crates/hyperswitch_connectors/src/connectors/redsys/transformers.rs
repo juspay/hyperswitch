@@ -660,7 +660,7 @@ pub struct RedsysEmv3DSData {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreedsInvokeRequest {
-    three_d_s_method_notification_u_r_l: String,
+    three_d_s_method_notification_u_r_l: Secret<String>,
     #[serde(alias = "threeds_server_transaction_id")]
     three_d_s_server_trans_i_d: String,
 }
@@ -729,7 +729,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<RedsysResponse>>
 fn handle_redsys_response(
     response: &RedsysResponse,
     http_code: u16,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
 ) -> Result<
     (
         enums::AttemptStatus,
@@ -767,7 +767,7 @@ fn handle_redsys_response(
 // Common success response handler
 fn handle_success_response(
     response_data: &RedsysPaymentsResponse,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
 ) -> Result<
     (
         enums::AttemptStatus,
@@ -865,10 +865,28 @@ impl ForeignTryFrom<&ThreeDsInvokeExempt> for router_request_types::UcsAuthentic
     }
 }
 
+// The 3DS method notification URL is only a placeholder required by the 3DS
+// Method payload and is not critical to the payments flow (the method completion
+// status is reported by the client). As it is exposed to the shopper's browser,
+// it is rebuilt in the legacy `/webhooks/{merchant_id}/{connector_id}` form,
+// which never carries the connector webhook token.
+fn legacy_webhook_url(webhook_url: &Secret<String>) -> Secret<String> {
+    let url = webhook_url.peek();
+    let legacy = url.split_once("/webhooks/").and_then(|(base, path)| {
+        match path.split('/').collect::<Vec<_>>().as_slice() {
+            ["token", _token, _connector, merchant_id, connector_id] => {
+                Some(format!("{base}/webhooks/{merchant_id}/{connector_id}"))
+            }
+            _ => None,
+        }
+    });
+    Secret::new(legacy.unwrap_or_else(|| url.clone()))
+}
+
 // Build 3DS invoke response
 fn build_threeds_invoke_response(
     response_data: &RedsysPaymentsResponse,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
     three_d_s_method_u_r_l: String,
     three_d_s_server_trans_i_d: String,
     protocol_version: String,
@@ -880,7 +898,7 @@ fn build_threeds_invoke_response(
     error_stack::Report<errors::ConnectorError>,
 > {
     let threeds_invoke_data = ThreedsInvokeRequest {
-        three_d_s_method_notification_u_r_l: webhook_url.to_string(),
+        three_d_s_method_notification_u_r_l: legacy_webhook_url(webhook_url),
         three_d_s_server_trans_i_d: three_d_s_server_trans_i_d.clone(),
     };
 

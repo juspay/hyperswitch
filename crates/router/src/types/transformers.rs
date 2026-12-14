@@ -1174,11 +1174,26 @@ impl ForeignTryFrom<domain::MerchantConnectorAccountWithoutEncrypted>
 }
 
 #[cfg(feature = "v1")]
-impl ForeignTryFrom<domain::MerchantConnectorAccount>
-    for api_models::admin::MerchantConnectorResponse
+impl<'a>
+    ForeignTryFrom<(
+        domain::MerchantConnectorAccount,
+        &'a str,
+        crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode,
+    )> for api_models::admin::MerchantConnectorResponse
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
-    fn foreign_try_from(item: domain::MerchantConnectorAccount) -> Result<Self, Self::Error> {
+    fn foreign_try_from(
+        (item, webhook_base_url, webhook_token_mode): (
+            domain::MerchantConnectorAccount,
+            &'a str,
+            crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let secure_webhook_url = crate::routes::webhooks::webhook_routes::get_masked_webhook_url(
+            &item,
+            webhook_base_url,
+            webhook_token_mode,
+        );
         let payment_methods_enabled = match item.payment_methods_enabled.clone() {
             Some(secret_val) => {
                 let val = secret_val
@@ -1335,6 +1350,7 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 })
                 .transpose()?,
             webhook_setup_capabilities: None,
+            secure_webhook_url,
         };
         Ok(response)
     }

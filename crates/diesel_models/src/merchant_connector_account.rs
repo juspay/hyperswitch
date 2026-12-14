@@ -58,6 +58,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_registration_details: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+    pub webhook_token: Option<Encryption>,
 }
 
 #[cfg(feature = "v1")]
@@ -122,6 +123,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_registration_details: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+    pub webhook_token: Option<Encryption>,
     pub feature_metadata: Option<MerchantConnectorAccountFeatureMetadata>,
 }
 
@@ -164,6 +166,7 @@ pub struct MerchantConnectorAccountNew {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
+    pub webhook_token: Option<Encryption>,
     #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     pub profile_id: Option<id_type::ProfileId>,
@@ -208,7 +211,7 @@ pub struct MerchantConnectorAccountNew {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
+#[derive(Clone, Debug, Default, AsChangeset, router_derive::DebugAsDisplay)]
 #[diesel(table_name = merchant_connector_account)]
 pub struct MerchantConnectorAccountUpdateInternal {
     pub connector_type: Option<storage_enums::ConnectorType>,
@@ -223,6 +226,7 @@ pub struct MerchantConnectorAccountUpdateInternal {
     pub metadata: Option<pii::SecretSerdeValue>,
     pub modified_at: Option<time::PrimitiveDateTime>,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
+    pub webhook_token: Option<Encryption>,
     #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
@@ -284,6 +288,7 @@ impl MerchantConnectorAccountUpdateInternal {
             modified_at: self.modified_at.unwrap_or(source.modified_at),
             pm_auth_config: self.pm_auth_config,
             status: self.status.unwrap_or(source.status),
+            webhook_token: self.webhook_token.or(source.webhook_token),
 
             ..source
         }

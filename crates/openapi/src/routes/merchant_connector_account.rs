@@ -244,6 +244,91 @@ pub async fn connector_list() {}
 )]
 pub async fn connector_update() {}
 
+/// Rotate the merchant connector webhook token.
+///
+/// Mints an active token if the connector account does not have one yet.
+/// Otherwise mints a candidate token: the current token keeps authenticating
+/// untouched, and the returned URL carries the candidate. Update the
+/// connector's configured webhook URL with the returned URL; once the
+/// connector is seen calling it (source-verified) — or the promote endpoint is
+/// called — the candidate becomes the active token and the previous token
+/// keeps authenticating as the retiring token until revoked. Candidates beyond
+/// the retention bound (2) are dropped oldest-first and stop authenticating
+/// immediately.
+#[cfg(feature = "v1")]
+#[utoipa::path(
+    post,
+    path = "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate",
+    params(
+        ("account_id" = String, Path, description = "The merchant account ID"),
+        ("merchant_connector_id" = String, Path, description = "The merchant connector account ID")
+    ),
+    responses(
+        (status = 200, description = "Token rotated", body = MerchantConnectorWebhookTokenResponse),
+        (status = 401, description = "Unauthorized request"),
+        (status = 404, description = "Merchant connector account not found")
+    ),
+    tag = "Merchant Connector Account",
+    operation_id = "Rotate Merchant Connector Webhook Token",
+    security(("api_key" = []))
+)]
+pub async fn connector_webhook_token_rotate() {}
+
+/// Promote a candidate merchant connector webhook token.
+///
+/// Marks the candidate token embedded in the given webhook URL as adopted: it
+/// becomes the active token, and the previously active token keeps
+/// authenticating as the retiring token until revoked. This is the merchant's
+/// attestation that the connector has switched to the rotated URL — the
+/// fallback for connectors whose webhooks never resolve as source-verified,
+/// where automatic promotion cannot trigger.
+#[cfg(feature = "v1")]
+#[utoipa::path(
+    post,
+    path = "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/promote",
+    params(
+        ("account_id" = String, Path, description = "The merchant account ID"),
+        ("merchant_connector_id" = String, Path, description = "The merchant connector account ID")
+    ),
+    request_body = MerchantConnectorWebhookTokenPromoteRequest,
+    responses(
+        (status = 200, description = "Token promoted", body = MerchantConnectorWebhookTokenResponse),
+        (status = 400, description = "No candidate webhook token matches the given URL"),
+        (status = 401, description = "Unauthorized request"),
+        (status = 404, description = "Merchant connector account not found")
+    ),
+    tag = "Merchant Connector Account",
+    operation_id = "Promote Merchant Connector Webhook Token",
+    security(("api_key" = []))
+)]
+pub async fn connector_webhook_token_promote() {}
+
+/// Revoke the retiring merchant connector webhook token.
+///
+/// Ends the rotation grace period: the retiring token stops authenticating.
+/// The active token and any candidate tokens are never touched. Call this once
+/// the connector has fully switched to the promoted URL (the retiring-token
+/// usage metric has gone quiet).
+#[cfg(feature = "v1")]
+#[utoipa::path(
+    post,
+    path = "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/revoke",
+    params(
+        ("account_id" = String, Path, description = "The merchant account ID"),
+        ("merchant_connector_id" = String, Path, description = "The merchant connector account ID")
+    ),
+    responses(
+        (status = 200, description = "Retiring token revoked", body = MerchantConnectorWebhookTokenRevokeResponse),
+        (status = 400, description = "Webhook token is not configured"),
+        (status = 401, description = "Unauthorized request"),
+        (status = 404, description = "Merchant connector account not found")
+    ),
+    tag = "Merchant Connector Account",
+    operation_id = "Revoke Merchant Connector Webhook Token",
+    security(("api_key" = []))
+)]
+pub async fn connector_webhook_token_revoke() {}
+
 /// Connector Account - Update
 ///
 /// To update an existing Connector account. Helpful in enabling/disabling different payment methods and other settings for the connector

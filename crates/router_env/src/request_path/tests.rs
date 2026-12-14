@@ -58,6 +58,10 @@ async fn callback_routes_hide_only_the_token() {
                 "/payments/{payment_id}/{merchant_id}/authorize/{connector}/callback/{callback_token}",
                 "/payments/pay_123/merchant_456/authorize/stripe/callback/{callback_token}",
             ),
+            (
+                "/webhooks/token/{webhook_token}/{connector_name}/{merchant_id}/{connector_id}",
+                "/webhooks/token/{webhook_token}/stripe/merchant_456/mca_012",
+            ),
         ];
     let app = test::init_service(App::new().configure(|config| {
         for (pattern, _) in cases {
@@ -68,7 +72,11 @@ async fn callback_routes_hide_only_the_token() {
 
     for (_, expected) in cases {
         let request = test::TestRequest::get()
-            .uri(&expected.replace("{callback_token}", TOKEN))
+            .uri(
+                &expected
+                    .replace("{callback_token}", TOKEN)
+                    .replace("{webhook_token}", TOKEN),
+            )
             .to_request();
         let response = test::call_service(&app, request).await;
         assert!(response.status().is_success(), "{expected}");

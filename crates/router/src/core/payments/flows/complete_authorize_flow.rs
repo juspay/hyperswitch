@@ -19,6 +19,8 @@ use hyperswitch_masking::{self, ExposeInterface, Secret};
 use unified_connector_service_client::payments as payments_grpc;
 
 use super::{ConstructFlowSpecificData, Feature};
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 use crate::{
     core::{
         errors::{ApiErrorResponse, ConnectorErrorExt, RouterResult},
@@ -927,13 +929,20 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external-vault Payment Authenticate Request")?;
 
-    let results_response_notification_url = merchant_connector_account.get_mca_id().map(|mca_id| {
-        helpers::create_webhook_url(
-            &state.base_url,
-            processor.get_account().get_id(),
-            mca_id.get_string_repr(),
-        )
-    });
+    let token_mode = state
+        .connector_webhook_token_config()
+        .await
+        .change_context(interface_errors::ConnectorError::RequestEncodingFailed)?
+        .mode;
+    let results_response_notification_url = merchant_connector_account
+        .get_mca_id()
+        .map(|_| {
+            merchant_connector_account
+                .get_webhook_url(&state.base_url, token_mode)
+                .ok_or(ApiErrorResponse::InternalServerError)
+                .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
+        })
+        .transpose()?;
 
     payment_authenticate_request.connector_feature_data =
         ucs_core::build_connector_feature_data_from_auth_mca(
