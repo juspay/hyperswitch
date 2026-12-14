@@ -158,9 +158,7 @@ pub(super) fn value(
             .cloned()
             .ok_or_else(|| ProxyBodyError::InvalidField(placeholder.field.to_owned()))
             .attach_printable("The vault record does not have this field"),
-        Some(_) => {
-            scalar(vault, placeholder).map(|text| text.map_or(Value::Null, Value::String))
-        }
+        Some(_) => scalar(vault, placeholder).map(|text| text.map_or(Value::Null, Value::String)),
     }
 }
 
