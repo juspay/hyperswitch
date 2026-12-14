@@ -154,7 +154,7 @@ pub async fn create_payment_method_api(
         allow_connected_scope_operation: true,
         allow_platform_self_operation: true,
     };
-    let (auth_type, _api_key_type) = match auth::check_internal_api_key_auth_no_client_secret(
+    let (auth_type, api_key_type) = match auth::check_internal_api_key_auth_no_client_secret(
         req.headers(),
         api_auth,
         state.conf.internal_merchant_id_profile_id_auth.clone(),
@@ -163,11 +163,21 @@ pub async fn create_payment_method_api(
         Err(err) => return api::log_and_return_error_response(error_stack::report!(err)),
     };
 
+    let payload = json_payload.into_inner();
+    // Only the router's migration, which calls with internal auth, may store an expired card.
+    if payload.is_migration && api_key_type != common_enums::ApiKeyType::Internal {
+        return api::log_and_return_error_response(error_stack::report!(
+            errors::ApiErrorResponse::InvalidRequestData {
+                message: "is_migration is accepted only on internal requests".to_string(),
+            }
+        ));
+    }
+
     Box::pin(api::server_wrap(
         flow,
         state,
         &req,
-        json_payload.into_inner(),
+        payload,
         |state, auth: auth::AuthenticationData, req, req_state| async move {
             record_payment_method_metrics(
                 "create",

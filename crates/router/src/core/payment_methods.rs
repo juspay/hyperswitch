@@ -1384,6 +1384,7 @@ pub(crate) fn get_payment_method_create_request(
                 network_tokenization: payment_method_session
                     .and_then(|pm_session| pm_session.network_tokenization.clone()),
                 storage_type,
+                is_migration: false,
             };
             Ok(payment_method_request)
         }
@@ -1427,6 +1428,7 @@ pub(crate) fn get_payment_method_create_request(
                 billing: billing_address.map(ToOwned::to_owned),
                 network_tokenization: None,
                 storage_type,
+                is_migration: false,
             };
             Ok(payment_method_request)
         }
@@ -3315,6 +3317,10 @@ async fn execute_payment_method_create(
     locker_resolver: LockerTypeResolver,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     match &req.payment_method_data {
+        // A migrated card is stored as exported, even past its expiry: the connector decides.
+        api::PaymentMethodCreateData::Card(_) if req.is_migration => {
+            logger::debug!("Skipping card expiry validation for a migrated card");
+        }
         api::PaymentMethodCreateData::Card(card_data) => {
             payments_core::helpers::validate_card_expiry(
                 &card_data.card_exp_month,

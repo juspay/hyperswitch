@@ -24587,6 +24587,10 @@
           },
           "storage_type": {
             "$ref": "#/components/schemas/StorageType"
+          },
+          "is_migration": {
+            "type": "boolean",
+            "description": "Set only by the router's batch migration, which stores cards as they were exported, even\nafter their expiry date. Accepted only on internal requests."
           }
         }
       },
