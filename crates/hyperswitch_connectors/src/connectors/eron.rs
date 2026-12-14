@@ -173,7 +173,7 @@ impl api::ConnectorSpecifications for Eron {
     }
 
     #[cfg(feature = "payouts")]
-    fn should_sync_payout_webhook(&self, status: common_enums::PayoutStatus) -> bool {
-        matches!(status, common_enums::PayoutStatus::Success)
+    fn should_sync_payout_webhook(&self, _status: common_enums::PayoutStatus) -> bool {
+        true
     }
 }
