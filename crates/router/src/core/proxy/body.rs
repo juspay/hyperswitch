@@ -1,9 +1,15 @@
 //! Format-aware connector body interpolation for the vault proxy.
 
-use common_utils::request::{
-    ConnectorContentType, ContentType, Method, Request, RequestBuilder, RequestContent,
+use common_utils::{
+    errors::CustomResult,
+    request::{ConnectorContentType, ContentType, Method, Request, RequestBuilder, RequestContent},
 };
+use error_stack::report;
+use hyperswitch_masking::Maskable;
 use serde_json::Value;
+
+use super::transform::{TransformError, TransformOutput, ValidatedPlan};
+use crate::consts::proxy::BODY_HEADERS;
 
 mod json;
 mod placeholder;
@@ -27,6 +33,9 @@ pub enum ProxyBodyError {
     /// The referenced field does not exist or cannot be used as a scalar.
     #[error("Missing or non-scalar vault field: {0}")]
     InvalidField(String),
+    /// The referenced field's value is not valid input for its placeholder modifier.
+    #[error("Vault field is not valid input for its placeholder modifier: {0}")]
+    InvalidModifierInput(String),
     /// The Content-Type is neither JSON nor XML.
     #[error("Unsupported connector Content-Type; only JSON and XML are supported")]
     UnsupportedContentType,
@@ -39,6 +48,9 @@ pub enum ProxyBodyError {
     /// Serialization failed.
     #[error("Failed to serialize connector body")]
     Serialization,
+    /// The transformation instructions are invalid or could not be applied.
+    #[error(transparent)]
+    Transform(#[from] TransformError),
 }
 
 impl ProxyBody {
@@ -47,7 +59,7 @@ impl ProxyBody {
     pub fn new(
         request_body: Value,
         content_type: Option<&ConnectorContentType<'_>>,
-    ) -> Result<Self, ProxyBodyError> {
+    ) -> CustomResult<Self, ProxyBodyError> {
         let kind = content_type.map_or(Some(ContentType::Json), ConnectorContentType::kind);
         match (kind, request_body) {
             (Some(ContentType::Json), body) => Ok(Self::Json(body)),
@@ -56,8 +68,8 @@ impl ProxyBody {
             {
                 Ok(Self::Xml(xml))
             }
-            (Some(ContentType::Xml), _) => Err(ProxyBodyError::InvalidContentType),
-            _ => Err(ProxyBodyError::UnsupportedContentType),
+            (Some(ContentType::Xml), _) => Err(report!(ProxyBodyError::InvalidContentType)),
+            _ => Err(report!(ProxyBodyError::UnsupportedContentType)),
         }
     }
 
@@ -70,7 +82,7 @@ impl ProxyBody {
     }
 
     /// Check the body's structure and placeholder syntax, without vault data.
-    fn validate(&self) -> Result<(), ProxyBodyError> {
+    fn validate(&self) -> CustomResult<(), ProxyBodyError> {
         match self {
             Self::Json(body) => json::validate(body),
             Self::Xml(template) => xml::validate(template),
@@ -78,7 +90,7 @@ impl ProxyBody {
     }
 
     /// Replace placeholders with vault values and produce the connector bytes.
-    fn render(&self, vault: &Value) -> Result<Vec<u8>, ProxyBodyError> {
+    fn render(&self, vault: &Value) -> CustomResult<Vec<u8>, ProxyBodyError> {
         match self {
             Self::Json(body) => json::render(body, vault),
             Self::Xml(template) => xml::render(template, vault),
@@ -95,8 +107,9 @@ impl ProxyBody {
 }
 
 /// Type-state builder that turns a [`ProxyBody`] into a connector request:
-/// [`Init`] → [`Validated`] → [`Prepared`]. Validation checks the whole body without vault
-/// data, so an invalid request never reaches the vault.
+/// [`Init`] → [`Validated`] → [`Prepared`], or [`Init`] → [`Validated`] → [`Transformed`] →
+/// [`Prepared`] for a request with transformation instructions. Validation checks the whole body
+/// without vault data, so an invalid request never reaches the vault.
 #[derive(Debug)]
 pub struct ProxyBodyBuilder<'a, S> {
     body: &'a ProxyBody,
@@ -113,6 +126,13 @@ pub struct Validated<'a> {
     content_type: Option<&'a ConnectorContentType<'a>>,
 }
 
+/// Builder state after the substituted body was transformed.
+#[derive(Debug)]
+pub struct Transformed<'a> {
+    content_type: &'a str,
+    output: TransformOutput,
+}
+
 /// Builder state holding the prepared request, ready to be sent to the connector.
 #[derive(Debug)]
 pub struct Prepared(Request);
@@ -122,7 +142,7 @@ impl<'a> ProxyBodyBuilder<'a, Init> {
     pub fn validate(
         self,
         content_type: Option<&'a ConnectorContentType<'a>>,
-    ) -> Result<ProxyBodyBuilder<'a, Validated<'a>>, ProxyBodyError> {
+    ) -> CustomResult<ProxyBodyBuilder<'a, Validated<'a>>, ProxyBodyError> {
         self.body.validate()?;
         Ok(ProxyBodyBuilder {
             body: self.body,
@@ -132,41 +152,109 @@ impl<'a> ProxyBodyBuilder<'a, Init> {
 }
 
 impl<'a> ProxyBodyBuilder<'a, Validated<'a>> {
-    /// Resolve placeholders from vault data and build the connector request. The caller's
-    /// Content-Type, Content-Length and Transfer-Encoding headers are dropped, as interpolation
-    /// changes the body length; the declared Content-Type, or the body's default, is set again.
+    /// The declared Content-Type, or the body's default.
+    fn content_type(&self) -> &'a str {
+        self.state.content_type.map_or(
+            self.body.default_content_type(),
+            ConnectorContentType::header,
+        )
+    }
+
+    /// Resolve placeholders from vault data and build the connector request.
     pub fn build(
         self,
         vault: &Value,
         url: &str,
         method: Method,
-        headers: Vec<(String, hyperswitch_masking::Maskable<String>)>,
-    ) -> Result<ProxyBodyBuilder<'a, Prepared>, ProxyBodyError> {
+        headers: Vec<(String, Maskable<String>)>,
+    ) -> CustomResult<ProxyBodyBuilder<'a, Prepared>, ProxyBodyError> {
         let bytes = self.body.render(vault)?;
-        let content_type = self.state.content_type.map_or(
-            self.body.default_content_type(),
-            ConnectorContentType::header,
-        );
+        Ok(ProxyBodyBuilder {
+            body: self.body,
+            state: Prepared::new(bytes, self.content_type(), url, method, headers, Vec::new()),
+        })
+    }
+
+    /// Resolve placeholders from vault data, then run the plan on the resolved JSON body.
+    pub fn transform(
+        self,
+        vault: &Value,
+        plan: &ValidatedPlan,
+    ) -> CustomResult<ProxyBodyBuilder<'a, Transformed<'a>>, ProxyBodyError> {
+        let resolved = match self.body {
+            ProxyBody::Json(body) => json::resolve(body, vault),
+            ProxyBody::Xml(_) => Err(report!(ProxyBodyError::from(
+                TransformError::UnsupportedBody
+            ))),
+        }?;
+        let output = plan.execute(resolved).map_err(ProxyBodyError::from)?;
+        Ok(ProxyBodyBuilder {
+            body: self.body,
+            state: Transformed {
+                content_type: self.content_type(),
+                output,
+            },
+        })
+    }
+}
+
+impl<'a> ProxyBodyBuilder<'a, Transformed<'a>> {
+    /// Build the connector request from the transformed body and the headers it added.
+    pub fn build(
+        self,
+        url: &str,
+        method: Method,
+        headers: Vec<(String, Maskable<String>)>,
+    ) -> ProxyBodyBuilder<'a, Prepared> {
+        let Transformed {
+            content_type,
+            output,
+        } = self.state;
+        ProxyBodyBuilder {
+            body: self.body,
+            state: Prepared::new(
+                output.body,
+                content_type,
+                url,
+                method,
+                headers,
+                output.headers,
+            ),
+        }
+    }
+}
+
+impl Prepared {
+    /// The connector request for the final body. The caller's Content-Type, Content-Length and
+    /// Transfer-Encoding headers are dropped, as the proxy changes the body; `content_type` is
+    /// set again, followed by the headers a transformation added.
+    fn new(
+        body: Vec<u8>,
+        content_type: &str,
+        url: &str,
+        method: Method,
+        headers: Vec<(String, Maskable<String>)>,
+        added: Vec<(String, Maskable<String>)>,
+    ) -> Self {
         let headers = headers
             .into_iter()
             .filter(|(name, _)| {
-                !["content-type", "content-length", "transfer-encoding"]
+                !BODY_HEADERS
                     .iter()
                     .any(|blocked| name.eq_ignore_ascii_case(blocked))
             })
             .chain([("Content-Type".to_owned(), content_type.to_owned().into())])
+            .chain(added)
             .collect();
-        let request = RequestBuilder::new()
-            .method(method)
-            .url(url)
-            .attach_default_headers()
-            .headers(headers)
-            .set_body(RequestContent::RawBytes(bytes))
-            .build();
-        Ok(ProxyBodyBuilder {
-            body: self.body,
-            state: Prepared(request),
-        })
+        Self(
+            RequestBuilder::new()
+                .method(method)
+                .url(url)
+                .attach_default_headers()
+                .headers(headers)
+                .set_body(RequestContent::RawBytes(body))
+                .build(),
+        )
     }
 }
 

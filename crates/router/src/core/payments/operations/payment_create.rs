@@ -151,6 +151,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             recurring_mandate_payment_data,
             mandate_connector,
             payment_method_info,
+            fetched_mandate,
         } = helpers::get_token_pm_type_mandate_details(
             state,
             request,
@@ -439,14 +440,18 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             })
             .async_and_then(|mandate_id| async {
-                let mandate = db
-                    .find_mandate_by_merchant_id_mandate_id(
-                        platform.get_processor().get_account().get_id(),
-                        mandate_id,
-                        platform.get_processor().get_account().storage_scheme,
-                    )
-                    .await
-                    .to_not_found_response(errors::ApiErrorResponse::MandateNotFound);
+                let mandate =
+                    match fetched_mandate.filter(|mandate| mandate.mandate_id == *mandate_id) {
+                        Some(mandate) => Ok(mandate),
+                        None => db
+                            .find_mandate_by_merchant_id_mandate_id(
+                                platform.get_processor().get_account().get_id(),
+                                mandate_id,
+                                platform.get_processor().get_account().storage_scheme,
+                            )
+                            .await
+                            .to_not_found_response(errors::ApiErrorResponse::MandateNotFound),
+                    };
                 Some(mandate.and_then(|mandate_obj| {
                     match (
                         mandate_obj.network_transaction_id,
@@ -959,6 +964,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         platform: &domain::Platform,
         feature_config: &core_utils::FeatureConfig,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
+        _payment_pre_fetched_info: Option<&operations::PaymentPreFetchedInformation>,
     ) -> RouterResult<operations::PaymentMethodFetchData> {
         let business_profile = core_utils::get_profile_from_business_details(
             req.business_country,
@@ -1136,6 +1142,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
     {
         let storage_scheme = processor.get_storage_scheme();
         let key_store = processor.get_key_store();
+
         let status = match payment_data.payment_intent.status {
             IntentStatus::RequiresPaymentMethod => match payment_data.payment_method_data {
                 Some(_) => Some(IntentStatus::RequiresConfirmation),
@@ -1154,6 +1161,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
 
         let payment_token = payment_data.token.clone();
         let connector = payment_data.payment_attempt.connector.clone();
+        let account_information = payment_data.payment_attempt.account_information.clone();
         let straight_through_algorithm = payment_data
             .payment_attempt
             .straight_through_algorithm
@@ -1184,6 +1192,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                 storage::PaymentAttemptUpdate::UpdateTrackers {
                     payment_token,
                     connector,
+                    account_information,
                     straight_through_algorithm,
                     amount_capturable: match payment_data.confirm.unwrap_or(true) {
                         true => Some(authorized_amount),
@@ -1727,6 +1736,7 @@ impl PaymentCreate {
                 ),
                 save_to_locker: None,
                 connector: None,
+                account_information: None,
                 error_message: None,
                 offer_amount: None,
                 payment_method_id: payment_method_info

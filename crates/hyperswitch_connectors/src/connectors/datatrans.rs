@@ -13,7 +13,7 @@ use common_utils::{
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
-    payment_method_data::PaymentMethodData,
+    payment_method_data::{PaymentMethodData, WalletData},
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
     router_flow_types::{
         access_token_auth::AccessTokenAuth,
@@ -189,7 +189,61 @@ impl ConnectorCommon for Datatrans {
     }
 }
 
-impl ConnectorValidation for Datatrans {}
+/// Routing decision for a Google Pay credential on Datatrans.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DatatransGooglePayRoute {
+    Tokenize,
+    DirectWallet,
+}
+
+/// Submit the wallet directly when both assurance flags are true; otherwise
+/// tokenize it into a Datatrans alias before authorization or mandate setup.
+pub fn datatrans_google_pay_route(
+    cardholder_authenticated: bool,
+    account_verified: bool,
+) -> DatatransGooglePayRoute {
+    if cardholder_authenticated && account_verified {
+        DatatransGooglePayRoute::DirectWallet
+    } else {
+        DatatransGooglePayRoute::Tokenize
+    }
+}
+
+impl ConnectorValidation for Datatrans {
+    /// Skip the alias pre-call when both Google Pay assurance flags are true.
+    /// `long_lived_token: false` preserves the existing behaviour of never
+    /// persisting the pre-call token.
+    fn get_connector_tokenization_override(
+        &self,
+        payment_method: PaymentMethod,
+        payment_method_type: Option<PaymentMethodType>,
+        payment_method_data: Option<&PaymentMethodData>,
+    ) -> Option<api::ConnectorTokenizationDecision> {
+        let google_pay = match payment_method_data {
+            Some(PaymentMethodData::Wallet(WalletData::GooglePay(wallet))) => Some(wallet),
+            _ => None,
+        };
+
+        let enabled = if let Some(wallet) = google_pay {
+            let assurance = wallet.info.assurance_details.as_ref();
+
+            datatrans_google_pay_route(
+                assurance.is_some_and(|details| details.card_holder_authenticated),
+                assurance.is_some_and(|details| details.account_verified),
+            ) == DatatransGooglePayRoute::Tokenize
+        } else {
+            // Preserve the legacy wallet-type filter when the original wallet payload
+            // is unavailable (including a missing subtype).
+            payment_method == PaymentMethod::Wallet
+                && payment_method_type.is_none_or(|kind| kind == PaymentMethodType::GooglePay)
+        };
+
+        Some(api::ConnectorTokenizationDecision {
+            long_lived_token: false,
+            enabled,
+        })
+    }
+}
 
 impl ConnectorIntegration<Session, PaymentsSessionData, PaymentsResponseData> for Datatrans {
     //TODO: implement sessions flow

@@ -1093,6 +1093,14 @@ pub struct PaymentIntent {
 
 #[cfg(feature = "v2")]
 impl PaymentIntent {
+    /// The country of the billing address
+    pub fn get_billing_country(&self) -> Option<common_enums::CountryAlpha2> {
+        self.billing_address
+            .as_ref()
+            .and_then(|address| address.get_inner().address.as_ref())
+            .and_then(|details| details.country)
+    }
+
     /// Extract customer_id from payment intent feature metadata
     pub fn extract_connector_customer_id_from_payment_intent(
         &self,

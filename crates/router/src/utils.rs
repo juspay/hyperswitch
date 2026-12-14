@@ -1366,6 +1366,7 @@ pub async fn trigger_refund_outgoing_webhook(
     platform: &domain::Platform,
     refund: &diesel_models::Refund,
     payment_attempt: &domain::PaymentAttempt,
+    merchant_order_reference_id: Option<String>,
 ) -> RouterResult<()> {
     let profile_id = payment_attempt.profile_id.clone();
     let refund_status = refund.refund_status;
@@ -1386,7 +1387,8 @@ pub async fn trigger_refund_outgoing_webhook(
 
     if should_trigger_webhook {
         let event_type = refund_status.into();
-        let refund_response: api_models::refunds::RefundResponse = refund.clone().foreign_into();
+        let refund_response: api_models::refunds::RefundResponse =
+            (refund.clone(), None, merchant_order_reference_id).foreign_into();
         let refund_id = refund_response.refund_id.clone();
         let cloned_state = state.clone();
         let webhook_resource_data = Some(WebhookResourceData::Refund {

@@ -436,6 +436,18 @@ where
 
     metrics::AUTO_RETRY_PAYMENT_COUNT.add(1, &[]);
 
+    // The attempt that just failed, before modify_trackers replaces it with the retry's attempt.
+    #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+    let failed_attempt = {
+        let mut attempt = payment_data.get_payment_attempt().clone();
+        attempt.status = if router_data.response.is_err() {
+            storage_enums::AttemptStatus::Failure
+        } else {
+            router_data.status
+        };
+        attempt
+    };
+
     modify_trackers(
         state,
         connector.connector_name.to_string(),
@@ -447,6 +459,18 @@ where
         initial_gsm,
     )
     .await?;
+
+    // A step-up retries the same connector with 3DS, so its first attempt is not the connector's fault.
+    #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+    if !is_step_up {
+        let profile_id = business_profile.get_id().to_owned();
+        routing_helpers::spawn_update_gateway_score_with_open_router(
+            state,
+            failed_attempt,
+            dimensions.with_profile_id(profile_id.clone()),
+            profile_id,
+        );
+    }
 
     let (merchant_connector_account, router_data, tokenization_action) =
         Box::pin(payments::call_connector_service_prerequisites(
@@ -469,7 +493,7 @@ where
         .and_then(|customer| customer.connector_customer.as_ref());
 
     let (customer_update, call_connector_service_response, updated_state) =
-        payments::decide_unified_connector_service_call(
+        Box::pin(payments::decide_unified_connector_service_call(
             state,
             platform.get_processor(),
             platform.get_initiator(),
@@ -487,7 +511,7 @@ where
             merchant_connector_account.clone(),
             router_data,
             tokenization_action,
-        )
+        ))
         .await?;
     let customer = operation
         .to_domain()?
@@ -618,6 +642,7 @@ where
             let payment_attempt_update = storage::PaymentAttemptUpdate::ResponseUpdate {
                 status: router_data.status,
                 connector: None,
+                account_information: None,
                 connector_transaction_id: match resource_id {
                     types::ResponseId::NoResponseId => None,
                     types::ResponseId::ConnectorTransactionId(id)
@@ -732,6 +757,7 @@ where
 
             let payment_attempt_update = storage::PaymentAttemptUpdate::ErrorUpdate {
                 connector: None,
+                account_information: None,
                 error_code: Some(Some(error_response.code.clone())),
                 error_message: Some(Some(error_response.message.clone())),
                 status: storage_enums::AttemptStatus::Failure,
@@ -830,6 +856,7 @@ pub fn make_new_auto_retry_payment_attempt(
     let created_at @ modified_at @ last_synced = common_utils::date_time::now();
     storage::PaymentAttempt {
         connector: Some(connector),
+        account_information: None,
         attempt_id: old_payment_attempt
             .payment_id
             .get_attempt_id(new_attempt_count),

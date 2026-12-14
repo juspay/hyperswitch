@@ -223,15 +223,20 @@ pub async fn record_internal_attempt_api(
         })?;
 
     let connector_accounts = get_connector_accounts_for_retry(revenue_recovery_metadata)?;
+    let connector_details = RecoveryConnectorDetails::ConnectorAccounts(connector_accounts);
+    let gsm_record = revenue_recovery_attempt_data
+        .get_recovery_gsm_record(state, connector_details.get_connector())
+        .await;
 
     let request_payload = revenue_recovery_attempt_data
         .create_payment_record_request(
             state,
-            &RecoveryConnectorDetails::ConnectorAccounts(connector_accounts),
+            &connector_details,
             common_enums::TriggeredBy::Internal,
             None,
             None,
             None,
+            gsm_record.as_ref(),
         )
         .await
         .change_context(errors::ApiErrorResponse::GenericNotFoundError {
@@ -306,6 +311,25 @@ fn validate_recovery_amounts(
     }
 }
 
+/// Checks that a `failure` transaction carries `error`, the connector error its standardised error
+/// code is resolved from. Schedule Only Recovery only: under Fully Managed Recovery the
+/// error can still come from the connector through a sync. A code GSM has no standardised code
+/// for is still stored without one.
+fn validate_recovery_error_details(
+    request: &api_models::payments::RecoveryPaymentsCreate,
+) -> RouterResult<()> {
+    use common_types::payments::RecoveryTransactionStatus;
+
+    match (request.transaction_status, request.error.as_ref()) {
+        (RecoveryTransactionStatus::Failure, None) => {
+            Err(report!(errors::ApiErrorResponse::MissingRequiredField {
+                field_name: "error".into(),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub async fn custom_revenue_recovery_core(
     state: SessionState,
     req_state: ReqState,
@@ -346,6 +370,7 @@ pub async fn custom_revenue_recovery_core(
             )
         }
         RecoveryTrigger::External { connector } => {
+            validate_recovery_error_details(&request)?;
             payments_api::RecoveryPaymentsCreateResponse::Accepted(
                 Box::pin(external_triggers::accept_recovery_request(
                     &state,

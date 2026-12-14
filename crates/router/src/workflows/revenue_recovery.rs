@@ -25,6 +25,8 @@ use external_services::{
     date_time, grpc_client::revenue_recovery::recovery_decider_client as external_grpc_client,
 };
 #[cfg(feature = "v2")]
+use hyperswitch_domain_models::revenue_recovery::retry_stats_cluster_key::RetryStatsClusterKey;
+#[cfg(feature = "v2")]
 use hyperswitch_domain_models::revenue_recovery::retry_stats_document::{
     SlotCounter, StatsDocument,
 };
@@ -72,6 +74,7 @@ use crate::{
         revenue_recovery::{
             self as pcr,
             card_selection::{self, CardAvailability, CardSelection},
+            retry_stats::events::get_cluster_key_for_card,
         },
     },
     db::StorageInterface,
@@ -683,25 +686,27 @@ impl PaymentProcessorTokenResponse {
 async fn get_retry_time_for_error_code(
     state: &SessionState,
     algorithm: common_enums::RevenueRecoveryABAlgorithm,
-    prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    cluster_key: &RetryStatsClusterKey,
+    error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
 ) -> Option<time::PrimitiveDateTime> {
-    let Some(error_code) = prev_attempt_error_code else {
+    let Some(error_code) = error_code else {
         crate::routes::metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
             1,
             router_env::metric_attributes!(("algorithm", algorithm.to_string())),
         );
         logger::info!(
             ?algorithm,
-            "retry model: the CALCULATE task carries no error code, so the model cannot be \
-             consulted — falling back to the cascading ladder"
+            "retry model: the invoice's card has no failure with a standardised error code, so \
+             the model cannot be consulted — falling back to the cascading ladder"
         );
         return None;
     };
 
     compute_model_retry_time(
         state,
+        cluster_key,
         error_code,
         remaining_grace_days,
         remaining_budget,
@@ -717,7 +722,8 @@ async fn get_retry_time_for_error_code(
 async fn get_ab_routed_retry_time(
     state: &SessionState,
     payment_intent: &PaymentIntent,
-    prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    cluster_key: &RetryStatsClusterKey,
+    error_code: Option<common_enums::StandardisedCode>,
     remaining_grace_days: u32,
     remaining_budget: u32,
     // Both needed only to assign an implementation to an invoice that arrives without one
@@ -766,7 +772,8 @@ async fn get_ab_routed_retry_time(
     let schedule_time = get_retry_time_for_error_code(
         state,
         assigned_algorithm,
-        prev_attempt_error_code,
+        cluster_key,
+        error_code,
         remaining_grace_days,
         remaining_budget,
     )
@@ -887,6 +894,41 @@ pub(crate) async fn get_retry_timing(
                 .await;
 
             if ab_enabled || adaptive_retry_enabled {
+                let connector_customer_id = payment_intent
+                    .extract_connector_customer_id_from_payment_intent()
+                    .ok();
+                let invoice_card = payment_intent
+                    .feature_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.payment_revenue_recovery_metadata.as_ref())
+                    .map(|metadata| {
+                        metadata
+                            .billing_connector_payment_details
+                            .payment_processor_token
+                            .as_str()
+                    });
+                // Keyed on the invoice's card, as the card the retry is made with is chosen after
+                // its time.
+                let error_code = match connector_customer_id.as_deref() {
+                    Some(connector_customer_id) => {
+                        RedisTokenManager::get_last_mit_failure(
+                            state,
+                            connector_customer_id,
+                            invoice_card,
+                        )
+                        .await
+                    }
+                    None => None,
+                }
+                .and_then(|failure| failure.standardised_error_code);
+                let cluster_key = get_cluster_key_for_card(
+                    state,
+                    error_code,
+                    payment_intent.get_billing_country(),
+                    connector_customer_id.as_deref(),
+                    invoice_card,
+                )
+                .await;
                 // Same shape as the cascading arm — compute the schedule time, then gate on the
                 // token. The addition is the model's candidate, and the variant says both how it
                 // is produced and whether the static ladder bounds it; the cascading ladder covers
@@ -900,7 +942,8 @@ pub(crate) async fn get_retry_timing(
                     let (time, algorithm) = get_ab_routed_retry_time(
                         state,
                         payment_intent,
-                        prev_attempt_error_code,
+                        &cluster_key,
+                        error_code,
                         remaining_grace_days,
                         remaining_budget,
                         merchant_context,
@@ -909,10 +952,11 @@ pub(crate) async fn get_retry_timing(
                     .await;
                     (time, Some(algorithm))
                 } else {
-                    let time = match prev_attempt_error_code {
+                    let time = match error_code {
                         // Not enrolled in A/B routing, so this runs the baseline pairing.
                         Some(error_code) => compute_model_retry_time(
                             state,
+                            &cluster_key,
                             error_code,
                             remaining_grace_days,
                             remaining_budget,
@@ -930,9 +974,9 @@ pub(crate) async fn get_retry_timing(
                             );
                             logger::info!(
                                 payment_id = %payment_intent.id.get_string_repr(),
-                                "retry model: the CALCULATE task carries no error code, so the \
-                                 model cannot be consulted — falling back to the cascading \
-                                 ladder"
+                                "retry model: the invoice's card has no failure with a \
+                                 standardised error code, so the model cannot be consulted — \
+                                 falling back to the cascading ladder"
                             );
                             None
                         }
@@ -1016,7 +1060,8 @@ pub(crate) async fn get_retry_timing(
                         retry_count = retry_count,
                         queried_rung = queried_rung,
                         ladder_role = ?ladder_role,
-                        error_code = ?prev_attempt_error_code,
+                        error_code = ?error_code,
+                        invoice_error_code = ?prev_attempt_error_code,
                         remaining_grace_days = remaining_grace_days,
                         remaining_budget = remaining_budget,
                         "No retry time available — every source in play declined and the MIT \
@@ -1047,7 +1092,8 @@ pub(crate) async fn get_retry_timing(
                     static_time = ?static_time,
                     fallback_time = ?fallback_time,
                     consumed_rungs = decision.next_progress.consumed_rungs,
-                    error_code = ?prev_attempt_error_code,
+                    error_code = ?error_code,
+                    invoice_error_code = ?prev_attempt_error_code,
                     remaining_grace_days = remaining_grace_days,
                     remaining_budget = remaining_budget,
                     ab_enabled = ab_enabled,
@@ -2542,8 +2588,9 @@ pub fn compute_predicted_retry_time(
     Some(retry_at)
 }
 
-/// Retry time for a failed invoice: fetch the cluster's success stats by the (standardised) error
-/// code and ask the assigned retry model when to retry.
+/// Retry time for a failed invoice: fetch the success stats of the invoice's cluster, or of its
+/// (standardised) error code alone when that cluster has none, and ask the assigned retry model
+/// when to retry.
 ///
 /// `remaining_grace_days` and `remaining_budget` are resolved by the caller (from the invoice's
 /// grace window and retry allowance) and passed straight through to the model.
@@ -2556,6 +2603,7 @@ pub fn compute_predicted_retry_time(
 #[cfg(feature = "v2")]
 pub async fn compute_model_retry_time(
     state: &SessionState,
+    cluster_key: &RetryStatsClusterKey,
     error_code: common_enums::StandardisedCode,
     remaining_grace_days: u32,
     remaining_budget: u32,
@@ -2564,12 +2612,31 @@ pub async fn compute_model_retry_time(
     // The store builds the cluster key and parses the stored document internally. A missing cluster
     // and a failed lookup both decline, but they are different problems, so they are logged apart —
     // a cluster with no history yet is the ordinary reason this path produces no time.
-    let record = match state
-        .store
-        .get_revenue_recovery_retry_stats_store()
-        .find_revenue_recovery_retry_stats_by_error_code(error_code)
+    let store = state.store.get_revenue_recovery_retry_stats_store();
+    let cluster_record = store
+        .find_revenue_recovery_retry_stats_by_cluster_key(cluster_key)
         .await
-    {
+        .unwrap_or_else(|error| {
+            logger::error!(
+                ?error,
+                ?cluster_key,
+                "retry model: failed to fetch cluster stats"
+            );
+            crate::routes::metrics::REVENUE_RECOVERY_STATS_LOOKUP_FAILED.add(
+                1,
+                router_env::metric_attributes!(("cluster", error_code.to_string())),
+            );
+            None
+        });
+    let stats_record = match cluster_record {
+        Some(record) => Ok(Some(record)),
+        None => {
+            store
+                .find_revenue_recovery_retry_stats_by_error_code(error_code)
+                .await
+        }
+    };
+    let record = match stats_record {
         Ok(Some(record)) => record,
         Ok(None) => {
             logger::info!(
@@ -2593,7 +2660,7 @@ pub async fn compute_model_retry_time(
     };
 
     logger::debug!(
-        ?error_code,
+        cluster_key = %record.cluster_key.as_db_string(),
         remaining_grace_days,
         remaining_budget,
         "retry model: stats fetched — running the model"

@@ -156,12 +156,16 @@ pub async fn retrieve_dispute(
                 Some(dispute.clone()),
                 dispute_sync_response,
                 payment_attempt,
+                payment_intent.merchant_order_reference_id.clone(),
                 dispute.connector.as_str(),
             ))
             .await
             .attach_printable("Dispute update failed")?
         } else {
-            api_models::disputes::DisputeResponse::foreign_from(dispute.clone())
+            api_models::disputes::DisputeResponse::foreign_from((
+                dispute.clone(),
+                payment_intent.merchant_order_reference_id.clone(),
+            ))
         };
     #[cfg(feature = "v1")]
     {
@@ -176,7 +180,7 @@ pub async fn retrieve_dispute(
         dispute_response.is_already_refunded = validation_result.is_err();
     }
     #[cfg(not(feature = "v1"))]
-    let dispute_response = api_models::disputes::DisputeResponse::foreign_from(dispute);
+    let dispute_response = api_models::disputes::DisputeResponse::foreign_from((dispute, None));
 
     Ok(services::ApplicationResponse::Json(dispute_response))
 }
@@ -201,7 +205,7 @@ pub async fn retrieve_disputes_list(
         .attach_printable("Unable to retrieve disputes")?;
     let mut disputes_list: Vec<api_models::disputes::DisputeResponse> = disputes
         .into_iter()
-        .map(api_models::disputes::DisputeResponse::foreign_from)
+        .map(|dispute| api_models::disputes::DisputeResponse::foreign_from((dispute, None)))
         .collect();
     #[cfg(feature = "v1")]
     for dispute_response in &mut disputes_list {
@@ -550,7 +554,8 @@ pub async fn accept_dispute(
         .attach_printable_lazy(|| {
             format!("Unable to update dispute with dispute_id: {dispute_id}")
         })?;
-    let dispute_response = api_models::disputes::DisputeResponse::foreign_from(updated_dispute);
+    let dispute_response =
+        api_models::disputes::DisputeResponse::foreign_from((updated_dispute, None));
     Ok(services::ApplicationResponse::Json(dispute_response))
 }
 
@@ -757,7 +762,8 @@ pub async fn submit_evidence(
         .attach_printable_lazy(|| {
             format!("Unable to update dispute with dispute_id: {dispute_id}")
         })?;
-    let dispute_response = api_models::disputes::DisputeResponse::foreign_from(updated_dispute);
+    let dispute_response =
+        api_models::disputes::DisputeResponse::foreign_from((updated_dispute, None));
     Ok(services::ApplicationResponse::Json(dispute_response))
 }
 
@@ -1119,6 +1125,7 @@ pub async fn fetch_disputes_from_connector(
 }
 
 #[cfg(feature = "v1")]
+#[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
 pub async fn update_dispute_data(
     state: &SessionState,
@@ -1127,6 +1134,7 @@ pub async fn update_dispute_data(
     option_dispute: Option<diesel_models::dispute::Dispute>,
     dispute_details: DisputeSyncResponse,
     payment_attempt: domain::PaymentAttempt,
+    merchant_order_reference_id: Option<String>,
     connector_name: &str,
 ) -> errors::CustomResult<api_models::disputes::DisputeResponse, errors::ApiErrorResponse> {
     let dispute_data = DisputePayload::from(dispute_details.clone());
@@ -1141,7 +1149,8 @@ pub async fn update_dispute_data(
         connector_name,
     )
     .await?;
-    let disputes_response: dispute_models::DisputeResponse = dispute_object.clone().foreign_into();
+    let disputes_response: dispute_models::DisputeResponse =
+        (dispute_object.clone(), merchant_order_reference_id).foreign_into();
     let event_type: storage_enums::EventType = dispute_details.dispute_status.into();
 
     let webhook_recipient = webhooks::utils::resolve_webhook_recipient_from_created_by(

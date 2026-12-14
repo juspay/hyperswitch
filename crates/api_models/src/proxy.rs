@@ -1,6 +1,10 @@
 use std::collections::HashMap;
 
 use common_utils::request::Method;
+pub use common_utils::types::proxy::{
+    ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+    ProxyTransformInstruction, ProxyTransformation,
+};
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -9,9 +13,28 @@ use utoipa::ToSchema;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Headers(pub HashMap<String, String>);
 
+/// A header name set more than once, with different values.
+#[derive(Debug)]
+pub struct ConflictingHeaders;
+
 impl Headers {
     pub fn as_map(&self) -> &HashMap<String, String> {
         &self.0
+    }
+
+    /// The value of a header. Names are case-insensitive, and duplicates with different values
+    /// are rejected instead of picking one of them from the HashMap.
+    pub fn get(&self, name: &str) -> Result<Option<&str>, ConflictingHeaders> {
+        let mut values = self
+            .0
+            .iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str());
+        let first = values.next();
+        match first {
+            Some(first) if values.any(|value| value != first) => Err(ConflictingHeaders),
+            _ => Ok(first),
+        }
     }
 
     pub fn from_header_map(headers: Option<&HeaderMap>) -> Self {
@@ -31,6 +54,10 @@ impl Headers {
 pub struct ProxyRequest {
     /// The request body that needs to be forwarded: JSON, or an XML document as a string with
     /// an XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.
+    /// `{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`
+    /// writes the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or
+    /// 4-digit year as 4 digits. A field stored without a value is sent as `null` when its
+    /// placeholder is the whole JSON value, and is left empty inside text.
     pub request_body: Value,
     /// The non-empty HTTP or HTTPS destination URL. Configured proxy bypass hosts are rejected.
     /// IP literals must be publicly routable.
@@ -47,6 +74,9 @@ pub struct ProxyRequest {
     /// The type of token that is used to fetch sensitive data from the vault
     #[schema(value_type = TokenType, example = "payment_method_id")]
     pub token_type: TokenType,
+    /// Steps the vault proxy runs on the body after vault data is substituted and before it is
+    /// sent, such as encrypting a field and signing the result. Only JSON bodies are supported.
+    pub transformation: Option<ProxyTransformation>,
 }
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]

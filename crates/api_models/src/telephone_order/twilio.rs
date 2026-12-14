@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashMap};
 #[cfg(feature = "v1")]
 use common_utils::{
     fp_utils,
-    types::{AmountConvertor, MinorUnit, StringMajorUnitForConnector},
+    types::{AmountConvertor, StringMajorUnitForConnector},
 };
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
@@ -111,8 +111,8 @@ impl TwilioGenericPayRequest {
             .map_err(|error| invalid_request(format!("amount could not be parsed: {error}")))?;
 
         // Rejected here rather than at the connector, which declines it with a minimum-amount
-        // message naming neither the cause nor the fix.
-        fp_utils::when(amount == MinorUnit::zero(), || {
+        // message naming neither the cause nor the fix. Negatives too: `NonZeroI64` admits those.
+        fp_utils::when(!amount.is_greater_than(0), || {
             Err(invalid_request(
                 "amount must be greater than zero for a charge. Set chargeAmount to 0 on the \
                  <Pay> verb to store a card without charging it",
@@ -233,7 +233,7 @@ pub struct TwilioGenericPayResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_id: Option<String>,
 
-    /// Set when the operation did not succeed: the connector's decline code, or one of `INVALID_REQUEST`, `CUSTOMER_REQUIRED`, `ACCEPTANCE_REQUIRED`, `PROFILE_NOT_FOUND`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_PENDING`, `DUPLICATE_TRANSACTION`, `PROCESSING_ERROR`, `TOKENIZE_FAILED`, `BANK_ACCOUNT_UNSUPPORTED`. On `PAYMENT_PENDING` the funds may be held, so do not re-prompt for a card.
+    /// Set when the operation did not succeed: the connector's decline code, or one of `INVALID_REQUEST`, `CUSTOMER_REQUIRED`, `ACCEPTANCE_REQUIRED`, `PROFILE_NOT_FOUND`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_PENDING`, `DUPLICATE_TRANSACTION`, `PROCESSING_ERROR`, `TOKENIZE_FAILED`, `CONNECTOR_NOT_CONFIGURED`, `BANK_ACCOUNT_UNSUPPORTED`. On `PAYMENT_PENDING` the funds may be held, so do not re-prompt for a card.
     #[schema(example = "PAYMENT_NOT_COMPLETED")]
     pub error_code: Option<String>,
 

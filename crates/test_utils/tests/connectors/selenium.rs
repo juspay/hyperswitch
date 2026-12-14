@@ -12,7 +12,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use test_utils::connector_auth;
-use thirtyfour::{components::SelectElement, prelude::*, WebDriver};
+use thirtyfour::{components::SelectElement, error::WebDriverErrorInfo, prelude::*, WebDriver};
 
 #[derive(Clone)]
 pub enum Event<'a> {
@@ -299,7 +299,13 @@ pub trait SeleniumTest {
                         self.retry_click(3, 5, driver, by.clone()).await?;
                     }
                     Trigger::ClickNth(by, n) => {
-                        let ele = driver.query(by).all().await?.into_iter().nth(n).unwrap();
+                        let ele = driver
+                            .query(by)
+                            .all_from_selector()
+                            .await?
+                            .into_iter()
+                            .nth(n)
+                            .unwrap();
                         ele.wait_until().enabled().await?;
                         ele.wait_until().displayed().await?;
                         ele.wait_until().clickable().await?;
@@ -315,7 +321,7 @@ pub trait SeleniumTest {
                     Trigger::SendKeys(by, input) => {
                         let ele = driver.query(by).first().await?;
                         ele.wait_until().displayed().await?;
-                        ele.send_keys(&input).await?;
+                        ele.send_keys(input).await?;
                     }
                     Trigger::SelectOption(by, input) => {
                         let ele = driver.query(by).first().await?;
@@ -553,7 +559,9 @@ pub trait SeleniumTest {
             )
             .await?;
         }
-        Err(WebDriverError::CustomError("Webhook Not Found".to_string()))
+        Err(WebDriverError::UnknownError(WebDriverErrorInfo::new(
+            "Webhook Not Found".to_string(),
+        )))
     }
     async fn make_paypal_payment(
         &self,
@@ -691,7 +699,9 @@ async fn is_text_present_now(driver: &WebDriver, key: &str) -> WebDriverResult<b
     let result = driver.find(By::XPath(&xpath)).await?;
     let display: &str = &result.css_value("display").await?;
     if display.is_empty() || display == "none" {
-        return Err(WebDriverError::CustomError("Element is hidden".to_string()));
+        return Err(WebDriverError::UnknownError(WebDriverErrorInfo::new(
+            "Element is hidden".to_string(),
+        )));
     }
     result.is_present().await
 }
@@ -731,7 +741,7 @@ macro_rules! tester_inner {
             let driver = runtime
                 .block_on(driver)
                 .expect("failed to construct test WebDriver");
-            *sid.lock().unwrap() = runtime.block_on(driver.session_id()).ok();
+            *sid.lock().unwrap() = Some(driver.session_id().clone());
             // make sure we close, even if an assertion fails
             let client = driver.clone();
             let x = runtime.block_on(async move {
@@ -830,18 +840,18 @@ pub fn make_capabilities(browser: &str) -> Capabilities {
             let ignore_profile = env::var("IGNORE_BROWSER_PROFILE").ok();
             if ignore_profile.is_none() || ignore_profile.unwrap() == "false" {
                 let profile_path = &format!("-profile={}", get_firefox_profile_path().unwrap());
-                caps.add_firefox_arg(profile_path).unwrap();
+                caps.add_arg(profile_path).unwrap();
             } else {
                 let profile_path = &format!("-profile={}", get_firefox_profile_path().unwrap());
-                caps.add_firefox_arg(profile_path).unwrap();
-                caps.add_firefox_arg("--headless").ok();
+                caps.add_arg(profile_path).unwrap();
+                caps.add_arg("--headless").ok();
             }
             caps.into()
         }
         "chrome" => {
             let mut caps = DesiredCapabilities::chrome();
             let profile_path = &format!("user-data-dir={}", get_chrome_profile_path().unwrap());
-            caps.add_chrome_arg(profile_path).unwrap();
+            caps.add_arg(profile_path).unwrap();
             caps.into()
         }
         &_ => DesiredCapabilities::safari().into(),

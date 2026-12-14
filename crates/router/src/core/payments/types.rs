@@ -446,6 +446,29 @@ impl ForeignTryFrom<&router_request_types::authentication::AuthenticationStore>
     }
 }
 
+impl
+    ForeignTryFrom<(
+        Option<&router_request_types::authentication::AuthenticationStore>,
+        Option<&api_models::payments::ExternalThreeDsData>,
+    )> for Option<AuthenticationData>
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn foreign_try_from(
+        (authentication, external_authentication): (
+            Option<&router_request_types::authentication::AuthenticationStore>,
+            Option<&api_models::payments::ExternalThreeDsData>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        Ok(authentication
+            .map(AuthenticationData::foreign_try_from)
+            .transpose()?
+            .or(external_authentication
+                .map(AuthenticationData::foreign_try_from)
+                .transpose()?))
+    }
+}
+
 impl ForeignTryFrom<&api_models::payments::ExternalThreeDsData> for AuthenticationData {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 

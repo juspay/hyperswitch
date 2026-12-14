@@ -369,7 +369,26 @@ impl PaymentMethodData {
                 Some(card.card_number.get_card_isin())
             }
             Self::CardWithLimitedDetails(card) => Some(card.card_number.get_card_isin()),
-            _ => None,
+            // Exhaustive on purpose: a new card-bearing variant must be handled here, not silently dropped to None.
+            Self::NetworkTokenDetailsForNetworkTransactionId(_)
+            | Self::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | Self::CardRedirect(_)
+            | Self::Wallet(_)
+            | Self::PayLater(_)
+            | Self::BankRedirect(_)
+            | Self::BankDebit(_)
+            | Self::BankTransfer(_)
+            | Self::Crypto(_)
+            | Self::MandatePayment
+            | Self::Reward
+            | Self::RealTimePayment(_)
+            | Self::Upi(_)
+            | Self::Voucher(_)
+            | Self::GiftCard(_)
+            | Self::CardToken(_)
+            | Self::OpenBanking(_)
+            | Self::NetworkToken(_)
+            | Self::MobilePayment(_) => None,
         }
     }
 
@@ -385,7 +404,26 @@ impl PaymentMethodData {
                 Some(card.card_number.get_extended_card_bin())
             }
             Self::CardWithLimitedDetails(card) => Some(card.card_number.get_extended_card_bin()),
-            _ => None,
+            // Exhaustive on purpose: a new card-bearing variant must be handled here, not silently dropped to None.
+            Self::NetworkTokenDetailsForNetworkTransactionId(_)
+            | Self::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | Self::CardRedirect(_)
+            | Self::Wallet(_)
+            | Self::PayLater(_)
+            | Self::BankRedirect(_)
+            | Self::BankDebit(_)
+            | Self::BankTransfer(_)
+            | Self::Crypto(_)
+            | Self::MandatePayment
+            | Self::Reward
+            | Self::RealTimePayment(_)
+            | Self::Upi(_)
+            | Self::Voucher(_)
+            | Self::GiftCard(_)
+            | Self::CardToken(_)
+            | Self::OpenBanking(_)
+            | Self::NetworkToken(_)
+            | Self::MobilePayment(_) => None,
         }
     }
 
@@ -1239,6 +1277,7 @@ impl From<NetworkTokenDetailsForNetworkTransactionId> for NetworkTokenData {
             card_type: network_token_details_for_nti.card_type,
             card_issuing_country: network_token_details_for_nti.card_issuing_country,
             bank_code: network_token_details_for_nti.bank_code,
+            card_holder_name: network_token_details_for_nti.card_holder_name,
             nick_name: network_token_details_for_nti.nick_name,
             eci: network_token_details_for_nti.eci,
             par: None, // Setting Par to None as it is not required for NetworkTransactionId flows
@@ -2119,6 +2158,7 @@ pub enum WalletDetail {
         application_primary_account_number: cards::CardNumber,
         expiry_month: Secret<String>,
         expiry_year: Secret<String>,
+        auth_method: Option<common_enums::GooglePayAuthMethod>,
     },
 }
 
@@ -2138,6 +2178,7 @@ impl From<common_types::payments::GPayPredecryptData> for WalletDetail {
             application_primary_account_number: data.application_primary_account_number,
             expiry_month: data.card_exp_month,
             expiry_year: data.card_exp_year,
+            auth_method: data.auth_method,
         }
     }
 }
@@ -2158,10 +2199,12 @@ impl From<payment_methods::WalletDetail> for WalletDetail {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                auth_method,
             } => Self::GooglePayDecryptedData {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                auth_method,
             },
         }
     }
@@ -2183,10 +2226,12 @@ impl From<WalletDetail> for payment_methods::WalletDetail {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                auth_method,
             } => Self::GooglePayDecryptedData {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                auth_method,
             },
         }
     }
@@ -2292,6 +2337,7 @@ pub struct NetworkTokenData {
     pub card_type: Option<String>,
     pub card_issuing_country: Option<String>,
     pub bank_code: Option<String>,
+    pub card_holder_name: Option<Secret<String>>,
     pub nick_name: Option<Secret<String>>,
     pub eci: Option<String>,
     pub par: Option<Secret<String>>,
@@ -3900,6 +3946,7 @@ impl From<api_models::payments::NetworkTokenData> for NetworkTokenData {
             card_type: network_token_data.card_type,
             card_issuing_country: network_token_data.card_issuing_country,
             bank_code: network_token_data.bank_code,
+            card_holder_name: network_token_data.card_holder_name,
             nick_name: network_token_data.nick_name,
             eci: network_token_data.eci,
             par: network_token_data.par,

@@ -1,21 +1,21 @@
 use std::{fmt, str::FromStr};
 
-use common_enums::{CardType, StandardisedCode};
+use common_enums::{CardType, CountryAlpha2, StandardisedCode};
 use router_env::logger;
 
 /// Layout version prefixed to every persisted cluster key. Bump this whenever
 /// the key layout changes (segment order, segment count, escaping rules) so
 /// `from_db_string` rejects keys written under an old layout instead of silently
 /// misreading them.
-pub const RETRY_STATS_KEY_VERSION: &str = "v1";
+pub const RETRY_STATS_KEY_VERSION: &str = "v2";
 pub const KEY_SEPARATOR: char = '|';
 pub const SEGMENT_SEPARATOR: char = '/';
 pub const WILDCARD_SEGMENT: &str = "*";
 pub const UNKNOWN_SEGMENT: &str = "UNK";
 
 /// A single cluster-key dimension. Generic over the strict type of its resolved
-/// value (`StandardisedCode` for the error code, `CardType` for the funding type,
-/// `String` for the free-text issuer) so a value of the wrong kind cannot be placed
+/// value (an enum such as `StandardisedCode` for the error code, `String` for the
+/// free-text issuer name) so a value of the wrong kind cannot be placed
 /// in the wrong slot at construction time. `Unknown` marks a value we could not
 /// resolve; `Any` is the wildcard placeholder used by ancestor roll-up nodes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +23,19 @@ pub enum Dim<T> {
     Val(T),
     Unknown,
     Any,
+}
+
+impl<T> From<Option<T>> for Dim<T> {
+    fn from(value: Option<T>) -> Self {
+        value.map_or(Self::Unknown, Self::Val)
+    }
+}
+
+impl Dim<CardType> {
+    /// The card info holds free text, while `CardType` only parses from upper case.
+    fn from_card_type(value: Option<&str>) -> Self {
+        Self::from_event_value(value.map(str::to_uppercase).as_deref())
+    }
 }
 
 impl<T: fmt::Display> Dim<T> {
@@ -252,19 +265,46 @@ define_retry_stats_key! {
     /// The dimensional key a retry outcome is recorded under
     pub struct RetryStatsClusterKey {
         0 => error_code: StandardisedCode,
-        1 => card_type: CardType,
-        2 => issuer: String,
+        1 => country: CountryAlpha2,
+        2 => card_funding: CardType,
+        3 => issuer_name: String,
     }
 }
 
 impl RetryStatsClusterKey {
-    /// Build an error-code-only key: keyed on the error code with `card_type`
-    /// and `issuer` left `Unknown`, serializing to `error_code/UNK/UNK`
+    /// Build an error-code-only key: keyed on the error code with every other dimension left
+    /// `Unknown`
     pub fn from_error_code(error_code: StandardisedCode) -> Self {
+        Self::with_error_code_only(Dim::Val(error_code))
+    }
+
+    /// The error-code-only key this key rolls up into.
+    pub fn to_error_code_key(&self) -> Self {
+        Self::with_error_code_only(self.error_code.clone())
+    }
+
+    fn with_error_code_only(error_code: Dim<StandardisedCode>) -> Self {
         Self {
-            error_code: Dim::Val(error_code),
-            card_type: Dim::Unknown,
-            issuer: Dim::Unknown,
+            error_code,
+            country: Dim::Unknown,
+            card_funding: Dim::Unknown,
+            issuer_name: Dim::Unknown,
+        }
+    }
+
+    /// Build the key of a card: the previous failure's error code, the invoice's billing country,
+    /// and the card's funding type (credit, debit, ...) and issuer.
+    pub fn for_card(
+        error_code: Option<StandardisedCode>,
+        billing_country: Option<CountryAlpha2>,
+        card_funding: Option<&str>,
+        card_issuer: Option<&str>,
+    ) -> Self {
+        Self {
+            error_code: error_code.into(),
+            country: billing_country.into(),
+            card_funding: Dim::from_card_type(card_funding),
+            issuer_name: Dim::from_event_value(card_issuer),
         }
     }
 
@@ -294,26 +334,34 @@ impl RetryStatsClusterKey {
 mod tests {
     use super::*;
 
+    fn key_with_issuer(issuer_name: &str, card_funding: CardType) -> RetryStatsClusterKey {
+        RetryStatsClusterKey::new(
+            StandardisedCode::DoNotHonor,
+            CountryAlpha2::US,
+            card_funding,
+            issuer_name,
+        )
+    }
+
     #[test]
     fn leaf_roundtrips() {
-        let key = RetryStatsClusterKey::new(StandardisedCode::DoNotHonor, CardType::Credit, "HDFC");
+        let key = key_with_issuer("HDFC", CardType::Credit);
         let raw = key.as_db_string();
-        assert_eq!(raw, "v1|do_not_honor/CREDIT/HDFC");
+        assert_eq!(raw, "v2|do_not_honor/US/CREDIT/HDFC");
         assert_eq!(RetryStatsClusterKey::from_db_string(&raw), Some(key));
     }
 
     #[test]
     fn segment_count_matches_declared_dimensions() {
-        // Pins the generated arity: this is `error_code / card_type / issuer`.
+        // Pins the generated arity: this is `error_code / country / card_funding / issuer_name`.
         // If this changes you added or removed a dimension — a layout change that
         // must bump RETRY_STATS_KEY_VERSION and migrate existing rows.
-        assert_eq!(SEGMENT_COUNT, 3);
+        assert_eq!(SEGMENT_COUNT, 4);
     }
 
     #[test]
     fn issuer_delimiters_and_stars_are_percent_escaped() {
-        let key =
-            RetryStatsClusterKey::new(StandardisedCode::DoNotHonor, CardType::Debit, "H|D*F/C");
+        let key = key_with_issuer("H|D*F/C", CardType::Debit);
         let raw = key.as_db_string();
         assert!(raw.contains("%7C"));
         assert!(raw.contains("%2A"));
@@ -325,8 +373,7 @@ mod tests {
     fn non_ascii_issuer_roundtrips() {
         // Non-ASCII issuer names ride through escaping literally and must survive
         // a full serialize -> parse cycle without corruption.
-        let key =
-            RetryStatsClusterKey::new(StandardisedCode::DoNotHonor, CardType::Credit, "Zürich");
+        let key = key_with_issuer("Zürich", CardType::Credit);
         assert_eq!(
             RetryStatsClusterKey::from_db_string(&key.as_db_string()),
             Some(key)
@@ -337,46 +384,47 @@ mod tests {
     fn standard_percent_encoded_utf8_decodes_correctly() {
         // A `%`-escaped multi-byte UTF-8 sequence (standard percent-encoding of "ü")
         // must reassemble into the original character, not one Latin-1 char per byte.
-        let key = RetryStatsClusterKey::from_db_string("v1|do_not_honor/CREDIT/Z%C3%BCrich")
+        let key = RetryStatsClusterKey::from_db_string("v2|do_not_honor/US/CREDIT/Z%C3%BCrich")
             .expect("valid key");
-        assert_eq!(key.issuer, Dim::Val("Zürich".to_string()));
+        assert_eq!(key.issuer_name, Dim::Val("Zürich".to_string()));
     }
 
     #[test]
     fn invalid_utf8_percent_sequence_is_rejected() {
         // A lone continuation byte is not valid UTF-8, so the segment must fail to
         // decode rather than producing a mojibake issuer.
-        assert!(RetryStatsClusterKey::from_db_string("v1|do_not_honor/CREDIT/%FF").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|do_not_honor/US/CREDIT/%FF").is_none());
     }
 
     #[test]
     fn from_error_code_uses_unknown_sub_dims() {
         let key = RetryStatsClusterKey::from_error_code(StandardisedCode::InsufficientFunds);
-        assert_eq!(key.as_db_string(), "v1|insufficient_funds/UNK/UNK");
+        assert_eq!(key.as_db_string(), "v2|insufficient_funds/UNK/UNK/UNK");
     }
 
     #[test]
     fn from_db_rejects_foreign_versions_and_wildcards() {
-        assert!(RetryStatsClusterKey::from_db_string("v2|a/b/c").is_none());
-        assert!(RetryStatsClusterKey::from_db_string("v1|do_not_honor/*/*").is_some());
+        assert!(RetryStatsClusterKey::from_db_string("v1|a/b/c/d").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|do_not_honor/*/*/*").is_some());
     }
 
     #[test]
     fn from_db_rejects_wrong_segment_counts() {
-        assert!(RetryStatsClusterKey::from_db_string("v1|a/b").is_none());
-        assert!(RetryStatsClusterKey::from_db_string("v1|a/b/c/d").is_none());
-        assert!(RetryStatsClusterKey::from_db_string("v1|").is_none());
-        assert!(RetryStatsClusterKey::from_db_string("v1").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|a/b").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|a/b/c/d/e").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2|").is_none());
+        assert!(RetryStatsClusterKey::from_db_string("v2").is_none());
     }
 
     #[test]
     fn unknown_and_any_dims_roundtrip() {
         let key = RetryStatsClusterKey {
             error_code: Dim::Unknown,
-            card_type: Dim::Any,
-            issuer: Dim::Val("HDFC".into()),
+            country: Dim::Any,
+            card_funding: Dim::Any,
+            issuer_name: Dim::Val("HDFC".into()),
         };
-        assert_eq!(key.as_db_string(), "v1|UNK/*/HDFC");
+        assert_eq!(key.as_db_string(), "v2|UNK/*/*/HDFC");
         assert_eq!(
             RetryStatsClusterKey::from_db_string(&key.as_db_string()),
             Some(key)

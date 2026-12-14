@@ -1181,6 +1181,7 @@ diesel::table! {
         #[max_length = 64]
         active_frm_id -> Nullable<Varchar>,
         applied_overrides -> Nullable<Jsonb>,
+        account_information -> Nullable<Jsonb>,
         payment_method_type_v2 -> Nullable<Varchar>,
         #[max_length = 128]
         connector_payment_id -> Nullable<Varchar>,
@@ -1895,6 +1896,11 @@ diesel::table! {
         last_modified_at -> Timestamp,
         #[max_length = 64]
         email_domain -> Varchar,
+        #[max_length = 64]
+        org_id -> Nullable<Varchar>,
+        config -> Nullable<Bytea>,
+        #[max_length = 64]
+        owner_name -> Nullable<Varchar>,
     }
 }
 
