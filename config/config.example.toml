@@ -534,6 +534,7 @@ zift.base_url = "https://sandbox-secure.zift.io/"
 zsl.base_url = "https://api.sitoffalb.net/"
 zen.base_url = "https://api.zen-test.com/"
 zen.secondary_base_url = "https://secure.zen-test.com/"
+eron.base_url = "https://api-stg.eroninternational.com"
 
 #Payment Method Filters Based on Country and Currency
 [pm_filters.default]

@@ -231,6 +231,7 @@ zen.secondary_base_url = "https://secure.zen.com/"
 zsl.base_url = "https://apirh.prodoffalb.net/"
 threedsecureio.base_url = "https://service.3dsecure.io"
 netcetera.base_url = "https://api.prod.euc1.acquiring.cloud.netcetera.com/3ds-server"
+eron.base_url = "https://api.eroninternational.com"
 
 [delayed_session_response]
 connectors_with_delayed_session_response = "trustpay,payme"       # List of connectors which have delayed session response

@@ -185,6 +185,7 @@ pub struct Connectors {
     pub zift: ConnectorParams,
     pub zen: ConnectorParams,
     pub zsl: ConnectorParams,
+    pub eron: ConnectorParams,
 }
 
 impl Connectors {

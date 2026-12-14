@@ -60,9 +60,8 @@ impl api::ConnectorCommon for Eron {
         "application/json"
     }
 
-    fn base_url<'a>(&self, _connectors: &'a Connectors) -> &'a str {
-        // Prism owns the provider endpoint and all outbound Eron requests.
-        ""
+    fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
+        connectors.eron.base_url.as_ref()
     }
 
     fn get_auth_header(

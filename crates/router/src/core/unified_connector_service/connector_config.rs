@@ -979,7 +979,7 @@ pub enum ConnectorSpecificConfig {
     /// Eron Cashouts credentials. The API root is configured in Prism.
     Eron {
         api_key: Secret<String>,
-        passphrase: Secret<String>,
+        key1: Secret<String>,
         api_secret: Secret<String>,
     },
 }
@@ -2443,7 +2443,7 @@ impl
                     .map_err(|_| err("Eron Cashouts requires SignatureKey auth: login, pass and signature secret"))?;
                 Ok(Self::Eron {
                     api_key: auth.login,
-                    passphrase: auth.pass,
+                    key1: auth.pass,
                     api_secret: auth.secret,
                 })
             }
