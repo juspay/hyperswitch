@@ -3668,6 +3668,13 @@ pub async fn sso_sign(
         .map(Into::into)
         .to_not_found_response(UserErrors::UserNotFound)?;
 
+    if user_from_single_purpose_token
+        .as_ref()
+        .is_some_and(|token_user| token_user.user_id != user_from_db.get_user_id())
+    {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     if !user_from_db.is_verified() {
         state
             .global_store
