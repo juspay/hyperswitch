@@ -43,8 +43,6 @@ use crate::core::offer_engine;
 #[cfg(feature = "v1")]
 use crate::core::payment_methods::transformers::call_modular_payment_method_update;
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
-use crate::core::payments::routing::utils as routing_utils;
-#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
 use crate::core::routing::helpers as routing_helpers;
 #[cfg(feature = "v2")]
 use crate::utils::OptionExt;
@@ -3470,27 +3468,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
     #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
     {
         if payment_intent.status.is_in_terminal_state() {
-            let state = state.clone();
             let profile_id = business_profile.get_id().to_owned();
-            let de_dimensions = dimensions.with_profile_id(profile_id.clone());
-            let payment_attempt = payment_attempt.clone();
-
-            tokio::spawn(
-                async move {
-                    if routing_utils::is_decision_engine_routing_effective(&state, &de_dimensions)
-                        .await
-                    {
-                        routing_helpers::update_gateway_score_helper_with_open_router(
-                            &state,
-                            &payment_attempt,
-                            &profile_id,
-                        )
-                        .await
-                        .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
-                        .ok();
-                    }
-                }
-                .in_current_span(),
+            routing_helpers::spawn_update_gateway_score_with_open_router(
+                state,
+                payment_attempt.clone(),
+                dimensions.with_profile_id(profile_id.clone()),
+                profile_id,
             );
         }
     }

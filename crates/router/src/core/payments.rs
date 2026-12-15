@@ -45,6 +45,8 @@ use api_models::payments::RevenueRecoveryGetIntentResponse;
 use api_models::{self, enums, mandates::RecurringDetails, payments as payments_api};
 pub use common_enums::enums::{CallConnectorAction, ExecutionMode, ExecutionPath, GatewaySystem};
 use common_types::payments as common_payments_types;
+#[cfg(feature = "v1")]
+use common_utils::errors::ReportSwitchExt;
 use common_utils::{
     ext_traits::{AsyncExt, StringExt},
     id_type, pii,
@@ -3332,6 +3334,7 @@ pub async fn external_vault_proxy_for_payments_operation_core<F, Req, Op, FData,
     req: Req,
     call_connector_action: CallConnectorAction,
     auth_flow: services::AuthFlow,
+    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
     header_payload: HeaderPayload,
     return_raw_connector_response: Option<bool>,
     dimensions: DimensionsWithProcessorAndProviderMerchantId,
@@ -3423,7 +3426,7 @@ where
         &business_profile,
         &feature_config,
         &mut payment_data,
-        None,
+        eligible_connectors.as_ref(),
         mandate_type,
         &dimensions,
         call_connector_action.clone(),
@@ -3995,6 +3998,7 @@ pub async fn external_vault_proxy_for_payments_core<F, Res, Req, Op, FData, D>(
     req: Req,
     auth_flow: services::AuthFlow,
     call_connector_action: CallConnectorAction,
+    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
     header_payload: HeaderPayload,
     return_raw_connector_response: Option<bool>,
 ) -> RouterResponse<Res>
@@ -4029,6 +4033,7 @@ where
             req,
             call_connector_action,
             auth_flow,
+            eligible_connectors,
             header_payload.clone(),
             return_raw_connector_response,
             dimensions,
@@ -4266,6 +4271,7 @@ where
                 vault_card_request,
                 auth_flow,
                 CallConnectorAction::Trigger,
+                None,
                 header_payload,
                 all_keys_required,
             ))
@@ -6081,6 +6087,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     external_vault_req,
                     services::api::AuthFlow::Merchant,
                     connector_action,
+                    None,
                     HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                     None,
                 ))
@@ -11249,9 +11256,7 @@ impl PaymentEligibilityData {
     ) -> CustomResult<Self, errors::ApiErrorResponse> {
         payments_eligibility_request
             .validate_payment_method_input()
-            .change_context(errors::ApiErrorResponse::MissingRequiredField {
-                field_name: "Either payment_token or payment_method_data".into(),
-            })?;
+            .switch()?;
         let payment_intent = state
             .store
             .find_payment_intent_by_payment_id_processor_merchant_id(

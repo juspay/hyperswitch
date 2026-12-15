@@ -126,9 +126,6 @@ pub const LOCKER_DELETE_CARD_PATH: &str = "/cards/delete";
 
 pub const AUTHENTICATION_ID_PREFIX: &str = "authn";
 
-// URL for checking the outgoing call
-pub const OUTGOING_CALL_URL: &str = "https://api.stripe.com/healthcheck";
-
 // 15 minutes = 900 seconds
 pub const POLL_ID_TTL: i64 = 900;
 
@@ -443,6 +440,8 @@ pub const UCS_DDC_METHOD_URL_KEY: &str = "threeDsMethodUrl";
 
 /// Superposition configuration keys
 pub mod superposition {
+    /// Profile payment link configuration. An empty object uses the business profile config.
+    pub const PAYMENT_LINK_CONFIG: &str = "payment_link.config";
     /// Offer Engine master gate key: boolean, `false` (default) disables all Offer Engine calls.
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
@@ -632,6 +631,8 @@ pub mod superposition {
         "payouts.rerun_payout_frm_before_auto_retry";
     /// Maximum number of card issuers a list request reads
     pub const CARD_ISSUER_LIST_MAX_LIMIT: &str = "card_issuer.list_max_limit";
+    /// Whether the v2 user auth flow is enabled
+    pub const USER_AUTH_V2_ENABLED: &str = "user.auth_v2_enabled";
     /// Preferred-connector routing enablement configuration key per profile
     pub const PREFERRED_CONNECTORS_ROUTING_ENABLED: &str =
         "routing.preferred_connectors_routing_enabled";
