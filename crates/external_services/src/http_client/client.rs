@@ -263,6 +263,7 @@ fn get_internet_client(proxy_config: &Proxy) -> CustomResult<reqwest::Client, Ht
 
     let cached_client = cache
         .read()
+        .inspect_err(|error| logger::error!(%error, "Internet client cache read lock is poisoned"))
         .ok()
         .and_then(|read_lock| read_lock.get(&cache_key).cloned());
 
@@ -272,9 +273,12 @@ fn get_internet_client(proxy_config: &Proxy) -> CustomResult<reqwest::Client, Ht
             Ok(client)
         }
         None => {
-            let mut write_lock = cache.write().map_err(|_| {
+            let mut write_lock = cache.write().map_err(|error| {
+                logger::error!(%error, "Internet client cache write lock is poisoned");
                 error_stack::Report::new(HttpClientError::ClientConstructionFailed)
-                    .attach_printable("Failed to acquire internet client cache write lock")
+                    .attach_printable(format!(
+                        "Failed to acquire internet client cache write lock: {error}"
+                    ))
             })?;
 
             match write_lock.get(&cache_key) {
