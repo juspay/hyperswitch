@@ -843,6 +843,13 @@ mod retry_model_tests {
         )
     }
 
+    /// The pairing the hybrid adaptive retry arm runs, for tests that need any one variant.
+    const HYBRID_ADAPTIVE_RETRY: RetryModelVariant = RetryModelVariant {
+        combine: DayCombine::MaxAtSoftmax,
+        selection: DaySelection::PerTick,
+        ladder: StaticLadderRole::Ceiling,
+    };
+
     /// The model's time, for a test that expects one.
     fn expect_retry_time(model_time: ModelTime) -> PrimitiveDateTime {
         match model_time {
@@ -1190,7 +1197,7 @@ mod retry_model_tests {
                 3,
                 14,
                 DEFAULT_RETRY_HOUR,
-                RetryModelVariant::default(),
+                HYBRID_ADAPTIVE_RETRY,
                 EXPLORATION_FLOOR,
                 TIE_TOLERANCE,
             ));
@@ -1214,7 +1221,7 @@ mod retry_model_tests {
             3,
             365,
             DEFAULT_RETRY_HOUR,
-            RetryModelVariant::default(),
+            HYBRID_ADAPTIVE_RETRY,
             EXPLORATION_FLOOR,
             TIE_TOLERANCE,
         ));

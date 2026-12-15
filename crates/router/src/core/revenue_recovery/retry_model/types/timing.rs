@@ -8,7 +8,7 @@ use crate::types::storage::revenue_recovery as pcr_storage_types;
 /// from this, by the card selection.
 pub(crate) enum RetryTiming {
     /// One time for the invoice, from the cascading ladder or the retry model, with the ladder
-    /// position to carry back if a retry is scheduled at it and the A/B arm the invoice ran.
+    /// position to carry back if a retry is scheduled at it and the retry model the invoice ran.
     At {
         retry_time: time::PrimitiveDateTime,
         next_static_ladder_progress: Option<StaticLadderProgress>,
@@ -31,7 +31,7 @@ pub(crate) struct RetryTimingParams<'a> {
     pub static_ladder_progress: &'a StaticLadderProgress,
     pub remaining_grace_days: u32,
     pub remaining_budget: u32,
-    // Needed only to resolve the A/B gate
+    // Needed only to resolve the decider flag and the invoice's retry model
     pub provider_merchant_id: hyperswitch_domain_models::platform::ProviderMerchantId,
     // Needed only to assign an implementation to an invoice that arrives without one
     pub merchant_context: pcr_storage_types::RecoveryMerchantContext<'a>,
