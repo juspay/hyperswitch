@@ -336,6 +336,57 @@ impl PaymentMethod {
     ) {
         self.payment_method_subtype = Some(payment_method_subtype);
     }
+
+    /// Filters customer payment methods to keep only the latest Apple Pay and Google Pay method
+    /// when multiple DPANs exist. All other payment methods are returned unchanged.
+    #[cfg(feature = "v1")]
+    pub fn filter_latest_wallet_methods<T: Clone>(
+        payment_methods: Vec<T>,
+        wallet_details: impl Fn(
+            &T,
+        ) -> (
+            common_enums::PaymentMethod,
+            Option<common_enums::PaymentMethodType>,
+            Option<PrimitiveDateTime>,
+        ),
+    ) -> Vec<T> {
+        let (wallet_methods, other_methods): (Vec<_>, Vec<_>) =
+            payment_methods.into_iter().partition(|pm| {
+                let (payment_method, payment_method_type, _) = wallet_details(pm);
+                payment_method == common_enums::PaymentMethod::Wallet
+                    && (payment_method_type == Some(common_enums::PaymentMethodType::ApplePay)
+                        || payment_method_type == Some(common_enums::PaymentMethodType::GooglePay))
+            });
+
+        if wallet_methods.is_empty() {
+            return other_methods;
+        }
+
+        let mut result = other_methods;
+
+        for wallet_type in [
+            common_enums::PaymentMethodType::ApplePay,
+            common_enums::PaymentMethodType::GooglePay,
+        ] {
+            let type_methods: Vec<_> = wallet_methods
+                .iter()
+                .filter(|pm| wallet_details(pm).1 == Some(wallet_type))
+                .cloned()
+                .collect();
+
+            if type_methods.len() > 1 {
+                let mut sorted = type_methods;
+                sorted.sort_by_key(|pm| std::cmp::Reverse(wallet_details(pm).2));
+                if let Some(latest) = sorted.into_iter().next() {
+                    result.push(latest);
+                }
+            } else {
+                result.extend(type_methods);
+            }
+        }
+
+        result
+    }
 }
 
 #[cfg(feature = "v2")]

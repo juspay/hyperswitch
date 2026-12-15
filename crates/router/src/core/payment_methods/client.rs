@@ -377,16 +377,11 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
             }
         }
 
-        Ok(filter_latest_wallet_methods(customer_payment_methods))
+        Ok(domain::PaymentMethod::filter_latest_wallet_methods(
+            customer_payment_methods,
+            |pm| (pm.payment_method, pm.payment_method_type, pm.last_used_at),
+        ))
     }
-}
-
-fn filter_latest_wallet_methods(
-    payment_methods: Vec<CustomerPaymentMethodForClient>,
-) -> Vec<CustomerPaymentMethodForClient> {
-    cards::filter_latest_wallet_methods(payment_methods, |pm| {
-        (pm.payment_method, pm.payment_method_type, pm.last_used_at)
-    })
 }
 
 // ---------------------------------------------------------------------------
