@@ -535,6 +535,9 @@ pub struct PaymentRevenueRecoveryMetadata {
     /// next transaction is counted against it in the cluster data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure_code: Option<common_enums::StandardisedCode>,
+    /// Number of merchant-initiated hard declined transactions recorded on the invoice.
+    #[serde(default)]
+    pub total_hard_decline_count: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
