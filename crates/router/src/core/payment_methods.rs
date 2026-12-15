@@ -81,8 +81,6 @@ use super::{
     pm_auth,
 };
 #[cfg(feature = "v2")]
-use crate::routes::metrics;
-#[cfg(feature = "v2")]
 use crate::{
     configs::settings,
     core::{
@@ -111,7 +109,7 @@ use crate::{
     },
     db::errors::ConnectorErrorExt,
     errors, logger,
-    routes::{app::StorageInterface, SessionState},
+    routes::{app::StorageInterface, metrics, SessionState},
     services,
     types::{
         self, api, domain, payment_methods as pm_types,
@@ -6330,7 +6328,7 @@ fn external_vault_error_response_to_api_error(
         "External vault returned an error response"
     );
 
-    crate::routes::metrics::EXTERNAL_VAULT_ERROR_RESPONSE.add(
+    metrics::EXTERNAL_VAULT_ERROR_RESPONSE.add(
         1,
         router_env::metric_attributes!(
             ("connector", connector_name.to_owned()),
