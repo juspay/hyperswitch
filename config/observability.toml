@@ -64,6 +64,25 @@ bypass_proxy_hosts = "localhost"
 # provider = "slack" # Options: slack, xyne
 # channel = "channel_id"
 
+# Email, for notification actions whose destination is email. Without it, creating such an action is
+# rejected and sending one records `provider_not_configured`.
+# [email]
+# sender_email = "alerts@example.com"
+# active_email_client = "SMTP" # Options: SES, SMTP, NO_EMAIL_CLIENT
+# aws_region = "us-east-1"     # SES only
+
+# [email.aws_ses]
+# email_role_arn = "arn:aws:iam::000000000000:role/ses-sender"
+# sts_role_session_name = "observability"
+
+# [email.smtp]
+# host = "smtp.example.com"
+# port = 587
+# timeout = 10
+# username = "smtp_username"
+# primary_password = "smtp_password"
+# connection = "start_tls" # Options: start_tls, plaintext
+
 # Metric alert rules are created through POST /alerts/rules and stored in the database. A scheduler
 # calls POST /alerts/metrics/run, which evaluates the rules that are due and
 # records their occurrences. Grafana is required once a datasource is configured.

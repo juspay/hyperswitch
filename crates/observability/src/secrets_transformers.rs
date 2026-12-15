@@ -124,6 +124,11 @@ pub async fn fetch_raw_secrets(
     let chat = ChatSettings::convert_to_raw_secret(conf.chat, secret_management_client)
         .await
         .attach_printable("Failed to decrypt a chat destination credential")?;
+    let email = conf
+        .email
+        .decrypt_credentials(secret_management_client)
+        .await
+        .attach_printable("Failed to decrypt the email credentials")?;
     let metrics = MetricsSettings::convert_to_raw_secret(conf.metrics, secret_management_client)
         .await
         .attach_printable("Failed to decrypt the Grafana API token")?;
@@ -134,6 +139,7 @@ pub async fn fetch_raw_secrets(
         auth,
         proxy: conf.proxy,
         chat,
+        email,
         metrics,
         secrets_management: conf.secrets_management,
     })

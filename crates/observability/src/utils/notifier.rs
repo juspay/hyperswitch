@@ -1,13 +1,19 @@
+use std::sync::Arc;
+
 use api_models::observability::notifier::{AlertSeverity, ChatPlacement, MessageId};
 use common_enums::observability::alert_rules::Severity;
 use error_stack::{report, ResultExt};
-use external_services::chat_service::{self, ChatClient, Placement};
+use external_services::{
+    chat_service::{self, ChatClient, Placement},
+    email::{ses::AwsSes, smtp::SmtpServer, EmailClient, EmailClientConfigs},
+};
+use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 
 use super::ForeignFrom;
 use crate::{
     errors::notifier::{NotifierError, NotifierResult},
     routes::AppState,
-    settings::{ChatDestination, ChatProviderSettings},
+    settings::{ChatDestination, ChatProviderSettings, Settings},
 };
 
 pub fn chat_destination<'a>(state: &'a AppState, id: &str) -> NotifierResult<&'a ChatDestination> {
@@ -41,6 +47,21 @@ pub fn chat_client_for(
         .client(state.conf.proxy.clone())
         .change_context(NotifierError::InternalServerError)
         .attach_printable("chat provider is not usable")
+}
+
+// Built once at startup: the SES client checks its role when it is created.
+pub async fn email_client_for(
+    conf: &Settings<RawSecret>,
+) -> Option<Arc<dyn EmailClient<RichText = String>>> {
+    match &conf.email.client_config {
+        EmailClientConfigs::Ses { aws_ses } => Some(Arc::new(
+            AwsSes::create(&conf.email, aws_ses, conf.proxy.https_url.as_ref()).await,
+        )),
+        EmailClientConfigs::Smtp { smtp } => Some(Arc::new(
+            SmtpServer::create(&conf.email, smtp.clone()).await,
+        )),
+        EmailClientConfigs::NoEmailClient => None,
+    }
 }
 
 impl ForeignFrom<ChatPlacement> for Placement {

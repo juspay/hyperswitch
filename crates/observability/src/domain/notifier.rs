@@ -1,4 +1,5 @@
 pub mod chat;
+pub mod email;
 
 use api_models::observability::notifier::{
     AlertNotification, MessageId, NotifyResponse, NotifyStatus,

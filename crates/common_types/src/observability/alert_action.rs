@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     alert_match_rule::MatchRule,
-    notify::chat::{ChatDestination, MessageId},
+    notify::{
+        chat::{ChatDestination, MessageId},
+        email::EmailDestination,
+    },
 };
 
 /// An alert action's configuration as stored, tagged with the version of its shape.
@@ -19,7 +22,7 @@ pub enum AlertActionConfiguration {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "alert_action_type", rename_all = "snake_case")]
 pub enum AlertActionConfig {
-    /// Sends matching occurrences to a chat destination.
+    /// Sends matching occurrences to a chat channel or to email addresses.
     Notification(NotificationConfig),
     /// Mutes matching occurrences within a time window.
     Silence(SilenceConfig),
@@ -31,8 +34,10 @@ pub enum AlertActionConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "notification_config_version", rename_all = "snake_case")]
 pub enum NotificationConfig {
-    /// The first shape.
+    /// The first shape, which can only name a chat channel.
     V1(NotificationConfigV1),
+    /// The second shape, which names a chat channel or email addresses.
+    V2(NotificationConfigV2),
 }
 
 /// The first shape of a notification action's configuration.
@@ -43,6 +48,26 @@ pub struct NotificationConfigV1 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
+}
+
+/// The second shape of a notification action's configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NotificationConfigV2 {
+    /// Where the occurrences are sent.
+    pub destination: NotificationDestination,
+    /// Labels an occurrence must match to be sent.
+    #[serde(default)]
+    pub match_rules: Vec<MatchRule>,
+}
+
+/// Where a notification is sent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NotificationDestination {
+    /// A chat channel.
+    Chat(ChatDestination),
+    /// Email addresses.
+    Email(EmailDestination),
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.

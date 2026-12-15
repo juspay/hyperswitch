@@ -4,9 +4,19 @@ use super::config::AlertActionConfigExt;
 use crate::{
     domain::alert_action::ActionContext,
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
+    errors::alert_action::AlertActionResult,
+    routes::AppState,
 };
 
 impl AlertAction {
+    pub fn validate(&self, state: &AppState) -> AlertActionResult<()> {
+        match &self.config {
+            AlertActionConfig::Silence(silence) => silence.validate(state),
+            AlertActionConfig::Grouping(grouping) => grouping.validate(state),
+            AlertActionConfig::Notification(notification) => notification.validate(state),
+        }
+    }
+
     pub fn applies_to(&self, labels: &[AlertLabel]) -> bool {
         match &self.config {
             AlertActionConfig::Silence(silence) => silence.applies_to(labels),

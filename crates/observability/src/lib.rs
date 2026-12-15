@@ -35,7 +35,12 @@ pub async fn build_state(
         .await
         .change_context(errors::ConfigurationError::SecretsResolutionFailed)?;
     let store = db::Store::new(conf.database.get_inner()).await?;
-    Ok(AppState { store, conf })
+    let email_client = utils::notifier::email_client_for(&conf).await;
+    Ok(AppState {
+        store,
+        conf,
+        email_client,
+    })
 }
 
 pub fn start_server(state: AppState) -> errors::ObservabilityResult<(Server, u16)> {
