@@ -1307,6 +1307,125 @@ describe("Supergroup - Superposition configuration and payments", () => {
     });
   });
 
+  context("auto retries from Nuvei to Zift", () => {
+    before("initialize Nuvei retry prerequisites", () => {
+      if (globalState.get("connectorId") === "nuvei") {
+        const primaryMcaId = globalState.get("primaryMerchantConnectorId");
+        if (primaryMcaId) {
+          globalState.set("merchantConnectorId", primaryMcaId);
+        }
+        cy.createCustomerWithReferenceId(globalState);
+      }
+    });
+
+    beforeEach(function () {
+      if (globalState.get("connectorId") !== "nuvei") {
+        this.skip();
+      }
+    });
+
+    it("create a Zift connector account for auto retries", () => {
+      const primaryConnector = globalState.get("connectorId");
+      const createConnectorBody = Cypress._.cloneDeep(
+        fixtures.createConnectorBody
+      );
+      createConnectorBody.connector_label = "zift_US_auto_retry";
+
+      globalState.set("connectorId", "zift");
+      globalState.set("secondaryConnector", "zift");
+
+      cy.createConnectorCallTest(
+        "payment_processor",
+        createConnectorBody,
+        payment_methods_enabled,
+        globalState,
+        "profile",
+        "merchantConnectorSecondary"
+      ).then(() => {
+        expect(
+          globalState.get("merchantConnectorSecondaryId"),
+          "Zift merchant connector ID"
+        ).to.be.a("string").and.not.be.empty;
+        globalState.set("connectorId", primaryConnector);
+      });
+    });
+
+    it("enable one auto retry on the business profile", () => {
+      cy.UpdateBusinessProfileTest(
+        {
+          is_auto_retries_enabled: true,
+          max_auto_retries_enabled: 1,
+        },
+        false,
+        false,
+        false,
+        false,
+        false,
+        globalState
+      );
+      globalState.set("max_auto_retries_enabled", 1);
+    });
+
+    it("create a save-card payment intent for auto retry", () => {
+      const intentData = getSaveCardPaymentData(getPaymentIntentData("nuvei"));
+
+      cy.createPaymentIntentTest(
+        fixtures.createPaymentBody,
+        intentData,
+        "no_three_ds",
+        "automatic",
+        globalState,
+        undefined,
+        "server",
+        globalState.get("globalCustomerId")
+      );
+    });
+
+    it("retry a failed Nuvei payment through Zift", () => {
+      // Use a Decline card (4107652651950141) that may produce a
+      // retryable error on Nuvei sandbox.
+      const paymentData = getSaveCardPaymentData(
+        getPaymentData("nuvei")
+      );
+      paymentData.Request.payment_method_data = {
+        card: {
+          card_number: "4107652651950141",
+          card_exp_month: "01",
+          card_exp_year: "35",
+          card_holder_name: "joseph Doe",
+          card_cvc: "123",
+        },
+      };
+
+      cy.confirmCallAutoRetryTest(
+        Cypress._.cloneDeep(fixtures.confirmBody),
+        paymentData,
+        true,
+        globalState,
+        {
+          integrationTypeHeader: "server",
+          expectedCustomerId: globalState.get("globalCustomerId"),
+          expectedIntentStatus: "succeeded",
+        }
+      );
+    });
+
+    it("verify the successful Zift retry", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        autoretries: true,
+        attempt: 2,
+        expectedIntentStatus: "succeeded",
+        expectedConnectorOverride: "zift",
+        expectedMerchantConnectorIdOverride: globalState.get(
+          "merchantConnectorSecondaryId"
+        ),
+        expectedAttemptConnectors: ["nuvei", "zift"],
+        expectedPaymentMethodStatus: "active",
+      });
+    });
+  });
+
   context("negative path - missing or incorrect integration type", () => {
     [undefined, "client"].forEach((header) => {
       const headerLabel = header ?? "missing";
