@@ -428,15 +428,21 @@ pub async fn perform_execute_payment(
     match decision {
         types::Decision::Execute => {
             let connector_customer_id = revenue_recovery_metadata.get_connector_customer_id();
+            let card_owner = cards::CardOwner {
+                merchant_id: &payment_intent.merchant_id,
+                connector_customer_id: &connector_customer_id,
+            };
 
             let processor_token = match tracking_data.payment_processor_token.as_ref() {
                 // Calculate records the card it picked on the task, so the payment is made with
                 // exactly that card
                 Some(payment_processor_token) => {
-                    cards::RedisTokenManager::get_retryable_token_using_token_id(
+                    cards::resolve_card_for_execute(
                         state,
-                        &connector_customer_id,
-                        payment_processor_token.peek(),
+                        &card_owner,
+                        cards::ExecuteCardPick::PickedByCalculate {
+                            payment_processor_token: payment_processor_token.peek(),
+                        },
                     )
                     .await
                 }
@@ -482,12 +488,14 @@ pub async fn perform_execute_payment(
                     // paths, and hands the invoice to the decider only when neither is on.
                     let smart_retry_uses_invoice_token = ab_enabled || adaptive_retry_enabled;
 
-                    cards::RedisTokenManager::get_token_based_on_retry_type(
+                    cards::resolve_card_for_execute(
                         state,
-                        &connector_customer_id,
-                        tracking_data.revenue_recovery_retry,
-                        last_token_used.as_deref(),
-                        smart_retry_uses_invoice_token,
+                        &card_owner,
+                        cards::ExecuteCardPick::ByRetryType {
+                            retry_algorithm_type: tracking_data.revenue_recovery_retry,
+                            invoice_token: last_token_used.as_deref(),
+                            smart_retry_uses_invoice_token,
+                        },
                     )
                     .await
                 }
