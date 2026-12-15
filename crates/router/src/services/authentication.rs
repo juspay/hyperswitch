@@ -1665,16 +1665,11 @@ where
         let role_id_exists = payload.role_id.is_some();
 
         if is_purpose_equal && !role_id_exists || role_id_exists && !purpose_exists {
-            let dashboard_jti = if role_id_exists { payload.jti } else { None };
-            #[cfg(feature = "v1")]
-            if role_id_exists && state.conf().user.step_up_enabled && dashboard_jti.is_none() {
-                return Err(errors::ApiErrorResponse::InvalidJwtToken.into());
-            }
             Ok((
                 UserIdFromAuth {
                     user_id: payload.user_id.clone(),
                     tenant_id: payload.tenant_id,
-                    dashboard_jti,
+                    dashboard_jti: if role_id_exists { payload.jti } else { None },
                 },
                 AuthenticationType::SinglePurposeOrLoginJwt {
                     user_id: payload.user_id,
