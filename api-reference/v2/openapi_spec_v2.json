@@ -16459,13 +16459,6 @@
             "description": "Positions of the static retry ladder the invoice has used.",
             "minimum": 0
           },
-          "retries_after_hard_decline": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Retries made with the card of the invoice since it was first hard declined. Absent while it\nhas not been.",
-            "nullable": true,
-            "minimum": 0
-          },
           "next_retry": {
             "$ref": "#/components/schemas/RecoveryNextRetry"
           },
@@ -26891,6 +26884,13 @@
               }
             ],
             "nullable": true
+          },
+          "total_hard_decline_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of merchant-initiated hard declined transactions recorded on the invoice.",
+            "example": "0",
+            "minimum": 0
           }
         }
       },
@@ -32250,7 +32250,7 @@
         ],
         "properties": {
           "request_body": {
-            "description": "The request body that needs to be forwarded: JSON, or an XML document as a string with\nan XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.\n`{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`\nwrites the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or\n4-digit year as 4 digits. A field stored without a value is sent as `null` when its\nplaceholder is the whole JSON value, and is left empty inside text."
+            "description": "The request body that needs to be forwarded: JSON, or an XML document or\nform-urlencoded body as a string with its Content-Type. Other Content-Types are rejected.\nGET and DELETE send no body.\n`{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`\nwrites the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or\n4-digit year as 4 digits. A field stored without a value is sent as `null` when its\nplaceholder is the whole JSON value, and is left empty inside text."
           },
           "destination_url": {
             "type": "string",
@@ -33168,6 +33168,7 @@
           "retries_exhausted",
           "grace_period_expired",
           "hard_declined",
+          "hard_decline_limit_exceeded",
           "monitoring",
           "cancelled",
           "below_retry_threshold"
@@ -34492,7 +34493,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0
@@ -34546,7 +34547,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0

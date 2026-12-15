@@ -1251,7 +1251,11 @@ impl
                 .order_tax_amount
                 .map(|order_tax_amount| order_tax_amount.get_amount_as_i64()),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -2219,7 +2223,11 @@ impl
                 .transpose()?,
             connector_feature_data: None,
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             domain_data: None,
             setup_future_usage: None,
             customer_acceptance: None,
@@ -2365,7 +2373,11 @@ impl
                 .transpose()?,
             connector_feature_data: None,
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             domain_data: None,
             setup_future_usage: None,
             customer_acceptance: None,
@@ -3402,7 +3414,11 @@ impl
                     .transpose()?,
             }),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -3648,7 +3664,11 @@ impl
                 .order_tax_amount
                 .map(|order_tax_amount| order_tax_amount.get_amount_as_i64()),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -3859,7 +3879,11 @@ impl
                 .router_return_url
                 .clone()
                 .map(ExposeInterface::expose),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -4109,7 +4133,11 @@ impl
                 .transpose()
                 .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?
                 .map(|metadata| metadata.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
             email: router_data
                 .request
@@ -4440,7 +4468,11 @@ impl
                 .transpose()
                 .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?
                 .map(|s| s.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
             email: router_data
                 .request
@@ -9521,7 +9553,11 @@ impl
                 currency: currency.into(),
             }),
             reason: router_data.request.reason.clone(),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             merchant_account_id: router_data
                 .request
                 .merchant_account_id
@@ -10489,7 +10525,11 @@ impl
             customer,
             priority,
             connector_payout_method_id: router_data.request.connector_transfer_method_id.clone(),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             browser_info,
             access_token,
             source_bank_data: router_data
@@ -10706,7 +10746,11 @@ impl
                 .map(payments_grpc::payout_enums::PayoutPriority::foreign_from)
                 .map(i32::from),
             connector_payout_method_id: router_data.request.connector_transfer_method_id.clone(),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             browser_info,
             source_bank_data: router_data
                 .request
