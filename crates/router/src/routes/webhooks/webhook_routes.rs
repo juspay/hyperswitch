@@ -58,19 +58,15 @@ impl ConnectorWebhookRoute {
         token: Option<String>,
         mode: ConnectorWebhookTokenMode,
     ) -> Option<Secret<String>> {
-        let path = match (mode, token) {
-            (
-                ConnectorWebhookTokenMode::Migration | ConnectorWebhookTokenMode::Enforced,
-                Some(token),
-            ) => Self::token_path(
+        let path = match (token, mode) {
+            (Some(token), _) => Self::token_path(
                 connector_name,
                 merchant_id.get_string_repr(),
                 &token,
                 connector_id,
             ),
-            (ConnectorWebhookTokenMode::Enforced, None) => return None,
-            (ConnectorWebhookTokenMode::Migration, None)
-            | (ConnectorWebhookTokenMode::Legacy, _) => {
+            (None, ConnectorWebhookTokenMode::Enforced) => return None,
+            (None, ConnectorWebhookTokenMode::Legacy | ConnectorWebhookTokenMode::Migration) => {
                 Self::legacy_path(merchant_id.get_string_repr(), connector_id)
             }
         };
