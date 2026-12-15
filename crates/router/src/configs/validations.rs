@@ -32,6 +32,12 @@ impl super::settings::UserSettings {
     pub fn validate(&self) -> Result<(), ApplicationError> {
         use common_utils::fp_utils::when;
 
+        when(self.step_up_expiry_in_secs <= 0, || {
+            Err(ApplicationError::InvalidConfigurationValueError(
+                "user.step_up_expiry_in_secs must be greater than zero".into(),
+            ))
+        })?;
+
         when(
             self.idle_session_timeout_in_secs
                 .is_some_and(|idle_timeout_in_secs| {

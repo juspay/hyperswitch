@@ -56,7 +56,7 @@ pub async fn insert_step_up_in_redis(state: &SessionState, jti: &str) -> UserRes
         .set_key_with_expiry(
             &key.into(),
             common_utils::date_time::now_unix_timestamp(),
-            state.conf.user.two_factor_auth_expiry_in_secs,
+            state.conf.user.step_up_expiry_in_secs,
         )
         .await
         .change_context(UserErrors::InternalServerError)
