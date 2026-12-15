@@ -2811,8 +2811,6 @@ pub async fn create_connector(
     processor: domain::Processor,
     auth_profile_id: Option<id_type::ProfileId>,
 ) -> RouterResponse<api_models::admin::MerchantConnectorResponse> {
-    #[cfg(feature = "v1")]
-    let webhook_token_mode = state.connector_webhook_token_config().await?.mode;
     if let Some(details) = &req.connector_webhook_details {
         details
             .validate()
@@ -3004,7 +3002,7 @@ pub async fn create_connector(
         use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 
         mca.get_webhook_token()
-            .and_then(|_| mca.get_webhook_url(webhook_base_url, webhook_token_mode))
+            .and_then(|_| mca.get_webhook_url(webhook_base_url))
     };
     #[cfg(feature = "v1")]
     let mca_response = connector_account_to_response(&state, mca).await?;
@@ -3123,13 +3121,12 @@ pub async fn connector_account_to_response(
     state: &SessionState,
     mca: domain::MerchantConnectorAccount,
 ) -> RouterResult<api_models::admin::MerchantConnectorResponse> {
-    let mode = state.connector_webhook_token_config().await?.mode;
     let connector_name = api_enums::Connector::from_str(&mca.connector_name)
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Invalid connector name on merchant connector account")?;
     let webhook_base_url = connector_webhook_base_url(state, connector_name).await?;
 
-    api_models::admin::MerchantConnectorResponse::foreign_try_from((mca, webhook_base_url, mode))
+    api_models::admin::MerchantConnectorResponse::foreign_try_from((mca, webhook_base_url))
 }
 
 #[cfg(feature = "v1")]
@@ -3282,7 +3279,6 @@ async fn mint_connector_webhook_token(
 ) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
     use crate::routes::webhooks::webhook_routes::ConnectorWebhookRoute;
 
-    let mode = state.connector_webhook_token_config().await?.mode;
     let key_store = processor.get_key_store();
     let account = find_connector_account_for_webhook_token(
         &state,
@@ -3332,10 +3328,7 @@ async fn mint_connector_webhook_token(
         &outcome.owner.merchant_id,
         merchant_connector_id.get_string_repr(),
         Some(outcome.new_token.peek().to_owned()),
-        mode,
-    )
-    .ok_or(errors::ApiErrorResponse::InternalServerError)
-    .attach_printable("Failed to build webhook URL")?;
+    );
 
     Ok(service_api::ApplicationResponse::Json(
         api_models::admin::MerchantConnectorWebhookTokenResponse { webhook_url },

@@ -5,8 +5,9 @@ use common_utils::id_type;
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount;
 use hyperswitch_interfaces::configs::MerchantConnectorAccountType;
 use hyperswitch_masking::{PeekInterface, Secret};
+use router_env::logger;
 
-use crate::core::configs::connector_webhook_token::ConnectorWebhookTokenMode;
+use crate::core::metrics;
 
 pub struct ConnectorWebhookRoute;
 
@@ -56,21 +57,26 @@ impl ConnectorWebhookRoute {
         merchant_id: &id_type::MerchantId,
         connector_id: &str,
         token: Option<String>,
-        mode: ConnectorWebhookTokenMode,
-    ) -> Option<Secret<String>> {
-        let path = match (token, mode) {
-            (Some(token), _) => Self::token_path(
+    ) -> Secret<String> {
+        let path = match token {
+            Some(token) => Self::token_path(
                 connector_name,
                 merchant_id.get_string_repr(),
                 &token,
                 connector_id,
             ),
-            (None, ConnectorWebhookTokenMode::Enforced) => return None,
-            (None, ConnectorWebhookTokenMode::Legacy | ConnectorWebhookTokenMode::Migration) => {
+            None => {
+                metrics::WEBHOOK_LEGACY_URL_GENERATED_COUNT.add(1, &[]);
+                logger::info!(
+                    merchant_id = merchant_id.get_string_repr(),
+                    connector_id,
+                    connector_name,
+                    "Generated legacy (token-less) connector webhook URL"
+                );
                 Self::legacy_path(merchant_id.get_string_repr(), connector_id)
             }
         };
-        Some(Secret::new(format!("{base_url}{}{path}", Self::SCOPE)))
+        Secret::new(format!("{base_url}{}{path}", Self::SCOPE))
     }
 }
 
@@ -90,10 +96,9 @@ fn mask_token(token: &str) -> String {
 pub fn get_masked_webhook_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
-    mode: ConnectorWebhookTokenMode,
 ) -> Option<Secret<String>> {
     let token = account.get_webhook_token()?;
-    let url = account.get_webhook_url(base_url, mode)?;
+    let url = account.get_webhook_url(base_url)?;
     Some(Secret::new(url.peek().replace(&token, &mask_token(&token))))
 }
 
@@ -102,64 +107,48 @@ pub fn get_masked_webhook_url(
 pub fn get_masked_retiring_webhook_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
-    mode: ConnectorWebhookTokenMode,
 ) -> Option<Secret<String>> {
     let token = account
         .get_webhook_token_set()?
         .retiring_token(common_utils::date_time::now())?;
-    masked_tokenized_url(account, base_url, mode, token.peek())
+    Some(masked_tokenized_url(account, base_url, token.peek()))
 }
 
 fn masked_tokenized_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
-    mode: ConnectorWebhookTokenMode,
     token: &str,
-) -> Option<Secret<String>> {
+) -> Secret<String> {
     let url = ConnectorWebhookRoute::url(
         base_url,
         &account.connector_name,
         &account.merchant_id,
         account.get_id().get_string_repr(),
         Some(token.to_owned()),
-        mode,
-    )?;
-    Some(Secret::new(url.peek().replace(token, &mask_token(token))))
+    );
+    Secret::new(url.peek().replace(token, &mask_token(token)))
 }
 
 pub trait MerchantConnectorWebhookUrl {
-    fn get_webhook_url(
-        &self,
-        base_url: &str,
-        mode: ConnectorWebhookTokenMode,
-    ) -> Option<Secret<String>>;
+    fn get_webhook_url(&self, base_url: &str) -> Option<Secret<String>>;
 }
 
 impl MerchantConnectorWebhookUrl for MerchantConnectorAccount {
-    fn get_webhook_url(
-        &self,
-        base_url: &str,
-        mode: ConnectorWebhookTokenMode,
-    ) -> Option<Secret<String>> {
-        ConnectorWebhookRoute::url(
+    fn get_webhook_url(&self, base_url: &str) -> Option<Secret<String>> {
+        Some(ConnectorWebhookRoute::url(
             base_url,
             &self.connector_name,
             &self.merchant_id,
             self.get_id().get_string_repr(),
             self.get_webhook_token(),
-            mode,
-        )
+        ))
     }
 }
 
 impl MerchantConnectorWebhookUrl for MerchantConnectorAccountType {
-    fn get_webhook_url(
-        &self,
-        base_url: &str,
-        mode: ConnectorWebhookTokenMode,
-    ) -> Option<Secret<String>> {
+    fn get_webhook_url(&self, base_url: &str) -> Option<Secret<String>> {
         match self {
-            Self::DbVal(account) => account.get_webhook_url(base_url, mode),
+            Self::DbVal(account) => account.get_webhook_url(base_url),
             Self::CacheVal(_) => None,
         }
     }
