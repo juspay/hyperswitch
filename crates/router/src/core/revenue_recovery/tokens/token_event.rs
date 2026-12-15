@@ -83,7 +83,6 @@ impl ReportedTransaction {
             account_update_history: None, // No prior account update history exists for freshly ingested tokens
             decision_threshold: None,
             last_transaction_details: None,
-            is_saved_in_token_table: None,
         }
     }
 }
@@ -260,7 +259,6 @@ pub(super) fn token_with_schedule(
         account_update_history: card.account_update_history.clone(),
         decision_threshold: decision_threshold.or(card.decision_threshold),
         last_transaction_details: card.last_transaction_details,
-        is_saved_in_token_table: card.is_saved_in_token_table,
     }
 }
 
@@ -307,7 +305,6 @@ pub(super) fn replacing_token(
         }]),
         decision_threshold: None,
         last_transaction_details: None,
-        is_saved_in_token_table: None,
     }
 }
 

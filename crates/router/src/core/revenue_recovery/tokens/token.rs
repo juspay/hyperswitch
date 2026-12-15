@@ -51,10 +51,6 @@ pub struct PaymentProcessorTokenStatus {
     /// The token's last merchant-initiated transaction
     #[serde(default, deserialize_with = "deserialize_or_none")]
     pub last_transaction_details: Option<LastTransactionDetails>,
-    /// Set by a token-table write that also saved this token's details to the token table; any
-    /// other write drops it
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub is_saved_in_token_table: Option<bool>,
 }
 
 impl PaymentProcessorTokenStatus {
