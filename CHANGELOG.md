@@ -4,6 +4,21 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.15.0
+
+### Features
+
+- **payment_link:** Resolve payment link configuration from Superposition ([#15617](https://github.com/juspay/hyperswitch/pull/15617)) ([`525fafe`](https://github.com/juspay/hyperswitch/commit/525fafed94e149a580ef6465c7836f362d5e1abf))
+
+### Bug Fixes
+
+- **connector:** [stripe] handle klarna off-session payments without customer acceptance ([#15643](https://github.com/juspay/hyperswitch/pull/15643)) ([`88258f0`](https://github.com/juspay/hyperswitch/commit/88258f01fe0a4b0b34589d298b053c04301de967))
+- **payments:** Remove merchant ID header requirement for manual update ([#15649](https://github.com/juspay/hyperswitch/pull/15649)) ([`c2ef56d`](https://github.com/juspay/hyperswitch/commit/c2ef56d6fc5765e977a2c6dd666b7f4c6c9f3635))
+
+**Full Changelog:** [`2026.12.14.1...2026.12.15.0`](https://github.com/juspay/hyperswitch/compare/2026.12.14.1...2026.12.15.0)
+
+- - -
+
 ## 2026.12.14.1
 
 ### Features
