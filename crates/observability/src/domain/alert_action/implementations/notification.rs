@@ -16,6 +16,7 @@ use crate::{
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
     errors::notifier::NotifierResult,
+    services::metrics::MetricsSources,
     utils::ForeignFrom,
 };
 
@@ -78,9 +79,13 @@ impl AlertActionConfigExt for NotificationConfig {
                         None => Placement::New,
                     },
                 };
-                let alert = context
-                    .occurrence
-                    .construct_notification(&context.rule.name, context.labels);
+                let alert = context.occurrence.construct_notification(
+                    context.rule,
+                    context.labels,
+                    context.points,
+                    MetricsSources::from_settings(context.state)
+                        .explore_url(&context.rule.config.query, context.now),
+                );
                 let delivery = match AlertNotifier::for_chat_destination(
                     context.state,
                     &notification.destination,

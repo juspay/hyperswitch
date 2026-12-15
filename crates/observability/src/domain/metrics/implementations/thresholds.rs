@@ -31,6 +31,7 @@ impl AlertThresholdsExt for AlertThresholds {
                 threshold: Some(limit.threshold),
                 description: limit.description.clone(),
                 labels: labels.clone(),
+                points: Vec::new(),
             })
     }
 

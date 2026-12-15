@@ -1,6 +1,7 @@
 use common_types::observability::alert_rules::GrafanaLokiQuery;
 use serde::Serialize;
 use time::Duration;
+use url::Url;
 
 use super::{Datasource, GrafanaClient, QUERY_REF_ID};
 use crate::{
@@ -29,6 +30,15 @@ impl GrafanaClient {
             .into_iter()
             .map(|series| series.shifted_back_by(period))
             .collect()
+    }
+
+    pub fn loki_explore_url(
+        &self,
+        datasource_uid: &str,
+        query: &GrafanaLokiQuery,
+        range: MetricRange,
+    ) -> Option<Url> {
+        self.explore_url(datasource_uid, LokiQuery::new(datasource_uid, query), range)
     }
 }
 

@@ -31,6 +31,7 @@ impl AlertQueryExt for GrafanaLokiQuery {
                 labels: BTreeMap::new(),
                 latest: Some(no_matches.clone()),
                 last_known: Some(no_matches),
+                points: Vec::new(),
             })]);
         }
         Ok(instances

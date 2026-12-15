@@ -38,6 +38,16 @@ impl MetricsSettings {
                 "metrics grafana base_url must be a valid http or https URL".into(),
             ));
         }
+        let has_invalid_ui_url = self
+            .grafana
+            .ui_url
+            .as_ref()
+            .is_some_and(|url| !matches!(url.scheme(), "http" | "https"));
+        if has_invalid_ui_url {
+            return Err(ConfigurationError::ConfigParsingError(
+                "metrics grafana ui_url must be a valid http or https URL".into(),
+            ));
+        }
         if self.grafana.api_token.peek().trim().is_empty() {
             return Err(ConfigurationError::ConfigParsingError(
                 "metrics grafana api_token must not be empty".into(),

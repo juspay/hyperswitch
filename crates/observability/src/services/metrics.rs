@@ -3,8 +3,12 @@ pub mod grafana;
 use std::collections::HashMap;
 
 use common_enums::observability::alert_rules::MetricSource;
-use common_types::observability::alert_rules::{GrafanaCloudwatchQuery, GrafanaLokiQuery};
+use common_types::observability::alert_rules::{
+    AlertQuery, GrafanaCloudwatchQuery, GrafanaLokiQuery,
+};
 use error_stack::report;
+use time::PrimitiveDateTime;
+use url::Url;
 
 use self::grafana::GrafanaClient;
 use crate::{
@@ -13,6 +17,8 @@ use crate::{
     routes::AppState,
     settings::metrics::DatasourceSettings,
 };
+
+const CLOUDWATCH_EXPLORE_LOOKBACK_SECONDS: u32 = 3600;
 
 #[derive(Debug, Clone)]
 pub struct MetricsSources {
@@ -49,6 +55,35 @@ impl MetricsSources {
         self.grafana
             .loki_series(&datasource.uid, query, window.range)
             .await
+    }
+
+    pub fn explore_url(&self, query: &AlertQuery, now: PrimitiveDateTime) -> Option<Url> {
+        let datasource = self.datasource(query.metric_source()).ok()?;
+        match query {
+            AlertQuery::GrafanaCloudwatch(query) => {
+                let lookback_seconds = CLOUDWATCH_EXPLORE_LOOKBACK_SECONDS.max(query.period);
+                let window = EvaluationWindow::new(
+                    now,
+                    query.period,
+                    query.end_offset_seconds,
+                    lookback_seconds,
+                )
+                .ok()?;
+                self.grafana
+                    .cloudwatch_explore_url(&datasource.uid, query, window.range)
+            }
+            AlertQuery::GrafanaLoki(query) => {
+                let window = EvaluationWindow::new(
+                    now,
+                    query.period,
+                    query.end_offset_seconds,
+                    query.period,
+                )
+                .ok()?;
+                self.grafana
+                    .loki_explore_url(&datasource.uid, query, window.range)
+            }
+        }
     }
 
     fn datasource(&self, source: MetricSource) -> MetricsResult<&DatasourceSettings> {

@@ -1,0 +1,28 @@
+Severity: `{severity}`
+State: ALARM
+Evaluated: `{evaluated_at} UTC`
+
+Description:
+{description}
+
+Metric: `{metric_name}`
+Namespace: `{namespace}`
+Statistic: `{statistic}`
+Region: `{region}`
+
+Labels:
+```
+{labels}
+```
+
+Condition: `value {operator} {threshold}`
+Reason: `{reason}`
+Period: `{period}` seconds
+Latest value: `{value}`
+
+Datapoints, oldest first (timestamp | value):
+```
+{points}
+```
+
+Definition: `{rule_id}`

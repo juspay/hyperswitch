@@ -1,0 +1,23 @@
+Severity: `{severity}`
+State: ALARM
+Evaluated: `{evaluated_at} UTC`
+
+Description:
+{description}
+
+Error: `{error_label}`
+```
+{error}
+```
+
+Source: `Loki`
+Region: `{region}`
+Condition: `value {operator} {threshold}`
+Reason: `{reason}`
+Period: `{period}` seconds
+Latest value: `{value}`
+
+Definition: `{rule_id}`
+
+Labels:
+{labels}
