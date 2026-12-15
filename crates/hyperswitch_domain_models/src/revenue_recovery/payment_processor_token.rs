@@ -99,23 +99,40 @@ impl LastTransactionDetails {
     }
 
     /// The transaction a recorded attempt made at `attempted_at` leaves on its card: a charge for a
-    /// charge or partial charge, a failure for a terminal failure, and for any other status a
-    /// failure only when an error code was reported, none otherwise.
+    /// charge or partial charge, a failure for a terminal failure. Any other status is still in
+    /// progress and carries no error code yet, so it fails with `AttemptNotTerminal`.
     pub fn for_recorded_attempt(
         attempt_status: AttemptStatus,
         attempted_at: PrimitiveDateTime,
         standardised_error_code: Option<StandardisedCode>,
-        is_reported_with_error_code: bool,
-    ) -> Option<Self> {
+    ) -> Result<Self, AttemptNotTerminal> {
         match attempt_status {
             AttemptStatus::Charged | AttemptStatus::PartialCharged => {
-                Some(Self::charged(attempted_at))
+                Ok(Self::charged(attempted_at))
             }
             status if status.is_payment_terminal_failure() => {
-                Some(Self::failed(standardised_error_code, attempted_at))
+                Ok(Self::failed(standardised_error_code, attempted_at))
             }
-            _ => is_reported_with_error_code
-                .then(|| Self::failed(standardised_error_code, attempted_at)),
+            _ => Err(AttemptNotTerminal { attempt_status }),
         }
     }
 }
+
+/// A recorded attempt whose status is neither a charge nor a terminal failure, so it leaves no
+/// transaction on its card
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttemptNotTerminal {
+    pub attempt_status: AttemptStatus,
+}
+
+impl std::fmt::Display for AttemptNotTerminal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "attempt status {:?} is neither a charge nor a terminal failure",
+            self.attempt_status
+        )
+    }
+}
+
+impl std::error::Error for AttemptNotTerminal {}

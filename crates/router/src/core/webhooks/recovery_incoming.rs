@@ -1373,13 +1373,11 @@ impl RevenueRecoveryAttempt {
         )
         .await;
 
-        let last_transaction = LastTransactionDetails::for_recorded_attempt(
-            recovery_attempt.attempt_status,
-            recovery_attempt.created_at,
-            recovery_attempt.standardised_error_code,
-            error_code.is_some(),
-        )
-        .filter(|_| is_merchant_initiated);
+        let last_transaction = if is_merchant_initiated {
+            get_last_transaction_of_recorded_attempt(recovery_attempt)
+        } else {
+            None
+        };
 
         let attempt_id = recovery_attempt.attempt_id.clone();
         let token_unit = PaymentProcessorTokenStatus {
@@ -1430,6 +1428,20 @@ impl RevenueRecoveryAttempt {
 
         Ok(())
     }
+}
+
+/// The transaction a recorded attempt leaves on its card. An attempt still in progress leaves none
+/// and is logged, so its card is stored all the same.
+fn get_last_transaction_of_recorded_attempt(
+    recovery_attempt: &revenue_recovery::RecoveryPaymentAttempt,
+) -> Option<LastTransactionDetails> {
+    LastTransactionDetails::for_recorded_attempt(
+        recovery_attempt.attempt_status,
+        recovery_attempt.created_at,
+        recovery_attempt.standardised_error_code,
+    )
+    .map_err(|error| logger::error!(?error, "recorded attempt leaves no last transaction"))
+    .ok()
 }
 
 pub struct BillingConnectorPaymentsSyncResponseData(
