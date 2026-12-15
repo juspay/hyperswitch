@@ -94,39 +94,12 @@ pub enum RetryModelKind {
     DaySlot(RetryModelVariant),
 }
 
-/// What gives an invoice its retry time under the Smart algorithm, chosen by the flags.
+/// What gives an invoice its retry time under the Smart algorithm, chosen by the decider flag.
 pub enum RetryModelSelection {
-    /// Neither A/B routing nor adaptive retry is on: the decider gives each card's time.
+    /// The decider flag is on: the decider gives each card's time.
     Decider,
-    /// A retry model gives the invoice's time.
-    Model(SelectedRetryModel),
-}
-
-/// The retry model an invoice runs.
-#[derive(Clone, Copy, Debug)]
-pub enum SelectedRetryModel {
-    /// Enrolled in A/B routing: the arm saved on the invoice.
-    Assigned(common_enums::RevenueRecoveryABAlgorithm),
-    /// Outside A/B routing, with adaptive retry on: the baseline.
-    Unenrolled,
-}
-
-impl SelectedRetryModel {
-    /// The model's name in metrics and logs: the arm, or `unenrolled`.
-    pub fn label(&self) -> String {
-        match self {
-            Self::Assigned(algorithm) => algorithm.to_string(),
-            Self::Unenrolled => "unenrolled".to_string(),
-        }
-    }
-
-    /// The A/B arm, for an invoice enrolled in A/B routing.
-    pub fn assigned_ab_algorithm(&self) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
-        match self {
-            Self::Assigned(algorithm) => Some(*algorithm),
-            Self::Unenrolled => None,
-        }
-    }
+    /// The retry model saved on the invoice gives its time.
+    Model(common_enums::RevenueRecoveryABAlgorithm),
 }
 
 /// How the day-of-week and day-of-month signals are folded into one weight per candidate day.
@@ -158,24 +131,10 @@ pub enum DaySelection {
 /// attributable only if they can be varied separately.
 ///
 /// Public because the arm an invoice gets is an experiment-assignment decision, which belongs above
-/// this layer — this module only executes the variant it is handed. `Default` is the baseline an
-/// invoice runs when nothing selects otherwise; it is NOT the same as the control arm, which is
-/// pinned separately in the model registry.
+/// this layer — this module only executes the variant it is handed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetryModelVariant {
     pub combine: DayCombine,
     pub selection: DaySelection,
     pub ladder: StaticLadderRole,
-}
-
-/// The pairing production ran before systematic sampling landed, which is what an invoice outside
-/// the experiment gets. Not the control arm, which is pinned separately.
-impl Default for RetryModelVariant {
-    fn default() -> Self {
-        Self {
-            combine: DayCombine::MaxAtSoftmax,
-            selection: DaySelection::PerTick,
-            ladder: StaticLadderRole::Ceiling,
-        }
-    }
 }

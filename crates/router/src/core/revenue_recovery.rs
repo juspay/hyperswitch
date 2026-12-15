@@ -278,9 +278,9 @@ pub async fn upsert_calculate_pcr_task(
                 router_env::metric_attributes!(("flow", "CalculateWorkflow")),
             );
 
-            // A/B routing normally assigns the invoice its retry implementation here, once. The
-            // CALCULATE workflow repeats the assignment only for an invoice that reaches it
-            // without one, which means this write did not land.
+            // A Smart invoice is normally assigned its retry model here, once. The CALCULATE
+            // workflow repeats the assignment only for an invoice that reaches it without one,
+            // which means this write did not land.
             let dimensions = crate::core::configs::dimension_state::Dimensions::new()
                 .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
                 .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
@@ -293,14 +293,18 @@ pub async fn upsert_calculate_pcr_task(
                 )
                 .with_profile_id(business_profile.get_id().clone());
 
-            if dimensions
-                .get_revenue_recovery_ab_enabled(
+            let is_smart_retry =
+                revenue_recovery_retry == diesel_enum::RevenueRecoveryAlgorithmType::Smart;
+            let is_decider_enabled = dimensions
+                .get_revenue_recovery_decider_enabled(
                     state.store.as_ref(),
                     state.superposition_service.as_ref(),
                     None,
                 )
-                .await
-            {
+                .await;
+            let runs_a_retry_model = is_smart_retry && !is_decider_enabled;
+
+            if runs_a_retry_model {
                 Box::pin(assign_and_record_ab_routing(
                     state,
                     payment_id,
@@ -450,35 +454,23 @@ pub async fn perform_execute_payment(
                         );
 
                     // Same dimensions calculate resolves the flag on
-                    let adaptive_retry_enabled =
-                        crate::core::configs::dimension_state::Dimensions::new()
-                            .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                            .with_connector(revenue_recovery_payment_data.billing_mca.connector_name)
-                            .get_adaptive_retry_enabled(
-                                state.store.as_ref(),
-                                state.superposition_service.as_ref(),
-                                None,
-                            )
-                            .await;
-
-                    // Same dimensions calculate resolves the flag on
-                    let ab_enabled = crate::core::configs::dimension_state::Dimensions::new()
+                    let is_decider_enabled = crate::core::configs::dimension_state::Dimensions::new()
                         .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
                         .with_provider_merchant_id(
                             platform.get_provider().get_provider_merchant_id(),
                         )
                         .with_organization_id(payment_intent.organization_id.clone())
                         .with_profile_id(payment_intent.profile_id.clone())
-                        .get_revenue_recovery_ab_enabled(
+                        .get_revenue_recovery_decider_enabled(
                             state.store.as_ref(),
                             state.superposition_service.as_ref(),
                             None,
                         )
                         .await;
 
-                    // Calculate schedules the invoice's own token on both the A/B and adaptive
-                    // paths, and hands the invoice to the decider only when neither is on.
-                    let smart_retry_uses_invoice_token = ab_enabled || adaptive_retry_enabled;
+                    // Calculate schedules the invoice's own token under a retry model, and hands
+                    // the invoice to the decider only where the decider flag is on.
+                    let smart_retry_uses_invoice_token = !is_decider_enabled;
 
                     storage::revenue_recovery_redis_operation::RedisTokenManager::get_token_based_on_retry_type(
                         state,

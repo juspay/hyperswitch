@@ -6,7 +6,7 @@ use super::types::{
     ladder::StaticLadderRole,
     model::{
         DayCombine, DaySelection, RetryModel, RetryModelAnswer, RetryModelInputs, RetryModelKind,
-        RetryModelVariant, SelectedRetryModel,
+        RetryModelVariant,
     },
 };
 
@@ -15,40 +15,36 @@ use super::types::{
 /// compile here rather than fall through to some other model and quietly produce an experiment
 /// that measures nothing.
 ///
-/// Every arm spells its variant out rather than deferring to `Default`. An arm is saved on the
-/// invoice and replayed across its retries, so one that tracked the default would switch model
-/// mid-recovery the moment the default moved. Only the unenrolled baseline follows `Default`.
-pub fn get_retry_model(selected_model: SelectedRetryModel) -> RetryModelKind {
+/// Every arm spells its variant out, so changing one arm never moves another: an arm is saved on
+/// the invoice and replayed across its retries, and must not switch model mid-recovery.
+pub fn get_retry_model(selected_model: RevenueRecoveryABAlgorithm) -> RetryModelKind {
     match selected_model {
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::AdaptiveRetry) => {
-            RetryModelKind::DaySlot(RetryModelVariant {
-                combine: DayCombine::MaxAtSoftmax,
-                selection: DaySelection::PerTick,
-                ladder: StaticLadderRole::Standby,
-            })
-        }
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::HybridAdaptiveRetry) => {
+        RevenueRecoveryABAlgorithm::AdaptiveRetry => RetryModelKind::DaySlot(RetryModelVariant {
+            combine: DayCombine::MaxAtSoftmax,
+            selection: DaySelection::PerTick,
+            ladder: StaticLadderRole::Standby,
+        }),
+        RevenueRecoveryABAlgorithm::HybridAdaptiveRetry => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtSoftmax,
                 selection: DaySelection::PerTick,
                 ladder: StaticLadderRole::Ceiling,
             })
         }
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::SystematicKMaxAtSoftmax) => {
+        RevenueRecoveryABAlgorithm::SystematicKMaxAtSoftmax => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtSoftmax,
                 selection: DaySelection::SystematicK,
                 ladder: StaticLadderRole::Standby,
             })
         }
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::SystematicKMaxAtScore) => {
+        RevenueRecoveryABAlgorithm::SystematicKMaxAtScore => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtScore,
                 selection: DaySelection::SystematicK,
                 ladder: StaticLadderRole::Standby,
             })
         }
-        SelectedRetryModel::Unenrolled => RetryModelKind::DaySlot(RetryModelVariant::default()),
     }
 }
 
@@ -73,38 +69,22 @@ mod tests {
     /// The day-slot variant an arm runs. Every arm is a day-slot model so far; one that is not
     /// fails here, where the comparisons below have to be rethought for it.
     fn get_day_slot_variant(arm: RevenueRecoveryABAlgorithm) -> RetryModelVariant {
-        match get_retry_model(SelectedRetryModel::Assigned(arm)) {
+        match get_retry_model(arm) {
             RetryModelKind::DaySlot(variant) => variant,
         }
     }
 
     #[test]
-    fn control_arm_is_pinned_and_does_not_track_the_default() {
+    fn control_arm_is_pinned() {
         // AdaptiveRetry is persisted on live invoices, so it must keep its pairing whatever the
-        // default becomes — otherwise an in-flight invoice switches algorithm mid-recovery.
+        // other arms become — otherwise an in-flight invoice switches algorithm mid-recovery.
         assert_eq!(
-            get_retry_model(SelectedRetryModel::Assigned(
-                RevenueRecoveryABAlgorithm::AdaptiveRetry
-            )),
+            get_retry_model(RevenueRecoveryABAlgorithm::AdaptiveRetry),
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtSoftmax,
                 selection: DaySelection::PerTick,
                 ladder: StaticLadderRole::Standby,
             })
-        );
-    }
-
-    #[test]
-    fn the_unenrolled_default_is_the_pairing_production_ran_before_systematic_sampling() {
-        // This `Default` is the only thing selecting an unenrolled invoice's algorithm, so moving
-        // it re-points every invoice outside the experiment.
-        assert_eq!(
-            RetryModelVariant::default(),
-            RetryModelVariant {
-                combine: DayCombine::MaxAtSoftmax,
-                selection: DaySelection::PerTick,
-                ladder: StaticLadderRole::Ceiling,
-            }
         );
     }
 
@@ -148,7 +128,7 @@ mod tests {
         use strum::IntoEnumIterator;
         let mut seen: Vec<RetryModelKind> = Vec::new();
         for arm in RevenueRecoveryABAlgorithm::iter() {
-            let variant = get_retry_model(SelectedRetryModel::Assigned(arm));
+            let variant = get_retry_model(arm);
             assert!(
                 !seen.contains(&variant),
                 "{arm:?} duplicates an earlier arm's variant: {variant:?}"

@@ -325,7 +325,7 @@ counter_metric!(
     name: "revenue_recovery.ab.missing_error_code",
     description: "Invoices whose retry model needed the previous attempt's error code to pick a \
                   time, but the CALCULATE task carried none — the model declines and the global \
-                  fallback covers it; `algorithm` is `unenrolled` outside the experiment",
+                  fallback covers it",
     unit: "1",
 );
 // No algorithm attribute on this one: the thing being counted is that no arm was resolved yet, so
