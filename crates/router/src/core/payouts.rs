@@ -227,44 +227,6 @@ impl PayoutData {
         }
     }
 
-    /// Runs the card testing guard before a manual fulfill, marking the payout failed if it blocks
-    #[cfg(feature = "v1")]
-    #[instrument(skip_all)]
-    async fn is_payout_fulfillment_blocked(
-        &mut self,
-        state: &SessionState,
-        platform: &domain::Platform,
-        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
-    ) -> RouterResult<bool> {
-        self.reset_guard_data();
-
-        let profile_dimensions = dimensions.with_profile_id(self.business_profile.get_id().clone());
-
-        let guard_outcome = self
-            .run_card_testing_guard(state, platform, &profile_dimensions)
-            .await?;
-
-        self.apply_guard_outcome(state, platform, guard_outcome)
-            .await
-    }
-
-    /// Marks the payout failed if a guard blocked it, returning whether one did
-    #[cfg(feature = "v1")]
-    async fn apply_guard_outcome(
-        &mut self,
-        state: &SessionState,
-        platform: &domain::Platform,
-        guard_outcome: guards::PayoutGuardOutcome,
-    ) -> RouterResult<bool> {
-        match guard_outcome {
-            guards::PayoutGuardOutcome::Block(block_details) => {
-                guards::update_blocked_payout_tracker(state, platform, self, block_details).await?;
-                Ok(true)
-            }
-            guards::PayoutGuardOutcome::Allow => Ok(false),
-        }
-    }
-
     /// Increments the card testing guard counters if the payout failed or is ineligible
     #[cfg(feature = "v1")]
     #[instrument(skip_all)]
@@ -1308,31 +1270,16 @@ pub async fn payouts_fulfill_core(
         .await?;
     }
 
-    #[cfg(feature = "v1")]
-    let is_blocked = payout_data
-        .is_payout_fulfillment_blocked(&state, &platform, &dimensions)
-        .await?;
-    #[cfg(not(feature = "v1"))]
-    let is_blocked = false;
-
-    if !is_blocked {
-        let fulfillment_result = Box::pin(fulfill_payout(
-            &state,
-            &platform,
-            header_payload,
-            &connector_data,
-            &mut payout_data,
-            &dimensions,
-        ))
-        .await;
-
-        // Counted even if the connector flow erred, as in `payouts_core`
-        #[cfg(feature = "v1")]
-        payout_data.record_card_testing_failure(&state).await;
-
-        fulfillment_result
-            .attach_printable("Payout fulfillment failed for given Payout request")?;
-    }
+    Box::pin(fulfill_payout(
+        &state,
+        &platform,
+        header_payload,
+        &connector_data,
+        &mut payout_data,
+        &dimensions,
+    ))
+    .await
+    .attach_printable("Payout fulfillment failed for given Payout request")?;
 
     trigger_webhook_and_handle_response(&state, &platform, &payout_data).await
 }
