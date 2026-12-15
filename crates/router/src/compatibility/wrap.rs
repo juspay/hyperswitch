@@ -54,7 +54,7 @@ where
         payload,
         func,
         api_authentication,
-        lock_action.into(),
+        lock_action,
     )
     .await
     .map(|response| {
