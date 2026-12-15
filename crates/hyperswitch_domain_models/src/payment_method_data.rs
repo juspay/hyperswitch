@@ -369,7 +369,26 @@ impl PaymentMethodData {
                 Some(card.card_number.get_card_isin())
             }
             Self::CardWithLimitedDetails(card) => Some(card.card_number.get_card_isin()),
-            _ => None,
+            // Exhaustive on purpose: a new card-bearing variant must be handled here, not silently dropped to None.
+            Self::NetworkTokenDetailsForNetworkTransactionId(_)
+            | Self::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | Self::CardRedirect(_)
+            | Self::Wallet(_)
+            | Self::PayLater(_)
+            | Self::BankRedirect(_)
+            | Self::BankDebit(_)
+            | Self::BankTransfer(_)
+            | Self::Crypto(_)
+            | Self::MandatePayment
+            | Self::Reward
+            | Self::RealTimePayment(_)
+            | Self::Upi(_)
+            | Self::Voucher(_)
+            | Self::GiftCard(_)
+            | Self::CardToken(_)
+            | Self::OpenBanking(_)
+            | Self::NetworkToken(_)
+            | Self::MobilePayment(_) => None,
         }
     }
 
@@ -385,7 +404,26 @@ impl PaymentMethodData {
                 Some(card.card_number.get_extended_card_bin())
             }
             Self::CardWithLimitedDetails(card) => Some(card.card_number.get_extended_card_bin()),
-            _ => None,
+            // Exhaustive on purpose: a new card-bearing variant must be handled here, not silently dropped to None.
+            Self::NetworkTokenDetailsForNetworkTransactionId(_)
+            | Self::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | Self::CardRedirect(_)
+            | Self::Wallet(_)
+            | Self::PayLater(_)
+            | Self::BankRedirect(_)
+            | Self::BankDebit(_)
+            | Self::BankTransfer(_)
+            | Self::Crypto(_)
+            | Self::MandatePayment
+            | Self::Reward
+            | Self::RealTimePayment(_)
+            | Self::Upi(_)
+            | Self::Voucher(_)
+            | Self::GiftCard(_)
+            | Self::CardToken(_)
+            | Self::OpenBanking(_)
+            | Self::NetworkToken(_)
+            | Self::MobilePayment(_) => None,
         }
     }
 
