@@ -12,7 +12,7 @@ use crate::{
     db::alert_action::AlertActionInterface,
     domain::{
         alert_action::ActionContext,
-        notifier::{AlertNotifier, Notifier, Outcome},
+        notifier::{chat::chat_notification_of, AlertNotifier, Notifier, Outcome},
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
     errors::notifier::NotifierResult,
@@ -79,7 +79,7 @@ impl AlertActionConfigExt for NotificationConfig {
                         None => Placement::New,
                     },
                 };
-                let alert = context.occurrence.construct_notification(
+                let alert = context.occurrence.construct_message(
                     context.rule,
                     context.labels,
                     context.points,
@@ -90,7 +90,7 @@ impl AlertActionConfigExt for NotificationConfig {
                     context.state,
                     &notification.destination,
                 ) {
-                    Ok(notifier) => notifier.notify(&to, &alert).await,
+                    Ok(notifier) => notifier.notify(&to, &chat_notification_of(&alert)).await,
                     Err(not_usable) => Err(not_usable),
                 };
                 if let Err(failure) = &delivery {
