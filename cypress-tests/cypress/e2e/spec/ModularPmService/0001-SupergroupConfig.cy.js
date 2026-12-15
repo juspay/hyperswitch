@@ -536,11 +536,19 @@ describe("Supergroup - Superposition configuration and payments", () => {
     });
 
     it("confirm the customer PML card with acceptance and valid CVC", () => {
+      const connectorId = globalState.get("connectorId");
       const confirmBody = getCustomerPmlConfirmBody();
 
       expect(confirmBody.customer_acceptance).to.deep.equal(customerAcceptance);
       expect(confirmBody.payment_method_data.card_token.card_cvc).to.not.be
         .empty;
+
+      // Ilixium requires a 5s delay before confirm and the customer's
+      // date_of_birth — without these the sandbox rejects the payment.
+      if (connectorId === "ilixium") {
+        cy.wait(5000);
+        confirmBody.customer = { date_of_birth: "1990-01-01" };
+      }
 
       cy.confirmWithSavedPMCall(globalState, confirmBody, false, "server");
     });
