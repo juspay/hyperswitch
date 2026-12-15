@@ -369,6 +369,14 @@ describe("Supergroup - Superposition configuration and payments", () => {
         payment_methods_enabled,
         globalState
       );
+      // Save the primary merchantConnectorId so later contexts can restore
+      // it after auto retry contexts overwrite it with the secondary ID.
+      cy.then(() => {
+        globalState.set(
+          "primaryMerchantConnectorId",
+          globalState.get("merchantConnectorId")
+        );
+      });
     });
 
     it("merchant - enable merchant reference IDs and payment integrations", () => {
@@ -942,12 +950,12 @@ describe("Supergroup - Superposition configuration and payments", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
       if (globalState.get("connectorId") === "worldpayxml") {
-        cy.createConnectorCallTest(
-          "payment_processor",
-          Cypress._.cloneDeep(fixtures.createConnectorBody),
-          payment_methods_enabled,
-          globalState
-        );
+        // Restore primary merchantConnectorId which may have been
+        // overwritten by auto retry contexts using the secondary connector.
+        const primaryMcaId = globalState.get("primaryMerchantConnectorId");
+        if (primaryMcaId) {
+          globalState.set("merchantConnectorId", primaryMcaId);
+        }
         cy.createCustomerWithReferenceId(globalState);
       }
     });
@@ -968,12 +976,10 @@ describe("Supergroup - Superposition configuration and payments", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
       if (globalState.get("connectorId") === "worldpayxml") {
-        cy.createConnectorCallTest(
-          "payment_processor",
-          Cypress._.cloneDeep(fixtures.createConnectorBody),
-          payment_methods_enabled,
-          globalState
-        );
+        const primaryMcaId = globalState.get("primaryMerchantConnectorId");
+        if (primaryMcaId) {
+          globalState.set("merchantConnectorId", primaryMcaId);
+        }
         cy.createCustomerWithReferenceId(globalState);
       }
     });
@@ -1036,14 +1042,10 @@ describe("Supergroup - Superposition configuration and payments", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
       if (globalState.get("connectorId") === "worldpayxml") {
-        // Recreate the connector to reset merchantConnectorId which may
-        // have been overwritten by a prior auto retry context.
-        cy.createConnectorCallTest(
-          "payment_processor",
-          Cypress._.cloneDeep(fixtures.createConnectorBody),
-          payment_methods_enabled,
-          globalState
-        );
+        const primaryMcaId = globalState.get("primaryMerchantConnectorId");
+        if (primaryMcaId) {
+          globalState.set("merchantConnectorId", primaryMcaId);
+        }
         cy.createCustomerWithReferenceId(globalState);
       }
     });
