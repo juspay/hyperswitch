@@ -86,6 +86,7 @@ pub enum ProxyEncoding {
     /// Standard base64 with padding
     Base64,
     /// Encode the signature as lowercase hexadecimal, then as padded URL-safe base64.
+    /// This encoding is not valid for encryption.
     LowerHexThenBase64UrlPadded,
 }
 

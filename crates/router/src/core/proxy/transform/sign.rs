@@ -94,24 +94,28 @@ impl SignStep {
         headers: &Headers,
     ) -> Result<Self, TransformError> {
         when(message.is_empty(), || Err(TransformError::InvalidMessage))?;
-        let mut signing_key = Some(key);
         let scheme = EncodedAlgorithm {
             algorithm: algorithm(scheme, key)?,
             encoding,
         };
         message
             .iter()
-            .map(|part| match part {
+            .enumerate()
+            .map(|(index, part)| match part {
                 ProxyMessagePart::Literal(text) => {
                     when(text.is_empty() || text.len() > MAX_LITERAL_BYTES, || {
                         Err(TransformError::InvalidMessage)
                     })?;
                     Ok(Part::Text(Secret::new(text.clone())))
                 }
-                ProxyMessagePart::SigningKey => signing_key
-                    .take()
-                    .map(|key| Part::Text(key.clone()))
-                    .ok_or(TransformError::InvalidMessage),
+                ProxyMessagePart::SigningKey => {
+                    let repeated = message
+                        .iter()
+                        .take(index)
+                        .any(|part| matches!(part, ProxyMessagePart::SigningKey));
+                    when(repeated, || Err(TransformError::InvalidMessage))?;
+                    Ok(Part::Text(key.clone()))
+                }
                 ProxyMessagePart::Header(name) if name.eq_ignore_ascii_case(CONTENT_LENGTH) => {
                     Ok(Part::BodyLength)
                 }
