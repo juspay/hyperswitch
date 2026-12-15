@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.09.0-hotfix2
+
+### Bug Fixes
+
+- **connector:** [stripe] handle klarna off-session payments without customer acceptance ([#15662](https://github.com/juspay/hyperswitch/pull/15662)) ([`baa420d`](https://github.com/juspay/hyperswitch/commit/baa420d41bee8734920fdedf2c0ec2b911174653))
+
+**Full Changelog:** [`2026.12.09.0-hotfix1...2026.12.09.0-hotfix2`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0-hotfix1...2026.12.09.0-hotfix2)
+
+- - -
+
 ## 2026.12.09.0-hotfix1
 
 ### Features
