@@ -686,6 +686,7 @@ two_factor_auth_expiry_in_secs = 300 # Number of seconds after which 2FA should 
 totp_issuer_name = "Hyperswitch"     # Name of the issuer for TOTP
 base_url = ""                        # Base url used for user specific redirects and emails
 force_two_factor_auth = false        # Whether to force two factor authentication for all users
+step_up_enabled = false             # Enforce recent TOTP on opted-in dashboard operations
 force_cookies = false                # Whether to use only cookies for JWT extraction and authentication
 accept_password_on_signup_with_merchant_id = false # Whether signup_with_merchant_id accepts a password from the request (otherwise the user is created without one)
 internal_merchant_id = "juspay000"   # Merchant id of the internal merchant that internal users are created under

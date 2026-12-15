@@ -283,6 +283,8 @@ pub struct TwoFactorAuthStatusResponseWithAttempts {
 pub struct TwoFactorStatus {
     pub status: Option<TwoFactorAuthStatusResponseWithAttempts>,
     pub is_skippable: bool,
+    /// Null when TOTP is not configured; otherwise reflects this dashboard session.
+    pub step_up_verified: Option<bool>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]

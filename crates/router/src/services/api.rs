@@ -53,10 +53,14 @@ pub use payment_link::{PaymentLinkFormData, PaymentLinkStatusData};
 use router_env::{instrument, tracing, RequestId, Tag};
 use serde::Serialize;
 
+#[cfg(feature = "olap")]
+use super::authentication::AuthenticationType;
 use super::{
     authentication::AuthenticateAndFetch,
     connector_integration_interface::BoxedConnectorIntegrationInterface,
 };
+#[cfg(feature = "olap")]
+use crate::utils::user::two_factor_auth;
 use crate::{
     configs::Settings,
     core::{
@@ -160,6 +164,21 @@ pub enum AuthFlow {
     Merchant,
 }
 
+#[derive(Debug)]
+pub struct ServerWrapOptions {
+    pub lock_action: api_locking::LockAction,
+    pub require_step_up: bool,
+}
+
+impl From<api_locking::LockAction> for ServerWrapOptions {
+    fn from(lock_action: api_locking::LockAction) -> Self {
+        Self {
+            lock_action,
+            require_step_up: false,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[instrument(
     skip(request, payload, state, func, api_auth, incoming_request_header),
@@ -173,7 +192,7 @@ pub async fn server_wrap_util<'a, 'b, U, T, Q, F, Fut, E, OErr>(
     payload: T,
     func: F,
     api_auth: &dyn AuthenticateAndFetch<U, SessionState>,
-    lock_action: api_locking::LockAction,
+    options: ServerWrapOptions,
 ) -> CustomResult<ApplicationResponse<Q>, OErr>
 where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
@@ -258,6 +277,23 @@ where
         .await
         .switch()?;
 
+    #[cfg(feature = "olap")]
+    if session_state.conf.user.step_up_enabled
+        && options.require_step_up
+        && auth_type.get_user_id().is_some()
+    {
+        let AuthenticationType::MerchantJwt { jti: Some(jti), .. } = &auth_type else {
+            return Err(Report::new(errors::ApiErrorResponse::InvalidJwtToken.switch()));
+        };
+        if !two_factor_auth::check_step_up_in_redis(&session_state, jti)
+            .await
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .switch()?
+        {
+            return Err(Report::new(errors::ApiErrorResponse::StepUpRequired.switch()));
+        }
+    }
+
     request_state.event_context.record_info(auth_type.clone());
 
     let merchant_id = auth_type
@@ -269,6 +305,7 @@ where
 
     tracing::Span::current().record("merchant_id", merchant_id.get_string_repr().to_owned());
 
+    let lock_action = options.lock_action;
     let output = {
         lock_action
             .clone()
@@ -414,7 +451,7 @@ where
 }
 
 #[instrument(
-    skip(request, state, func, api_auth, payload),
+    skip(request, state, func, api_auth, payload, options),
     fields(request_method, request_url_path, status_code)
 )]
 pub async fn server_wrap<'a, T, U, Q, F, Fut, E>(
@@ -424,7 +461,7 @@ pub async fn server_wrap<'a, T, U, Q, F, Fut, E>(
     payload: T,
     func: F,
     api_auth: &dyn AuthenticateAndFetch<U, SessionState>,
-    lock_action: api_locking::LockAction,
+    options: impl Into<ServerWrapOptions>,
 ) -> HttpResponse
 where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
@@ -471,7 +508,7 @@ where
         payload,
         func,
         api_auth,
-        lock_action,
+        options.into(),
     )
     .await
     .map(|response| {

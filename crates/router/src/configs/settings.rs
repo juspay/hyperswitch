@@ -1025,6 +1025,8 @@ pub struct UserSettings {
     pub totp_issuer_name: String,
     pub base_url: String,
     pub force_two_factor_auth: bool,
+    #[serde(default)]
+    pub step_up_enabled: bool,
     pub force_cookies: bool,
     pub idle_session_timeout_in_secs: Option<u32>,
     #[serde(default)]

@@ -47,7 +47,10 @@ pub async fn api_key_create(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        api::ServerWrapOptions {
+            lock_action: api_locking::LockAction::NotApplicable,
+            require_step_up: true,
+        },
     ))
     .await
 }
@@ -157,7 +160,10 @@ pub async fn api_key_retrieve(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        api::ServerWrapOptions {
+            lock_action: api_locking::LockAction::NotApplicable,
+            require_step_up: true,
+        },
     )
     .await
 }
@@ -198,7 +204,10 @@ pub async fn api_key_update(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        api::ServerWrapOptions {
+            lock_action: api_locking::LockAction::NotApplicable,
+            require_step_up: true,
+        },
     ))
     .await
 }
@@ -277,7 +286,10 @@ pub async fn api_key_revoke(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        api::ServerWrapOptions {
+            lock_action: api_locking::LockAction::NotApplicable,
+            require_step_up: true,
+        },
     ))
     .await
 }
@@ -352,7 +364,10 @@ pub async fn api_key_list(
             },
             req.headers(),
         ),
-        api_locking::LockAction::NotApplicable,
+        api::ServerWrapOptions {
+            lock_action: api_locking::LockAction::NotApplicable,
+            require_step_up: true,
+        },
     ))
     .await
 }

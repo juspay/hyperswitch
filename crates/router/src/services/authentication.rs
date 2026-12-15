@@ -160,6 +160,8 @@ pub enum AuthenticationType {
     MerchantJwt {
         merchant_id: id_type::MerchantId,
         user_id: Option<String>,
+        #[serde(skip)]
+        jti: Option<String>,
     },
     MerchantJwtWithProfileId {
         merchant_id: id_type::MerchantId,
@@ -223,10 +225,7 @@ impl AuthenticationType {
             | Self::AdminApiAuthWithMerchantId { merchant_id }
             | Self::MerchantId { merchant_id }
             | Self::PublishableKey { merchant_id }
-            | Self::MerchantJwt {
-                merchant_id,
-                user_id: _,
-            }
+            | Self::MerchantJwt { merchant_id, .. }
             | Self::MerchantJwtWithProfileId { merchant_id, .. }
             | Self::WebhookAuth { merchant_id }
             | Self::InternalMerchantIdProfileId { merchant_id, .. }
@@ -326,6 +325,8 @@ impl SinglePurposeToken {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct AuthToken {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    jti: Option<String>,
     pub user_id: String,
     pub merchant_id: id_type::MerchantId,
     pub role_id: String,
@@ -349,6 +350,7 @@ impl AuthToken {
         let exp_duration = std::time::Duration::from_secs(consts::JWT_TOKEN_TIME_IN_SECS);
         let exp = jwt::generate_exp(exp_duration)?.as_secs();
         let token_payload = Self {
+            jti: Some(common_utils::generate_uuid_v4().to_string()),
             user_id,
             merchant_id,
             role_id: role_info.get_role_id().to_string(),
@@ -378,11 +380,15 @@ pub struct UserFromToken {
 pub struct UserIdFromAuth {
     pub user_id: String,
     pub tenant_id: Option<id_type::TenantId>,
+    /// ID from the verified dashboard JWT; absent for pre-login tokens.
+    pub dashboard_jti: Option<String>,
 }
 
 #[cfg(feature = "olap")]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct SinglePurposeOrLoginToken {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    jti: Option<String>,
     pub user_id: String,
     pub role_id: Option<String>,
     pub purpose: Option<TokenPurpose>,
@@ -1659,10 +1665,16 @@ where
         let role_id_exists = payload.role_id.is_some();
 
         if is_purpose_equal && !role_id_exists || role_id_exists && !purpose_exists {
+            let dashboard_jti = if role_id_exists { payload.jti } else { None };
+            #[cfg(feature = "v1")]
+            if role_id_exists && state.conf().user.step_up_enabled && dashboard_jti.is_none() {
+                return Err(errors::ApiErrorResponse::InvalidJwtToken.into());
+            }
             Ok((
                 UserIdFromAuth {
                     user_id: payload.user_id.clone(),
                     tenant_id: payload.tenant_id,
+                    dashboard_jti,
                 },
                 AuthenticationType::SinglePurposeOrLoginJwt {
                     user_id: payload.user_id,
@@ -1705,6 +1717,7 @@ where
                 UserIdFromAuth {
                     user_id: payload.user_id.clone(),
                     tenant_id: payload.tenant_id,
+                    dashboard_jti: if role_id_exists { payload.jti } else { None },
                 },
                 AuthenticationType::SinglePurposeOrLoginJwt {
                     user_id: payload.user_id,
@@ -3804,6 +3817,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -3972,6 +3986,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4023,6 +4038,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4156,6 +4172,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4247,6 +4264,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4291,6 +4309,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4381,6 +4400,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4438,6 +4458,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4474,6 +4495,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4561,6 +4583,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4645,6 +4668,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4698,6 +4722,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: auth.merchant_account.get_id().clone(),
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4899,6 +4924,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -4989,6 +5015,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5106,6 +5133,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5192,6 +5220,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5303,6 +5332,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5379,6 +5409,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5422,6 +5453,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5546,6 +5578,7 @@ where
             AuthenticationType::MerchantJwt {
                 merchant_id: payload.merchant_id,
                 user_id: Some(payload.user_id),
+                jti: payload.jti,
             },
         ))
     }
@@ -5654,6 +5687,7 @@ where
             AuthOrEmbeddedClaims::AuthToken(auth_payload) => AuthenticationType::MerchantJwt {
                 merchant_id: auth_payload.merchant_id,
                 user_id: Some(auth_payload.user_id),
+                jti: auth_payload.jti,
             },
             AuthOrEmbeddedClaims::EmbeddedToken(embedded_payload) => {
                 AuthenticationType::EmbeddedJwt {
@@ -5771,6 +5805,7 @@ where
             AuthOrEmbeddedClaims::AuthToken(auth_payload) => AuthenticationType::MerchantJwt {
                 merchant_id: auth_payload.merchant_id,
                 user_id: Some(auth_payload.user_id),
+                jti: auth_payload.jti,
             },
             AuthOrEmbeddedClaims::EmbeddedToken(embedded_payload) => {
                 AuthenticationType::EmbeddedJwt {
