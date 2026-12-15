@@ -53,7 +53,7 @@ pub enum ApiErrorResponse {
     #[error(error_type = ErrorType::ProcessingError, code = "CE_08", message = "Dispute operation failed while processing with connector. Retry operation")]
     DisputeFailed { data: Option<serde_json::Value> },
     /// External vault returned a 5xx or timed out (`status_code` is the vault's); returned as 502.
-    #[error(error_type = ErrorType::ConnectorError, code = "CE_09", message = "External vault is temporarily unavailable. Please retry")]
+    #[error(error_type = ErrorType::ConnectorError, code = "CE_10", message = "External vault is temporarily unavailable. Please retry")]
     ExternalVaultUnavailable { connector: String, status_code: u16 },
 
     #[error(error_type = ErrorType::LockTimeout, code = "HE_00", message = "Resource is busy. Please try again later.")]
@@ -416,7 +416,7 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
                 AER::BadRequest(ApiError::new("CE", 8, "Dispute operation failed while processing with connector. Retry operation", Some(Extra { data: data.clone(), ..Default::default()})))
             }
             Self::ExternalVaultUnavailable { connector, .. } => AER::ConnectorError(
-                ApiError::new("CE", 9, "External vault is temporarily unavailable. Please retry", Some(Extra { connector: Some(connector.clone()), ..Default::default() })),
+                ApiError::new("CE", 10, "External vault is temporarily unavailable. Please retry", Some(Extra { connector: Some(connector.clone()), ..Default::default() })),
                 StatusCode::BAD_GATEWAY,
             ),
 
