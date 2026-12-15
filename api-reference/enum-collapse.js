@@ -15,8 +15,6 @@
   }
 
   function buildBox(values) {
-    var count = values.length;
-
     var details = document.createElement("details");
     details.className = "hs-enum-box expandable mt-4 rounded-xl border-standard";
 
@@ -49,7 +47,7 @@
     });
 
     function update() {
-      label.textContent = (details.open ? "Hide " : "Show ") + count + " options";
+      label.textContent = details.open ? "Hide options" : "Show options";
     }
     details.addEventListener("toggle", update);
     update();
