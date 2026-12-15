@@ -971,9 +971,11 @@ pub async fn connector_sync_disputes(
         common_utils::id_type::MerchantConnectorAccountId::wrap(merchant_connector_id)
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse merchant connector account id format")?;
-    let format = time::format_description::parse("[year]-[month]-[day]T[hour]:[minute]:[second]")
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to parse the date-time format")?;
+    let format = time::format_description::parse_borrowed::<1>(
+        "[year]-[month]-[day]T[hour]:[minute]:[second]",
+    )
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to parse the date-time format")?;
     let created_from = time::PrimitiveDateTime::parse(&payload.fetch_from, &format)
         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
             field_name: "fetch_from".into(),

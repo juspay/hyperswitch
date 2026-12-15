@@ -292,7 +292,7 @@ fn parse_http_date(date: &str) -> Option<time::PrimitiveDateTime> {
             .map(|value| time::PrimitiveDateTime::new(value.date(), value.time()));
 
     from_rfc_2822.or_else(|| {
-        time::format_description::parse(
+        time::format_description::parse_borrowed::<1>(
             "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] GMT",
         )
         .ok()
