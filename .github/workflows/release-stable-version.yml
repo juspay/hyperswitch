@@ -105,13 +105,13 @@ jobs:
           toolchain: stable
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: git-cliff
           checksum: true
 
       - name: Install cocogitto
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: cocogitto@6.3.0
           checksum: true
@@ -166,7 +166,7 @@ jobs:
             | sed "/## ${PREVIOUS_TAG}\$/,\$d" > release-notes.md
 
       - name: Upload changelog as build artifact
-        uses: actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-notes.md
           path: release-notes.md

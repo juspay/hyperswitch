@@ -1,11 +1,8 @@
 ---
-title: Authentication Types
+title: API Authentication & Credentials
 description: Overview of authentication types and authorization keys available in Hyperswitch.
 ---
 
-import Note from '@site/src/components/Note'
-import Table from '@site/src/components/Table'
-import Check from '@site/src/components/Check'
 
 Hyperswitch supports multiple API key types, each designed for different authentication and authorization use cases.
 
@@ -96,14 +93,12 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ## Reference Table
 
-<Table>
 | Key Type         | Example Prefix        | Usage                        | Security                |
 |------------------|----------------------|------------------------------|-------------------------|
 | Secret (API Key) | snd_c69***, prod_*** | Backend server API requests  | Keep secret             |
 | Admin API Key    | (admin-specific)     | Admin operations             | Highly confidential     |
 | Publishable Key  | pk_snd_3b3***        | Client-side, public usage    | Safe to expose          |
 | JWT Key          | (JWT Bearer)         | Session/user authentication  | Control center calls         |
-</Table>
 
 <Check>
 Get your [API Key](https://app.hyperswitch.io/developers?tabIndex=1) and [Publishable Key](https://app.hyperswitch.io/home) from the Hyperswitch dashboard.

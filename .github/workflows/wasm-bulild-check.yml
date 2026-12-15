@@ -40,7 +40,7 @@ jobs:
           toolchain: stable 2 weeks ago
 
       - name: Install sccache
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: sccache
           checksum: true
@@ -52,7 +52,7 @@ jobs:
           key: sccache-local-wasm-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: wasm-pack
           checksum: true

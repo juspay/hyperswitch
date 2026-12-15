@@ -907,6 +907,7 @@ static TESOURO_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = La
     let supported_capture_methods = vec![
         enums::CaptureMethod::Automatic,
         enums::CaptureMethod::Manual,
+        enums::CaptureMethod::SequentialAutomatic,
     ];
 
     let supported_card_network = vec![
@@ -978,6 +979,17 @@ static TESOURO_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = La
             mandates: enums::FeatureStatus::Supported,
             refunds: enums::FeatureStatus::Supported,
             supported_capture_methods: supported_capture_methods.clone(),
+            specific_features: None,
+        },
+    );
+
+    tesouro_supported_payment_methods.add(
+        enums::PaymentMethod::NetworkToken,
+        enums::PaymentMethodType::NetworkToken,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::Supported,
+            refunds: enums::FeatureStatus::Supported,
+            supported_capture_methods,
             specific_features: None,
         },
     );

@@ -161,7 +161,10 @@ impl HealthCheckInterface for app::SessionState {
     async fn health_check_outgoing(
         &self,
     ) -> CustomResult<HealthState, errors::HealthCheckOutGoing> {
-        let request = services::Request::new(services::Method::Get, consts::OUTGOING_CALL_URL);
+        let request = services::Request::new(
+            services::Method::Get,
+            &self.conf.health_check.outgoing_call_url,
+        );
         services::call_connector_api(self, request, "outgoing_health_check", None)
             .await
             .map_err(|err| errors::HealthCheckOutGoing::OutGoingFailed {
@@ -223,35 +226,6 @@ impl HealthCheckInterface for app::SessionState {
     async fn health_check_unified_connector_service(
         &self,
     ) -> CustomResult<HealthState, errors::HealthCheckUnifiedConnectorServiceError> {
-        // TODO: remove this fallback once `health_check.proto` is compiled unconditionally.
-        //
-        // The `grpc.health.v1` stubs are generated inside the `dynamic_routing` block of
-        // `external_services/build.rs`. Without that feature there is no health client to call, so
-        // this reports only whether the client was configured, which is the behaviour that
-        // preceded the gRPC health check.
-        //
-        // The coupling is incidental: dynamic routing was the only consumer of the health proto
-        // when it was introduced. Compiling it unconditionally is deliberately left to a separate
-        // change, because it modifies build configuration shared with three other protos and the
-        // `deja_dynamic_routing_descriptor` that the deja boundary decodes at runtime.
-        //
-        // Release builds enable `dynamic_routing`, so deployed environments perform the real
-        // check. Local `cargo run` does not, which is the gap this TODO tracks.
-        #[cfg(not(feature = "dynamic_routing"))]
-        {
-            return Ok(match self.grpc_client.unified_connector_service_client {
-                Some(_) => {
-                    logger::debug!("Unified Connector Service client is configured and available");
-                    HealthState::Running
-                }
-                None => {
-                    logger::debug!("Unified Connector Service client not configured");
-                    HealthState::NotApplicable
-                }
-            });
-        }
-
-        #[cfg(feature = "dynamic_routing")]
         match &self.grpc_client.unified_connector_service_client {
             Some(ucs_client) => {
                 let serving = ucs_client

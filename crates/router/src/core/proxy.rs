@@ -83,13 +83,15 @@ async fn body_request(
             transform::ValidatedPlan::new(transformation, &body, &req_wrapper.0.headers)
         })
         .transpose()
-        .map_err(|error| invalid_body(error.into()))?;
+        .map_err(|error| invalid_body(body::ProxyBodyError::from(error).into()))?;
 
     let proxy_record = req_wrapper
         .get_proxy_record(state, platform.get_provider())
         .await?;
 
-    let vault_data = proxy_record.get_vault_data(state, platform).await?;
+    let vault_data = proxy_record
+        .get_vault_data(state, platform, req_wrapper.get_retrieval_token())
+        .await?;
 
     let url = req_wrapper.get_destination_url();
     let method = req_wrapper.get_method();
@@ -107,11 +109,10 @@ async fn body_request(
     Ok(request)
 }
 
-/// A connector body that cannot be sent is a client error.
-fn invalid_body(error: body::ProxyBodyError) -> errors::ApiErrorResponse {
-    errors::ApiErrorResponse::InvalidRequestData {
-        message: error.to_string(),
-    }
+/// A connector body that cannot be sent is a client error. The report is kept for the logs.
+fn invalid_body(error: Report<body::ProxyBodyError>) -> Report<errors::ApiErrorResponse> {
+    let message = error.current_context().to_string();
+    error.change_context(errors::ApiErrorResponse::InvalidRequestData { message })
 }
 
 async fn execute_proxy_request(

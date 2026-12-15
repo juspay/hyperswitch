@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
+use common_types::user::user_auth::OwnerName;
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
@@ -11,6 +12,7 @@ pub mod dashboard_metadata;
 pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
+pub mod user_auth;
 
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct SignUpWithMerchantIdRequest {
@@ -34,6 +36,12 @@ pub type SignInRequest = SignUpRequest;
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct ConnectAccountRequest {
     pub email: pii::Email,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct ConnectAccountV2QueryParam {
+    pub auth_owner_name: Option<OwnerName>,
+    pub theme_id: Option<String>,
 }
 
 pub type ConnectAccountResponse = AuthorizeResponse;
