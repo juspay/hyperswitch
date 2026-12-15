@@ -30,7 +30,7 @@ pub struct PaymentProcessorTokenStatus {
     /// Payment processor token details including card information and token ID
     pub payment_processor_token_details: PaymentProcessorTokenDetails,
     /// Payment intent ID that originally inserted this token
-    pub inserted_by_attempt_id: id_type::GlobalAttemptId,
+    pub inserted_by_attempt_id: Option<id_type::GlobalAttemptId>,
     /// Error code associated with the token failure
     pub error_code: Option<String>,
     /// Daily retry count history for the last 30 days (date -> retry_count)
@@ -51,6 +51,10 @@ pub struct PaymentProcessorTokenStatus {
     /// The card's last merchant-initiated transaction
     #[serde(default, deserialize_with = "deserialize_or_none")]
     pub last_transaction_details: Option<LastTransactionDetails>,
+    /// Set by a token-table write that also saved this card's details to the token table; any
+    /// other write drops it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_saved_in_token_table: Option<bool>,
 }
 
 impl PaymentProcessorTokenStatus {

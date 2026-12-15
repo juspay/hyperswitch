@@ -1527,7 +1527,11 @@ async fn process_token_for_retry(
     payment_intent: &PaymentIntent,
 ) -> Result<TokenProcessResult, errors::ProcessTrackerError> {
     let token_status: &PaymentProcessorTokenStatus = &token_with_retry_info.token_status;
-    let inserted_by_attempt_id = &token_status.inserted_by_attempt_id;
+    let inserted_by_attempt_id = token_status
+        .inserted_by_attempt_id
+        .as_ref()
+        .map(|attempt_id| attempt_id.get_string_repr())
+        .unwrap_or_default();
 
     let skip = token_status.is_hard_decline.unwrap_or(false);
 
@@ -1535,7 +1539,7 @@ async fn process_token_for_retry(
         true => {
             logger::info!(
                 "Skipping decider call due to hard decline token inserted by attempt_id: {}",
-                inserted_by_attempt_id.get_string_repr()
+                inserted_by_attempt_id
             );
             Ok(TokenProcessResult {
                 scheduled_token: None,

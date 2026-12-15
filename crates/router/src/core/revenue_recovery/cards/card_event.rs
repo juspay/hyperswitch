@@ -73,7 +73,7 @@ impl ReportedTransaction {
         );
         PaymentProcessorTokenStatus {
             error_code: self.error_code.clone(),
-            inserted_by_attempt_id: self.attempt_id.clone(),
+            inserted_by_attempt_id: Some(self.attempt_id.clone()),
             daily_retry_history: HashMap::from([(attempted_hour, 1)]),
             scheduled_at: None,
             is_hard_decline: Some(self.is_hard_decline),
@@ -83,6 +83,7 @@ impl ReportedTransaction {
             account_update_history: None, // No prior account update history exists for freshly ingested tokens
             decision_threshold: None,
             last_transaction_details: None,
+            is_saved_in_token_table: None,
         }
     }
 }
@@ -259,6 +260,7 @@ pub(super) fn card_with_schedule(
         account_update_history: card.account_update_history.clone(),
         decision_threshold: decision_threshold.or(card.decision_threshold),
         last_transaction_details: card.last_transaction_details,
+        is_saved_in_token_table: card.is_saved_in_token_table,
     }
 }
 
@@ -284,7 +286,7 @@ pub(super) fn replacing_card(
     let new_token = new_card.payment_processor_token.clone();
     PaymentProcessorTokenStatus {
         payment_processor_token_details: new_card,
-        inserted_by_attempt_id: attempt_id,
+        inserted_by_attempt_id: Some(attempt_id),
         error_code: None,
         daily_retry_history: HashMap::new(),
         scheduled_at: None,
@@ -305,6 +307,7 @@ pub(super) fn replacing_card(
         }]),
         decision_threshold: None,
         last_transaction_details: None,
+        is_saved_in_token_table: None,
     }
 }
 

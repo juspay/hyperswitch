@@ -144,7 +144,7 @@ mod tests {
                         card_type: None,
                         card_isin: None,
                     },
-                    inserted_by_attempt_id: id_type::GlobalAttemptId::generate(&cell_id),
+                    inserted_by_attempt_id: Some(id_type::GlobalAttemptId::generate(&cell_id)),
                     error_code: card.failed.then(|| "card_declined".to_string()),
                     daily_retry_history: HashMap::new(),
                     scheduled_at: None,
@@ -154,6 +154,7 @@ mod tests {
                     account_update_history: None,
                     decision_threshold: None,
                     last_transaction_details: None,
+                    is_saved_in_token_table: None,
                 };
                 (
                     payment_processor_token.to_string(),

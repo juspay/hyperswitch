@@ -89,6 +89,12 @@ pub(super) async fn update_or_add_connector_customer_payment_processor_tokens(
     for (payment_processor_token_id, payment_processor_token_status) in
         payment_processor_token_info_map
     {
+        // This write does not save the card to the token table, so it drops the marker a
+        // token-table write left
+        let payment_processor_token_status = PaymentProcessorTokenStatus {
+            is_saved_in_token_table: None,
+            ..payment_processor_token_status
+        };
         let serialized = serde_json::to_string(&payment_processor_token_status)
             .change_context(errors::StorageError::SerializationFailed)
             .attach_printable("Failed to serialize token status")?;
