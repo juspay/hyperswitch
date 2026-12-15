@@ -66,6 +66,8 @@ pub enum IncomingWebhookEvent {
     PayoutExpired,
     #[cfg(feature = "payouts")]
     PayoutReversed,
+    #[cfg(feature = "payouts")]
+    PayoutReviewRequired,
     #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
     RecoveryPaymentFailure,
     #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
@@ -134,6 +136,8 @@ impl IncomingWebhookEvent {
             35 => Self::PayoutExpired,
             #[cfg(feature = "payouts")]
             36 => Self::PayoutReversed,
+            #[cfg(feature = "payouts")]
+            47 => Self::PayoutReviewRequired,
             // Associated data events
             43 => Self::PaymentAssociatedDataUpdate,
             _ => Self::EventNotSupported,
@@ -338,7 +342,8 @@ impl From<IncomingWebhookEvent> for WebhookFlow {
             | IncomingWebhookEvent::PayoutCancelled
             | IncomingWebhookEvent::PayoutCreated
             | IncomingWebhookEvent::PayoutExpired
-            | IncomingWebhookEvent::PayoutReversed => Self::Payout,
+            | IncomingWebhookEvent::PayoutReversed
+            | IncomingWebhookEvent::PayoutReviewRequired => Self::Payout,
             #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
             IncomingWebhookEvent::RecoveryInvoiceCancel
             | IncomingWebhookEvent::RecoveryPaymentFailure
