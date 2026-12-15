@@ -1,5 +1,5 @@
 use common_utils::id_type;
-use diesel::{Identifiable, Insertable, Queryable, Selectable};
+use diesel::{AsExpression, FromSqlRow, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
@@ -22,8 +22,8 @@ pub struct RevenueRecoveryPaymentProcessorToken {
     pub payment_processor_token: String,
     /// The card's details under its instrument type, such as `{"card": {"last_four_digits": "4242", ...}}`
     pub payment_instrument_metadata: Option<Secret<serde_json::Value>>,
-    /// The card's last merchant-initiated transaction: `transaction_at`, `is_success` and `standardised_error_code`
-    pub last_transaction_details: Option<serde_json::Value>,
+    /// The card's last merchant-initiated transaction
+    pub last_transaction_details: Option<LastTransactionDetails>,
     pub is_default: Option<bool>,
     pub created_at: PrimitiveDateTime,
     pub modified_at: PrimitiveDateTime,
@@ -38,7 +38,32 @@ pub struct RevenueRecoveryPaymentProcessorTokenNew {
     pub payment_processor_customer_id: String,
     pub payment_processor_token: String,
     pub payment_instrument_metadata: Option<Secret<serde_json::Value>>,
-    pub last_transaction_details: Option<serde_json::Value>,
+    pub last_transaction_details: Option<LastTransactionDetails>,
     pub created_at: PrimitiveDateTime,
     pub modified_at: PrimitiveDateTime,
 }
+
+/// A card's merchant-initiated transaction, stored as JSONB
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    AsExpression,
+    FromSqlRow,
+)]
+#[diesel(sql_type = diesel::sql_types::Jsonb)]
+pub struct LastTransactionDetails {
+    /// When it was made
+    pub transaction_at: PrimitiveDateTime,
+    /// Whether it was charged
+    pub is_success: bool,
+    /// Its failure's standardised error code: none for a charge, or when GSM has no mapping for the
+    /// failure
+    pub standardised_error_code: Option<common_enums::StandardisedCode>,
+}
+
+common_utils::impl_to_sql_from_sql_json!(LastTransactionDetails);

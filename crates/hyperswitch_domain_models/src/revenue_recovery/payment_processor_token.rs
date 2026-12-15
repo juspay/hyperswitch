@@ -65,6 +65,32 @@ pub struct LastTransactionDetails {
     pub standardised_error_code: Option<StandardisedCode>,
 }
 
+impl From<diesel_models::revenue_recovery_payment_processor_token::LastTransactionDetails>
+    for LastTransactionDetails
+{
+    fn from(
+        stored: diesel_models::revenue_recovery_payment_processor_token::LastTransactionDetails,
+    ) -> Self {
+        Self {
+            transaction_at: stored.transaction_at,
+            is_success: stored.is_success,
+            standardised_error_code: stored.standardised_error_code,
+        }
+    }
+}
+
+impl From<LastTransactionDetails>
+    for diesel_models::revenue_recovery_payment_processor_token::LastTransactionDetails
+{
+    fn from(transaction: LastTransactionDetails) -> Self {
+        Self {
+            transaction_at: transaction.transaction_at,
+            is_success: transaction.is_success,
+            standardised_error_code: transaction.standardised_error_code,
+        }
+    }
+}
+
 impl LastTransactionDetails {
     /// A charge made at `charged_at`
     pub fn charged(charged_at: PrimitiveDateTime) -> Self {

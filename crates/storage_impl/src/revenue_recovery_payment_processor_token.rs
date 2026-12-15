@@ -15,8 +15,7 @@ use crate::{
     RouterStore,
 };
 
-/// The card a stored row holds, failing when the row's card details or last transaction do not
-/// parse
+/// The card a stored row holds, failing when the row's card details do not parse
 fn token_from_row(
     row: RevenueRecoveryPaymentProcessorToken,
 ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
@@ -26,19 +25,13 @@ fn token_from_row(
         .transpose()
         .change_context(StorageError::DeserializationFailed)
         .attach_printable("payment_instrument_metadata of a stored card does not parse")?;
-    let last_transaction_details = row
-        .last_transaction_details
-        .map(serde_json::from_value)
-        .transpose()
-        .change_context(StorageError::DeserializationFailed)
-        .attach_printable("last_transaction_details of a stored card does not parse")?;
 
     Ok(DomainRevenueRecoveryPaymentProcessorToken {
         merchant_id: row.merchant_id,
         payment_processor_customer_id: row.payment_processor_customer_id,
         payment_processor_token: row.payment_processor_token,
         payment_instrument_metadata,
-        last_transaction_details,
+        last_transaction_details: row.last_transaction_details.map(Into::into),
         is_default: row.is_default,
         created_at: row.created_at,
         modified_at: row.modified_at,
@@ -56,19 +49,13 @@ fn row_from_new_token(
         .change_context(StorageError::SerializationFailed)
         .attach_printable("failed to serialize payment_instrument_metadata of a card")?
         .map(Secret::new);
-    let last_transaction_details = token
-        .last_transaction_details
-        .map(serde_json::to_value)
-        .transpose()
-        .change_context(StorageError::SerializationFailed)
-        .attach_printable("failed to serialize last_transaction_details of a card")?;
 
     Ok(RevenueRecoveryPaymentProcessorTokenNew {
         merchant_id: token.merchant_id,
         payment_processor_customer_id: token.payment_processor_customer_id,
         payment_processor_token: token.payment_processor_token,
         payment_instrument_metadata,
-        last_transaction_details,
+        last_transaction_details: token.last_transaction_details.map(Into::into),
         created_at: token.created_at,
         modified_at: token.modified_at,
     })
