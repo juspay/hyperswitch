@@ -44980,17 +44980,16 @@
         "type": "object",
         "description": "Decrypted Google Pay payment data as vault tokens.",
         "required": [
+          "application_primary_account_number",
           "card_exp_month",
           "card_exp_year",
-          "application_primary_account_number",
           "cryptogram"
         ],
         "properties": {
-          "auth_method": {
+          "application_primary_account_number": {
             "type": "string",
-            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)",
-            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
-            "nullable": true
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
           },
           "card_exp_month": {
             "type": "string",
@@ -45002,11 +45001,6 @@
             "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ"
           },
-          "application_primary_account_number": {
-            "type": "string",
-            "description": "Vault token for the device PAN (DPAN)",
-            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
-          },
           "cryptogram": {
             "type": "string",
             "description": "Vault token for the one-time cryptogram",
@@ -45015,6 +45009,12 @@
           "eci_indicator": {
             "type": "string",
             "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          },
+          "auth_method": {
+            "type": "string",
+            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           }
