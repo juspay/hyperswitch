@@ -923,6 +923,9 @@ impl BlockReason {
 /// Specifies how the payment is captured.
 /// - `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.
 /// - `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.
+/// - `manual_multiple`: Funds are authorized but not captured. Capture them in several partial amounts with separate requests to the `/payments/{payment_id}/capture` endpoint.
+/// - `scheduled`: Not implemented. A payment create, update or confirm request with this value returns `501 Not Implemented`.
+/// - `sequential_automatic`: Authorization and capture run as separate steps. Effectively the same as `automatic` for most connectors.
 #[derive(
     Clone,
     Copy,

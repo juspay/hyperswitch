@@ -1323,6 +1323,8 @@ pub fn payments_dynamic_tax_calculation() {}
 pub fn payments_post_session_tokens() {}
 
 /// Payments - Update Metadata
+///
+/// Updates the metadata of a payment. The processor must support metadata updates. If it doesn't, the API returns a `400` error with code `CE_00` and the message "IR_20: Update metadata is not implemented for this connector".
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/update_metadata",

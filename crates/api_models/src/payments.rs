@@ -14995,14 +14995,14 @@ pub struct PaymentsEligibilityRequest {
     /// The payment method type to be used for the payment
     #[schema(value_type = Option<PaymentMethodType>)]
     pub payment_method_subtype: Option<api_enums::PaymentMethodType>,
-    /// The payment instrument data for eligibility check and surcharge BIN lookup
+    /// The payment instrument data for eligibility check and surcharge BIN lookup. Send either this or `payment_token`.
     #[serde(with = "eligibility_payment_method_data_serde", default)]
     pub payment_method_data: Option<EligibilityPaymentMethodDataRequest>,
     /// The browser information for the payment
     #[schema(value_type = Option<BrowserInformation>)]
     pub browser_info: Option<BrowserInformation>,
-    /// The payment token to look up the saved payment method
-    #[schema(value_type = String, example = "token_abc123xyz")]
+    /// The payment token to look up the saved payment method. Send either this or `payment_method_data`. If you send neither, the API returns a `400` error with code `IR_04`.
+    #[schema(value_type = Option<String>, example = "token_abc123xyz")]
     pub payment_token: Option<Secret<String>>,
 }
 

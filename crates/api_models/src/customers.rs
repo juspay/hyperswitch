@@ -155,7 +155,7 @@ pub struct CustomerRequest {
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
-    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. It's validated, but this API version doesn't save it yet, so responses return `null`.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. It's validated, but this API version doesn't save it, so responses return `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -294,7 +294,7 @@ pub struct CustomerResponse {
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: crypto::OptionalEncryptableSecretString,
-    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. This API version doesn't save it yet, so it's `null`.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. This API version doesn't save it, so it's `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }
@@ -443,7 +443,7 @@ pub struct CustomerUpdateRequest {
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
-    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. This API version doesn't save it yet, so responses return `null`.
+    /// The customer's country-specific identification number and type, used for regulatory or tax purposes. This API version doesn't save it, so responses return `null`.
     #[schema(value_type = Option<CustomerDocumentDetails>)]
     pub document_details: Option<CustomerDocumentDetails>,
 }

@@ -1594,7 +1594,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it, so responses return it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1654,7 +1654,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it, so responses return it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1763,7 +1763,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.\n\nThis API version doesn't save `document_details` yet, so responses return it as `null`.",
+        "description": "Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.\n\nIf the customer has been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nThis API version doesn't save `document_details`, so responses return it as `null`.",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -1830,7 +1830,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. List still returns the customer, with the `Redacted` values.\n\nAfter the delete, Retrieve, Update and a second Delete return a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -1984,7 +1984,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.\n\nThis API version doesn't save `document_details` yet, so responses return it as `null`.",
+        "description": "Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.\n\nIf the customer has been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nThis API version doesn't save `document_details`, so responses return it as `null`.",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -2051,7 +2051,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. List still returns the customer, with the `Redacted` values.\n\nAfter the delete, Retrieve, Update and a second Delete return a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -11822,7 +11822,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.\n- `manual_multiple`: Funds are authorized but not captured. Capture them in several partial amounts with separate requests to the `/payments/{payment_id}/capture` endpoint.\n- `scheduled`: Not implemented. A payment create, update or confirm request with this value returns `501 Not Implemented`.\n- `sequential_automatic`: Authorization and capture run as separate steps. Effectively the same as `automatic` for most connectors.",
         "enum": [
           "automatic",
           "manual",

@@ -2180,6 +2180,7 @@
           "Payments"
         ],
         "summary": "Payments - Update Metadata",
+        "description": "Updates the metadata of a payment. The processor must support metadata updates. If it doesn't, the API returns a `400` error with code `CE_00` and the message \"IR_20: Update metadata is not implemented for this connector\".",
         "operationId": "Update Metadata for a Payment",
         "parameters": [
           {
@@ -2388,7 +2389,7 @@
           {
             "name": "X-Idempotency-Key",
             "in": "header",
-            "description": "Idempotency Key for relay request",
+            "description": "Idempotency key for the relay request. Hyperswitch doesn't use it to deduplicate requests, so sending the same request twice creates two relays.",
             "required": true,
             "schema": {
               "type": "string"
@@ -4006,7 +4007,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.",
+        "description": "Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.\n\nIf the customer has been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -4064,7 +4065,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. The customer stays in your records: Retrieve and List still return it, with the `Redacted` values.\n\nIf the customer has already been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -4120,6 +4121,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "The profile ID associated with the customer.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pro_abcdefghijklmnop"
           }
         ],
         "responses": {
@@ -18601,7 +18612,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.\n- `manual_multiple`: Funds are authorized but not captured. Capture them in several partial amounts with separate requests to the `/payments/{payment_id}/capture` endpoint.\n- `scheduled`: Not implemented. A payment create, update or confirm request with this value returns `501 Not Implemented`.\n- `sequential_automatic`: Authorization and capture run as separate steps. Effectively the same as `automatic` for most connectors.",
         "enum": [
           "automatic",
           "manual",
@@ -38965,8 +38976,7 @@
         "description": "Request body for the eligibility endpoint.\nCombines eligibility checks with external surcharge calculation in a single call.",
         "required": [
           "client_secret",
-          "payment_method_type",
-          "payment_token"
+          "payment_method_type"
         ],
         "properties": {
           "client_secret": {
@@ -38991,6 +39001,7 @@
                 "$ref": "#/components/schemas/EligibilityPaymentMethodDataRequest"
               }
             ],
+            "description": "The payment instrument data for eligibility check and surcharge BIN lookup. Send either this or `payment_token`.",
             "nullable": true
           },
           "browser_info": {
@@ -39003,8 +39014,9 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method",
-            "example": "token_abc123xyz"
+            "description": "The payment token to look up the saved payment method. Send either this or `payment_method_data`. If you send neither, the API returns a `400` error with code `IR_04`.",
+            "example": "token_abc123xyz",
+            "nullable": true
           }
         }
       },
