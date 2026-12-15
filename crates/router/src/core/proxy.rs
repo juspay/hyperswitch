@@ -5,7 +5,7 @@ mod transform;
 pub mod utils;
 use api_models::proxy as proxy_api_models;
 use common_utils::fp_utils::when;
-use error_stack::ResultExt;
+use error_stack::{Report, ResultExt};
 use external_services::http_client::outbound_destination;
 use hyperswitch_interfaces::types::Response;
 
@@ -130,8 +130,8 @@ async fn execute_proxy_request(
 }
 
 fn map_destination_call_error(
-    error: error_stack::Report<errors::ApiClientError>,
-) -> error_stack::Report<errors::ApiErrorResponse> {
+    error: Report<errors::ApiClientError>,
+) -> Report<errors::ApiErrorResponse> {
     match error.current_context() {
         errors::ApiClientError::DestinationNotAllowed => {
             error.change_context(errors::ApiErrorResponse::InvalidRequestData {
@@ -145,7 +145,7 @@ fn map_destination_call_error(
 struct ProxyResponseWrapper(Response);
 
 impl TryFrom<ProxyResponseWrapper> for proxy_api_models::ProxyResponse {
-    type Error = error_stack::Report<errors::ApiErrorResponse>;
+    type Error = Report<errors::ApiErrorResponse>;
 
     fn try_from(wrapper: ProxyResponseWrapper) -> Result<Self, Self::Error> {
         let res = wrapper.0;
