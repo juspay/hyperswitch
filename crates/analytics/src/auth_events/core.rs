@@ -39,6 +39,8 @@ pub async fn get_metrics(
     auth: &AuthInfo,
     req: GetAuthEventMetricRequest,
 ) -> AnalyticsResult<AuthEventMetricsResponse<MetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<
         AuthEventMetricsBucketIdentifier,
         AuthEventMetricsAccumulator,
@@ -141,6 +143,8 @@ pub async fn get_filters(
     req: GetAuthEventFilterRequest,
     auth: &AuthInfo,
 ) -> AnalyticsResult<AuthEventFiltersResponse> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut res = AuthEventFiltersResponse::default();
     for dim in req.group_by_names {
         let values = match pool {
@@ -222,6 +226,8 @@ pub async fn get_sankey(
     auth: &AuthInfo,
     req: TimeRange,
 ) -> AnalyticsResult<Vec<SankeyRow>> {
+    crate::utils::validate_time_range(&req)?;
+
     match pool {
         AnalyticsProvider::Sqlx(_) => Err(AnalyticsError::NotImplemented(
             "Sankey not implemented for sqlx",

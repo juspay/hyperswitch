@@ -52,6 +52,8 @@ pub async fn get_metrics(
     auth: &AuthInfo,
     req: GetPaymentMetricRequest,
 ) -> AnalyticsResult<PaymentsMetricsResponse<MetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<
         PaymentMetricsBucketIdentifier,
         PaymentMetricsAccumulator,
@@ -364,6 +366,8 @@ pub async fn get_filters(
     req: GetPaymentFiltersRequest,
     auth: &AuthInfo,
 ) -> AnalyticsResult<PaymentFiltersResponse> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut res = PaymentFiltersResponse::default();
 
     for dim in req.group_by_names {

@@ -51,6 +51,8 @@ pub async fn get_metrics(
     auth: &AuthInfo,
     req: GetRefundMetricRequest,
 ) -> AnalyticsResult<RefundsMetricsResponse<RefundMetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<RefundMetricsBucketIdentifier, RefundMetricsAccumulator> =
         HashMap::new();
     let mut set = tokio::task::JoinSet::new();
@@ -281,6 +283,8 @@ pub async fn get_filters(
     req: GetRefundFilterRequest,
     auth: &AuthInfo,
 ) -> AnalyticsResult<RefundFiltersResponse> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut res = RefundFiltersResponse::default();
     for dim in req.group_by_names {
         let values = match pool {

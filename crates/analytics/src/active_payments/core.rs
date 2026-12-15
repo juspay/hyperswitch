@@ -23,6 +23,8 @@ pub async fn get_metrics(
     merchant_id: &common_utils::id_type::MerchantId,
     req: GetActivePaymentsMetricRequest,
 ) -> AnalyticsResult<MetricsResponse<MetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<
         ActivePaymentsMetricsBucketIdentifier,
         ActivePaymentsMetricsAccumulator,

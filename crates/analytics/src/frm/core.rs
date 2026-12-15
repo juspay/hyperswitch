@@ -27,6 +27,8 @@ pub async fn get_metrics(
     merchant_id: &common_utils::id_type::MerchantId,
     req: GetFrmMetricRequest,
 ) -> AnalyticsResult<MetricsResponse<FrmMetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<FrmMetricsBucketIdentifier, FrmMetricsAccumulator> =
         HashMap::new();
     let mut set = tokio::task::JoinSet::new();
@@ -115,6 +117,8 @@ pub async fn get_filters(
     req: GetFrmFilterRequest,
     merchant_id: &common_utils::id_type::MerchantId,
 ) -> AnalyticsResult<FrmFiltersResponse> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut res = FrmFiltersResponse::default();
     for dim in req.group_by_names {
         let values = match pool {

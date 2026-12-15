@@ -57,6 +57,8 @@ pub async fn get_filters(
     use super::filters::get_api_event_filter_for_dimension;
     use crate::api_event::filters::ApiEventFilter;
 
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut res = ApiEventFiltersResponse::default();
     for dim in req.group_by_names {
         let values = match pool {
@@ -94,6 +96,8 @@ pub async fn get_api_event_metrics(
     merchant_id: &common_utils::id_type::MerchantId,
     req: GetApiEventMetricRequest,
 ) -> AnalyticsResult<MetricsResponse<ApiMetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<ApiEventMetricsBucketIdentifier, ApiEventMetricRow> =
         HashMap::new();
 
