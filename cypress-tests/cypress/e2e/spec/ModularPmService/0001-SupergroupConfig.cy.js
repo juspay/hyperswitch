@@ -1109,8 +1109,15 @@ describe("Supergroup - Superposition configuration and payments", () => {
           // and the 3DS challenge flow.
           cy.visit(nextActionUrl);
 
-          // After DDC, Worldpay redirects to Cardinal for the challenge.
-          // Wait for the Cardinal StepUp page to load, enter OTP, submit.
+          // The DDC page performs multiple redirects:
+          // integ.hyperswitch.io (DDC) → complete → new start → Cardinal StepUp
+          // Wait for the browser to land on Cardinal before interacting.
+          cy.location("host", { timeout: 60000 }).should(
+            "include",
+            "cardinalcommerce.com"
+          );
+
+          // Now on Cardinal — the challenge form is inside an iframe.
           cy.origin(
             "https://centinelapistag.cardinalcommerce.com",
             () => {
