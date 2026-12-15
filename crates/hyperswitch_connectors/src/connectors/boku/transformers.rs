@@ -51,7 +51,7 @@ pub struct SingleChargeData {
     merchant_transaction_id: Secret<String>,
     merchant_request_id: String,
     merchant_item_description: String,
-    notification_url: Option<String>,
+    notification_url: Option<Secret<String>>,
     payment_method: String,
     charge_type: String,
     hosted: Option<BokuHostedData>,
