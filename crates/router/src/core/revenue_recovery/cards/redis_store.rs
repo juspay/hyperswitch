@@ -15,57 +15,64 @@ pub(super) fn get_connector_customer_tokens_key(connector_customer_id: &str) -> 
     format!("customer:{connector_customer_id}:tokens")
 }
 
+/// Get all payment processor tokens for a connector customer
+#[instrument(skip_all)]
+pub(super) async fn get_connector_customer_payment_processor_tokens(
+    state: &SessionState,
+    connector_customer_id: &str,
+) -> CustomResult<HashMap<String, PaymentProcessorTokenStatus>, errors::StorageError> {
+    let redis_conn =
+        state
+            .store
+            .get_redis_conn()
+            .change_context(errors::StorageError::RedisError(
+                errors::RedisError::RedisConnectionError.into(),
+            ))?;
+    let tokens_key = get_connector_customer_tokens_key(connector_customer_id);
+
+    let get_hash_err =
+        errors::StorageError::RedisError(errors::RedisError::GetHashFieldFailed.into());
+
+    let payment_processor_tokens: HashMap<String, String> = redis_conn
+        .get_hash_fields(&tokens_key.into())
+        .await
+        .change_context(get_hash_err)?;
+
+    let payment_processor_token_info_map: HashMap<String, PaymentProcessorTokenStatus> =
+        payment_processor_tokens
+            .into_iter()
+            .filter_map(|(token_id, token_data)| {
+                match serde_json::from_str::<PaymentProcessorTokenStatus>(&token_data) {
+                    Ok(token_status) => Some((token_id, token_status)),
+                    Err(err) => {
+                        tracing::warn!(
+                            connector_customer_id = %connector_customer_id,
+                            token_id = %token_id,
+                            error = %err,
+                            "Failed to deserialize token data, skipping",
+                        );
+                        None
+                    }
+                }
+            })
+            .collect();
+    tracing::debug!(
+        connector_customer_id = connector_customer_id,
+        "Fetched payment processor tokens",
+    );
+
+    Ok(payment_processor_token_info_map)
+}
+
 /// Redis-based token management struct
 pub struct RedisTokenManager;
 
 impl RedisTokenManager {
-    /// Get all payment processor tokens for a connector customer
-    #[instrument(skip_all)]
     pub async fn get_connector_customer_payment_processor_tokens(
         state: &SessionState,
         connector_customer_id: &str,
     ) -> CustomResult<HashMap<String, PaymentProcessorTokenStatus>, errors::StorageError> {
-        let redis_conn =
-            state
-                .store
-                .get_redis_conn()
-                .change_context(errors::StorageError::RedisError(
-                    errors::RedisError::RedisConnectionError.into(),
-                ))?;
-        let tokens_key = get_connector_customer_tokens_key(connector_customer_id);
-
-        let get_hash_err =
-            errors::StorageError::RedisError(errors::RedisError::GetHashFieldFailed.into());
-
-        let payment_processor_tokens: HashMap<String, String> = redis_conn
-            .get_hash_fields(&tokens_key.into())
-            .await
-            .change_context(get_hash_err)?;
-
-        let payment_processor_token_info_map: HashMap<String, PaymentProcessorTokenStatus> =
-            payment_processor_tokens
-                .into_iter()
-                .filter_map(|(token_id, token_data)| {
-                    match serde_json::from_str::<PaymentProcessorTokenStatus>(&token_data) {
-                        Ok(token_status) => Some((token_id, token_status)),
-                        Err(err) => {
-                            tracing::warn!(
-                                connector_customer_id = %connector_customer_id,
-                                token_id = %token_id,
-                                error = %err,
-                                "Failed to deserialize token data, skipping",
-                            );
-                            None
-                        }
-                    }
-                })
-                .collect();
-        tracing::debug!(
-            connector_customer_id = connector_customer_id,
-            "Fetched payment processor tokens",
-        );
-
-        Ok(payment_processor_token_info_map)
+        get_connector_customer_payment_processor_tokens(state, connector_customer_id).await
     }
 
     /// Update connector customer payment processor tokens or add if doesn't exist
