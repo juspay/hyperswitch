@@ -10,7 +10,7 @@ use common_utils::{
     DbConnectionParams,
 };
 pub use diesel_models::DatabaseConnectionWithContext;
-use diesel_models::{DejaPgConnection, RawPgConnection};
+use diesel_models::{PgConnectionManager, RawPgConnection};
 use error_stack::ResultExt;
 
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
     metrics,
 };
 
-pub type RawPgPool = bb8::Pool<async_bb8_diesel::ConnectionManager<DejaPgConnection>>;
+pub type RawPgPool = bb8::Pool<PgConnectionManager>;
 
 #[derive(Debug, Clone)]
 pub struct PgPool {
@@ -175,7 +175,7 @@ impl DatabaseStore for Store {
     ) -> StorageResult<Self> {
         let (master_config, accounts_config) = config;
         Ok(Self {
-            master_pool: diesel_make_pg_pool(
+            master_pool: diesel_make_pg_write_pool(
                 &master_config,
                 tenant_config.get_schema(),
                 test_transaction,
@@ -184,7 +184,7 @@ impl DatabaseStore for Store {
                 tenant_config.get_tenant_id(),
             )
             .await?,
-            accounts_pool: diesel_make_pg_pool(
+            accounts_pool: diesel_make_pg_write_pool(
                 &accounts_config,
                 tenant_config.get_accounts_schema(),
                 test_transaction,
@@ -234,7 +234,7 @@ impl DatabaseStore for ReplicaStore {
     ) -> StorageResult<Self> {
         let (master_config, replica_config, accounts_master_config, accounts_replica_config) =
             config;
-        let master_pool = diesel_make_pg_pool(
+        let master_pool = diesel_make_pg_write_pool(
             &master_config,
             tenant_config.get_schema(),
             test_transaction,
@@ -244,7 +244,7 @@ impl DatabaseStore for ReplicaStore {
         )
         .await
         .attach_printable("failed to create master pool")?;
-        let accounts_master_pool = diesel_make_pg_pool(
+        let accounts_master_pool = diesel_make_pg_write_pool(
             &accounts_master_config,
             tenant_config.get_accounts_schema(),
             test_transaction,
@@ -254,7 +254,7 @@ impl DatabaseStore for ReplicaStore {
         )
         .await
         .attach_printable("failed to create accounts master pool")?;
-        let replica_pool = diesel_make_pg_pool(
+        let replica_pool = diesel_make_pg_read_pool(
             &replica_config,
             tenant_config.get_schema(),
             test_transaction,
@@ -265,7 +265,7 @@ impl DatabaseStore for ReplicaStore {
         .await
         .attach_printable("failed to create replica pool")?;
 
-        let accounts_replica_pool = diesel_make_pg_pool(
+        let accounts_replica_pool = diesel_make_pg_read_pool(
             &accounts_replica_config,
             tenant_config.get_accounts_schema(),
             test_transaction,
@@ -300,7 +300,7 @@ impl DatabaseStore for ReplicaStore {
     }
 }
 
-pub async fn diesel_make_pg_pool(
+pub async fn diesel_make_pg_write_pool(
     database: &Database,
     schema: &str,
     test_transaction: bool,
@@ -308,8 +308,46 @@ pub async fn diesel_make_pg_pool(
     db_pool: super::pool_metrics::DbPool,
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
-    let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+    let manager = PgConnectionManager::writer(database.get_database_url(schema));
+    diesel_make_pg_pool(
+        database,
+        test_transaction,
+        event_emitter,
+        db_pool,
+        tenant_id,
+        manager,
+    )
+    .await
+}
+
+pub async fn diesel_make_pg_read_pool(
+    database: &Database,
+    schema: &str,
+    test_transaction: bool,
+    event_emitter: Arc<dyn ExternalServiceEventEmitter>,
+    db_pool: super::pool_metrics::DbPool,
+    tenant_id: &id_type::TenantId,
+) -> StorageResult<PgPool> {
+    let manager = PgConnectionManager::reader(database.get_database_url(schema));
+    diesel_make_pg_pool(
+        database,
+        test_transaction,
+        event_emitter,
+        db_pool,
+        tenant_id,
+        manager,
+    )
+    .await
+}
+
+async fn diesel_make_pg_pool(
+    database: &Database,
+    test_transaction: bool,
+    event_emitter: Arc<dyn ExternalServiceEventEmitter>,
+    db_pool: super::pool_metrics::DbPool,
+    tenant_id: &id_type::TenantId,
+    manager: PgConnectionManager,
+) -> StorageResult<PgPool> {
     let mut pool = bb8::Pool::builder()
         .max_size(database.max_pool_size)
         .min_idle(Some(database.min_idle_pool_size))

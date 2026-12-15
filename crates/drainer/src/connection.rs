@@ -1,5 +1,5 @@
 use common_utils::DbConnectionParams;
-use diesel_models::DejaPgConnection;
+use diesel_models::PgConnectionManager;
 use storage_impl::database::store::{DatabaseConnectionWithContext, PgPool};
 
 use crate::{settings::Database, Settings};
@@ -24,7 +24,8 @@ pub async fn diesel_make_pg_pool(
     tenant_id: &common_utils::id_type::TenantId,
 ) -> PgPool {
     let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+    // The drainer only writes to the DB, so this is always a write pool.
+    let manager = PgConnectionManager::writer(database_url);
     let pool = bb8::Pool::builder()
         .max_size(database.pool_size)
         .connection_timeout(std::time::Duration::from_secs(database.connection_timeout));

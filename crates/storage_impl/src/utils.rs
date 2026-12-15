@@ -1,7 +1,7 @@
 #[cfg(feature = "deja")]
 use bb8::PooledConnection;
 #[cfg(feature = "deja")]
-use diesel_models::DejaPgConnection;
+use diesel_models::PgConnectionManager;
 use error_stack::ResultExt;
 
 use crate::{
@@ -25,7 +25,7 @@ use crate::{
 #[cfg(feature = "deja")]
 #[allow(clippy::panic)]
 pub(crate) async fn deja_route_replay_schema<T: DatabaseStore>(
-    conn: &mut PooledConnection<'_, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    conn: &mut PooledConnection<'_, PgConnectionManager>,
     store: &T,
 ) {
     use async_bb8_diesel::AsyncConnection;

@@ -3,7 +3,7 @@ use bb8::PooledConnection;
 use common_utils::request_context::RequestContext;
 pub use diesel_models::DatabaseConnectionWithContext;
 #[cfg(feature = "deja")]
-use diesel_models::DejaPgConnection;
+use diesel_models::PgConnectionManager;
 use error_stack::ResultExt;
 use storage_impl::{errors as storage_errors, DatabaseStore};
 
@@ -19,7 +19,7 @@ use crate::errors;
 // built by the library (`deja::replay_search_path_sql_for`).
 #[cfg(feature = "deja")]
 async fn deja_route_replay_schema<T: DatabaseStore>(
-    conn: &mut PooledConnection<'_, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    conn: &mut PooledConnection<'_, PgConnectionManager>,
     store: &T,
 ) {
     use async_bb8_diesel::AsyncConnection;
