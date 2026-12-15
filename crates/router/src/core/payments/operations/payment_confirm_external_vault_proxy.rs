@@ -3,13 +3,16 @@ use std::marker::PhantomData;
 use api_models::{enums::FrmSuggestion, payments::PaymentsRequest};
 use async_trait::async_trait;
 use common_enums;
-use common_utils::ext_traits::{Encode, ValueExt};
+use common_utils::{
+    errors::ReportSwitchExt,
+    ext_traits::{Encode, ValueExt},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates::MandateTransactionType,
     payment_methods::{PaymentMethodWithRawData, VaultPaymentMethodData},
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::instrument;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
@@ -32,54 +35,11 @@ use crate::{
         domain,
         storage::{self, enums as storage_enums},
     },
-    utils::{self, OptionExt},
+    utils::OptionExt,
 };
 
 #[derive(Debug, Clone, Copy)]
 pub struct PaymentExternalVaultProxyConfirm;
-
-/// The Hyperswitch vault fills every placeholder from one retrieval token, so every field must
-/// carry that token; a proxy vault such as VGS takes one alias per field.
-pub(crate) fn validate_proxy_wallet_vault_tokens(
-    external_vault_pmd: Option<
-        &hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData,
-    >,
-    external_vault_merchant_connector_account: &helpers::MerchantConnectorAccountType,
-) -> RouterResult<()> {
-    if let Some(
-        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
-            wallet,
-        ),
-    ) = external_vault_pmd
-    {
-        let is_hyperswitch_vault = external_vault_merchant_connector_account
-            .get_connector_name()
-            .and_then(|connector_name| {
-                api_models::enums::VaultConnectors::try_from(connector_name)
-                    .inspect_err(|err| {
-                        router_env::logger::warn!(?err, "unknown vault connector; omitting it")
-                    })
-                    .ok()
-            })
-            .is_some_and(|vault_connector| {
-                matches!(
-                    vault_connector,
-                    api_models::enums::VaultConnectors::HyperswitchVault
-                )
-            });
-        let [dpan, other_tokens @ ..] = wallet.vault_tokens();
-        let is_single_token = other_tokens
-            .into_iter()
-            .flatten()
-            .all(|field_token| Some(field_token.peek()) == dpan.map(PeekInterface::peek));
-        utils::when(is_hyperswitch_vault && !is_single_token, || {
-            Err(errors::ApiErrorResponse::InvalidRequestData {
-                message: "vault_wallet fields must all carry the same payment_method_token for the Hyperswitch vault".into(),
-            })
-        })?;
-    }
-    Ok(())
-}
 
 /// Shared by proxy confirm and `PaymentCreate` so both set `external_vault_pmd` the same way.
 pub(crate) fn build_external_vault_payment_method_data(
@@ -869,7 +829,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, PaymentsRequest, PaymentData<F>>
         ExternalVaultProxyOperation<'b, F>,
         operations::ValidateResult,
     )> {
-        helpers::validate_proxy_wallet_data(request)?;
+        request.validate_proxy_wallet_data().switch()?;
         let payment_id = request
             .payment_id
             .clone()

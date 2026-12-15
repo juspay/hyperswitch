@@ -2009,6 +2009,76 @@ impl PaymentsRequest {
             ..Default::default()
         }
     }
+
+    /// Rejects contradictory or empty-token `vault_wallet` requests before anything is stored.
+    pub fn validate_proxy_wallet_data(
+        &self,
+    ) -> common_utils::errors::CustomResult<(), ValidationError> {
+        if let Some(PaymentMethodData::ProxyWallet(wallet)) = self
+            .payment_method_data
+            .as_ref()
+            .and_then(|pmd| pmd.payment_method_data.as_ref())
+        {
+            common_utils::fp_utils::when(self.recurring_details.is_some(), || {
+                Err(ValidationError::InvalidValue {
+                    message: "recurring_details cannot be combined with vault_wallet".into(),
+                })
+            })?;
+
+            common_utils::fp_utils::when(
+                self.payment_method.is_some_and(|payment_method| {
+                    payment_method != api_enums::PaymentMethod::Wallet
+                }),
+                || {
+                    Err(ValidationError::InvalidValue {
+                        message: "payment_method must be wallet for vault_wallet".into(),
+                    })
+                },
+            )?;
+
+            common_utils::fp_utils::when(
+                self.payment_method_type.is_some_and(|payment_method_type| {
+                    payment_method_type != wallet.get_payment_method_type()
+                }),
+                || {
+                    Err(ValidationError::InvalidValue {
+                        message: "payment_method_type must match the vault_wallet wallet".into(),
+                    })
+                },
+            )?;
+
+            if let ProxyWalletData::ApplePay(apple_pay) = wallet.as_ref() {
+                common_utils::fp_utils::when(
+                    apple_pay
+                        .transaction_identifier
+                        .as_deref()
+                        .is_some_and(str::is_empty),
+                    || {
+                        Err(ValidationError::InvalidValue {
+                            message:
+                                "vault_wallet.apple_pay.transaction_identifier must not be empty"
+                                    .into(),
+                        })
+                    },
+                )?;
+            }
+
+            wallet
+                .get_vault_tokens()
+                .into_iter()
+                .try_for_each(|(field_path, token)| {
+                    common_utils::fp_utils::when(
+                        token.is_some_and(|token| token.peek().is_empty()),
+                        || {
+                            Err(ValidationError::InvalidValue {
+                                message: format!("vault_wallet.{field_path} must not be empty"),
+                            })
+                        },
+                    )
+                })?;
+        }
+        Ok(())
+    }
 }
 
 /// Details of surcharge applied on this payment, if applicable
@@ -3189,24 +3259,24 @@ pub struct ProxyApplePayCryptogramData {
 /// Decrypted Google Pay payment data as vault tokens.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 pub struct ProxyGPayPredecryptData {
-    /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)
-    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
-    pub auth_method: Option<Secret<String>>,
+    /// Vault token for the device PAN (DPAN)
+    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub application_primary_account_number: Secret<String>,
     /// Vault token for the DPAN expiry month (the vault holds MM)
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub card_exp_month: Secret<String>,
     /// Vault token for the DPAN expiry year (the vault holds YYYY)
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub card_exp_year: Secret<String>,
-    /// Vault token for the device PAN (DPAN)
-    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
-    pub application_primary_account_number: Secret<String>,
     /// Vault token for the one-time cryptogram
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub cryptogram: Secret<String>,
     /// Vault token for the ECI; omit it when the vault holds none
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub eci_indicator: Option<Secret<String>>,
+    /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub auth_method: Option<Secret<String>>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]

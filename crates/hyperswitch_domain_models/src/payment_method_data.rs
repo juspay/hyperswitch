@@ -942,30 +942,44 @@ impl ExternalVaultWallet {
     /// Display details shown in the wallet sheet; masked, safe to store and return.
     pub fn wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
         match self {
-            Self::ApplePay(apple_pay) => apple_pay.payment_method.clone().into(),
-            Self::GooglePay(google_pay) => payment_methods::PaymentMethodDataWalletInfo {
-                last4: Some(google_pay.info.card_details.clone()),
-                card_network: Some(google_pay.info.card_network.clone()),
-                card_type: Some(google_pay.pm_type.clone()),
-                ..Default::default()
-            },
+            Self::ApplePay(apple_pay) => apple_pay.wallet_info(),
+            Self::GooglePay(google_pay) => google_pay.wallet_info(),
         }
     }
 
-    pub fn card_network(&self) -> Option<common_enums::CardNetwork> {
-        let network = match self {
-            Self::ApplePay(apple_pay) => &apple_pay.payment_method.network,
-            Self::GooglePay(google_pay) => &google_pay.info.card_network,
-        };
-        common_enums::CardNetwork::from_str(network)
-            .inspect_err(|err| {
-                router_env::logger::warn!(
-                    ?err,
-                    "unrecognized vault wallet card network; omitting it"
-                )
-            })
-            .ok()
+    /// The Hyperswitch vault fills every placeholder from one retrieval token, so every field must
+    /// carry that token; a proxy vault such as VGS takes one alias per field.
+    pub fn validate_vault_tokens(
+        &self,
+        vault_connector: &api_models::enums::VaultConnectors,
+    ) -> common_utils::errors::CustomResult<(), common_utils::errors::ValidationError> {
+        let [dpan, other_tokens @ ..] = self.vault_tokens();
+        let is_single_token = other_tokens
+            .into_iter()
+            .flatten()
+            .all(|field_token| Some(field_token.peek()) == dpan.map(PeekInterface::peek));
+        common_utils::fp_utils::when(
+            matches!(
+                vault_connector,
+                api_models::enums::VaultConnectors::HyperswitchVault
+            ) && !is_single_token,
+            || {
+                Err(common_utils::errors::ValidationError::InvalidValue {
+                    message: "vault_wallet fields must all carry the same payment_method_token for the Hyperswitch vault".into(),
+                }
+                .into())
+            },
+        )
     }
+}
+
+/// The card network a wallet sheet shows; an unknown network is logged and omitted.
+fn parse_wallet_card_network(network: &str) -> Option<common_enums::CardNetwork> {
+    common_enums::CardNetwork::from_str(network)
+        .inspect_err(|err| {
+            router_env::logger::warn!(?err, "unrecognized vault wallet card network; omitting it")
+        })
+        .ok()
 }
 
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
@@ -981,6 +995,16 @@ pub struct ExternalVaultApplePay {
     pub payment_method: api_models::payments::ApplepayPaymentMethod,
 }
 
+impl ExternalVaultApplePay {
+    pub fn wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
+        self.payment_method.clone().into()
+    }
+
+    pub fn card_network(&self) -> Option<common_enums::CardNetwork> {
+        parse_wallet_card_network(&self.payment_method.network)
+    }
+}
+
 #[derive(PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub struct ExternalVaultGooglePay {
     pub application_primary_account_number: Secret<String>,
@@ -991,6 +1015,21 @@ pub struct ExternalVaultGooglePay {
     pub auth_method: Option<Secret<String>>,
     pub pm_type: String,
     pub info: api_models::payments::GooglePayPaymentMethodInfo,
+}
+
+impl ExternalVaultGooglePay {
+    pub fn wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
+        payment_methods::PaymentMethodDataWalletInfo {
+            last4: Some(self.info.card_details.clone()),
+            card_network: Some(self.info.card_network.clone()),
+            card_type: Some(self.pm_type.clone()),
+            ..Default::default()
+        }
+    }
+
+    pub fn card_network(&self) -> Option<common_enums::CardNetwork> {
+        parse_wallet_card_network(&self.info.card_network)
+    }
 }
 
 impl From<api_models::payments::ProxyWalletData> for ExternalVaultWallet {
