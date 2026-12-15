@@ -66,6 +66,24 @@ struct Known {
     bytes: HashMap<Vec<u8>, Vec<u8>>,
     /// Secret documents (JSON with no field types), by a hash of their content.
     documents: HashSet<u64>,
+    /// Every stand-in given out that is long enough to be looked for inside other text.
+    given: HashSet<Vec<u8>>,
+}
+
+impl Known {
+    /// Whether `value` is a stand-in this request gave out. The recorder rebuilds each value
+    /// it records to check that it reads back, and the rebuilt value holds stand-ins; code that
+    /// opens those must not make them secrets, or the swap replaces them a second time.
+    fn gave(&self, value: &[u8]) -> bool {
+        value.len() >= MIN_KNOWN_INSIDE_LEN && self.given.contains(value)
+    }
+
+    fn remember_text(&mut self, real: &str, stand_in: &str) {
+        if stand_in.len() >= MIN_KNOWN_INSIDE_LEN {
+            self.given.insert(stand_in.as_bytes().to_vec());
+        }
+        self.texts.insert(real.to_owned(), stand_in.to_owned());
+    }
 }
 
 fn document_hash(document: &Value) -> u64 {
@@ -789,6 +807,13 @@ fn failed(error: CaptureError) -> Value {
 impl RequestKey {
     /// The stand-in for a secret text, which is remembered.
     fn learn_text(&self, real: &str) -> String {
+        if self
+            .known
+            .lock()
+            .is_ok_and(|known| known.gave(real.as_bytes()))
+        {
+            return real.to_owned();
+        }
         // A secret is opened many times in a request; its stand-in is worked out once.
         let known = self
             .known
@@ -805,7 +830,7 @@ impl RequestKey {
         {
             if real.len() >= MIN_KNOWN_INSIDE_LEN && real != stand_in {
                 if let Ok(mut known) = self.known.lock() {
-                    known.texts.insert(real.to_owned(), stand_in.to_owned());
+                    known.remember_text(real, stand_in);
                 }
             }
         }
@@ -818,7 +843,7 @@ impl RequestKey {
         }
         if stand_in != real {
             if let Ok(mut known) = self.known.lock() {
-                known.texts.insert(real.to_owned(), stand_in.clone());
+                known.remember_text(real, &stand_in);
             }
         }
         stand_in
@@ -826,6 +851,9 @@ impl RequestKey {
 
     /// The stand-in for secret bytes, which are remembered.
     fn learn_bytes(&self, real: &[u8]) -> Vec<u8> {
+        if self.known.lock().is_ok_and(|known| known.gave(real)) {
+            return real.to_owned();
+        }
         let known = self
             .known
             .lock()
@@ -838,11 +866,12 @@ impl RequestKey {
         if real.len() >= MIN_KNOWN_INSIDE_LEN && stand_in != real {
             if let Ok(mut known) = self.known.lock() {
                 known.bytes.insert(real.to_owned(), stand_in.clone());
+                known.given.insert(stand_in.clone());
                 // Bytes that are text are also met as text.
                 if let (Ok(real), Ok(stand_in)) =
                     (std::str::from_utf8(real), std::str::from_utf8(&stand_in))
                 {
-                    known.texts.insert(real.to_owned(), stand_in.to_owned());
+                    known.remember_text(real, stand_in);
                 }
             }
         }
@@ -872,7 +901,7 @@ impl RequestKey {
         if let Ok(mut known) = self.known.lock() {
             for (real, stand_in) in written {
                 if real != stand_in {
-                    known.texts.insert(real, stand_in);
+                    known.remember_text(&real, &stand_in);
                 }
             }
         }
@@ -1801,6 +1830,21 @@ mod tests {
             key.bytes(b"Jane Carter"),
             key.text("Jane Carter").into_bytes()
         );
+    }
+
+    #[test]
+    fn a_stand_in_handed_back_is_not_taken_for_a_secret() {
+        let key = key();
+        let name = key.learn_text("Jane Carter");
+        let line = key.learn_bytes(b"Flat 4B");
+        // The recorder rebuilds what it recorded and reads it; that opens the stand-ins.
+        assert_eq!(key.learn_text(&name), name);
+        assert_eq!(key.learn_bytes(&line), line);
+        let mut recorded = json!({ "name": "Jane Carter", "line": "Flat 4B" });
+        key.sweep(&mut recorded);
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["name"], json!(name));
+        assert_eq!(recorded["line"], json!(String::from_utf8(line).unwrap()));
     }
 
     #[test]
