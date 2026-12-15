@@ -486,10 +486,10 @@ pub mod superposition {
     /// Whether a retry may be made with any of the customer's cards stored in redis, rather than
     /// only the card the invoice last used — whichever algorithm decides when it runs
     pub const CARD_SWITCHING_ENABLED: &str = "revenue_recovery.card_switching_enabled";
-    /// Whether a `Smart` invoice is retried by the decider or by a recovery algorithm. Recovery
-    /// algorithms by default.
-    pub const REVENUE_RECOVERY_MODEL: &str = "revenue_recovery.model";
-    /// Which recovery algorithm a `Smart` invoice runs, assigned once per invoice.
+    /// Whether the `Smart` algorithm hands an invoice to the decider rather than to a retry model.
+    /// Off by default, so `Smart` runs the model `REVENUE_RECOVERY_AB_ALGORITHM` assigns.
+    pub const REVENUE_RECOVERY_DECIDER_ENABLED: &str = "revenue_recovery.decider_enabled";
+    /// Which retry model an invoice runs under the `Smart` algorithm, assigned once per invoice.
     pub const REVENUE_RECOVERY_AB_ALGORITHM: &str = "revenue_recovery.ab_algorithm";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";

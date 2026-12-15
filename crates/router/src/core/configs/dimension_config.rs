@@ -891,16 +891,15 @@ impl DatabaseBackedConfig for CardSwitchingEnabled {
 }
 
 config! {
-    superposition_key = REVENUE_RECOVERY_MODEL,
-    output = common_enums::RevenueRecoveryModel,
-    default = common_enums::RevenueRecoveryModel::RecoveryAlgorithms,
-    string_enum = true,
+    superposition_key = REVENUE_RECOVERY_DECIDER_ENABLED,
+    output = bool,
+    default = false,
     requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
     targeting_key = id_type::PaymentId
 }
 
-impl DatabaseBackedConfig for RevenueRecoveryModel {
-    const KEY: &'static str = "revenue_recovery_model";
+impl DatabaseBackedConfig for RevenueRecoveryDeciderEnabled {
+    const KEY: &'static str = "revenue_recovery_decider_enabled";
 
     fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
         dimensions
