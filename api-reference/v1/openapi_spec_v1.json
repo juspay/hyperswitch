@@ -39001,7 +39001,6 @@
                 "$ref": "#/components/schemas/EligibilityPaymentMethodDataRequest"
               }
             ],
-            "description": "The payment instrument data for eligibility check and surcharge BIN lookup. Send either this or `payment_token`.",
             "nullable": true
           },
           "browser_info": {
