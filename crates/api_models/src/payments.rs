@@ -6921,10 +6921,12 @@ impl AddressDetails {
 
     pub fn get_optional_full_name(&self) -> Option<Secret<String>> {
         match (self.first_name.as_ref(), self.last_name.as_ref()) {
-            (Some(first_name), Some(last_name)) => Some(Secret::new(format!(
-                "{} {}",
-                first_name.peek_secret(),
-                last_name.peek_secret()
+            (Some(first_name), Some(last_name)) => Some(Secret::new(common_utils::secret::derive(
+                &common_utils::secret::closures::FULL_NAME,
+                &[
+                    first_name.peek_secret().as_str(),
+                    last_name.peek_secret().as_str(),
+                ],
             ))),
             (Some(name), None) | (None, Some(name)) => Some(name.to_owned()),
             _ => None,

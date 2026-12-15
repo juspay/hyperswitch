@@ -1356,11 +1356,10 @@ impl CardData for Card {
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.card_exp_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.card_exp_year.peek_secret().as_str()],
+        ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose_secret();
@@ -1463,11 +1462,10 @@ impl CardData for CardDetailsForNetworkTransactionId {
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.card_exp_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.card_exp_year.peek_secret().as_str()],
+        ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose_secret();
@@ -1570,11 +1568,10 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.token_exp_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.token_exp_year.peek_secret().as_str()],
+        ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose_secret();
@@ -1679,11 +1676,10 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.expiry_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.expiry_year.peek_secret().as_str()],
+        ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose_secret();
@@ -1788,11 +1784,10 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.expiry_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.expiry_year.peek_secret().as_str()],
+        ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose_secret();
@@ -7575,11 +7570,10 @@ impl CardData for api_models::payouts::CardPayout {
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.expiry_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.expiry_year.peek_secret().as_str()],
+        ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let year = self.get_card_expiry_year_2_digit()?.expose_secret();
@@ -7651,20 +7645,18 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
 
     #[cfg(feature = "v1")]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.token_exp_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.token_exp_year.peek_secret().as_str()],
+        ))
     }
 
     #[cfg(feature = "v2")]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.network_token_exp_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.network_token_exp_year.peek_secret().as_str()],
+        ))
     }
 
     #[cfg(feature = "v1")]
@@ -7764,11 +7756,10 @@ impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
     }
 
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.token_exp_year.peek_secret().clone();
-        if year.len() == 2 {
-            year = format!("20{year}");
-        }
-        Secret::new(year)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::YEAR_4_DIGIT,
+            &[self.token_exp_year.peek_secret().as_str()],
+        ))
     }
 
     fn get_network_token(&self) -> NetworkToken {

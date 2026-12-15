@@ -68,6 +68,9 @@ struct Known {
     documents: HashSet<u64>,
     /// Every stand-in given out that is long enough to be looked for inside other text.
     given: HashSet<Vec<u8>>,
+    /// Plain values built from secrets (see [`derived`]), each with the hole written in its
+    /// place.
+    holes: HashMap<String, String>,
 }
 
 impl Known {
@@ -662,6 +665,198 @@ pub fn computed(output: &[u8]) {
     }
 }
 
+/// What a hole starts and ends with. Between them: the closure's name, `:`, and its inputs as
+/// base64 (URL-safe, unpadded) of a JSON array of texts.
+pub const HOLE_OPEN: &str = "<<hole:";
+const HOLE_CLOSE: &str = ">>";
+
+/// The shortest built value that gets a hole. Shorter ones are too likely to be an unrelated
+/// value that happens to be equal.
+const MIN_HOLE_LEN: usize = 4;
+
+/// The holes of requests being replayed, by request.
+static REPLAY_HOLES: LazyLock<RwLock<HashMap<String, HashMap<String, String>>>> =
+    LazyLock::new(Default::default);
+
+/// The hole for what `closure` builds from `inputs`: its name and inputs, and nothing of its
+/// output. `inputs` are as a recording holds them (stand-ins), so a hole holds nothing real,
+/// and replay, which runs on those same stand-ins, writes the identical hole.
+pub fn hole(closure: &str, inputs: &[&str]) -> String {
+    use base64::Engine;
+    let inputs = serde_json::to_vec(inputs).unwrap_or_default();
+    let inputs = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(inputs);
+    format!("{HOLE_OPEN}{closure}:{inputs}{HOLE_CLOSE}")
+}
+
+/// Called by the seam (`common_utils::secret::derive`) with a plain value `closure` built
+/// from secret `inputs`.
+///
+/// The output is not recorded. While recording, every copy of it in what the request records
+/// is replaced by a hole that says how to build it. While replaying, the same closure runs on
+/// the stand-ins and every copy of what it built is written as that same hole, so the two
+/// sides are compared on the closure and its inputs.
+pub fn derived(closure: &str, inputs: &[&str], output: &str) {
+    if output.len() < MIN_HOLE_LEN || !output.bytes().any(|b| b.is_ascii_alphanumeric()) {
+        return;
+    }
+    if is_recording() {
+        if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+            return;
+        }
+        let Some(key) = request_key() else {
+            return;
+        };
+        // The recorder reads back what it recorded; a closure run on stand-ins then is not
+        // the request's own work.
+        let handed_back = key
+            .known
+            .lock()
+            .is_ok_and(|known| inputs.iter().any(|input| known.gave(input.as_bytes())));
+        if handed_back {
+            return;
+        }
+        let stood_in: Vec<String> = inputs.iter().map(|input| key.learn_text(input)).collect();
+        let stood_in: Vec<&str> = stood_in.iter().map(String::as_str).collect();
+        let hole = hole(closure, &stood_in);
+        if let Ok(mut known) = key.known.lock() {
+            known.holes.insert(output.to_owned(), hole);
+        };
+    } else if is_replaying() {
+        let Some(correlation_id) = deja::current_correlation_id() else {
+            return;
+        };
+        let hole = hole(closure, inputs);
+        if let Ok(mut holes) = REPLAY_HOLES.write() {
+            holes
+                .entry(correlation_id)
+                .or_default()
+                .insert(output.to_owned(), hole);
+        }
+    }
+}
+
+/// Writes the holes of the request being replayed into `value`, what a call of that request
+/// was observed to pass. The mirror of [`Swap::holes`].
+pub fn replay_holes(correlation_id: &str, value: &mut Value) {
+    if let Ok(holes) = REPLAY_HOLES.read() {
+        if let Some(holes) = holes.get(correlation_id) {
+            fill_holes(holes, value);
+        }
+    }
+}
+
+/// Replaces every copy of a built value in `value` by its hole: a text that is one, a longer
+/// text that contains one standing on its own, and bytes that are such text.
+fn fill_holes(holes: &HashMap<String, String>, value: &mut Value) {
+    if holes.is_empty() {
+        return;
+    }
+    match value {
+        Value::String(text) => {
+            if let Some(filled) = fill_holes_in_text(holes, text) {
+                *text = filled;
+            }
+        }
+        Value::Array(items) => match as_bytes(items) {
+            Some(bytes) => {
+                let filled = std::str::from_utf8(&bytes)
+                    .ok()
+                    .and_then(|text| fill_holes_in_text(holes, text));
+                if let Some(filled) = filled {
+                    *items = filled.into_bytes().into_iter().map(Value::from).collect();
+                }
+            }
+            None => items.iter_mut().for_each(|item| fill_holes(holes, item)),
+        },
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|field| fill_holes(holes, field)),
+        Value::Number(_) | Value::Bool(_) | Value::Null => {}
+    }
+}
+
+fn fill_holes_in_text(holes: &HashMap<String, String>, text: &str) -> Option<String> {
+    if let Some(hole) = holes.get(text) {
+        return Some(hole.clone());
+    }
+    // Longest first, as in the swap.
+    let mut inside: Vec<(&String, &String)> = holes
+        .iter()
+        .filter(|(built, _)| built.len() >= MIN_KNOWN_INSIDE_LEN && built.len() < text.len())
+        .collect();
+    inside.sort_by(|(a, _), (b, _)| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let mut filled: Option<String> = None;
+    for (built, hole) in inside {
+        let current = filled.as_deref().unwrap_or(text);
+        if !current.contains(built.as_str()) {
+            continue;
+        }
+        let mut out = String::with_capacity(current.len());
+        let mut rest = current;
+        while let Some(at) = rest.find(built.as_str()) {
+            let (before, after) = rest.split_at(at);
+            let after = after.get(built.len()..).unwrap_or_default();
+            out.push_str(before);
+            // What stands before it is what has been written so far, not only what is left:
+            // a card number that is its own first digits twice holds no copy standing alone.
+            let alone = !out.chars().next_back().is_some_and(char::is_alphanumeric)
+                && !after.chars().next().is_some_and(char::is_alphanumeric);
+            out.push_str(if alone { hole } else { built });
+            rest = after;
+        }
+        out.push_str(rest);
+        if out != current {
+            filled = Some(out);
+        }
+    }
+    filled
+}
+
+/// `text` with every hole in it replaced by what `build` gives for the hole's closure and
+/// inputs, or `None` when it holds none that `build` knows. Replay uses it on the recorded
+/// answers before any of them is handed to the application: there the inputs are the
+/// stand-ins the application runs on, so the closure builds what the application would.
+pub fn resolve_holes(
+    text: &str,
+    build: &dyn Fn(&str, &[String]) -> Option<String>,
+) -> Option<String> {
+    use base64::Engine;
+    if !text.contains(HOLE_OPEN) {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut changed = false;
+    let mut rest = text;
+    while let Some(at) = rest.find(HOLE_OPEN) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let body = from.get(HOLE_OPEN.len()..).unwrap_or_default();
+        let resolved = body.find(HOLE_CLOSE).and_then(|end| {
+            let (inner, after) = body.split_at(end);
+            let (closure, inputs) = inner.split_once(':')?;
+            let inputs = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(inputs)
+                .ok()?;
+            let inputs: Vec<String> = serde_json::from_slice(&inputs).ok()?;
+            let built = build(closure, &inputs)?;
+            Some((built, after.get(HOLE_CLOSE.len()..).unwrap_or_default()))
+        });
+        match resolved {
+            Some((built, after)) => {
+                out.push_str(&built);
+                changed = true;
+                rest = after;
+            }
+            None => {
+                out.push_str(HOLE_OPEN);
+                rest = body;
+            }
+        }
+    }
+    out.push_str(rest);
+    changed.then_some(out)
+}
+
 /// Whether this process is replaying a recording.
 pub fn is_replaying() -> bool {
     deja::installed_runtime_hook().is_some_and(|hook| hook.is_replay())
@@ -714,6 +909,14 @@ impl Swap {
     /// longer text that contains one.
     pub fn apply(&self, value: &mut Value) {
         self.0.sweep(value);
+    }
+
+    /// Replaces every copy of a value built from secrets (see [`derived`]) in `value` by its
+    /// hole. Done before [`Self::apply`], so a built value is found whole.
+    pub fn holes(&self, value: &mut Value) {
+        if let Ok(known) = self.0.known.lock() {
+            fill_holes(&known.holes, value);
+        }
     }
 }
 
@@ -1845,6 +2048,38 @@ mod tests {
         key.sweep(&mut recorded);
         assert_eq!(recorded["name"], json!(name));
         assert_eq!(recorded["line"], json!(String::from_utf8(line).unwrap()));
+    }
+
+    #[test]
+    fn a_built_value_is_written_as_a_hole_and_read_back() {
+        let mut holes = HashMap::new();
+        let hole = hole("full_name", &["Xqob", "Zgj"]);
+        holes.insert("Mira Okafor".to_owned(), hole.clone());
+        let mut recorded = json!({
+            "name": "Mira Okafor",
+            "note": "ship to Mira Okafor, door 2",
+            "other": "Mira Okafors",
+        });
+        fill_holes(&holes, &mut recorded);
+        assert_eq!(recorded["name"], json!(hole));
+        assert_eq!(recorded["note"], json!(format!("ship to {hole}, door 2")));
+        assert_eq!(recorded["other"], json!("Mira Okafors"));
+        // A value that is a built value twice over holds no copy of it standing alone.
+        holes.insert(
+            "42424242".to_owned(),
+            super::hole("card_prefix_8", &["4242420000004242"]),
+        );
+        let mut number = json!("4242424242424242");
+        fill_holes(&holes, &mut number);
+        assert_eq!(number, json!("4242424242424242"));
+        // Replay builds the value from the stand-ins the hole carries.
+        let build =
+            |closure: &str, inputs: &[String]| (closure == "full_name").then(|| inputs.join(" "));
+        let text = recorded.to_string();
+        let resolved = resolve_holes(&text, &build).expect("holes");
+        assert!(resolved.contains("\"name\":\"Xqob Zgj\""));
+        assert!(resolved.contains("ship to Xqob Zgj, door 2"));
+        assert!(!resolved.contains(HOLE_OPEN));
     }
 
     #[test]

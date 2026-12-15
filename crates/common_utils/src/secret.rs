@@ -84,6 +84,112 @@ where
     }
 }
 
+/// A plain value built from secrets, by name.
+///
+/// A function that takes a secret and gives plain data makes a value no type describes and
+/// nobody opened: the first digits of a card, a year written in full, a name joined from its
+/// parts. A recording must not hold it, and replay, which runs on stand-ins, builds a
+/// different one. So such a function is written as a closure with a name, and run through
+/// [`derive`]: the recording then holds the closure's name and its inputs in place of every
+/// copy of the output, and replay builds the output itself.
+pub struct Closure {
+    /// The name a recording knows the closure by.
+    pub name: &'static str,
+    build: fn(&[&str]) -> String,
+}
+
+impl std::fmt::Debug for Closure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Closure").field("name", &self.name).finish()
+    }
+}
+
+/// The closures. A recording names them, so a name is never reused for another function.
+pub mod closures {
+    use super::Closure;
+
+    /// A first and a last name as one.
+    pub static FULL_NAME: Closure = Closure {
+        name: "full_name",
+        build: |parts| parts.join(" "),
+    };
+
+    /// A key as it is shown: its first two and last two characters, the rest starred. A key of
+    /// four characters or fewer is starred whole.
+    pub static MASKED_KEY: Closure = Closure {
+        name: "masked_key",
+        build: |parts| {
+            let key = parts.concat();
+            let len = key.chars().count();
+            if len <= 4 {
+                return "*".repeat(key.len());
+            }
+            key.chars()
+                .enumerate()
+                .map(|(at, ch)| if at < 2 || at >= len - 2 { ch } else { '*' })
+                .collect()
+        },
+    };
+
+    /// A card's expiry year in four digits.
+    pub static YEAR_4_DIGIT: Closure = Closure {
+        name: "year_4_digit",
+        build: |parts| {
+            let year = parts.concat();
+            if year.len() == 2 {
+                format!("20{year}")
+            } else {
+                year
+            }
+        },
+    };
+
+    /// The first eight digits of a card number.
+    pub static CARD_PREFIX_8: Closure = Closure {
+        name: "card_prefix_8",
+        build: |parts| parts.concat().chars().take(8).collect(),
+    };
+
+    #[cfg(feature = "deja")]
+    pub(super) static ALL: [&Closure; 4] = [&FULL_NAME, &MASKED_KEY, &YEAR_4_DIGIT, &CARD_PREFIX_8];
+}
+
+/// What `closure` builds from `inputs`, which are opened secrets.
+///
+/// The one way a plain value is built from a secret. See [`Closure`].
+pub fn derive(closure: &'static Closure, inputs: &[&str]) -> String {
+    let built = (closure.build)(inputs);
+    #[cfg(feature = "deja")]
+    {
+        defined(closure.name, inputs);
+        router_env::deja_stand_in::derived(closure.name, inputs, &built);
+    }
+    built
+}
+
+/// A recording's note that `closure` ran on `inputs`. It holds no output: replay runs the
+/// closure itself.
+#[cfg(feature = "deja")]
+#[deja::instrument(
+    component = "common_utils::secret",
+    operation = "derive",
+    replay = Execute,
+    args = serde_json::json!({ "closure": closure, "inputs": inputs }),
+)]
+fn defined(closure: &str, inputs: &[&str]) {}
+
+/// `text`, a recorded answer, with every hole in it replaced by what its closure builds from
+/// the inputs the hole carries. `None` when it holds no hole. Replay runs this over the
+/// recorded answers before the application is given any of them.
+#[cfg(feature = "deja")]
+pub fn resolve_recorded(text: &str) -> Option<String> {
+    router_env::deja_stand_in::resolve_holes(text, &|name, inputs| {
+        let closure = closures::ALL.iter().find(|closure| closure.name == name)?;
+        let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+        Some((closure.build)(&inputs))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface, PeekInterface, Secret};
@@ -111,6 +217,27 @@ mod tests {
         assert_eq!(
             no_secret.clone().expose_secret_option(),
             no_secret.expose_option()
+        );
+    }
+
+    #[test]
+    fn closures_build_what_the_code_they_replace_built() {
+        use super::{closures, derive};
+
+        assert_eq!(
+            derive(&closures::FULL_NAME, &["Jane", "Carter"]),
+            "Jane Carter"
+        );
+        assert_eq!(
+            derive(&closures::MASKED_KEY, &["abcdefghijklm"]),
+            "ab*********lm"
+        );
+        assert_eq!(derive(&closures::MASKED_KEY, &["abcd"]), "****");
+        assert_eq!(derive(&closures::YEAR_4_DIGIT, &["30"]), "2030");
+        assert_eq!(derive(&closures::YEAR_4_DIGIT, &["2030"]), "2030");
+        assert_eq!(
+            derive(&closures::CARD_PREFIX_8, &["4000056655665556"]),
+            "40000566"
         );
     }
 }

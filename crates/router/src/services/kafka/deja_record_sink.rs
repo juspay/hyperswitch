@@ -169,6 +169,16 @@ const PAYLOADS: [&str; 8] = [
 /// The part of a database call that holds its statement text.
 const STATEMENT: &str = "sql";
 
+/// The boundary of the request as it arrived.
+const INCOMING: &str = "http_incoming";
+
+/// The payloads a hole is written into. Row images are bytes as the database sent them and
+/// are used to seed replay, and a drawn value is no built one.
+const HOLES: [&str; 5] = ["receiver", "request", "args", "response", "result"];
+
+/// The same for the request as it arrived: only what was answered.
+const HOLES_INCOMING: [&str; 2] = ["response", "result"];
+
 impl HyperswitchKafkaRecordSink {
     /// Build the sink with its own hardened producer from the broker list of
     /// Hyperswitch's events config (the brokers are shared; the producer and
@@ -259,12 +269,28 @@ impl HyperswitchKafkaRecordSink {
         let swap = router_env::deja_stand_in::swap_for(envelope.correlation_id?)?;
         let stood_in = serde_json::to_value(envelope).and_then(|mut envelope| {
             if let Some(event) = envelope.get_mut("event") {
+                // The request as it arrived is sent again on replay, so it holds no hole: the
+                // application could not read one.
+                let incoming = event
+                    .get("boundary")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|boundary| boundary == INCOMING);
                 for payload in PAYLOADS {
+                    let holes = if incoming {
+                        HOLES_INCOMING.contains(&payload)
+                    } else {
+                        HOLES.contains(&payload)
+                    };
                     if let Some(payload) = event.get_mut(payload) {
                         // The statement of a database call has placeholders, never values.
                         let statement = payload
                             .as_object_mut()
                             .and_then(|payload| payload.remove(STATEMENT));
+                        // A value built from secrets is found whole, before its parts are
+                        // replaced.
+                        if holes {
+                            swap.holes(payload);
+                        }
                         swap.apply(payload);
                         if let (Some(statement), Some(payload)) =
                             (statement, payload.as_object_mut())

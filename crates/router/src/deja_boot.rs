@@ -316,15 +316,135 @@ fn replay_lookup_path(
     }
 }
 
+/// What replay observed, with the holes of each request written into it.
+///
+/// A recording holds a hole wherever the request carried a value built from secrets (see
+/// `common_utils::secret::derive`). Replay builds that value from stand-ins, so what it is
+/// observed to pass is written the same way and the two are compared on the closure and its
+/// inputs. The request as it arrived is left as it is, as it is in a recording.
+struct HoleSink<K>(K);
+
+impl<K: deja::ObservedCallSink> deja::ObservedCallSink for HoleSink<K> {
+    fn observed(&self, mut call: deja::ObservedCall) {
+        let incoming = call.boundary == "http_incoming" || call.role.as_deref() == Some("ingress");
+        if let (false, Some(correlation_id)) = (incoming, call.correlation_id.as_deref()) {
+            router_env::deja_stand_in::replay_holes(correlation_id, &mut call.args);
+        }
+        self.0.observed(call);
+    }
+
+    fn graph_node(&self, node: deja_core::ExecutionGraphNode) {
+        self.0.graph_node(node);
+    }
+
+    fn flush(&self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// Replaces every hole in `value`, a recorded answer, by what its closure builds.
+fn resolve_holes(value: &mut serde_json::Value) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => match common_utils::secret::resolve_recorded(text) {
+            Some(resolved) => {
+                *text = resolved;
+                true
+            }
+            None => false,
+        },
+        Value::Array(items) => {
+            // Bytes that are text holding a hole.
+            let bytes: Option<Vec<u8>> = (!items.is_empty())
+                .then(|| {
+                    items
+                        .iter()
+                        .map(|item| item.as_u64().and_then(|byte| u8::try_from(byte).ok()))
+                        .collect()
+                })
+                .flatten();
+            let resolved = bytes
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .and_then(|text| common_utils::secret::resolve_recorded(&text));
+            match resolved {
+                Some(resolved) => {
+                    *items = resolved.into_bytes().into_iter().map(Value::from).collect();
+                    true
+                }
+                None => items
+                    .iter_mut()
+                    .fold(false, |any, item| resolve_holes(item) || any),
+            }
+        }
+        Value::Object(fields) => fields
+            .values_mut()
+            .fold(false, |any, field| resolve_holes(field) || any),
+        Value::Number(_) | Value::Bool(_) | Value::Null => false,
+    }
+}
+
+/// The lookup table at `path` with the holes in its recorded answers resolved, so that the
+/// application is never handed one. The table is one JSON document or a line of JSON per
+/// entry, and may have its answers in a second file beside it; when either holds a hole, both
+/// are written to a directory of their own and that copy is the one replayed.
+fn without_holes(path: PathBuf) -> PathBuf {
+    let Some((dir, name)) = path.parent().zip(path.file_name()) else {
+        return path;
+    };
+    let mut shared_name = name.to_os_string();
+    shared_name.push(".shared.json");
+    let files = [path.clone(), path.with_file_name(shared_name)];
+    let texts: Vec<Option<String>> = files
+        .iter()
+        .map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    let marker = router_env::deja_stand_in::HOLE_OPEN;
+    if !texts.iter().flatten().any(|text| text.contains(marker)) {
+        return path;
+    }
+    let resolved_dir = dir.join("holes-resolved");
+    if std::fs::create_dir_all(&resolved_dir).is_err() {
+        return path;
+    }
+    for (file, text) in files.iter().zip(texts) {
+        let (Some(text), Some(file_name)) = (text, file.file_name()) else {
+            continue;
+        };
+        let resolved = match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(mut document) => {
+                resolve_holes(&mut document);
+                document.to_string()
+            }
+            Err(_) => text
+                .lines()
+                .map(
+                    |line| match serde_json::from_str::<serde_json::Value>(line) {
+                        Ok(mut entry) => {
+                            resolve_holes(&mut entry);
+                            entry.to_string()
+                        }
+                        Err(_) => line.to_owned(),
+                    },
+                )
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        if std::fs::write(resolved_dir.join(file_name), resolved).is_err() {
+            return path;
+        }
+    }
+    resolved_dir.join(name)
+}
+
 fn install_replay(settings: &DejaSettings) -> Result<InstallReport, String> {
-    let lookup_path = replay_lookup_path(settings, &settings.replay)?;
+    let lookup_path = without_holes(replay_lookup_path(settings, &settings.replay)?);
 
     let observed_sink = non_empty(settings.replay.observed_sink.as_deref());
     let hook = match observed_sink {
         Some(path) => match deja::FileObservedSink::create(path) {
             Ok(sink) => deja::LookupTableHook::from_source(
                 deja::LocalFileLookupSource::new(lookup_path.clone()),
-                sink,
+                HoleSink(sink),
             ),
             Err(error) => {
                 return Err(format!(

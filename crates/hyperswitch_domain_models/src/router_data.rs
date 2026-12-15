@@ -471,24 +471,10 @@ impl ConnectorAuthType {
     // show only first and last two digits of the key and mask others with *
     // mask the entire key if it's length is less than or equal to 4
     fn mask_key(&self, key: String) -> Secret<String> {
-        let key_len = key.len();
-        let masked_key = if key_len <= 4 {
-            "*".repeat(key_len)
-        } else {
-            // Show the first two and last two characters, mask the rest with '*'
-            let mut masked_key = String::new();
-            let key_len = key.len();
-            // Iterate through characters by their index
-            for (index, character) in key.chars().enumerate() {
-                if index < 2 || index >= key_len - 2 {
-                    masked_key.push(character); // Keep the first two and last two characters
-                } else {
-                    masked_key.push('*'); // Mask the middle characters
-                }
-            }
-            masked_key
-        };
-        Secret::new(masked_key)
+        Secret::new(common_utils::secret::derive(
+            &common_utils::secret::closures::MASKED_KEY,
+            &[key.as_str()],
+        ))
     }
 
     // Mask the keys in the auth_type

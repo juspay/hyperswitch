@@ -106,7 +106,10 @@ impl CardNumber {
     }
 
     pub fn get_extended_card_bin(&self) -> String {
-        self.get_bin_prefix(8)
+        common_utils::secret::derive(
+            &common_utils::secret::closures::CARD_PREFIX_8,
+            &[self.0.peek_secret().as_str()],
+        )
     }
 
     pub fn get_blocklist_bin_prefixes(&self) -> Vec<String> {
@@ -193,7 +196,10 @@ impl NetworkToken {
     }
 
     pub fn get_extended_card_bin(&self) -> String {
-        self.0.peek_secret().chars().take(8).collect::<String>()
+        common_utils::secret::derive(
+            &common_utils::secret::closures::CARD_PREFIX_8,
+            &[self.0.peek_secret().as_str()],
+        )
     }
     pub fn get_card_no(&self) -> String {
         self.0.peek_secret().chars().collect::<String>()
