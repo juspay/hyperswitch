@@ -790,6 +790,16 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, PaymentsRequest, PaymentData<F>>
             .clone()
             .ok_or(errors::ApiErrorResponse::PaymentNotFound)?;
 
+        let _request_straight_through: Option<api::routing::StraightThroughAlgorithm> = request
+            .routing
+            .clone()
+            .map(|val| val.parse_value("RoutingAlgorithm"))
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InvalidRequestData {
+                message: "Invalid straight through routing rules format".to_string(),
+            })
+            .attach_printable("Invalid straight through routing rules format")?;
+
         Ok((
             Box::new(*self),
             operations::ValidateResult {
@@ -1256,9 +1266,9 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
         &'a self,
         _processor: &domain::Processor,
         state: &SessionState,
-        _request: &PaymentsRequest,
+        request: &PaymentsRequest,
         _payment_intent: &storage::PaymentIntent,
     ) -> CustomResult<api::ConnectorChoice, errors::ApiErrorResponse> {
-        helpers::get_connector_default(state, None).await
+        helpers::get_connector_default(state, request.routing.clone()).await
     }
 }
