@@ -26,7 +26,6 @@ pub const ALERT_OCCURRENCE_LIST_MAX_LIMIT: u16 = 100;
 const OCCURRENCE_ID_PREFIX: &str = "occ";
 const SEVERITY_LABEL: &str = "severity";
 const REASON_LABEL: &str = "reason";
-const ERROR_MAX_CHARS: usize = 1500;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -183,14 +182,6 @@ impl AlertOccurrence {
                     ("none", "The rule's query returns no error label"),
                     |label| (label.key.as_str(), label.value.as_str()),
                 );
-                let error = error.replace("```", "'''");
-                let error = match error.char_indices().nth(ERROR_MAX_CHARS) {
-                    Some((end, _)) => format!(
-                        "{}\n[Error cut at {ERROR_MAX_CHARS} characters]",
-                        &error[..end]
-                    ),
-                    None => error,
-                };
                 (
                     &query.region,
                     format!(
@@ -204,10 +195,7 @@ impl AlertOccurrence {
                         labels = labels
                             .iter()
                             .filter(|label| label.key != error_label)
-                            .map(|label| {
-                                let value = label.value.replace('`', "'").replace('\n', " ");
-                                format!("{}: `{value}`", label.key)
-                            })
+                            .map(|label| format!("{}: `{}`", label.key, label.value))
                             .collect::<Vec<_>>()
                             .join("\n"),
                         condition = condition,
