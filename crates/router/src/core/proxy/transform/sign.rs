@@ -1,5 +1,5 @@
-//! Sign steps: sign a message built from request headers and the body bytes, and write the
-//! encoded signature to a header. The body bytes are not changed.
+//! Sign steps concatenate the message parts in order and write the encoded signature to a header.
+//! They do not change the body bytes.
 
 use api_models::proxy::{Headers, ProxyEncoding, ProxyMessagePart, ProxySignScheme};
 use common_utils::{
@@ -83,8 +83,9 @@ pub struct SignStep {
 }
 
 impl SignStep {
-    /// The message must not be empty, every header in it except Content-Length must be in the
-    /// request and sent as it is, and the key must be valid for the scheme.
+    /// The message must contain at least one part and at most one `signing_key` reference.
+    /// Each literal must contain 1 to 256 bytes. The key must be valid for the scheme.
+    /// The proxy computes `Content-Length`. It must send all other referenced headers unchanged.
     pub fn new(
         message: &[ProxyMessagePart],
         scheme: ProxySignScheme,
@@ -104,7 +105,7 @@ impl SignStep {
             .map(|(index, part)| match part {
                 ProxyMessagePart::Literal(text) => {
                     when(text.is_empty() || text.len() > MAX_LITERAL_BYTES, || {
-                        Err(TransformError::InvalidMessage)
+                        Err(TransformError::InvalidLiteralLength)
                     })?;
                     Ok(Part::Text(Secret::new(text.clone())))
                 }
@@ -113,7 +114,7 @@ impl SignStep {
                         .iter()
                         .take(index)
                         .any(|part| matches!(part, ProxyMessagePart::SigningKey));
-                    when(repeated, || Err(TransformError::InvalidMessage))?;
+                    when(repeated, || Err(TransformError::DuplicateSigningKey))?;
                     Ok(Part::Text(key.clone()))
                 }
                 ProxyMessagePart::Header(name) if name.eq_ignore_ascii_case(CONTENT_LENGTH) => {

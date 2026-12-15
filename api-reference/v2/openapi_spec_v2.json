@@ -32410,7 +32410,7 @@
           },
           {
             "type": "object",
-            "description": "Sign a message built from request headers and the body bytes, and write the encoded\nsignature to a header",
+            "description": "Sign a message built from literals, request headers, the signing key, or the serialized body.\nWrite the encoded signature to a header.",
             "required": [
               "message",
               "scheme",
@@ -32425,7 +32425,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ProxyMessagePart"
                 },
-                "description": "The parts of the signed message, concatenated in order"
+                "description": "Supply at least one part. The proxy concatenates the parts in order.\nEach literal must contain 1 to 256 bytes. Use `signing_key` at most once per message."
               },
               "scheme": {
                 "$ref": "#/components/schemas/ProxySignScheme"

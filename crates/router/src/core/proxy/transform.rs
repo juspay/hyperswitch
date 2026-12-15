@@ -37,8 +37,8 @@ pub enum TransformError {
         "Transformation steps must be encrypt steps, then one serialize step, then sign steps"
     )]
     InvalidOrder,
-    /// The selected operation does not support this encoding.
-    #[error("Unsupported transformation encoding")]
+    /// An encrypt step specifies an encoding other than `base64`.
+    #[error("Encrypt steps only support base64 encoding")]
     InvalidEncoding,
     /// An encrypt field is missing or not a string.
     #[error("Encrypt field is missing or not a string")]
@@ -55,9 +55,15 @@ pub enum TransformError {
     /// A signed message references a header that is not in the request.
     #[error("Signed message references a header that is not in the request")]
     MissingHeader,
-    /// A signed message is empty, or references a header whose value the proxy does not send.
+    /// A signed message is empty or references `Transfer-Encoding`.
     #[error("Invalid signed message")]
     InvalidMessage,
+    /// A literal is empty or exceeds the byte limit.
+    #[error("Signed message literals must contain 1 to 256 bytes")]
+    InvalidLiteralLength,
+    /// A signed message references the signing key more than once.
+    #[error("A signed message cannot reference the signing key more than once")]
+    DuplicateSigningKey,
     /// A signature header name is not a valid HTTP header name.
     #[error("Invalid signature header name")]
     InvalidHeader,

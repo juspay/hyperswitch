@@ -38,10 +38,11 @@ pub enum ProxyTransformInstruction {
         /// The serialization format
         format: ProxySerializeFormat,
     },
-    /// Sign a message built from request headers and the body bytes, and write the encoded
-    /// signature to a header
+    /// Sign a message built from literals, request headers, the signing key, or the serialized body.
+    /// Write the encoded signature to a header.
     Sign {
-        /// The parts of the signed message, concatenated in order
+        /// Supply at least one part. The proxy concatenates the parts in order.
+        /// Each literal must contain 1 to 256 bytes. Use `signing_key` at most once per message.
         message: Vec<ProxyMessagePart>,
         /// The signing algorithm
         scheme: ProxySignScheme,
