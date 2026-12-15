@@ -43558,7 +43558,7 @@
           },
           "frequency": {
             "type": "integer",
-            "format": "int32",
+            "format": "int64",
             "description": "Frequency of the poll",
             "minimum": 0
           }
