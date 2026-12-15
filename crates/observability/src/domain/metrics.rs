@@ -10,6 +10,7 @@ use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 use crate::errors::metrics::{MetricsError, MetricsResult};
 
 pub const MAX_END_OFFSET_SECONDS: u32 = 3600;
+pub const SHOWN_POINTS: u8 = 5;
 
 const NO_DATA_DESCRIPTION: &str = "The metric returned no data for the judged period.";
 
@@ -117,10 +118,11 @@ impl EvaluationWindow {
         let mut points: Vec<MetricPoint> = instance
             .points
             .iter()
-            .filter(|point| (self.range.from..=self.latest_period_start).contains(&point.timestamp))
+            .filter(|point| point.timestamp <= self.latest_period_start)
             .cloned()
             .collect();
         points.sort_by_key(|point| point.timestamp);
+        let points = points.split_off(points.len().saturating_sub(usize::from(SHOWN_POINTS)));
         Ok(Reading {
             labels: instance.labels.clone(),
             latest: latest.cloned(),
@@ -165,18 +167,6 @@ impl Breach {
             description: NO_DATA_DESCRIPTION.to_owned(),
             labels,
             points: Vec::new(),
-        }
-    }
-
-    pub fn with_points(self, points: Vec<MetricPoint>) -> Self {
-        Self {
-            severity: self.severity,
-            reason: self.reason,
-            current: self.current,
-            threshold: self.threshold,
-            description: self.description,
-            labels: self.labels,
-            points,
         }
     }
 }

@@ -15,7 +15,7 @@ Labels:
 {labels}
 ```
 
-Condition: `value {operator} {threshold}`
+Condition: `{condition}`
 Reason: `{reason}`
 Period: `{period}` seconds
 Latest value: `{value}`

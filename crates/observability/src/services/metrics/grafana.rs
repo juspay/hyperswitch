@@ -22,7 +22,7 @@ use crate::{
 };
 
 const QUERY_PATH: &str = "/api/ds/query";
-const EXPLORE_PATH: &str = "explore";
+const EXPLORE_PATH: &str = "/explore";
 const QUERY_TIMEOUT_SECONDS: u64 = 10;
 const QUERY_REF_ID: &str = "A";
 
@@ -50,7 +50,8 @@ impl GrafanaClient {
         query: Q,
         range: MetricRange,
     ) -> Option<Url> {
-        let mut url = self.config.ui_url.as_ref()?.join(EXPLORE_PATH).ok()?;
+        let ui_url = self.config.ui_url.as_ref()?.as_str().trim_end_matches('/');
+        let mut url = Url::parse(&format!("{ui_url}{EXPLORE_PATH}")).ok()?;
         let panes = json!({"a": {
             "datasource": datasource_uid,
             "queries": [query],

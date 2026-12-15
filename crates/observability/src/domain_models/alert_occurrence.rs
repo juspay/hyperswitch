@@ -26,6 +26,16 @@ pub const ALERT_OCCURRENCE_LIST_MAX_LIMIT: u16 = 100;
 const OCCURRENCE_ID_PREFIX: &str = "occ";
 const SEVERITY_LABEL: &str = "severity";
 const REASON_LABEL: &str = "reason";
+const ERROR_MAX_CHARS: usize = 1500;
+const ERROR_LABELS: [&str; 7] = [
+    "extra_error",
+    "extra_retries_error",
+    "extra_serialization_error",
+    "error",
+    "error_message",
+    "error_str",
+    "message",
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -119,17 +129,24 @@ impl AlertOccurrence {
         explore_url: Option<Url>,
     ) -> AlertNotification {
         let AlertOccurrenceData::V1(data) = &self.occurrence_data;
-        let threshold = rule.config.thresholds.severities.get(&self.severity);
+        let limit = rule.config.thresholds.severities.get(&self.severity);
         let severity = self.severity.to_string().to_uppercase();
-        let operator = threshold
-            .map(|limit| limit.comparison_operator.to_string())
-            .unwrap_or_default();
-        let threshold = threshold
-            .map(|limit| limit.threshold.to_string())
-            .unwrap_or_default();
+        let condition = limit.map_or_else(
+            || "none".to_owned(),
+            |limit| format!("value {} {}", limit.comparison_operator, limit.threshold),
+        );
         let value = data
             .current
             .map_or_else(|| "no data".to_owned(), |value| value.to_string());
+        let shown_points = if points.is_empty() {
+            "none".to_owned()
+        } else {
+            points
+                .iter()
+                .map(|point| format!("{} | {}", point.timestamp, point.value))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         let (region, body) = match &rule.config.query {
             AlertQuery::GrafanaCloudwatch(query) => (
                 &query.region,
@@ -144,43 +161,36 @@ impl AlertOccurrence {
                     region = query.region,
                     labels = labels
                         .iter()
-                        .map(|label| format!("{}: {}", label.key, label.value))
+                        .map(|label| format!("{}: {}", label.key, escape_mrkdwn(&label.value)))
                         .collect::<Vec<_>>()
                         .join("\n"),
-                    operator = operator,
-                    threshold = threshold,
+                    condition = condition,
                     reason = data.reason,
                     period = query.period,
                     value = value,
-                    points = points
-                        .iter()
-                        .map(|point| format!("{} | {}", point.timestamp, point.value))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                    points = shown_points,
                     rule_id = rule.id,
                 ),
             ),
             AlertQuery::GrafanaLoki(query) => {
-                let (error_label, error) = labels
+                let (error_label, error) = ERROR_LABELS
                     .iter()
-                    .filter(|label| !label.value.is_empty())
-                    .filter_map(|label| match label.key.as_str() {
-                        "extra_error" => Some((3, label)),
-                        key if key.starts_with("extra_") && key.ends_with("error") => {
-                            Some((2, label))
-                        }
-                        "error" | "error_message" | "error_str" => Some((1, label)),
-                        "message" => Some((0, label)),
-                        _ => None,
+                    .find_map(|key| {
+                        labels
+                            .iter()
+                            .find(|label| label.key == *key && !label.value.is_empty())
                     })
-                    .max_by_key(|(preference, label)| (*preference, label.value.len()))
                     .map_or(
                         ("none", "The rule's query returns no error label"),
-                        |(_, label)| (label.key.as_str(), label.value.as_str()),
+                        |label| (label.key.as_str(), label.value.as_str()),
                     );
-                let error = match error.char_indices().nth(1500) {
-                    Some((end, _)) => format!("{}\n[Error cut at 1500 characters]", &error[..end]),
-                    None => error.to_owned(),
+                let error = escape_mrkdwn(&error.replace("```", "'''"));
+                let error = match error.char_indices().nth(ERROR_MAX_CHARS) {
+                    Some((end, _)) => format!(
+                        "{}\n[Error cut at {ERROR_MAX_CHARS} characters]",
+                        &error[..end]
+                    ),
+                    None => error,
                 };
                 (
                     &query.region,
@@ -190,16 +200,18 @@ impl AlertOccurrence {
                         evaluated_at = self.created_at,
                         description = data.description,
                         error_label = error_label,
-                        error = error.replace("```", "'''"),
+                        error = error,
                         region = query.region,
                         labels = labels
                             .iter()
                             .filter(|label| label.key != error_label)
-                            .map(|label| format!("{}: `{}`", label.key, label.value))
+                            .map(|label| {
+                                let value = label.value.replace('`', "'").replace('\n', " ");
+                                format!("{}: `{}`", label.key, escape_mrkdwn(&value))
+                            })
                             .collect::<Vec<_>>()
                             .join("\n"),
-                        operator = operator,
-                        threshold = threshold,
+                        condition = condition,
                         reason = data.reason,
                         period = query.period,
                         value = value,
@@ -213,13 +225,19 @@ impl AlertOccurrence {
             headings: vec![
                 format!("[{region}] {severity}"),
                 match explore_url {
-                    Some(url) => format!("<{url}|{}>", rule.name),
-                    None => rule.name.clone(),
+                    Some(url) => format!("<{url}|{}>", escape_mrkdwn(&rule.name)),
+                    None => escape_mrkdwn(&rule.name),
                 },
             ],
             body: Secret::new(body),
         }
     }
+}
+
+fn escape_mrkdwn(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 impl From<AlertOccurrence> for api::AlertOccurrenceResponse {
