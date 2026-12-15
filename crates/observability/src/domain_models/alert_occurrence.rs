@@ -27,15 +27,6 @@ const OCCURRENCE_ID_PREFIX: &str = "occ";
 const SEVERITY_LABEL: &str = "severity";
 const REASON_LABEL: &str = "reason";
 const ERROR_MAX_CHARS: usize = 1500;
-const ERROR_LABELS: [&str; 7] = [
-    "extra_error",
-    "extra_retries_error",
-    "extra_serialization_error",
-    "error",
-    "error_message",
-    "error_str",
-    "message",
-];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -161,7 +152,7 @@ impl AlertOccurrence {
                     region = query.region,
                     labels = labels
                         .iter()
-                        .map(|label| format!("{}: {}", label.key, escape_mrkdwn(&label.value)))
+                        .map(|label| format!("{}: {}", label.key, label.value))
                         .collect::<Vec<_>>()
                         .join("\n"),
                     condition = condition,
@@ -173,18 +164,26 @@ impl AlertOccurrence {
                 ),
             ),
             AlertQuery::GrafanaLoki(query) => {
-                let (error_label, error) = ERROR_LABELS
-                    .iter()
-                    .find_map(|key| {
-                        labels
-                            .iter()
-                            .find(|label| label.key == *key && !label.value.is_empty())
-                    })
-                    .map_or(
-                        ("none", "The rule's query returns no error label"),
-                        |label| (label.key.as_str(), label.value.as_str()),
-                    );
-                let error = escape_mrkdwn(&error.replace("```", "'''"));
+                let (error_label, error) = [
+                    "extra_error",
+                    "extra_retries_error",
+                    "extra_serialization_error",
+                    "error",
+                    "error_message",
+                    "error_str",
+                    "message",
+                ]
+                .iter()
+                .find_map(|key| {
+                    labels
+                        .iter()
+                        .find(|label| label.key == *key && !label.value.is_empty())
+                })
+                .map_or(
+                    ("none", "The rule's query returns no error label"),
+                    |label| (label.key.as_str(), label.value.as_str()),
+                );
+                let error = error.replace("```", "'''");
                 let error = match error.char_indices().nth(ERROR_MAX_CHARS) {
                     Some((end, _)) => format!(
                         "{}\n[Error cut at {ERROR_MAX_CHARS} characters]",
@@ -207,7 +206,7 @@ impl AlertOccurrence {
                             .filter(|label| label.key != error_label)
                             .map(|label| {
                                 let value = label.value.replace('`', "'").replace('\n', " ");
-                                format!("{}: `{}`", label.key, escape_mrkdwn(&value))
+                                format!("{}: `{value}`", label.key)
                             })
                             .collect::<Vec<_>>()
                             .join("\n"),
@@ -225,19 +224,13 @@ impl AlertOccurrence {
             headings: vec![
                 format!("[{region}] {severity}"),
                 match explore_url {
-                    Some(url) => format!("<{url}|{}>", escape_mrkdwn(&rule.name)),
-                    None => escape_mrkdwn(&rule.name),
+                    Some(url) => format!("<{url}|{}>", rule.name),
+                    None => rule.name.clone(),
                 },
             ],
             body: Secret::new(body),
         }
     }
-}
-
-fn escape_mrkdwn(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 impl From<AlertOccurrence> for api::AlertOccurrenceResponse {
