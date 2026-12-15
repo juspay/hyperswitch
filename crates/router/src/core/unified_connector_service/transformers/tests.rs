@@ -134,3 +134,47 @@ fn surcharge_connector_error_is_not_defaulted_to_zero() {
     assert_eq!(error.status_code, 502);
     assert_eq!(error.code, "connector_error");
 }
+
+fn header_payload_with_client_platform(
+    x_client_platform: Option<common_enums::ClientPlatform>,
+) -> hyperswitch_domain_models::payments::HeaderPayload {
+    hyperswitch_domain_models::payments::HeaderPayload {
+        x_client_platform,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn client_platform_header_maps_to_grpc_client_platform() {
+    let cases = [
+        (
+            common_enums::ClientPlatform::Web,
+            Some(payments_grpc::ClientPlatform::Web),
+        ),
+        (
+            common_enums::ClientPlatform::Ios,
+            Some(payments_grpc::ClientPlatform::Ios),
+        ),
+        (
+            common_enums::ClientPlatform::Android,
+            Some(payments_grpc::ClientPlatform::Android),
+        ),
+        (common_enums::ClientPlatform::Unknown, None),
+    ];
+
+    for (header_value, expected) in cases {
+        let header_payload = header_payload_with_client_platform(Some(header_value.clone()));
+        assert_eq!(
+            super::get_grpc_client_platform(Some(&header_payload)),
+            expected.map(i32::from),
+            "header value {header_value:?}"
+        );
+    }
+}
+
+#[test]
+fn missing_client_platform_header_leaves_grpc_client_platform_unset() {
+    let header_payload = header_payload_with_client_platform(None);
+    assert_eq!(super::get_grpc_client_platform(Some(&header_payload)), None);
+    assert_eq!(super::get_grpc_client_platform(None), None);
+}

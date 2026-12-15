@@ -855,7 +855,10 @@ pub async fn construct_refund_router_data<'a, F>(
         connector_customer: None,
         recurring_mandate_payment_data: None,
         preprocessing_id: None,
-        connector_request_reference_id: refund.refund_id.clone(),
+        connector_request_reference_id: refund
+            .connector_request_reference_id
+            .clone()
+            .unwrap_or_else(|| refund.refund_id.clone()),
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]

@@ -1724,6 +1724,8 @@ diesel::table! {
         refund_surcharge_amount -> Nullable<Int8>,
         net_refund_amount -> Nullable<Int8>,
         external_surcharge_refund_details -> Nullable<Jsonb>,
+        #[max_length = 64]
+        connector_request_reference_id -> Nullable<Varchar>,
     }
 }
 

@@ -366,6 +366,9 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Razorpay => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Razorpay::new())))
                 }
+                enums::Connector::Rapidconnect => {
+                    Ok(ConnectorEnum::Old(Box::new(connector::Rapidconnect::new())))
+                }
                 enums::Connector::Rapyd => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Rapyd::new())))
                 }

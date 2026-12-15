@@ -9,6 +9,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::utils;
 
+/// Smallest 12-digit Fiserv Reference Number.
+pub const RAPIDCONNECT_REFERENCE_NUMBER_MIN: i64 = 100_000_000_000;
+/// Largest Fiserv Reference Number: RefNum must be numeric and no more than 12 digits (UMF 3.1.7).
+pub const RAPIDCONNECT_REFERENCE_NUMBER_MAX: i64 = 999_999_999_999;
+
+/// Generates a Fiserv Reference Number (RefNum / OrderNum): a number in
+/// [`RAPIDCONNECT_REFERENCE_NUMBER_MIN`]..=[`RAPIDCONNECT_REFERENCE_NUMBER_MAX`], so always
+/// exactly 12 numeric digits and never all zeroes.
+///
+/// Fiserv requires the value to be unique within a day per Merchant ID + Terminal ID. The value
+/// is drawn uniformly from 9 * 10^11 values, so a collision needs two transactions of the same
+/// MID + TID on the same day drawing the same number. The caller must not fail, so this never does.
+pub fn generate_reference_number() -> String {
+    common_utils::generate_random_number_in_range(
+        RAPIDCONNECT_REFERENCE_NUMBER_MIN,
+        RAPIDCONNECT_REFERENCE_NUMBER_MAX,
+    )
+    .to_string()
+}
+
 /// Rapid Connect credentials shared across all payment channels of a merchant connector account.
 pub struct RapidconnectAuthType {
     pub group_id: Secret<String>,
@@ -40,12 +60,23 @@ impl TryFrom<&ConnectorAuthType> for RapidconnectAuthType {
 pub struct RapidconnectChannelCredentials {
     pub merchant_id: Secret<String>,
     pub datawire_id: Secret<String>,
+    /// Merchant website URL sent to Fiserv. Required for the ecommerce channel.
+    pub merchant_website_url: Option<String>,
 }
 
 /// Rapid Connect merchant connector account metadata, holding the MID and DID keyed by payment channel
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct RapidconnectConnectorMetadataObject {
     pub merchant_details: HashMap<common_enums::PaymentChannel, RapidconnectChannelCredentials>,
+    /// Optional overrides of the merchant details Fiserv holds for the MID. Formats are not
+    /// validated here: Prism rejects invalid values with a field-specific error.
+    pub customer_service_phone_number: Option<Secret<String>>,
+    pub merchant_category_code: Option<String>,
+    pub merchant_name: Option<String>,
+    pub merchant_street_address: Option<Secret<String>>,
+    pub merchant_city: Option<String>,
+    pub merchant_state: Option<String>,
+    pub merchant_postal_code: Option<String>,
 }
 
 impl TryFrom<&Option<SecretSerdeValue>> for RapidconnectConnectorMetadataObject {
