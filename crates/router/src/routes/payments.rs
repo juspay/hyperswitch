@@ -3034,7 +3034,7 @@ where
             | api_models::enums::PaymentType::Installment => {
                 // The external vault proxy flow is non-PCI: the card is vaulted in an external
                 // vault. Three confirm shapes route here:
-                //   - `VaultDataCard`: inline vault card data.
+                //   - `VaultCard`: inline vault card data.
                 //   - `VaultCardTokenData`: a saved card referenced by the top-level
                 //     `payment_token`; its vault tokens are retrieved from the modular PM service.
                 //   - `VaultWallet`: inline Apple Pay / Google Pay data with vault tokens.

@@ -3197,7 +3197,7 @@ pub struct CardToken {
     pub card_cvc_token: Option<Secret<String>>,
 }
 
-/// Card token data carried by the external vault proxy `vault_card_token_data` variant. Its
+/// Card token data carried by the external vault proxy `vault_card_token` variant. Its
 /// `card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a
 /// distinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into
 /// the proxy contract.
@@ -4215,15 +4215,15 @@ pub enum PaymentMethodData {
     ),
     /// Vault card data used for external vault proxy payments.
     /// When this variant is used, the payment will be routed through the external vault proxy flow.
-    #[schema(title = "VaultDataCard")]
-    #[serde(rename = "vault_data_card", alias = "vault_card")]
+    #[schema(title = "VaultCard")]
+    #[serde(rename = "vault_card")]
     ProxyCard(Box<ProxyCardData>),
     /// Vault card token data used for external vault proxy payments with an already-saved card.
     /// The top-level `payment_token` resolves to a stored payment method whose external vault
     /// tokens are retrieved from the modular PM service; this variant carries the CVC / card
     /// holder name to combine with those tokens. Routed through the external vault proxy flow.
-    #[schema(title = "VaultCardTokenData")]
-    #[serde(rename = "vault_card_token_data", alias = "vault_card_token")]
+    #[schema(title = "VaultCardToken")]
+    #[serde(rename = "vault_card_token")]
     VaultCardTokenData(VaultCardToken),
     /// Apple Pay / Google Pay held in an external vault, with a vault token in every PCI field.
     #[schema(title = "VaultWallet")]

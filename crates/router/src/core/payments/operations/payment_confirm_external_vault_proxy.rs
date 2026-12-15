@@ -383,7 +383,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         };
 
         // The external vault proxy flow is non-PCI. Derive the external vault payment method data:
-        //  - `VaultDataCard`: inline vault card data carried directly on the confirm request.
+        //  - `VaultCard`: inline vault card data carried directly on the confirm request.
         //  - `VaultCardTokenData`: a saved card referenced by `payment_token`; its vault tokens
         //    were retrieved from the modular PM service in `fetch_payment_method` (available here
         //    as `payment_method_wrapper.vault_payment_method_token_data`). We combine those tokens
@@ -898,7 +898,7 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
         };
         // Only the saved-card token flow (`VaultCardTokenData`) needs an up-front fetch. The inline
-        // `VaultDataCard` flow carries the card on the request and is parsed in `get_trackers`.
+        // `VaultCard` flow carries the card on the request and is parsed in `get_trackers`.
         let card_token = req
             .payment_method_data
             .as_ref()
