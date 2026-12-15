@@ -8,6 +8,8 @@ use api_models::{
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
 use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, UserAuthType};
+#[cfg(feature = "email")]
+use common_types::user::user_auth::OwnerName;
 use common_utils::{
     ext_traits::{Encode, StringExt},
     fp_utils, type_name,
