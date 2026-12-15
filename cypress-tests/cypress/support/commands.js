@@ -10169,7 +10169,7 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
   const requestData = data.Request || data;
   const responseData = data.Response || { status: 200, body: {} };
 
-  const merchantId = requestData.merchant_id || globalState.get("merchantId");
+  const merchantId = globalState.get("merchantId");
   const paymentId = globalState.get("paymentID");
   const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
 
