@@ -1,4 +1,5 @@
-//! The only functions that read or change a customer's stored cards.
+//! Every read and write of a customer's cards goes through these functions. Only the admin APIs,
+//! which carry no merchant, reach Redis directly.
 
 use common_utils::{errors::CustomResult, id_type};
 use router_env::{logger, tracing};

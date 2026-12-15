@@ -14,7 +14,6 @@ mod store;
 pub use card::{LastTransactionDetails, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus};
 pub use card_event::{CardEvent, ReportedTransaction};
 pub use customer_cards::{CustomerCards, ExecuteCardPick};
-pub use redis_store::RedisTokenManager;
 pub use retry_window::PaymentProcessorTokenWithRetryInfo;
 pub use store::{
     find_card, find_last_mit_failure, load, record, resolve_card_for_execute, CardOwner,
