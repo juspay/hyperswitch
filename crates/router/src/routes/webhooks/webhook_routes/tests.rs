@@ -33,7 +33,7 @@ fn url_generation_respects_rollout_mode_and_available_credentials() {
         (
             ConnectorWebhookTokenMode::Legacy,
             Some(token),
-            Some(legacy_id_url),
+            Some(token_url),
         ),
         (ConnectorWebhookTokenMode::Legacy, None, Some(legacy_id_url)),
         (
