@@ -15,6 +15,8 @@ impl ConnectorWebhookRoute {
     pub const SCOPE: &'static str = "/webhooks";
     const CONNECTOR_NAME: &'static str = "{connector_name}";
     const MERCHANT_ID: &'static str = "{merchant_id}";
+    /// `router_env::request_path` masks this segment in request telemetry by
+    /// its placeholder name; renaming it would log presented tokens in full.
     const WEBHOOK_TOKEN: &'static str = "{webhook_token}";
     const CONNECTOR_ID: &'static str = "{connector_id}";
     const CONNECTOR_ID_OR_NAME: &'static str = "{connector_id_or_name}";
