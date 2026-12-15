@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::{self, connector_enums};
 use external_services::superposition;
-use hyperswitch_domain_models::webhooks::IncomingWebhookIpRange;
+use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use scheduler::consumer::types::process_data::RetryMapping;
 
 use super::{dimension_state, fetch_db_config_for_dimensions, ConfigContext, DatabaseBackedConfig};
@@ -1167,7 +1167,7 @@ config! {
     superposition_key = API_KEY_IP_RESTRICTION_ENABLED,
     output = bool,
     default = false,
-    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgId,
+    requires = dimension_state::DimensionsWithProviderMerchantIdAndOrgId,
     targeting_key = id_type::MerchantId
 }
 
@@ -1180,8 +1180,7 @@ impl DatabaseBackedConfig for ApiKeyIpRestrictionEnabled {
 }
 
 /// Incoming webhook allowed IP ranges, keyed by connector.
-pub type IncomingWebhookIpRangesConfig =
-    HashMap<connector_enums::Connector, Vec<IncomingWebhookIpRange>>;
+pub type IncomingWebhookIpRangesConfig = HashMap<connector_enums::Connector, Vec<AllowedIpRange>>;
 
 // An absent config defaults to an empty object; enabled, required checks reject missing ranges.
 config! {

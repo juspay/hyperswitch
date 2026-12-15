@@ -1,3 +1,4 @@
+use common_types::ip_restriction;
 use common_utils::{encryption::Encryption, pii};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
@@ -63,7 +64,7 @@ pub struct MerchantAccount {
     pub apple_pay_certificates_encrypted: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
-    pub ip_restriction: Option<common_types::ip_restriction::StoredIpRestriction>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -104,7 +105,7 @@ pub struct MerchantAccountSetter {
     pub offer_engine_config: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
-    pub ip_restriction: Option<common_types::ip_restriction::StoredIpRestriction>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -192,7 +193,7 @@ pub struct MerchantAccount {
     pub apple_pay_certificates_encrypted: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
-    pub ip_restriction: Option<common_types::ip_restriction::StoredIpRestriction>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v2")]
@@ -220,7 +221,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             apple_pay_certificates_encrypted: item.apple_pay_certificates_encrypted,
             google_pay_decryption_config: item.google_pay_decryption_config,
             google_pay_decryption_config_encrypted: item.google_pay_decryption_config_encrypted,
-            ip_restriction: None,
+            ip_restriction: item.ip_restriction,
         }
     }
 }
@@ -246,6 +247,7 @@ pub struct MerchantAccountSetter {
     pub apple_pay_certificates_encrypted: Option<Encryption>,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 impl MerchantAccount {

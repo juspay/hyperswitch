@@ -1208,7 +1208,7 @@ pub struct Server {
     pub client_request_timeout: u64,
     pub client_disconnect_timeout: u64,
     /// Header carrying the client IP of incoming requests. The edge proxy must set it, overwriting
-    /// any value sent by the client.
+    /// any value sent by the client. Read it through [`Settings::source_ip_header`].
     pub source_ip_header: Option<String>,
     #[cfg(feature = "tls")]
     pub tls: Option<ServerTls>,
@@ -1368,6 +1368,8 @@ pub struct WebhooksSettings {
 #[serde(default)]
 pub struct IncomingWebhooksSettings {
     pub mtls_verified_header: Option<String>,
+    /// Deprecated in favour of `server.source_ip_header`, which takes precedence.
+    pub source_ip_header: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -1770,6 +1772,15 @@ impl Settings<SecuredSecret> {
 }
 
 impl Settings<RawSecret> {
+    /// Returns the header carrying the client IP, falling back to the deprecated
+    /// `incoming_webhooks.source_ip_header` if `server.source_ip_header` is not configured.
+    pub fn source_ip_header(&self) -> Option<&str> {
+        self.server
+            .source_ip_header
+            .as_deref()
+            .or(self.incoming_webhooks.source_ip_header.as_deref())
+    }
+
     #[cfg(feature = "kv_store")]
     pub fn is_kv_soft_kill_mode(&self) -> bool {
         self.kv_config.soft_kill.unwrap_or(false)

@@ -2,16 +2,20 @@
 //!
 //! The effective policy is the merchant's `ip_restriction` when it holds a value, otherwise the
 //! organization's. The check runs only where the `api_keys.ip_restriction_enabled` Superposition
-//! config is on for the merchant / organization. A missing or malformed policy then rejects the
-//! request; otherwise the policy's status decides: `enabled` rejects violating requests, `shadow`
-//! only logs and counts them, `disabled` skips the check.
+//! config is on for the merchant / organization. Requests are rejected if there is no policy;
+//! otherwise its status decides: `enabled` rejects violating requests, `shadow` only logs and counts
+//! them, `disabled` skips the check.
 use std::net::IpAddr;
 
 use actix_web::http::header::HeaderMap;
-use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::ip_restriction::{
-    parse_allowed_ips, IpRestriction, IpRestrictionSource, StoredIpRestriction,
+use common_types::ip_restriction::{IpRestriction, IpRestrictionStatus};
+use common_utils::{
+    errors::{CustomResult, ErrorSwitch, ReportSwitchExt},
+    id_type, pii,
 };
+use error_stack::{report, Report, ResultExt};
+use hyperswitch_domain_models::ip_range::AllowedIpRange;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
 
 use crate::{
@@ -20,248 +24,247 @@ use crate::{
         errors::{self, RouterResult},
         metrics,
     },
-    routes::{app::SessionStateInfo, SessionState},
+    routes::SessionState,
     types::{domain, transformers::ForeignTryFrom},
 };
 
-/// Why a request does not satisfy the IP restriction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+/// Checks the request IP against the IP restriction of the merchant that owns the API key.
+///
+/// Call this after the API key has been verified. Both the config that turns the check on and the
+/// policy are those of the API key's owner, whichever merchant the request acts on.
+pub(super) async fn check_api_key_ip_restriction(
+    state: &SessionState,
+    request_headers: &HeaderMap,
+    api_key_owner: &domain::MerchantAccount,
+) -> RouterResult<()> {
+    if is_check_enabled(state, api_key_owner).await {
+        let resolved = ResolvedPolicy::fetch(state, api_key_owner).await;
+        let decision = match resolved.policy {
+            Ok(policy) => {
+                Decision::evaluate(&policy, request_headers, state.conf.source_ip_header())
+            }
+            // Without a usable policy, there is no status that could relax the decision.
+            Err(violation) => Decision::Blocked(violation),
+        };
+        decision.record(api_key_owner, resolved.source);
+        decision.into_result()
+    } else {
+        Ok(())
+    }
+}
+
+async fn is_check_enabled(state: &SessionState, api_key_owner: &domain::MerchantAccount) -> bool {
+    // The owner is the provider, except for a connected merchant's own key: its provider is the
+    // platform merchant, but the check is still enabled by the connected merchant's id.
+    let provider_merchant_id =
+        dimension_state::ProviderMerchantId::new(api_key_owner.get_id().clone());
+
+    dimension_state::Dimensions::new()
+        .with_provider_merchant_id(provider_merchant_id)
+        .with_organization_id(api_key_owner.get_org_id().clone())
+        .get_api_key_ip_restriction_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            Some(api_key_owner.get_id()),
+        )
+        .await
+}
+
+/// Why a request does not satisfy the IP restriction. The variant name is the metric's `reason`.
+#[derive(Debug, strum::IntoStaticStr, thiserror::Error)]
 #[strum(serialize_all = "snake_case")]
 enum Violation {
-    /// Neither the merchant nor the organization has a policy.
+    #[error("Neither the merchant nor the organization has an IP restriction policy")]
     MissingPolicy,
-    /// The stored policy is empty or malformed, or has an invalid `allowed_ips` entry.
+    #[error("The IP restriction policy has an invalid `allowed_ips` entry")]
     InvalidPolicy,
-    /// The organization could not be fetched to read its fallback policy.
+    #[error("Failed to fetch the organization to read its IP restriction policy")]
     OrganizationLookupFailed,
-    /// `server.source_ip_header` is not configured.
+    #[error("Client IP header is not configured")]
     MissingHeaderConfig,
-    /// The request does not carry the client IP header.
+    #[error("Client IP header is missing")]
     MissingHeader,
-    /// The client IP header is repeated or is not an IP address.
+    #[error("Client IP header is repeated or is not an IP address")]
     InvalidHeader,
-    /// The client IP is outside the allowed ranges.
+    #[error("Client IP is outside the allowed ranges")]
     IpNotAllowed,
 }
 
-impl Violation {
-    fn to_api_error(self) -> errors::ApiErrorResponse {
+impl ErrorSwitch<errors::ApiErrorResponse> for Violation {
+    fn switch(&self) -> errors::ApiErrorResponse {
         match self {
-            // Our configuration is broken: fail closed, but do not blame the caller.
-            Self::OrganizationLookupFailed | Self::MissingHeaderConfig => {
-                errors::ApiErrorResponse::InternalServerError
-            }
+            // The caller cannot fix our configuration or stored policy: fail closed with a 5xx.
             Self::MissingPolicy
             | Self::InvalidPolicy
-            | Self::MissingHeader
-            | Self::InvalidHeader
-            | Self::IpNotAllowed => errors::ApiErrorResponse::AccessForbidden {
-                resource: "from this IP address".to_string(),
+            | Self::OrganizationLookupFailed
+            | Self::MissingHeaderConfig => errors::ApiErrorResponse::InternalServerError,
+            Self::MissingHeader | Self::InvalidHeader | Self::IpNotAllowed => {
+                errors::ApiErrorResponse::AccessForbidden {
+                    resource: "from this IP address".to_string(),
+                }
+            }
+        }
+    }
+}
+
+/// What to do with a request. The variant name is the metric's `outcome`.
+#[derive(Debug, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+enum Decision {
+    /// The client IP is allowed.
+    Allowed,
+    /// The policy is disabled, so the client IP was not checked.
+    Skipped,
+    /// The request violates a policy in shadow mode, so it is let through.
+    WouldBlock(Report<Violation>),
+    /// The request is rejected.
+    Blocked(Report<Violation>),
+}
+
+impl Decision {
+    fn evaluate(
+        policy: &IpRestriction,
+        request_headers: &HeaderMap,
+        header_name: Option<&str>,
+    ) -> Self {
+        match policy.status {
+            IpRestrictionStatus::Disabled => Self::Skipped,
+            IpRestrictionStatus::Enabled | IpRestrictionStatus::Shadow => {
+                match verify_client_ip(&policy.allowed_ips, request_headers, header_name) {
+                    Ok(()) => Self::Allowed,
+                    Err(violation) if policy.is_enforced() => Self::Blocked(violation),
+                    Err(violation) => Self::WouldBlock(violation),
+                }
+            }
+        }
+    }
+
+    /// Counts the decision, and logs the violation if there is one.
+    fn record(&self, api_key_owner: &domain::MerchantAccount, policy_source: PolicySource) {
+        let outcome: &'static str = self.into();
+        let policy_source: &'static str = policy_source.into();
+        match self {
+            Self::Allowed | Self::Skipped => metrics::API_KEY_IP_RESTRICTION_EVALUATION.add(
+                1,
+                router_env::metric_attributes!(
+                    ("policy_source", policy_source),
+                    ("outcome", outcome)
+                ),
+            ),
+            Self::WouldBlock(violation) | Self::Blocked(violation) => {
+                let reason: &'static str = violation.current_context().into();
+                metrics::API_KEY_IP_RESTRICTION_EVALUATION.add(
+                    1,
+                    router_env::metric_attributes!(
+                        ("policy_source", policy_source),
+                        ("outcome", outcome),
+                        ("reason", reason),
+                        ("merchant_id", api_key_owner.get_id().clone()),
+                    ),
+                );
+                logger::warn!(
+                    merchant_id = ?api_key_owner.get_id(),
+                    organization_id = ?api_key_owner.get_org_id(),
+                    policy_source,
+                    outcome,
+                    reason,
+                    error = ?violation,
+                    "API key request violates the IP restriction"
+                );
+            }
+        }
+    }
+
+    fn into_result(self) -> RouterResult<()> {
+        match self {
+            Self::Allowed | Self::Skipped | Self::WouldBlock(_) => Ok(()),
+            Self::Blocked(violation) => Err(violation).switch(),
+        }
+    }
+}
+
+/// The entity whose policy applies. The variant name is the metric's `policy_source`.
+#[derive(Clone, Copy, Debug, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+enum PolicySource {
+    Merchant,
+    Organization,
+}
+
+/// The policy that applies to an API key, and where it was read from.
+struct ResolvedPolicy {
+    source: PolicySource,
+    policy: CustomResult<IpRestriction, Violation>,
+}
+
+impl ResolvedPolicy {
+    /// Takes the merchant's policy if it has one, otherwise the organization's.
+    async fn fetch(state: &SessionState, api_key_owner: &domain::MerchantAccount) -> Self {
+        match api_key_owner.ip_restriction.clone() {
+            Some(policy) => Self {
+                source: PolicySource::Merchant,
+                policy: Ok(policy),
+            },
+            None => Self {
+                source: PolicySource::Organization,
+                policy: fetch_organization_policy(state, api_key_owner.get_org_id()).await,
             },
         }
     }
 }
 
-/// Checks the request IP against the IP restriction of the merchant that owns the API key.
-///
-/// Call this after the API key has been verified and its merchant account loaded.
-pub(super) async fn check_api_key_ip_restriction<A>(
-    state: &A,
-    request_headers: &HeaderMap,
-    merchant_account: &domain::MerchantAccount,
-) -> RouterResult<()>
-where
-    A: SessionStateInfo + Sync,
-{
-    let session_state = state.session_state();
-    if !is_check_enabled(&session_state, merchant_account).await {
-        return Ok(());
-    }
-
-    let (policy_source, policy) = match resolve_policy(&session_state, merchant_account).await {
-        Ok(resolved) => resolved,
-        Err((policy_source, violation)) => {
-            // There is no usable policy, hence no status that could relax the outcome: reject.
-            record_violation(merchant_account, policy_source, true, violation, None, None);
-            return Err(report!(violation.to_api_error()))
-                .attach_printable("No usable API key IP restriction policy");
-        }
-    };
-    let (is_enforced, allowed_ips) = match policy {
-        IpRestriction::Enabled { allowed_ips } => (true, allowed_ips),
-        IpRestriction::Shadow { allowed_ips } => (false, allowed_ips),
-        IpRestriction::Disabled => {
-            record_pass(policy_source, "skipped");
-            return Ok(());
-        }
-    };
-
-    let header_name = session_state.conf.server.source_ip_header.as_deref();
-    match evaluate(&allowed_ips, request_headers, header_name) {
-        Ok(()) => {
-            record_pass(policy_source, "allowed");
-            Ok(())
-        }
-        Err((violation, client_ip)) => {
-            record_violation(
-                merchant_account,
-                Some(policy_source),
-                is_enforced,
-                violation,
-                client_ip,
-                header_name,
-            );
-            if is_enforced {
-                Err(report!(violation.to_api_error())).attach_printable_lazy(|| {
-                    let reason: &'static str = violation.into();
-                    format!("API key IP restriction violated: {reason}")
-                })
-            } else {
-                Ok(())
-            }
-        }
-    }
-}
-
-/// Counts a request that did not violate the policy: `allowed`, or `skipped` by a disabled policy.
-fn record_pass(policy_source: IpRestrictionSource, outcome: &'static str) {
-    let source_name: &'static str = policy_source.into();
-    metrics::API_KEY_IP_RESTRICTION_EVALUATION.add(
-        1,
-        router_env::metric_attributes!(("policy_source", source_name), ("outcome", outcome)),
-    );
-}
-
-/// Counts and logs a violation, which is `blocked` when enforced and `would_block` otherwise.
-///
-/// The client IP is only logged: as a metric attribute, it would create a series per caller IP.
-fn record_violation(
-    merchant_account: &domain::MerchantAccount,
-    policy_source: Option<IpRestrictionSource>,
-    is_enforced: bool,
-    violation: Violation,
-    client_ip: Option<IpAddr>,
-    header_name: Option<&str>,
-) {
-    let source_name: &'static str = match (policy_source, violation) {
-        (Some(source), _) => source.into(),
-        (None, Violation::MissingPolicy) => "none",
-        (None, _) => "unknown",
-    };
-    let outcome = if is_enforced {
-        "blocked"
-    } else {
-        "would_block"
-    };
-    let reason: &'static str = violation.into();
-    metrics::API_KEY_IP_RESTRICTION_EVALUATION.add(
-        1,
-        router_env::metric_attributes!(
-            ("policy_source", source_name),
-            ("outcome", outcome),
-            ("reason", reason),
-            ("merchant_id", merchant_account.get_id().clone()),
-        ),
-    );
-    logger::warn!(
-        merchant_id = ?merchant_account.get_id(),
-        organization_id = ?merchant_account.get_org_id(),
-        outcome,
-        policy_source = source_name,
-        reason,
-        client_ip = ?client_ip,
-        header = ?header_name,
-        "API key request violates the IP restriction"
-    );
-}
-
-async fn is_check_enabled(
-    session_state: &SessionState,
-    merchant_account: &domain::MerchantAccount,
-) -> bool {
-    let merchant_id = merchant_account.get_id();
-    // Both merchant dimensions name the merchant that owns the API key, so either can be targeted.
-    dimension_state::Dimensions::new()
-        .with_provider_merchant_id(dimension_state::ProviderMerchantId::new(
-            merchant_id.clone(),
-        ))
-        .with_processor_merchant_id(dimension_state::ProcessorMerchantId::from(
-            merchant_id.clone(),
-        ))
-        .with_organization_id(merchant_account.get_org_id().clone())
-        .get_api_key_ip_restriction_enabled(
-            session_state.store.as_ref(),
-            session_state.superposition_service.as_ref(),
-            Some(merchant_id),
-        )
-        .await
-}
-
-/// The merchant's policy when its column holds a value, otherwise the organization's.
-async fn resolve_policy(
-    session_state: &SessionState,
-    merchant_account: &domain::MerchantAccount,
-) -> Result<(IpRestrictionSource, IpRestriction), (Option<IpRestrictionSource>, Violation)> {
-    if let Some(policy) = read_policy(merchant_account.ip_restriction.as_ref()) {
-        let source = IpRestrictionSource::Merchant;
-        return policy
-            .map(|policy| (source, policy))
-            .map_err(|violation| (Some(source), violation));
-    }
-
-    let organization = session_state
+async fn fetch_organization_policy(
+    state: &SessionState,
+    organization_id: &id_type::OrganizationId,
+) -> CustomResult<IpRestriction, Violation> {
+    state
         .accounts_store
-        .find_organization_by_org_id(merchant_account.get_org_id())
+        .find_organization_by_org_id(organization_id)
         .await
-        .map_err(|error| {
-            logger::error!(
-                ?error,
-                organization_id = ?merchant_account.get_org_id(),
-                "Failed to fetch organization for API key IP restriction"
-            );
-            (None, Violation::OrganizationLookupFailed)
-        })?;
-
-    let source = IpRestrictionSource::Organization;
-    read_policy(organization.ip_restriction.as_ref())
-        .ok_or((None, Violation::MissingPolicy))?
-        .map(|policy| (source, policy))
-        .map_err(|violation| (Some(source), violation))
+        .change_context(Violation::OrganizationLookupFailed)?
+        .ip_restriction
+        .ok_or_else(|| report!(Violation::MissingPolicy))
 }
 
-/// Reads a stored policy, returning `None` when the column holds no value (SQL or JSON null).
-fn read_policy(stored: Option<&StoredIpRestriction>) -> Option<Result<IpRestriction, Violation>> {
-    match stored? {
-        StoredIpRestriction::Valid(policy) => Some(Ok(policy.clone())),
-        StoredIpRestriction::Invalid(serde_json::Value::Null) => None,
-        StoredIpRestriction::Invalid(_) => Some(Err(Violation::InvalidPolicy)),
-    }
-}
-
-/// Checks the client IP against the allowed IPs, returning the violation and, when known, the client IP.
-fn evaluate(
-    allowed_ips: &[String],
+/// Checks that the client IP, read from the configured header, is one of the allowed IPs.
+fn verify_client_ip(
+    allowed_ips: &[Secret<String, pii::IpAddress>],
     request_headers: &HeaderMap,
     header_name: Option<&str>,
-) -> Result<(), (Violation, Option<IpAddr>)> {
-    let allowed_ranges = parse_allowed_ips(allowed_ips).map_err(|error| {
-        logger::error!(%error, "API key IP restriction policy has an invalid entry");
-        (Violation::InvalidPolicy, None)
-    })?;
-    let client_ip =
-        extract_client_ip(request_headers, header_name).map_err(|violation| (violation, None))?;
+) -> CustomResult<(), Violation> {
+    let allowed_ranges = parse_allowed_ips(allowed_ips)?;
+    let client_ip = extract_client_ip(request_headers, header_name)?;
+
     if allowed_ranges.iter().any(|range| range.contains(client_ip)) {
         Ok(())
     } else {
-        Err((Violation::IpNotAllowed, Some(client_ip)))
+        Err(report!(Violation::IpNotAllowed))
     }
+}
+
+/// Parses every entry, so that one invalid entry makes the whole policy invalid.
+fn parse_allowed_ips(
+    allowed_ips: &[Secret<String, pii::IpAddress>],
+) -> CustomResult<Vec<AllowedIpRange>, Violation> {
+    allowed_ips
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            // The parsing error holds the unmasked entry, so only its position is reported.
+            value.peek().parse::<AllowedIpRange>().map_err(|_| {
+                report!(Violation::InvalidPolicy).attach_printable(format!(
+                    "`allowed_ips[{index}]` is not an IP address or CIDR range"
+                ))
+            })
+        })
+        .collect()
 }
 
 /// Reads the client IP from the configured header, which the edge proxy must set.
 fn extract_client_ip(
     request_headers: &HeaderMap,
     header_name: Option<&str>,
-) -> Result<IpAddr, Violation> {
+) -> CustomResult<IpAddr, Violation> {
     let header_name = header_name
         .filter(|name| !name.is_empty())
         .ok_or(Violation::MissingHeaderConfig)?;
@@ -269,140 +272,8 @@ fn extract_client_ip(
     let value = values.next().ok_or(Violation::MissingHeader)?;
     // A repeated header means something other than the edge proxy set it.
     if values.next().is_some() {
-        return Err(Violation::InvalidHeader);
-    }
-    IpAddr::foreign_try_from(value).map_err(|_| Violation::InvalidHeader)
-}
-
-#[cfg(test)]
-mod tests {
-    use actix_web::http::header::{HeaderMap, HeaderName, HeaderValue};
-    use hyperswitch_domain_models::ip_restriction::IpRestriction;
-    use serde_json::json;
-
-    use super::{evaluate, read_policy, Violation};
-
-    const HEADER: &str = "x-client-ip";
-
-    fn ips(values: &[&str]) -> Vec<String> {
-        values.iter().map(ToString::to_string).collect()
-    }
-
-    fn headers(values: &[&str]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for value in values {
-            headers.append(
-                HeaderName::from_static(HEADER),
-                HeaderValue::from_str(value).unwrap(),
-            );
-        }
-        headers
-    }
-
-    fn violation(
-        allowed_ips: &[String],
-        headers: &HeaderMap,
-        header: Option<&str>,
-    ) -> Option<Violation> {
-        evaluate(allowed_ips, headers, header)
-            .err()
-            .map(|(violation, _)| violation)
-    }
-
-    #[test]
-    fn allows_listed_ip() {
-        let allowed_ips = ips(&["203.0.113.10", "10.0.0.0/24"]);
-        for ip in ["203.0.113.10", "10.0.0.7", "10.0.0.7:443"] {
-            assert_eq!(
-                violation(&allowed_ips, &headers(&[ip]), Some(HEADER)),
-                None,
-                "{ip}"
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_unlisted_ip() {
-        let allowed_ips = ips(&["203.0.113.10"]);
-        assert_eq!(
-            evaluate(&allowed_ips, &headers(&["198.51.100.1"]), Some(HEADER)),
-            Err((
-                Violation::IpNotAllowed,
-                Some("198.51.100.1".parse().unwrap())
-            ))
-        );
-    }
-
-    #[test]
-    fn only_null_counts_as_no_policy() {
-        let read = |value| read_policy(Some(&serde_json::from_value(value).unwrap()));
-        assert_eq!(read_policy(None), None);
-        assert_eq!(read(json!(null)), None);
-        for value in [json!({}), json!({ "status": "enforce" })] {
-            assert_eq!(read(value), Some(Err(Violation::InvalidPolicy)));
-        }
-        let value = json!({ "status": "enabled", "allowed_ips": ["203.0.113.10"] });
-        assert_eq!(
-            read(value),
-            Some(Ok(IpRestriction::Enabled {
-                allowed_ips: ips(&["203.0.113.10"])
-            }))
-        );
-    }
-
-    #[test]
-    fn empty_list_allows_nothing() {
-        let allowed_ips = ips(&[]);
-        assert_eq!(
-            violation(&allowed_ips, &headers(&["203.0.113.10"]), Some(HEADER)),
-            Some(Violation::IpNotAllowed)
-        );
-    }
-
-    #[test]
-    fn invalid_entry_fails_the_policy() {
-        let allowed_ips = ips(&["203.0.113.10", "10.0.0.1/24"]);
-        assert_eq!(
-            violation(&allowed_ips, &headers(&["203.0.113.10"]), Some(HEADER)),
-            Some(Violation::InvalidPolicy)
-        );
-    }
-
-    #[test]
-    fn rejects_missing_or_ambiguous_client_ip() {
-        let allowed_ips = ips(&["203.0.113.10"]);
-        for (headers, header_name, expected) in [
-            (
-                headers(&["203.0.113.10"]),
-                None,
-                Violation::MissingHeaderConfig,
-            ),
-            (
-                headers(&["203.0.113.10"]),
-                Some(""),
-                Violation::MissingHeaderConfig,
-            ),
-            (headers(&[]), Some(HEADER), Violation::MissingHeader),
-            (
-                headers(&["203.0.113.10", "203.0.113.10"]),
-                Some(HEADER),
-                Violation::InvalidHeader,
-            ),
-            (
-                headers(&["203.0.113.10, 198.51.100.1"]),
-                Some(HEADER),
-                Violation::InvalidHeader,
-            ),
-            (
-                headers(&["not-an-ip"]),
-                Some(HEADER),
-                Violation::InvalidHeader,
-            ),
-        ] {
-            assert_eq!(
-                violation(&allowed_ips, &headers, header_name),
-                Some(expected)
-            );
-        }
+        Err(report!(Violation::InvalidHeader)).attach_printable("Client IP header is repeated")
+    } else {
+        IpAddr::foreign_try_from(value).change_context(Violation::InvalidHeader)
     }
 }

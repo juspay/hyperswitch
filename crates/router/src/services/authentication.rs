@@ -63,7 +63,6 @@ pub mod cookies;
 pub mod decision;
 pub mod embedded;
 pub mod idle_session;
-#[cfg(feature = "v1")]
 mod ip_restriction;
 
 #[cfg(feature = "partial-auth")]
@@ -704,6 +703,13 @@ where
         )
         .await?;
 
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
+        )
+        .await?;
+
         let auth = AuthenticationData {
             platform,
             profile,
@@ -789,9 +795,6 @@ where
             .await
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
 
-        ip_restriction::check_api_key_ip_restriction(state, request_headers, &initiator_merchant)
-            .await?;
-
         // Validate access based on merchant type and header presence
         check_merchant_access(
             state,
@@ -813,6 +816,13 @@ where
             initiator_merchant.clone(),
             key_store.clone(),
             initiator,
+        )
+        .await?;
+
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
         )
         .await?;
 
@@ -1031,8 +1041,12 @@ where
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)
             .attach_printable("Merchant account not found")?;
 
-        ip_restriction::check_api_key_ip_restriction(state, request_headers, &merchant_account)
-            .await?;
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &merchant_account,
+        )
+        .await?;
 
         if !(state.conf().platform.enabled && merchant_account.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized)
@@ -1120,13 +1134,6 @@ where
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)
             .attach_printable("Merchant account not found")?;
 
-        ip_restriction::check_api_key_ip_restriction(
-            state,
-            request_headers,
-            &initiator_merchant_account,
-        )
-        .await?;
-
         if !(state.conf().platform.enabled && initiator_merchant_account.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized)
                 .attach_printable("Platform authentication check failed"));
@@ -1155,6 +1162,13 @@ where
             key_store,
             initiator,
         );
+
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant_account,
+        )
+        .await?;
 
         let auth = AuthenticationData {
             platform,
@@ -1267,9 +1281,6 @@ where
         let (platform_key_store, platform_merchant) =
             Self::fetch_key_store_and_account(&stored_api_key.merchant_id, state).await?;
 
-        ip_restriction::check_api_key_ip_restriction(state, request_headers, &platform_merchant)
-            .await?;
-
         if !(state.conf().platform.enabled && platform_merchant.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized))
                 .attach_printable("Platform authentication check failed");
@@ -1296,6 +1307,13 @@ where
             route_key_store,
             initiator,
         );
+
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &platform_merchant,
+        )
+        .await?;
 
         let auth = AuthenticationData {
             platform,
@@ -1513,11 +1531,6 @@ where
         .await
         .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
 
-    if is_api_key {
-        ip_restriction::check_api_key_ip_restriction(state, request_headers, &initiator_merchant)
-            .await?;
-    }
-
     // Validate access based on merchant type and header presence
     check_merchant_access(
         state,
@@ -1526,6 +1539,15 @@ where
         allow_connected_scope_operation,
         allow_platform_self_operation,
     )?;
+
+    if is_api_key {
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
+        )
+        .await?;
+    }
 
     let initiator = Some(domain::Initiator::Api {
         merchant_id: initiator_merchant.get_id().clone(),
@@ -2040,7 +2062,12 @@ where
             .await
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
 
-        ip_restriction::check_api_key_ip_restriction(state, request_headers, &merchant).await?;
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &merchant,
+        )
+        .await?;
 
         fp_utils::when(
             self.organization_id
@@ -2183,8 +2210,6 @@ where
             let (api_key_store, api_key_merchant) =
                 Self::fetch_merchant_key_store_and_account(&stored_api_key.merchant_id, state)
                     .await?;
-            ip_restriction::check_api_key_ip_restriction(state, request_headers, &api_key_merchant)
-                .await?;
             let (route_key_store, route_merchant) =
                 Self::fetch_merchant_key_store_and_account(&merchant_id_from_route, state).await?;
             if api_key_merchant.get_org_id() == route_merchant.get_org_id() {
@@ -2201,6 +2226,13 @@ where
                     route_key_store,
                     initiator,
                 );
+
+                ip_restriction::check_api_key_ip_restriction(
+                    &state.session_state(),
+                    request_headers,
+                    &api_key_merchant,
+                )
+                .await?;
 
                 let auth = AuthenticationData {
                     platform,
@@ -3095,6 +3127,13 @@ where
             initiator_merchant.clone(),
             key_store,
             initiator,
+        )
+        .await?;
+
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
         )
         .await?;
 

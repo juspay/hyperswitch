@@ -1308,6 +1308,7 @@ impl Conversion for domain::MerchantAccount {
             google_pay_decryption_config_encrypted: self
                 .google_pay_decryption_config_encrypted
                 .map(Encryption::from),
+            ip_restriction: self.ip_restriction,
         };
 
         Ok(diesel_models::MerchantAccount::from(setter))
@@ -1407,6 +1408,7 @@ impl Conversion for domain::MerchantAccount {
                         .await?,
                     google_pay_decryption_config: item.google_pay_decryption_config,
                     google_pay_decryption_config_encrypted,
+                    ip_restriction: item.ip_restriction,
                 }
                 .into(),
             )

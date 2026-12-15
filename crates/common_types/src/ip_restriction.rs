@@ -3,53 +3,49 @@
 
 #[cfg(feature = "diesel")]
 use common_utils::impl_to_sql_from_sql_json;
+use common_utils::pii;
 #[cfg(feature = "diesel")]
 use diesel::{sql_types::Jsonb, AsExpression, FromSqlRow};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-/// IP restriction policy, tagged by its `status`.
+/// IP restriction policy.
 ///
 /// ```json
 /// { "status": "enabled", "allowed_ips": ["203.0.113.10", "10.0.0.0/24", "2001:db8::/32"] }
-/// { "status": "disabled" }
 /// ```
-///
-/// `allowed_ips` holds client IPs or CIDR ranges, parsed when the policy is evaluated. An absent
-/// list is empty, which matches no request.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum IpRestriction {
-    /// Requests from IPs outside `allowed_ips` are rejected.
-    Enabled {
-        /// Allowed client IPs or CIDR ranges.
-        #[serde(default)]
-        allowed_ips: Vec<String>,
-    },
-    /// Requests from IPs outside `allowed_ips` are logged, but allowed.
-    Shadow {
-        /// Allowed client IPs or CIDR ranges.
-        #[serde(default)]
-        allowed_ips: Vec<String>,
-    },
-    /// The policy is not evaluated. A stored `allowed_ips` is ignored, so that a policy can be
-    /// turned off by changing only its status.
-    Disabled,
-}
-
-/// Value of an `ip_restriction` column.
-///
-/// Any JSON loads successfully, so a malformed policy cannot break reading the merchant account or
-/// organization while the restriction is turned off. It is rejected when the policy is evaluated.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
-#[serde(untagged)]
-pub enum StoredIpRestriction {
-    /// A well-formed policy.
-    Valid(IpRestriction),
-    /// Anything else, including an empty object or an unknown status.
-    Invalid(serde_json::Value),
+pub struct IpRestriction {
+    /// Whether the policy is enforced.
+    pub status: IpRestrictionStatus,
+    /// Allowed client IPs or CIDR ranges. An empty list matches no request.
+    #[serde(default)]
+    pub allowed_ips: Vec<Secret<String, pii::IpAddress>>,
 }
 
 #[cfg(feature = "diesel")]
-impl_to_sql_from_sql_json!(StoredIpRestriction);
+impl_to_sql_from_sql_json!(IpRestriction);
+
+impl IpRestriction {
+    /// Whether requests that violate the policy are rejected.
+    pub fn is_enforced(&self) -> bool {
+        match self.status {
+            IpRestrictionStatus::Enabled => true,
+            IpRestrictionStatus::Shadow | IpRestrictionStatus::Disabled => false,
+        }
+    }
+}
+
+/// How an IP restriction policy is applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IpRestrictionStatus {
+    /// Requests from other IPs are rejected.
+    Enabled,
+    /// Requests from other IPs are logged, but allowed.
+    Shadow,
+    /// The client IP is not checked.
+    Disabled,
+}
