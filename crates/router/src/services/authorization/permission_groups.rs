@@ -497,19 +497,20 @@ pub static RECON_TRANSACTIONS: [Resource; 3] = [
 
 pub static RECON_RULES: [Resource; 2] = [Resource::ReconRule, Resource::Account];
 
-pub static RECON_LINKING: [Resource; 1] = [Resource::ReconLinking];
+pub static RECON_LINKING: [Resource; 2] = [Resource::ReconLinking, Resource::Account];
 
-pub static RECON_FLOWS: [Resource; 1] = [Resource::ReconFlow];
+pub static RECON_FLOWS: [Resource; 2] = [Resource::ReconFlow, Resource::Account];
 
-pub static RECON_ENTRY_LINKS: [Resource; 1] = [Resource::ReconEntryLink];
+pub static RECON_ENTRY_LINKS: [Resource; 2] = [Resource::ReconEntryLink, Resource::Account];
 
-pub static RECON_TRANSACTION_FLOWS: [Resource; 1] = [Resource::ReconTransactionFlow];
+pub static RECON_TRANSACTION_FLOWS: [Resource; 2] =
+    [Resource::ReconTransactionFlow, Resource::Account];
 
-pub static RECON_API_KEY: [Resource; 1] = [Resource::ReconApiKey];
+pub static RECON_API_KEY: [Resource; 2] = [Resource::ReconApiKey, Resource::Account];
 
-pub static RECON_ACCOUNTS: [Resource; 1] = [Resource::ReconAccount];
+pub static RECON_ACCOUNTS: [Resource; 2] = [Resource::ReconAccount, Resource::Account];
 
-pub static RECON_AUDIT: [Resource; 1] = [Resource::ReconAudit];
+pub static RECON_AUDIT: [Resource; 2] = [Resource::ReconAudit, Resource::Account];
 
 pub static OFFERS: [Resource; 1] = [Resource::Offers];
 
