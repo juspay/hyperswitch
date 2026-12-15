@@ -1233,8 +1233,6 @@ describe("Supergroup - Superposition configuration and payments", () => {
       delete data.Request.setup_future_usage;
       delete data.Request.customer_acceptance;
 
-      // Use the same non-modular pattern: publishable key, no server
-      // header, no globalCustomerId — matches 05-ThreeDSAutoCapture.cy.js
       const intentData = Cypress._.cloneDeep(getPaymentIntentData("nuvei"));
       intentData.Request.amount = data.Request.amount;
 
@@ -1243,15 +1241,48 @@ describe("Supergroup - Superposition configuration and payments", () => {
         intentData,
         "three_ds",
         "automatic",
+        globalState,
+        undefined,
+        "server",
+        globalState.get("globalCustomerId")
+      );
+
+      // Use server integration confirm (apiKey + X-Integration-Type: server)
+      // with requires_customer_action expected status for 3DS.
+      cy.confirmNo3DsCardPaymentWithServerIntegration(
+        Cypress._.cloneDeep(fixtures.confirmBody),
+        {
+          ...data,
+          Response: {
+            status: 200,
+            body: { status: "requires_customer_action" },
+          },
+        },
         globalState
       );
 
-      cy.confirmCallTest(
-        Cypress._.cloneDeep(fixtures.confirmBody),
-        data,
-        true,
-        globalState
-      );
+      // Extract nextActionUrl from the confirm response for redirection.
+      cy.then(() => {
+        const paymentId = globalState.get("paymentID");
+        cy.request({
+          method: "GET",
+          url: `${globalState.get("baseUrl")}/payments/${paymentId}?force_sync=true`,
+          headers: {
+            "Content-Type": "application/json",
+            "api-key": globalState.get("apiKey"),
+          },
+        }).then((response) => {
+          if (
+            response.body.next_action &&
+            response.body.next_action.redirect_to_url
+          ) {
+            globalState.set(
+              "nextActionUrl",
+              response.body.next_action.redirect_to_url
+            );
+          }
+        });
+      });
 
       cy.then(() => {
         const nextActionUrl = globalState.get("nextActionUrl");
@@ -1338,14 +1369,15 @@ describe("Supergroup - Superposition configuration and payments", () => {
     it("create a save-card payment intent for auto retry", () => {
       const intentData = getSaveCardPaymentData(getPaymentIntentData("nuvei"));
 
-      // Use the same non-modular pattern as Zift auto retry — no server
-      // integration header — to avoid customer_id/MCA mismatch issues.
       cy.createPaymentIntentTest(
         fixtures.createPaymentBody,
         intentData,
         "no_three_ds",
         "automatic",
-        globalState
+        globalState,
+        undefined,
+        "server",
+        globalState.get("globalCustomerId")
       );
     });
 
@@ -1360,6 +1392,8 @@ describe("Supergroup - Superposition configuration and payments", () => {
         true,
         globalState,
         {
+          integrationTypeHeader: "server",
+          expectedCustomerId: globalState.get("globalCustomerId"),
           expectedIntentStatus: "succeeded",
         }
       );
