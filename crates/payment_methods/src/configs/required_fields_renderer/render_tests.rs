@@ -100,6 +100,164 @@ fn export_router_cli_profiles() {
     assert!(inputs.rules().len() > 1000);
 }
 
+/// Source inventory for mapping review: every compiled source with its renderer labels and its
+/// diagnostics under the committed pending seed profile (same EPS banks, policy, catalog and
+/// exclusions as `just required-fields-seed-check`). Evidence only, never a policy or approval.
+/// Writes one new file at the absolute path in RF_SOURCE_INVENTORY_OUT.
+#[test]
+#[ignore = "writes RF_SOURCE_INVENTORY_OUT for mapping review"]
+fn export_source_inventory() {
+    use std::io::Write as _;
+
+    use hyperswitch_masking::PeekInterface as _;
+    let output = std::path::PathBuf::from(std::env::var("RF_SOURCE_INVENTORY_OUT").unwrap());
+    assert!(output.is_absolute());
+    let profile_path = "config/required_fields_sync/local-profile.json";
+    let profile: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(profile_path),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(profile["inputs"]["kind"], "seed");
+    let banks = BankRedirectConfig(HashMap::from([(
+        PaymentMethodType::Eps,
+        ConnectorBankNames(HashMap::from([(
+            "stripe".to_owned(),
+            BanksVector {
+                banks: profile["inputs"]["stripe_eps_banks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|bank| bank.as_str().unwrap().parse().unwrap())
+                    .collect(),
+            },
+        )])),
+    )]));
+    let compiled = RequiredFields::new(&banks);
+    let effective = EffectiveInputs::capture(&compiled, &banks).unwrap();
+    let policy: MappingPolicy = serde_json::from_value(profile["policy"].clone()).unwrap();
+    let catalog: FieldContractCatalog = serde_json::from_value(profile["catalog"].clone()).unwrap();
+    let exclusions: ExclusionPolicy =
+        serde_json::from_value(profile["exclusions"].clone()).unwrap();
+    policy.validate().unwrap();
+    catalog.validate().unwrap();
+    exclusions.validate().unwrap();
+    let build = build();
+    let attempt = |effective: &EffectiveInputs| {
+        render(RenderInputs {
+            effective,
+            policy: &policy,
+            fields: &catalog,
+            exclusions: &exclusions,
+            build: &build,
+        })
+        .unwrap_err()
+    };
+    let full = attempt(&effective);
+    let full = full.current_context();
+
+    let mut values = BTreeMap::new();
+    for (method, types) in &compiled.0 {
+        for (kind, connectors) in &types.0 {
+            for (connector, fields) in &connectors.fields {
+                for (group, fields) in [
+                    (RuleGroup::Common, &fields.common),
+                    (RuleGroup::Mandate, &fields.mandate),
+                    (RuleGroup::NonMandate, &fields.non_mandate),
+                ] {
+                    for (path, field) in fields {
+                        let key = (
+                            method.to_string(),
+                            kind.to_string(),
+                            connector.to_string(),
+                            group,
+                            path.clone(),
+                        );
+                        let value = field.value.as_ref().map(|v| v.peek().clone());
+                        assert!(values.insert(key, value).is_none());
+                    }
+                }
+            }
+        }
+    }
+    let mut counts = BTreeMap::<DiagnosticCode, usize>::new();
+    let sources: Vec<_> = effective
+        .rules()
+        .iter()
+        .map(|rule| {
+            // One-source render: the full render's diagnostics are capped at a sample.
+            let single = attempt(&EffectiveInputs {
+                rules: vec![rule.clone()],
+                ..effective.clone()
+            });
+            let single = single.current_context();
+            assert!(single.diagnostics.iter().all(|d| d.source.as_ref() == Some(&rule.source)));
+            let codes: Vec<_> = single.diagnostics.iter().map(|d| d.code).collect();
+            for code in &codes {
+                *counts.entry(*code).or_default() += 1;
+            }
+            let s = &rule.source;
+            let key = (
+                s.payment_method.as_str().to_owned(),
+                s.payment_method_type.as_str().to_owned(),
+                s.connector.as_str().to_owned(),
+                s.group,
+                s.path.as_str().to_owned(),
+            );
+            json!({
+                "connector": s.connector,
+                "payment_method": s.payment_method,
+                "payment_method_type": s.payment_method_type,
+                "mandate_class": s.group,
+                "outer_key": s.path,
+                "required_field": rule.required_field,
+                "display_name": rule.display_name,
+                "field_type": rule.field_type,
+                "field_type_name": rule.field_type.to_string(),
+                "options": field_options(&rule.field_type),
+                "value": values.remove(&key).unwrap(),
+                "renderer_labels": {
+                    "connector": vocabulary::connector_label(s.connector.as_str().parse().unwrap()),
+                    "payment_method": vocabulary::method_label(s.payment_method.as_str().parse().unwrap()),
+                    "payment_method_type": vocabulary::type_label(s.payment_method_type.as_str().parse().unwrap()),
+                },
+                "pending_profile_diagnostics": codes,
+            })
+        })
+        .collect();
+    assert!(values.is_empty());
+    assert_eq!(counts, full.counts);
+    let report = json!({
+        "kind": "required_fields_source_inventory",
+        "schema_version": 1,
+        "purpose": "mapping review evidence; not a MappingPolicy, FieldContractCatalog or approval",
+        "bank_profile": {
+            "path": profile_path,
+            "profile_id": profile["profile_id"],
+            "stripe_eps_banks": profile["inputs"]["stripe_eps_banks"],
+        },
+        "payment_methods_feature_keys": compiled_feature_keys(),
+        "retained_rules_hash": effective.retained_rules_hash().unwrap(),
+        "pending_profile_render": {
+            "total_diagnostics": full.total_diagnostics,
+            "counts": full.counts,
+        },
+        "source_count": sources.len(),
+        "sources": sources,
+    });
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(output)
+        .unwrap()
+        .write_all(&serde_json::to_vec_pretty(&report).unwrap())
+        .unwrap();
+}
+
 struct Fixture {
     rules: RequiredFields,
     banks: BankRedirectConfig,
