@@ -48,6 +48,36 @@ pub enum StaticLadderRole {
     Ceiling,
 }
 
+/// The static ladder's time for the rung an invoice is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaticLadderTime {
+    At(PrimitiveDateTime),
+    /// The model keeps the ladder on standby, so it is not read.
+    NotConsulted,
+    /// The profile's hybrid allowance has no rung left for the invoice.
+    HybridAllowanceSpent,
+    /// The ladder's mapping has no time at this rung.
+    NoTimeAtRung,
+}
+
+/// The cascading ladder's time, the fallback for every invoice a model leaves to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FallbackTime {
+    At(PrimitiveDateTime),
+    /// The model settled on a time, so the fallback is not read.
+    NotConsulted,
+    /// The cascading ladder has no time left for the invoice's retry count.
+    LadderExhausted,
+}
+
+/// The time an invoice is retried at, once the fallback has had its say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FinalDecision {
+    Scheduled(ScheduleDecision),
+    /// Every source in play declined and the cascading ladder had nothing left.
+    NoTimeAnywhere,
+}
+
 /// Which source produced the scheduled time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

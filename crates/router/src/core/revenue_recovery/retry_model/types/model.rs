@@ -1,7 +1,7 @@
-use hyperswitch_domain_models::revenue_recovery::retry_stats_document::StatsDocument;
+use hyperswitch_domain_models::revenue_recovery::retry_stats::RevenueRecoveryRetryStats;
 use time::PrimitiveDateTime;
 
-use super::ladder::{ScheduleDecision, StaticLadderProgress, StaticLadderRole};
+use super::ladder::{ScheduleDecision, StaticLadderProgress, StaticLadderRole, StaticLadderTime};
 
 /// A retry model: given what is known about an invoice's card, the time its next retry runs at. A
 /// model does no I/O: the framework gathers its inputs, falls back to the cascading ladder when it
@@ -17,13 +17,10 @@ pub trait RetryModel {
 
 /// What a retry model decides from.
 pub struct RetryModelInputs<'a> {
-    /// Success stats of the invoice card's cluster, or of its error code alone when the cluster has
-    /// none. `None` when the card has no standardised error code, nothing is recorded yet, or the
-    /// lookup failed.
-    pub stats: Option<&'a StatsDocument>,
-    /// The static ladder's time for the next rung, read only for a model that takes the ladder as
-    /// a ceiling, and only while the profile's hybrid allowance has that rung.
-    pub static_time: Option<PrimitiveDateTime>,
+    /// Success stats of the invoice card's cluster, or why there are none.
+    pub stats: &'a ClusterStats,
+    /// The static ladder's time for the next rung, or why there is none.
+    pub static_time: StaticLadderTime,
     pub static_ladder_progress: &'a StaticLadderProgress,
     /// Days left in the invoice's grace window.
     pub remaining_grace_days: u32,
@@ -40,13 +37,52 @@ pub struct RetryModelSettings {
     pub tie_tolerance: f64,
 }
 
+/// The success stats a model decides from, as the lookup for the invoice's card found them.
+pub enum ClusterStats {
+    /// The stats of the card's cluster, or of its error code alone when the cluster has none.
+    Found(Box<RevenueRecoveryRetryStats>),
+    /// The card's last failure has no standardised error code, so it has no cluster.
+    NoErrorCode,
+    /// No retry outcome is recorded yet for the cluster or for its error code.
+    NothingRecordedYet,
+    /// The stats store failed.
+    LookupFailed,
+}
+
 /// What a retry model gives back.
 pub struct RetryModelAnswer {
-    /// The model's own time, before any ladder rule. `None` when the model declined.
-    pub model_time: Option<PrimitiveDateTime>,
-    /// The time the model settles on, with its source and the ladder position to carry back.
-    /// `None` when it has no time, which leaves the invoice to the cascading fallback.
-    pub decision: Option<ScheduleDecision>,
+    /// The model's own time, before any ladder rule.
+    pub model_time: ModelTime,
+    /// The time the model settles on once the ladder rule is applied.
+    pub decision: ModelDecision,
+}
+
+/// The model's own time for the next retry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelTime {
+    At(PrimitiveDateTime),
+    Declined(DeclineReason),
+}
+
+/// Why a model gave no time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeclineReason {
+    /// There are no stats for the card to decide from.
+    NoStats,
+    /// The grace window has no day after today.
+    NoDayLeftInGrace,
+    /// The invoice has no retries left.
+    NoRetriesLeft,
+    /// The draw landed on no day in the window.
+    NoDayDrawn,
+}
+
+/// The time a model settles on, with its source and the ladder position to carry back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModelDecision {
+    Scheduled(ScheduleDecision),
+    /// Neither the model nor the static ladder has a time, so the cascading fallback decides.
+    LeftToFallback,
 }
 
 /// Every model the framework can run. A model that is not a day-slot model gets a variant of its

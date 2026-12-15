@@ -7,9 +7,12 @@ use router_env::{instrument, logger};
 use time::PrimitiveDateTime;
 
 use crate::core::revenue_recovery::retry_model::types::{
-    ladder::{ScheduleDecision, ScheduleSource, StaticLadderProgress, StaticLadderRole},
+    ladder::{
+        ScheduleDecision, ScheduleSource, StaticLadderProgress, StaticLadderRole, StaticLadderTime,
+    },
     model::{
-        DayCombine, DaySelection, RetryModel, RetryModelAnswer, RetryModelInputs, RetryModelVariant,
+        ClusterStats, DayCombine, DaySelection, DeclineReason, ModelDecision, ModelTime,
+        RetryModel, RetryModelAnswer, RetryModelInputs, RetryModelVariant,
     },
 };
 
@@ -21,20 +24,20 @@ impl RetryModel for RetryModelVariant {
     }
 
     fn decide_retry_time(&self, inputs: &RetryModelInputs<'_>) -> RetryModelAnswer {
-        let model_time = inputs
-            .stats
-            .and_then(|stats| {
-                compute_predicted_retry_time(
-                    stats,
-                    inputs.remaining_budget,
-                    inputs.remaining_grace_days,
-                    inputs.settings.default_retry_hour_utc,
-                    *self,
-                    inputs.settings.exploration_floor,
-                    inputs.settings.tie_tolerance,
-                )
-            })
-            .map(common_utils::date_time::convert_to_pdt);
+        let model_time = match inputs.stats {
+            ClusterStats::Found(record) => compute_predicted_retry_time(
+                &record.stats,
+                inputs.remaining_budget,
+                inputs.remaining_grace_days,
+                inputs.settings.default_retry_hour_utc,
+                *self,
+                inputs.settings.exploration_floor,
+                inputs.settings.tie_tolerance,
+            ),
+            ClusterStats::NoErrorCode
+            | ClusterStats::NothingRecordedYet
+            | ClusterStats::LookupFailed => ModelTime::Declined(DeclineReason::NoStats),
+        };
         let decision = decide_next_retry(
             inputs.static_ladder_progress,
             self.ladder,
@@ -49,9 +52,8 @@ impl RetryModel for RetryModelVariant {
     }
 }
 
-/// Pick the next retry time under the role the variant assigns the static ladder. `None` when
-/// neither the model nor the ladder has a time, which leaves the invoice to the cascading
-/// fallback.
+/// Pick the next retry time under the role the variant assigns the static ladder. When neither the
+/// model nor the ladder has a time, the invoice is left to the cascading fallback.
 ///
 /// Under `Standby` the model's time stands and the ladder is not consulted, so no static time is
 /// read for it. Under `Ceiling` the earlier calendar day wins and a tie goes to the ladder, since
@@ -59,25 +61,39 @@ impl RetryModel for RetryModelVariant {
 fn decide_next_retry(
     static_ladder_progress: &StaticLadderProgress,
     ladder: StaticLadderRole,
-    model_time: Option<PrimitiveDateTime>,
-    static_time: Option<PrimitiveDateTime>,
-) -> Option<ScheduleDecision> {
+    model_time: ModelTime,
+    static_time: StaticLadderTime,
+) -> ModelDecision {
     let queried_rung = static_ladder_progress.next_rung();
     let keep_rung_for_model = |model_time| {
-        ScheduleDecision::keep_rung(static_ladder_progress, model_time, ScheduleSource::Model)
+        ModelDecision::Scheduled(ScheduleDecision::keep_rung(
+            static_ladder_progress,
+            model_time,
+            ScheduleSource::Model,
+        ))
+    };
+    let spend_rung_for_ladder = |static_time| {
+        ModelDecision::Scheduled(ScheduleDecision::spend_rung(queried_rung, static_time))
     };
 
-    match ladder {
-        StaticLadderRole::Standby => model_time.map(keep_rung_for_model),
+    match (ladder, static_time, model_time) {
+        (StaticLadderRole::Standby, _, ModelTime::At(model_time)) => {
+            keep_rung_for_model(model_time)
+        }
 
-        StaticLadderRole::Ceiling => match (static_time, model_time) {
-            (Some(static_time), Some(model_time)) if model_time.date() < static_time.date() => {
-                Some(keep_rung_for_model(model_time))
-            }
-            (Some(static_time), _) => Some(ScheduleDecision::spend_rung(queried_rung, static_time)),
-            (None, Some(model_time)) => Some(keep_rung_for_model(model_time)),
-            (None, None) => None,
-        },
+        (
+            StaticLadderRole::Ceiling,
+            StaticLadderTime::At(static_time),
+            ModelTime::At(model_time),
+        ) if model_time.date() < static_time.date() => keep_rung_for_model(model_time),
+        (StaticLadderRole::Ceiling, StaticLadderTime::At(static_time), _) => {
+            spend_rung_for_ladder(static_time)
+        }
+        (StaticLadderRole::Ceiling, _, ModelTime::At(model_time)) => {
+            keep_rung_for_model(model_time)
+        }
+
+        (_, _, ModelTime::Declined(_)) => ModelDecision::LeftToFallback,
     }
 }
 
@@ -93,7 +109,7 @@ fn decide_next_retry(
 // folding the weekday and month-day signals into one weight per candidate day, and a SELECTION
 // drawing one day from those weights. The HOUR always uses the per-tick walk.
 //
-// Returns `Some(datetime)` whenever the grace window has at least one retriable day, and `None` only
+// Gives a time whenever the grace window has at least one retriable day, and declines only
 // when the window is empty (`grace_days <= 1` — no future day to retry on). WITHIN a non-empty window
 // the pick never fails: Laplace smoothing gives every slot a defined estimate, and both samplers
 // always land on a day — the runway guard forces one for per-tick, and `Σπ = budget ≥ 1` puts at
@@ -631,8 +647,8 @@ fn select_systematic_k_day(
 /// in the future: nothing downstream re-checks it, and the only post-processing is a few seconds of
 /// random jitter.
 ///
-/// Returns `None` when `budget == 0` (no retries left to schedule) or `grace_days <= 1` (no future
-/// day inside the grace period); otherwise `Some`.
+/// Declines with `NoRetriesLeft` when `budget == 0` and with `NoDayLeftInGrace` when
+/// `grace_days <= 1` (no future day inside the grace period); otherwise gives a time.
 /// V1 LIMITATION: a grace of 1 (today only) with retries still available is treated as "no retry"; a
 /// later version will handle that edge (e.g. a same-day retry after a delay). The caller takes the
 /// result as it stands, rather than bounding it by the cascading ladder.
@@ -645,11 +661,11 @@ fn compute_predicted_retry_time(
     variant: RetryModelVariant,
     exploration_floor: f64,
     tie_tolerance: f64,
-) -> Option<time::OffsetDateTime> {
+) -> ModelTime {
     // `grace_days` COUNTS the failure day (today), which we never retry on — so the retriable window
     // is the `grace_days - 1` future days [failure_day + 1 .. failure_day + grace_days - 1]. When that
     // is empty (grace_days <= 1: no grace, or grace covers only today) there is no in-grace future day.
-    // V1: return None here. A later version will handle "grace 1 but retries remain" (e.g. a same-day
+    // V1: decline here. A later version will handle "grace 1 but retries remain" (e.g. a same-day
     // retry after a delay) rather than skipping.
     let future_days = grace_days.saturating_sub(1);
     if future_days == 0 {
@@ -658,9 +674,9 @@ fn compute_predicted_retry_time(
             grace_days = grace_days,
             "retry model: declined — no future day inside the grace window (grace_days <= 1)"
         );
-        return None;
+        return ModelTime::Declined(DeclineReason::NoDayLeftInGrace);
     }
-    // No retries remaining: there is nothing to schedule. `pick_index` also returns None on budget 0
+    // No retries remaining: there is nothing to schedule. `pick_index` also finds no day on budget 0
     // (nothing fires), so this is really an early-out — it short-circuits before building the window
     // and emitting the per-day trace, and states the "no budget -> no retry" contract explicitly.
     if budget == 0 {
@@ -669,7 +685,7 @@ fn compute_predicted_retry_time(
             grace_days = grace_days,
             "retry model: declined — no retry budget remaining"
         );
-        return None;
+        return ModelTime::Declined(DeclineReason::NoRetriesLeft);
     }
     let now = common_utils::date_time::now().assume_utc();
     let dow_scores = slot_scores(&stats.dow);
@@ -736,26 +752,30 @@ fn compute_predicted_retry_time(
         );
     }
 
-    // `None` means there was nothing to schedule (no budget / empty window) -> return None.
     // `driver` names what settled the pick; `inclusion_probability` is only defined for the sampler
     // that computes one.
-    let (day_idx, driver, day_inclusion_probability) = match variant.selection {
-        DaySelection::PerTick => {
-            let (idx, pick_driver) = pick_index(&day_weights, &winners, budget, "day")?;
-            (idx, pick_driver.label(), None)
-        }
+    let drawn_day = match variant.selection {
+        DaySelection::PerTick => pick_index(&day_weights, &winners, budget, "day")
+            .map(|(idx, pick_driver)| (idx, pick_driver.label(), None)),
         DaySelection::SystematicK => {
-            let (idx, pi) =
-                select_systematic_k_day(&day_weights, budget, exploration_floor, tie_tolerance)?;
-            let axis = winners.get(idx).map_or("unknown", |axis| axis.as_str());
-            (idx, axis, Some(pi))
+            select_systematic_k_day(&day_weights, budget, exploration_floor, tie_tolerance).map(
+                |(idx, pi)| {
+                    let axis = winners.get(idx).map_or("unknown", |axis| axis.as_str());
+                    (idx, axis, Some(pi))
+                },
+            )
         }
+    };
+    let Some((day_idx, driver, day_inclusion_probability)) = drawn_day else {
+        return ModelTime::Declined(DeclineReason::NoDayDrawn);
     };
     let hour = pick_hour(&stats.hod, default_hour);
     let time = time::Time::from_hms(hour, 0, 0).unwrap_or(time::Time::MIDNIGHT);
 
     // day_idx is always in range (both samplers index these vecs); `.get` keeps it panic-free.
-    let chosen_date = *dates.get(day_idx)?;
+    let Some(&chosen_date) = dates.get(day_idx) else {
+        return ModelTime::Declined(DeclineReason::NoDayDrawn);
+    };
     let chosen_weight = day_weights.get(day_idx).copied().unwrap_or(0.0);
     let retry_at = chosen_date.with_time(time).assume_offset(now.offset());
 
@@ -774,7 +794,7 @@ fn compute_predicted_retry_time(
         "retry model: decision final"
     );
 
-    Some(retry_at)
+    ModelTime::At(common_utils::date_time::convert_to_pdt(retry_at))
 }
 
 #[cfg(test)]
@@ -821,6 +841,16 @@ mod retry_model_tests {
             &[(0, 2210, 1104), (14, 733, 156), (30, 1631, 799)],
             &[(9, 1120, 342), (10, 1345, 460), (22, 512, 108)],
         )
+    }
+
+    /// The model's time, for a test that expects one.
+    fn expect_retry_time(model_time: ModelTime) -> PrimitiveDateTime {
+        match model_time {
+            ModelTime::At(retry_time) => retry_time,
+            ModelTime::Declined(reason) => {
+                panic!("expected a retry time, but the model declined: {reason:?}")
+            }
+        }
     }
 
     fn approx(a: f64, b: f64, tol: f64) -> bool {
@@ -1008,7 +1038,7 @@ mod retry_model_tests {
             for stats in [sample(), StatsDocument::default()] {
                 for _ in 0..200 {
                     let before = common_utils::date_time::now().assume_utc();
-                    let dt = compute_predicted_retry_time(
+                    let dt = expect_retry_time(compute_predicted_retry_time(
                         &stats,
                         3,
                         grace,
@@ -1016,8 +1046,7 @@ mod retry_model_tests {
                         variant,
                         EXPLORATION_FLOOR,
                         TIE_TOLERANCE,
-                    )
-                    .expect("grace > 1 => Some");
+                    ));
                     let last = (before + time::Duration::days(i64::from(grace) + 1)).date();
                     assert!(
                         dt.date() > before.date() && dt.date() <= last,
@@ -1036,7 +1065,7 @@ mod retry_model_tests {
         // = today + 1 future day (tomorrow) — assert the pick is that next day, not the failure day.
         for variant in all_variants() {
             let before = common_utils::date_time::now().assume_utc();
-            let dt = compute_predicted_retry_time(
+            let dt = expect_retry_time(compute_predicted_retry_time(
                 &sample(),
                 3,
                 2,
@@ -1044,8 +1073,7 @@ mod retry_model_tests {
                 variant,
                 EXPLORATION_FLOOR,
                 TIE_TOLERANCE,
-            )
-            .expect("grace 2 => Some");
+            ));
             assert!(
                 dt.date() > before.date(),
                 "{variant:?}: expected next day, got {} (today {})",
@@ -1057,57 +1085,65 @@ mod retry_model_tests {
     }
 
     #[test]
-    fn grace_zero_and_one_return_none() {
-        // grace COUNTS today; grace 0 = no grace, grace 1 = today only -> no future day -> None (v1).
+    fn grace_zero_and_one_decline_with_no_day_left() {
+        // grace COUNTS today; grace 0 = no grace, grace 1 = today only -> no future day -> declined (v1).
         for variant in all_variants() {
-            assert!(compute_predicted_retry_time(
-                &sample(),
-                3,
-                0,
-                DEFAULT_RETRY_HOUR,
-                variant,
-                EXPLORATION_FLOOR,
-                TIE_TOLERANCE
-            )
-            .is_none());
-            assert!(compute_predicted_retry_time(
-                &sample(),
-                3,
-                1,
-                DEFAULT_RETRY_HOUR,
-                variant,
-                EXPLORATION_FLOOR,
-                TIE_TOLERANCE
-            )
-            .is_none());
+            assert_eq!(
+                compute_predicted_retry_time(
+                    &sample(),
+                    3,
+                    0,
+                    DEFAULT_RETRY_HOUR,
+                    variant,
+                    EXPLORATION_FLOOR,
+                    TIE_TOLERANCE,
+                ),
+                ModelTime::Declined(DeclineReason::NoDayLeftInGrace)
+            );
+            assert_eq!(
+                compute_predicted_retry_time(
+                    &sample(),
+                    3,
+                    1,
+                    DEFAULT_RETRY_HOUR,
+                    variant,
+                    EXPLORATION_FLOOR,
+                    TIE_TOLERANCE,
+                ),
+                ModelTime::Declined(DeclineReason::NoDayLeftInGrace)
+            );
         }
     }
 
     #[test]
-    fn zero_budget_returns_none() {
+    fn zero_budget_declines_with_no_retries_left() {
         // No retries left: the model must NOT hand back a date (pick_index with budget 0 would
         // otherwise fall through to the last grace day). Guard holds for any grace / stats shape.
         for variant in all_variants() {
-            assert!(compute_predicted_retry_time(
-                &sample(),
-                0,
-                14,
-                DEFAULT_RETRY_HOUR,
-                variant,
-                EXPLORATION_FLOOR,
-                TIE_TOLERANCE
-            )
-            .is_none());
-            assert!(compute_predicted_retry_time(
-                &StatsDocument::default(),
-                0,
-                30,
-                DEFAULT_RETRY_HOUR,
-                variant,
-                EXPLORATION_FLOOR,
-                TIE_TOLERANCE,
-            )
-            .is_none());
+            assert_eq!(
+                compute_predicted_retry_time(
+                    &sample(),
+                    0,
+                    14,
+                    DEFAULT_RETRY_HOUR,
+                    variant,
+                    EXPLORATION_FLOOR,
+                    TIE_TOLERANCE,
+                ),
+                ModelTime::Declined(DeclineReason::NoRetriesLeft)
+            );
+            assert_eq!(
+                compute_predicted_retry_time(
+                    &StatsDocument::default(),
+                    0,
+                    30,
+                    DEFAULT_RETRY_HOUR,
+                    variant,
+                    EXPLORATION_FLOOR,
+                    TIE_TOLERANCE,
+                ),
+                ModelTime::Declined(DeclineReason::NoRetriesLeft)
+            );
         }
     }
 
@@ -1149,7 +1185,7 @@ mod retry_model_tests {
         let corrupt = doc_with(&[(0, 1, 100), (3, 2, 50)], &[(5, 1, 80)], &[(9, 1, 30)]);
         let before = common_utils::date_time::now().assume_utc();
         for _ in 0..50 {
-            let dt = compute_predicted_retry_time(
+            let dt = expect_retry_time(compute_predicted_retry_time(
                 &corrupt,
                 3,
                 14,
@@ -1157,8 +1193,7 @@ mod retry_model_tests {
                 RetryModelVariant::default(),
                 EXPLORATION_FLOOR,
                 TIE_TOLERANCE,
-            )
-            .expect("grace > 1 => Some");
+            ));
             assert!(dt.date() > before.date() && dt.hour() < 24);
         }
     }
@@ -1174,7 +1209,7 @@ mod retry_model_tests {
     #[test]
     fn grace_is_capped_at_max() {
         let before = common_utils::date_time::now().assume_utc();
-        let dt = compute_predicted_retry_time(
+        let dt = expect_retry_time(compute_predicted_retry_time(
             &sample(),
             3,
             365,
@@ -1182,8 +1217,7 @@ mod retry_model_tests {
             RetryModelVariant::default(),
             EXPLORATION_FLOOR,
             TIE_TOLERANCE,
-        )
-        .expect("grace > 1 => Some");
+        ));
         let last = (before + time::Duration::days(i64::from(MAX_GRACE_DAYS) + 1)).date();
         assert!(
             dt.date() <= last,
@@ -1463,53 +1497,45 @@ mod retry_model_tests {
     /// when both decline is the framework's cascading fallback, tested with it.
     #[test]
     fn each_arm_picks_its_source_and_only_static_spends_a_position() {
-        use ScheduleSource::{Fallback, Model, Static};
         use StaticLadderRole::{Ceiling, Standby};
 
         // 2 rungs used throughout, so the queried rung is 3: a spent rung leaves the count at 3,
         // a kept one at 2.
+        let static_ladder_progress = StaticLadderProgress { consumed_rungs: 2 };
+        let model = |hours| ModelTime::At(at(hours));
+        let declined = ModelTime::Declined(DeclineReason::NoStats);
+        let ladder = |hours| StaticLadderTime::At(at(hours));
+        let not_consulted = StaticLadderTime::NotConsulted;
+        let allowance_spent = StaticLadderTime::HybridAllowanceSpent;
+        let kept_for_model = |hours| {
+            ModelDecision::Scheduled(ScheduleDecision::keep_rung(
+                &static_ladder_progress,
+                at(hours),
+                ScheduleSource::Model,
+            ))
+        };
+        let spent_on_ladder =
+            |hours| ModelDecision::Scheduled(ScheduleDecision::spend_rung(3, at(hours)));
+
         #[rustfmt::skip]
         let cases = [
-            // role,    model,          static,         expected (source, rungs)
-            (Ceiling,   Some(at(72)),   Some(at(240)),  Some((Model, 2))),
-            (Ceiling,   Some(at(336)),  Some(at(240)),  Some((Static, 3))),
-            (Ceiling,   Some(at(249)),  Some(at(258)),  Some((Static, 3))),
-            (Ceiling,   Some(at(336)),  None,           Some((Model, 2))),
-            (Ceiling,   None,           Some(at(240)),  Some((Static, 3))),
-            (Ceiling,   None,           None,           None),
-            (Standby,   Some(at(336)),  None,           Some((Model, 2))),
-            (Standby,   None,           None,           None),
+            // role,    model,       static ladder,     expected
+            (Ceiling,   model(72),   ladder(240),       kept_for_model(72)),
+            (Ceiling,   model(336),  ladder(240),       spent_on_ladder(240)),
+            (Ceiling,   model(249),  ladder(258),       spent_on_ladder(258)),
+            (Ceiling,   model(336),  allowance_spent,   kept_for_model(336)),
+            (Ceiling,   declined,    ladder(240),       spent_on_ladder(240)),
+            (Ceiling,   declined,    allowance_spent,   ModelDecision::LeftToFallback),
+            (Standby,   model(336),  not_consulted,     kept_for_model(336)),
+            (Standby,   declined,    not_consulted,     ModelDecision::LeftToFallback),
         ];
 
-        for (ladder, model_time, static_time, expected) in cases {
-            let static_ladder_progress = StaticLadderProgress { consumed_rungs: 2 };
-            let row = format!("{ladder:?} model={model_time:?} static={static_time:?}");
+        for (role, model_time, static_time, expected) in cases {
+            let row = format!("{role:?} model={model_time:?} static={static_time:?}");
             let decision =
-                decide_next_retry(&static_ladder_progress, ladder, model_time, static_time);
+                decide_next_retry(&static_ladder_progress, role, model_time, static_time);
 
-            match expected {
-                None => assert_eq!(
-                    decision, None,
-                    "{row} has nothing to offer, so must decline"
-                ),
-                Some((source, consumed_rungs)) => {
-                    let decision = decision.expect(&row);
-                    assert_eq!(decision.source, source, "{row} picked the wrong source");
-
-                    let expected_time = match source {
-                        Model => model_time,
-                        Static => static_time,
-                        Fallback => None,
-                    }
-                    .expect("the winning source must have been given a time");
-                    assert_eq!(decision.schedule_time, expected_time, "{row} wrong time");
-
-                    assert_eq!(
-                        decision.next_progress.consumed_rungs, consumed_rungs,
-                        "{row} spent the wrong number of ladder positions"
-                    );
-                }
-            }
+            assert_eq!(decision, expected, "{row}");
         }
     }
 }

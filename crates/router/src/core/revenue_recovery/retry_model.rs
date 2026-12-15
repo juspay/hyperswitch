@@ -5,10 +5,7 @@ use api_models::enums::RevenueRecoveryAlgorithmType;
 use common_utils::errors::CustomResult;
 use diesel_models::types::PaymentRevenueRecoveryMetadata;
 use hyperswitch_domain_models::{
-    payments::PaymentIntent,
-    revenue_recovery::{
-        retry_stats::RevenueRecoveryRetryStats, retry_stats_cluster_key::RetryStatsClusterKey,
-    },
+    payments::PaymentIntent, revenue_recovery::retry_stats_cluster_key::RetryStatsClusterKey,
 };
 use router_env::logger;
 use scheduler::{errors, utils as scheduler_utils};
@@ -17,10 +14,13 @@ use time::PrimitiveDateTime;
 use self::{
     models::get_retry_model,
     types::{
-        ladder::{ScheduleDecision, ScheduleSource, StaticLadderProgress, StaticLadderRole},
+        ladder::{
+            FallbackTime, FinalDecision, ScheduleDecision, ScheduleSource, StaticLadderProgress,
+            StaticLadderRole, StaticLadderTime,
+        },
         model::{
-            RetryModel, RetryModelInputs, RetryModelSelection, RetryModelSettings,
-            SelectedRetryModel,
+            ClusterStats, ModelDecision, ModelTime, RetryModel, RetryModelInputs,
+            RetryModelSelection, RetryModelSettings, SelectedRetryModel,
         },
         timing::{RetryTiming, RetryTimingParams},
     },
@@ -217,18 +217,17 @@ async fn get_model_retry_timing(
 
     let card_failure =
         get_invoice_card_failure(state, params.payment_intent, recovery_metadata).await;
-    let stats_record = find_retry_stats(state, params, &card_failure, &model_label).await;
+    let cluster_stats = find_cluster_stats(state, params, &card_failure, &model_label).await;
     let static_time = match ladder_role {
-        StaticLadderRole::Standby => None,
+        StaticLadderRole::Standby => StaticLadderTime::NotConsulted,
         StaticLadderRole::Ceiling => {
             get_static_ladder_time(state, params, dimensions, queried_rung).await
         }
     };
 
-    let stats = stats_record.as_ref().map(|record| &record.stats);
     let settings = get_retry_model_settings(state);
     let answer = model.decide_retry_time(&RetryModelInputs {
-        stats,
+        stats: &cluster_stats,
         static_time,
         static_ladder_progress: params.static_ladder_progress,
         remaining_grace_days: params.remaining_grace_days,
@@ -237,10 +236,12 @@ async fn get_model_retry_timing(
     });
 
     // A model logs why it declined at debug, which is off in production. Log the decline once here
-    // at info so the rate is visible.
-    let has_model_declined = stats.is_some() && answer.model_time.is_none();
-    if has_model_declined {
+    // at info so the rate is visible. A card without stats is logged where its lookup ran.
+    if let (ClusterStats::Found(_), ModelTime::Declined(decline_reason)) =
+        (&cluster_stats, answer.model_time)
+    {
         logger::info!(
+            ?decline_reason,
             error_code = ?card_failure.error_code,
             remaining_grace_days = params.remaining_grace_days,
             remaining_budget = params.remaining_budget,
@@ -249,27 +250,21 @@ async fn get_model_retry_timing(
         );
     }
 
-    // The global fallback for everything the model declines, indexed by the invoice's overall
-    // retry count. `None` means "not consulted", not "nothing left".
-    let has_model_decision = answer.decision.is_some();
-    let fallback_time = if has_model_decision {
-        None
-    } else {
-        get_schedule_time_to_retry_mit_payments(
-            state.store.as_ref(),
-            state.superposition_service.as_ref(),
-            dimensions,
-            params.retry_count,
-        )
-        .await
+    // The global fallback for everything the model leaves to it, indexed by the invoice's overall
+    // retry count.
+    let fallback_time = match answer.decision {
+        ModelDecision::Scheduled(_) => FallbackTime::NotConsulted,
+        ModelDecision::LeftToFallback => {
+            get_cascading_fallback_time(state, dimensions, params.retry_count).await
+        }
     };
 
-    let decision = decide_with_cascading_fallback(
+    let final_decision = decide_with_cascading_fallback(
         answer.decision,
         params.static_ladder_progress,
         fallback_time,
-    )
-    .ok_or_else(|| {
+    );
+    let FinalDecision::Scheduled(decision) = final_decision else {
         logger::error!(
             retry_count = params.retry_count,
             queried_rung = queried_rung,
@@ -288,10 +283,11 @@ async fn get_model_retry_timing(
             1,
             router_env::metric_attributes!(("algorithm", model_label.clone())),
         );
-        errors::ProcessTrackerError::FlowExecutionError {
+        return Err(errors::ProcessTrackerError::FlowExecutionError {
             flow: "revenue_recovery_no_schedule_time",
         }
-    })?;
+        .into());
+    };
 
     let assigned_ab_algorithm = selected_model.assigned_ab_algorithm();
     let is_ab_routing_enabled = assigned_ab_algorithm.is_some();
@@ -367,16 +363,15 @@ async fn get_invoice_card_failure(
 }
 
 /// The success stats a model decides from: those of the card's cluster, or of its standardised
-/// error code alone when that cluster has no retry outcomes. `None` when the card has no
-/// standardised error code, nothing is recorded yet, or the lookup fails. A missing cluster and a
-/// failed lookup are different problems, so they are logged apart: a cluster with no history yet is
-/// the ordinary reason a model has no time.
-async fn find_retry_stats(
+/// error code alone when that cluster has no retry outcomes. A missing cluster and a failed lookup
+/// are different problems, so they are logged apart: a cluster with no history yet is the ordinary
+/// reason a model has no time.
+async fn find_cluster_stats(
     state: &SessionState,
     params: &RetryTimingParams<'_>,
     card_failure: &InvoiceCardFailure,
     model_label: &str,
-) -> Option<RevenueRecoveryRetryStats> {
+) -> ClusterStats {
     let Some(error_code) = card_failure.error_code else {
         metrics::REVENUE_RECOVERY_AB_MISSING_ERROR_CODE.add(
             1,
@@ -388,7 +383,7 @@ async fn find_retry_stats(
             "retry model: the invoice's card has no failure with a standardised error code, so \
              the model cannot be consulted — falling back to the cascading ladder"
         );
-        return None;
+        return ClusterStats::NoErrorCode;
     };
 
     let store = state.store.get_revenue_recovery_retry_stats_store();
@@ -424,7 +419,7 @@ async fn find_retry_stats(
                 remaining_budget = params.remaining_budget,
                 "retry model: stats fetched — running the model"
             );
-            Some(record)
+            ClusterStats::Found(Box::new(record))
         }
         Ok(None) => {
             logger::info!(
@@ -433,7 +428,7 @@ async fn find_retry_stats(
                 remaining_budget = params.remaining_budget,
                 "retry model: no retry outcomes recorded for this cluster yet — declining"
             );
-            None
+            ClusterStats::NothingRecordedYet
         }
         Err(error) => {
             logger::error!(?error, ?error_code, "retry model: failed to fetch stats");
@@ -443,7 +438,7 @@ async fn find_retry_stats(
                 1,
                 router_env::metric_attributes!(("cluster", error_code.to_string())),
             );
-            None
+            ClusterStats::LookupFailed
         }
     }
 }
@@ -455,7 +450,7 @@ async fn get_static_ladder_time(
     params: &RetryTimingParams<'_>,
     dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
     queried_rung: u32,
-) -> Option<PrimitiveDateTime> {
+) -> StaticLadderTime {
     let max_hybrid_cascading_retry_count = dimension_state::Dimensions::new()
         .with_processor_merchant_id(params.payment_intent.merchant_id.clone().into())
         .with_provider_merchant_id(params.provider_merchant_id.clone())
@@ -469,13 +464,18 @@ async fn get_static_ladder_time(
     let is_rung_within_hybrid_allowance = queried_rung <= max_hybrid_cascading_retry_count;
 
     if is_rung_within_hybrid_allowance {
-        get_schedule_time_to_retry_adaptive_payments(
+        let static_time = get_schedule_time_to_retry_adaptive_payments(
             state.store.as_ref(),
             state.superposition_service.as_ref(),
             dimensions,
             queried_rung,
         )
-        .await
+        .await;
+
+        match static_time {
+            Some(static_time) => StaticLadderTime::At(static_time),
+            None => StaticLadderTime::NoTimeAtRung,
+        }
     } else {
         logger::info!(
             queried_rung,
@@ -483,7 +483,7 @@ async fn get_static_ladder_time(
             "hybrid ladder spent for this invoice — the merchant's configured length is reached, \
              so the model's time stands unbounded"
         );
-        None
+        StaticLadderTime::HybridAllowanceSpent
     }
 }
 
@@ -499,22 +499,47 @@ fn get_retry_model_settings(state: &SessionState) -> RetryModelSettings {
     }
 }
 
-/// The model's decision, or the cascading ladder's time when the model has none, which leaves the
-/// static ladder where it is. `None` when neither has a time.
+/// The cascading ladder's time for the invoice's overall retry count.
+async fn get_cascading_fallback_time(
+    state: &SessionState,
+    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
+    retry_count: u32,
+) -> FallbackTime {
+    let fallback_time = get_schedule_time_to_retry_mit_payments(
+        state.store.as_ref(),
+        state.superposition_service.as_ref(),
+        dimensions,
+        retry_count,
+    )
+    .await;
+
+    match fallback_time {
+        Some(fallback_time) => FallbackTime::At(fallback_time),
+        None => FallbackTime::LadderExhausted,
+    }
+}
+
+/// The model's decision, or the cascading ladder's time when the model left the invoice to it,
+/// which leaves the static ladder where it is.
 fn decide_with_cascading_fallback(
-    model_decision: Option<ScheduleDecision>,
+    model_decision: ModelDecision,
     static_ladder_progress: &StaticLadderProgress,
-    fallback_time: Option<PrimitiveDateTime>,
-) -> Option<ScheduleDecision> {
-    model_decision.or_else(|| {
-        fallback_time.map(|fallback_time| {
-            ScheduleDecision::keep_rung(
+    fallback_time: FallbackTime,
+) -> FinalDecision {
+    match (model_decision, fallback_time) {
+        (ModelDecision::Scheduled(decision), _) => FinalDecision::Scheduled(decision),
+        (ModelDecision::LeftToFallback, FallbackTime::At(fallback_time)) => {
+            FinalDecision::Scheduled(ScheduleDecision::keep_rung(
                 static_ladder_progress,
                 fallback_time,
                 ScheduleSource::Fallback,
-            )
-        })
-    })
+            ))
+        }
+        (
+            ModelDecision::LeftToFallback,
+            FallbackTime::NotConsulted | FallbackTime::LadderExhausted,
+        ) => FinalDecision::NoTimeAnywhere,
+    }
 }
 
 pub(crate) async fn get_schedule_time_to_retry_mit_payments(
@@ -565,22 +590,33 @@ mod tests {
     }
 
     /// The model's decision stands whenever it has one, even when the cascading ladder's time is
-    /// earlier. Only when it has none does the cascading ladder's time take over, and that leaves
-    /// the static ladder where it is.
+    /// earlier. Only when the model leaves the invoice to it does the cascading ladder's time take
+    /// over, and that leaves the static ladder where it is.
     #[test]
     fn the_fallback_fills_in_only_when_the_model_has_no_time() {
         use ScheduleSource::{Fallback, Model};
 
         // 2 rungs used throughout, so a kept position leaves the count at 2.
         let static_ladder_progress = StaticLadderProgress { consumed_rungs: 2 };
-        let model_decision = ScheduleDecision::keep_rung(&static_ladder_progress, at(336), Model);
+        let kept_by = |source, hours| {
+            FinalDecision::Scheduled(ScheduleDecision::keep_rung(
+                &static_ladder_progress,
+                at(hours),
+                source,
+            ))
+        };
+        let model_scheduled = ModelDecision::Scheduled(ScheduleDecision::keep_rung(
+            &static_ladder_progress,
+            at(336),
+            Model,
+        ));
 
         #[rustfmt::skip]
         let cases = [
-            // model decision,           fallback,        expected (source, time, rungs)
-            (Some(model_decision),       Some(at(240)),   Some((Model, at(336), 2))),
-            (None,                       Some(at(240)),   Some((Fallback, at(240), 2))),
-            (None,                       None,            None),
+            // model decision,                fallback,                         expected
+            (model_scheduled,                 FallbackTime::At(at(240)),        kept_by(Model, 336)),
+            (ModelDecision::LeftToFallback,   FallbackTime::At(at(240)),        kept_by(Fallback, 240)),
+            (ModelDecision::LeftToFallback,   FallbackTime::LadderExhausted,    FinalDecision::NoTimeAnywhere),
         ];
 
         for (model_decision, fallback_time, expected) in cases {
@@ -591,21 +627,7 @@ mod tests {
                 fallback_time,
             );
 
-            match expected {
-                None => assert_eq!(
-                    decision, None,
-                    "{row} has nothing to offer, so must decline"
-                ),
-                Some((source, schedule_time, consumed_rungs)) => {
-                    let decision = decision.expect(&row);
-                    assert_eq!(decision.source, source, "{row} picked the wrong source");
-                    assert_eq!(decision.schedule_time, schedule_time, "{row} wrong time");
-                    assert_eq!(
-                        decision.next_progress.consumed_rungs, consumed_rungs,
-                        "{row} spent the wrong number of ladder positions"
-                    );
-                }
-            }
+            assert_eq!(decision, expected, "{row}");
         }
     }
 }
