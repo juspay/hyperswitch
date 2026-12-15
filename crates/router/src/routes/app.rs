@@ -191,7 +191,7 @@ impl SessionState {
         self.accounts_store.set_key_manager_state(key_manager_state);
     }
 
-    pub(crate) fn get_webhook_registration_base_url(
+    pub(crate) fn get_webhook_base_url(
         &self,
         connector_requires_mtls: bool,
         mtls_verification_enabled: bool,
@@ -2275,6 +2275,18 @@ impl MerchantConnectorAccount {
                         .route(web::get().to(connector_retrieve))
                         .route(web::post().to(connector_update))
                         .route(web::delete().to(connector_delete)),
+                )
+                .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/rotate",
+                    )
+                    .route(web::post().to(connector_webhook_token_rotate)),
+                )
+                .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/revoke",
+                    )
+                    .route(web::post().to(connector_webhook_token_revoke)),
                 )
                 .service(
                     web::resource("/{merchant_id}/connectors/webhooks/{merchant_connector_id}")

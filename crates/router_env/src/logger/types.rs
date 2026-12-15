@@ -90,6 +90,10 @@ pub enum Flow {
     MerchantAccountList,
     /// Merchant Connectors update flow.
     MerchantConnectorsUpdate,
+    /// Merchant connector webhook token rotate flow.
+    ConnectorWebhookTokenRotate,
+    /// Merchant connector webhook token revoke flow.
+    ConnectorWebhookTokenRevoke,
     /// Merchant Connectors delete flow.
     MerchantConnectorsDelete,
     /// Generate a hierarchical resource (e.g. Apple Pay certificate CSR) flow.
