@@ -1105,9 +1105,45 @@ describe("Supergroup - Superposition configuration and payments", () => {
       cy.then(() => {
         const nextActionUrl = globalState.get("nextActionUrl");
         if (nextActionUrl) {
-          const expected_redirection =
-            fixtures.createConfirmPaymentBody["return_url"];
-          cy.handleRedirection(globalState, expected_redirection);
+          // Server integration mode completes on integ.hyperswitch.io,
+          // not example.com, so handleRedirection's return URL check
+          // fails. Handle the DDC + Cardinal challenge inline instead.
+          cy.visit(nextActionUrl);
+
+          // Wait for browser to reach Cardinal after DDC redirects.
+          cy.location("host", { timeout: 60000 }).should(
+            "include",
+            "cardinalcommerce.com"
+          );
+
+          // Cardinal loads the challenge form inside an iframe. Use
+          // cy.origin since we're on a different host now.
+          cy.origin(
+            "https://centinelapistag.cardinalcommerce.com",
+            () => {
+              // Wait for the iframe to fully render its content.
+              cy.get("iframe", { timeout: 30000 })
+                .should("exist")
+                .its("0.contentDocument.body")
+                .should("not.be.empty")
+                .within(() => {
+                  cy.get('form[name="cardholderInput"]', {
+                    timeout: 30000,
+                  }).should("exist");
+                  cy.get('input[name="challengeDataEntry"]')
+                    .click()
+                    .type("1234");
+                  cy.get('input[value="SUBMIT"]').click();
+                });
+            }
+          );
+
+          // After OTP, Cardinal redirects back to hyperswitch server
+          // which completes the payment server-side.
+          cy.location("host", { timeout: 60000 }).should(
+            "include",
+            "hyperswitch"
+          );
         }
       });
 
