@@ -1,4 +1,5 @@
 use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
+use common_utils::id_type;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
     payments::payment_attempt::PaymentAttempt,
@@ -15,7 +16,7 @@ use crate::{
     core::{
         payments::helpers,
         revenue_recovery::{
-            cards::{LastTransactionDetails, RedisTokenManager},
+            cards::{self, LastTransactionDetails},
             types::{get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY},
         },
     },
@@ -48,6 +49,7 @@ impl RetryOutcomeEvent {
             state,
             previous_mit_failure.and_then(|failure| failure.standardised_error_code),
             billing_country,
+            &payment_attempt.merchant_id,
             connector_customer_id,
             payment_processor_token.as_deref(),
         )
@@ -138,26 +140,27 @@ pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
     billing_country: Option<CountryAlpha2>,
+    merchant_id: &id_type::MerchantId,
     connector_customer_id: Option<&str>,
     payment_processor_token: Option<&str>,
 ) -> RetryStatsClusterKey {
     let card = match (connector_customer_id, payment_processor_token) {
         (Some(connector_customer_id), Some(payment_processor_token)) => {
-            RedisTokenManager::get_payment_processor_token_using_token_id(
-                state,
+            let card_owner = cards::CardOwner {
+                merchant_id,
                 connector_customer_id,
-                payment_processor_token,
-            )
-            .await
-            .map_err(|error| {
-                logger::warn!(
-                    ?error,
-                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+            };
+            cards::find_card(state, &card_owner, payment_processor_token)
+                .await
+                .map_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        "revenue_recovery_retry_stats: failed to read the card from redis; \
                      recording issuer and card type as Unknown"
-                );
-            })
-            .ok()
-            .flatten()
+                    );
+                })
+                .ok()
+                .flatten()
         }
         _ => None,
     };

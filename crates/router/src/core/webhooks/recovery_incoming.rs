@@ -1124,6 +1124,7 @@ impl RevenueRecoveryAttempt {
                 state,
                 previous_mit_failure.and_then(|failure| failure.standardised_error_code),
                 recorded_payment_intent.get_billing_country(),
+                &recorded_payment_intent.merchant_id,
                 recorded_payment_intent
                     .extract_connector_customer_id_from_payment_intent()
                     .ok()
@@ -1166,6 +1167,7 @@ impl RevenueRecoveryAttempt {
                 state,
                 previous_mit_failure.standardised_error_code,
                 recorded_payment_intent.get_billing_country(),
+                &recorded_payment_intent.merchant_id,
                 recorded_payment_intent
                     .extract_connector_customer_id_from_payment_intent()
                     .ok()

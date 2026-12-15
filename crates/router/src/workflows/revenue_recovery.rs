@@ -915,6 +915,7 @@ pub(crate) async fn get_retry_timing(
                     state,
                     error_code,
                     payment_intent.get_billing_country(),
+                    &payment_intent.merchant_id,
                     connector_customer_id.as_deref(),
                     invoice_card,
                 )
