@@ -7706,6 +7706,7 @@ pub struct ReceiverDetails {
 #[derive(
     Clone,
     Debug,
+    Default,
     PartialEq,
     serde::Serialize,
     ToSchema,
@@ -8367,6 +8368,35 @@ pub struct PaymentsResponse {
     #[schema(example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub enable_account_name_verification: Option<bool>,
+}
+
+#[cfg(feature = "v1")]
+impl PaymentsResponse {
+    /// Populate only the fields exposed to client-authenticated payment callers.
+    /// All other optional fields default to `None`
+    pub fn filter_client_payments_response(self) -> Self {
+        Self {
+            payment_id: self.payment_id,
+            merchant_id: self.merchant_id,
+            status: self.status,
+            amount: self.amount,
+            net_amount: self.net_amount,
+            amount_capturable: self.amount_capturable,
+            processor_merchant_id: self.processor_merchant_id,
+            sdk_authorization: self.sdk_authorization,
+            client_secret: self.client_secret,
+            currency: self.currency,
+            return_url: self.return_url,
+            next_action: self.next_action,
+            error_code: self.error_code,
+            error_message: self.error_message,
+            payment_method_type: self.payment_method_type,
+            manual_retry_allowed: self.manual_retry_allowed,
+            connector_transaction_id: self.connector_transaction_id,
+            attempt_count: self.attempt_count,
+            ..Self::default()
+        }
+    }
 }
 
 #[cfg(feature = "v1")]
