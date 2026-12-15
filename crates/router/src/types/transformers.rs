@@ -1194,6 +1194,12 @@ impl<'a>
             webhook_base_url,
             webhook_token_mode,
         );
+        let retiring_webhook_url =
+            crate::routes::webhooks::webhook_routes::get_masked_retiring_webhook_url(
+                &item,
+                webhook_base_url,
+                webhook_token_mode,
+            );
         let payment_methods_enabled = match item.payment_methods_enabled.clone() {
             Some(secret_val) => {
                 let val = secret_val
@@ -1351,6 +1357,7 @@ impl<'a>
                 .transpose()?,
             webhook_setup_capabilities: None,
             secure_webhook_url,
+            retiring_webhook_url,
         };
         Ok(response)
     }

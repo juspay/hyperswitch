@@ -1143,14 +1143,12 @@ pub struct MerchantConnectorId {
 #[cfg(feature = "v1")]
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MerchantConnectorWebhookTokenResponse {
-    /// The new webhook URL. Treat it as a secret.
+    /// The new webhook URL. Treat it as a secret. From the generate endpoint
+    /// it is immediately the active URL; from the rotate endpoint it carries a
+    /// candidate token, and the previous URL stays active until the connector
+    /// is seen calling this one.
     #[schema(value_type = String)]
     pub webhook_url: Secret<String>,
-    /// Whether the token in the returned URL is a candidate still pending
-    /// verification. When `true`, the previous URL stays the active one until
-    /// the connector is seen calling the new URL; when `false`, the returned
-    /// URL is already the active one.
-    pub pending_verification: bool,
 }
 
 #[cfg(feature = "v1")]
@@ -1931,6 +1929,13 @@ pub struct MerchantConnectorResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
     pub secure_webhook_url: Option<Secret<String>>,
+
+    /// The previous webhook URL (masked), still authenticating during the rotation grace period.
+    /// Present until the retiring token is revoked; its presence means there is something for the
+    /// revoke endpoint to drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub retiring_webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v1")]

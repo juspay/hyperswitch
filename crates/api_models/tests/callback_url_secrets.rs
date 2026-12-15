@@ -29,7 +29,6 @@ fn assert_secret_serialization<T: serde::Serialize + std::fmt::Debug>(
 fn webhook_token_rotation_url_is_masked_in_logs() {
     let response = api_models::admin::MerchantConnectorWebhookTokenResponse {
         webhook_url: Secret::new(CALLBACK_URL.to_string()),
-        pending_verification: true,
     };
     assert_secret_serialization(&response, &["/webhook_url"]);
 }
@@ -48,12 +47,14 @@ fn merchant_connector_webhook_url_is_optional_and_masked() {
         .expect("merchant connector response");
     let wire = serde_json::to_value(&response).expect("retrieve response");
     assert!(wire.get("secure_webhook_url").is_none());
+    assert!(wire.get("retiring_webhook_url").is_none());
 
     let response = api_models::admin::MerchantConnectorResponse {
         secure_webhook_url: Some(Secret::new(CALLBACK_URL.to_string())),
+        retiring_webhook_url: Some(Secret::new(CALLBACK_URL.to_string())),
         ..response
     };
-    assert_secret_serialization(&response, &["/secure_webhook_url"]);
+    assert_secret_serialization(&response, &["/secure_webhook_url", "/retiring_webhook_url"]);
 }
 
 #[test]

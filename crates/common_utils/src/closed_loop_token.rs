@@ -303,6 +303,16 @@ impl TokenSet {
     pub fn candidate_count(&self) -> usize {
         self.candidates.len()
     }
+
+    /// Returns the retiring token — the one demoted by the last promotion,
+    /// still accepted during the rotation grace period — when it is still
+    /// live at `now`.
+    pub fn retiring_token(&self, now: PrimitiveDateTime) -> Option<&ClosedLoopToken> {
+        self.retiring
+            .as_ref()
+            .filter(|record| record.is_live(now))
+            .map(|record| &record.token)
+    }
 }
 
 /// Persistence contract for a [`TokenSet`].

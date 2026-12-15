@@ -3221,11 +3221,64 @@ impl common_utils::closed_loop_token::TokenSetStore for McaWebhookTokenStore<'_>
 }
 
 #[cfg(feature = "v1")]
+/// Mints the first webhook token for an account that has none: the returned
+/// URL is immediately the active one. Rejected when a token set is already
+/// configured — starting a rotation must be an explicit choice (the rotate
+/// endpoint), never the accident of a retried generate.
+#[cfg(feature = "v1")]
+pub async fn generate_connector_webhook_token(
+    state: SessionState,
+    processor: domain::Processor,
+    profile_id: Option<id_type::ProfileId>,
+    merchant_connector_id: id_type::MerchantConnectorAccountId,
+) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
+    mint_connector_webhook_token(
+        state,
+        processor,
+        profile_id,
+        merchant_connector_id,
+        TokenSetExpectation::Absent,
+    )
+    .await
+}
+
+/// Mints a candidate token into an existing token set: the current token keeps
+/// authenticating, and the returned URL carries the candidate until the
+/// connector is seen using it. Rejected when no token set is configured — the
+/// generate endpoint covers that case.
+#[cfg(feature = "v1")]
 pub async fn rotate_connector_webhook_token(
     state: SessionState,
     processor: domain::Processor,
     profile_id: Option<id_type::ProfileId>,
     merchant_connector_id: id_type::MerchantConnectorAccountId,
+) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
+    mint_connector_webhook_token(
+        state,
+        processor,
+        profile_id,
+        merchant_connector_id,
+        TokenSetExpectation::Present,
+    )
+    .await
+}
+
+/// Which token-set state a webhook token endpoint requires on entry.
+#[cfg(feature = "v1")]
+enum TokenSetExpectation {
+    /// Generate: the account must not have a token set yet.
+    Absent,
+    /// Rotate: the account must already have a token set.
+    Present,
+}
+
+#[cfg(feature = "v1")]
+async fn mint_connector_webhook_token(
+    state: SessionState,
+    processor: domain::Processor,
+    profile_id: Option<id_type::ProfileId>,
+    merchant_connector_id: id_type::MerchantConnectorAccountId,
+    expectation: TokenSetExpectation,
 ) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
     use crate::routes::webhooks::webhook_routes::ConnectorWebhookRoute;
 
@@ -3238,6 +3291,26 @@ pub async fn rotate_connector_webhook_token(
         &merchant_connector_id,
     )
     .await?;
+    match (expectation, account.get_webhook_token_set().is_some()) {
+        (TokenSetExpectation::Absent, true) => {
+            return Err(errors::ApiErrorResponse::PreconditionFailed {
+                message:
+                    "Webhook token is already configured for this merchant connector account; \
+                     use the rotate endpoint"
+                        .to_string(),
+            }
+            .into())
+        }
+        (TokenSetExpectation::Present, false) => {
+            return Err(errors::ApiErrorResponse::PreconditionFailed {
+                message: "Webhook token is not configured for this merchant connector account; \
+                          use the generate endpoint"
+                    .to_string(),
+            }
+            .into())
+        }
+        (TokenSetExpectation::Absent, false) | (TokenSetExpectation::Present, true) => {}
+    }
     let connector_name = api_enums::Connector::from_str(&account.connector_name)
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Invalid connector name on merchant connector account")?;
@@ -3252,7 +3325,7 @@ pub async fn rotate_connector_webhook_token(
     )
     .await?;
     // The URL must carry the freshly minted token (a candidate pending
-    // verification on an existing set), not the owner's active token.
+    // adoption when rotating), not the owner's active token.
     let webhook_url = ConnectorWebhookRoute::url(
         webhook_base_url,
         &outcome.owner.connector_name,
@@ -3265,10 +3338,7 @@ pub async fn rotate_connector_webhook_token(
     .attach_printable("Failed to build webhook URL")?;
 
     Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::MerchantConnectorWebhookTokenResponse {
-            webhook_url,
-            pending_verification: outcome.pending_verification,
-        },
+        api_models::admin::MerchantConnectorWebhookTokenResponse { webhook_url },
     ))
 }
 

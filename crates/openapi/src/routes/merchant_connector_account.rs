@@ -244,17 +244,45 @@ pub async fn connector_list() {}
 )]
 pub async fn connector_update() {}
 
+/// Generate the merchant connector webhook token.
+///
+/// Mints the first webhook token for a connector account that has none; the
+/// returned URL is immediately the active one. Rejected when a token is
+/// already configured — starting a rotation must be an explicit choice (the
+/// rotate endpoint), never the accident of a retried generate. Connector
+/// create mints a token automatically, so this endpoint is for accounts
+/// created before webhook tokens existed.
+#[cfg(feature = "v1")]
+#[utoipa::path(
+    post,
+    path = "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate",
+    params(
+        ("account_id" = String, Path, description = "The merchant account ID"),
+        ("merchant_connector_id" = String, Path, description = "The merchant connector account ID")
+    ),
+    responses(
+        (status = 200, description = "Token generated", body = MerchantConnectorWebhookTokenResponse),
+        (status = 400, description = "Webhook token is already configured"),
+        (status = 401, description = "Unauthorized request"),
+        (status = 404, description = "Merchant connector account not found")
+    ),
+    tag = "Merchant Connector Account",
+    operation_id = "Generate Merchant Connector Webhook Token",
+    security(("api_key" = []))
+)]
+pub async fn connector_webhook_token_generate() {}
+
 /// Rotate the merchant connector webhook token.
 ///
-/// Mints an active token if the connector account does not have one yet.
-/// Otherwise mints a candidate token: the current token keeps authenticating
-/// untouched, and the returned URL carries the candidate. Update the
-/// connector's configured webhook URL with the returned URL; once the
-/// connector is seen calling it — a source-verified webhook, or a webhook
-/// whose triggered payment sync succeeds — the candidate becomes the active
-/// token and the previous token keeps authenticating as the retiring token
-/// until revoked. Candidates beyond the retention bound (2) are dropped
-/// oldest-first and stop authenticating immediately.
+/// Mints a candidate token into the account's existing token set: the current
+/// token keeps authenticating untouched, and the returned URL carries the
+/// candidate. Update the connector's configured webhook URL with the returned
+/// URL; once the connector is seen calling it — a source-verified webhook, or
+/// a webhook whose triggered payment sync succeeds — the candidate becomes the
+/// active token and the previous token keeps authenticating as the retiring
+/// token until revoked. Candidates beyond the retention bound (2) are dropped
+/// oldest-first and stop authenticating immediately. Rejected when the account
+/// has no token yet (use the generate endpoint).
 #[cfg(feature = "v1")]
 #[utoipa::path(
     post,
@@ -265,6 +293,7 @@ pub async fn connector_update() {}
     ),
     responses(
         (status = 200, description = "Token rotated", body = MerchantConnectorWebhookTokenResponse),
+        (status = 400, description = "Webhook token is not configured"),
         (status = 401, description = "Unauthorized request"),
         (status = 404, description = "Merchant connector account not found")
     ),
@@ -279,7 +308,8 @@ pub async fn connector_webhook_token_rotate() {}
 /// Ends the rotation grace period: the retiring token stops authenticating.
 /// The active token and any candidate tokens are never touched. Call this once
 /// the connector has fully switched to the rotated URL (the retiring-token
-/// usage metric has gone quiet).
+/// usage metric has gone quiet). The connector account response's
+/// `retiring_webhook_url` field shows whether there is anything to revoke.
 #[cfg(feature = "v1")]
 #[utoipa::path(
     post,

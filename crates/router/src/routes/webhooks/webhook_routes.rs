@@ -80,6 +80,16 @@ impl ConnectorWebhookRoute {
 
 const MASKED_TOKEN_VISIBLE_CHARS: usize = 4;
 
+fn mask_token(token: &str) -> String {
+    format!(
+        "{}****",
+        token
+            .chars()
+            .take(MASKED_TOKEN_VISIBLE_CHARS)
+            .collect::<String>()
+    )
+}
+
 /// Webhook URL of the account with all but the first few characters of the token hidden.
 pub fn get_masked_webhook_url(
     account: &MerchantConnectorAccount,
@@ -88,14 +98,43 @@ pub fn get_masked_webhook_url(
 ) -> Option<Secret<String>> {
     let token = account.get_webhook_token()?;
     let url = account.get_webhook_url(base_url, mode)?;
-    let masked_token = format!(
-        "{}****",
-        token
-            .chars()
-            .take(MASKED_TOKEN_VISIBLE_CHARS)
-            .collect::<String>()
-    );
-    Some(Secret::new(url.peek().replace(&token, &masked_token)))
+    Some(Secret::new(url.peek().replace(&token, &mask_token(&token))))
+}
+
+/// Masked URL carrying the account's retiring token: the previous webhook URL,
+/// still authenticating during the rotation grace period until revoked.
+pub fn get_masked_retiring_webhook_url(
+    account: &MerchantConnectorAccount,
+    base_url: &str,
+    mode: ConnectorWebhookTokenMode,
+) -> Option<Secret<String>> {
+    let token = account
+        .get_webhook_token_set()?
+        .retiring_token(common_utils::date_time::now())?;
+    masked_tokenized_url(account, base_url, mode, token.peek())
+}
+
+/// In legacy mode the URL carries no token, so every rotation-state URL would
+/// collapse into the same token-less path; rotation state is therefore shown
+/// only when tokenized URLs are advertised (migration/enforced).
+fn masked_tokenized_url(
+    account: &MerchantConnectorAccount,
+    base_url: &str,
+    mode: ConnectorWebhookTokenMode,
+    token: &str,
+) -> Option<Secret<String>> {
+    if mode == ConnectorWebhookTokenMode::Legacy {
+        return None;
+    }
+    let url = ConnectorWebhookRoute::url(
+        base_url,
+        &account.connector_name,
+        &account.merchant_id,
+        account.get_id().get_string_repr(),
+        Some(token.to_owned()),
+        mode,
+    )?;
+    Some(Secret::new(url.peek().replace(token, &mask_token(token))))
 }
 
 pub trait MerchantConnectorWebhookUrl {
