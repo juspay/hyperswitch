@@ -942,6 +942,12 @@ describe("Supergroup - Superposition configuration and payments", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
       if (globalState.get("connectorId") === "worldpayxml") {
+        cy.createConnectorCallTest(
+          "payment_processor",
+          Cypress._.cloneDeep(fixtures.createConnectorBody),
+          payment_methods_enabled,
+          globalState
+        );
         cy.createCustomerWithReferenceId(globalState);
       }
     });
@@ -962,6 +968,12 @@ describe("Supergroup - Superposition configuration and payments", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
       if (globalState.get("connectorId") === "worldpayxml") {
+        cy.createConnectorCallTest(
+          "payment_processor",
+          Cypress._.cloneDeep(fixtures.createConnectorBody),
+          payment_methods_enabled,
+          globalState
+        );
         cy.createCustomerWithReferenceId(globalState);
       }
     });
@@ -1023,9 +1035,15 @@ describe("Supergroup - Superposition configuration and payments", () => {
   context("Worldpay XML - 3DS DDC flow", () => {
     before("initialize Worldpay XML prerequisites", () => {
       ensureWorldpayScenarioState();
-      // Force a fresh customer for this context so the customer belongs
-      // to the current merchant — avoids "Customer does not exist" errors.
       if (globalState.get("connectorId") === "worldpayxml") {
+        // Recreate the connector to reset merchantConnectorId which may
+        // have been overwritten by a prior auto retry context.
+        cy.createConnectorCallTest(
+          "payment_processor",
+          Cypress._.cloneDeep(fixtures.createConnectorBody),
+          payment_methods_enabled,
+          globalState
+        );
         cy.createCustomerWithReferenceId(globalState);
       }
     });
