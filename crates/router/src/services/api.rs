@@ -283,14 +283,18 @@ where
         && auth_type.get_user_id().is_some()
     {
         let AuthenticationType::MerchantJwt { jti: Some(jti), .. } = &auth_type else {
-            return Err(Report::new(errors::ApiErrorResponse::InvalidJwtToken.switch()));
+            return Err(Report::new(
+                errors::ApiErrorResponse::InvalidJwtToken.switch(),
+            ));
         };
         if !two_factor_auth::check_step_up_in_redis(&session_state, jti)
             .await
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .switch()?
         {
-            return Err(Report::new(errors::ApiErrorResponse::StepUpRequired.switch()));
+            return Err(Report::new(
+                errors::ApiErrorResponse::StepUpRequired.switch(),
+            ));
         }
     }
 
