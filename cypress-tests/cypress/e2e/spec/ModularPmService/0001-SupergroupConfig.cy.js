@@ -1105,7 +1105,10 @@ describe("Supergroup - Superposition configuration and payments", () => {
       cy.then(() => {
         const nextActionUrl = globalState.get("nextActionUrl");
         if (nextActionUrl) {
-          const expected_redirection = fixtures.confirmBody["return_url"];
+          // Server integration completes the redirect on the hyperswitch
+          // server, not the merchant return_url, so use the base URL as
+          // the expected redirection host.
+          const expected_redirection = globalState.get("baseUrl");
           cy.handleRedirection(globalState, expected_redirection);
         }
       });
