@@ -119,7 +119,12 @@ fn report_blocked(host: &str) -> Result<(), HttpClientError> {
 async fn lookup_addresses(host: &str) -> io::Result<Vec<SocketAddr>> {
     let resolved = tokio::time::timeout(DNS_LOOKUP_TIMEOUT, tokio::net::lookup_host((host, 0)))
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "DNS lookup timed out"))??;
+        .map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("DNS lookup for {host} timed out: {error}"),
+            )
+        })??;
     let addresses: Vec<SocketAddr> = resolved.collect();
     when(addresses.is_empty(), || {
         Err(io::Error::new(
