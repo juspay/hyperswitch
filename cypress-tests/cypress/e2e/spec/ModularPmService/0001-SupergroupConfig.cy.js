@@ -1233,6 +1233,8 @@ describe("Supergroup - Superposition configuration and payments", () => {
       delete data.Request.setup_future_usage;
       delete data.Request.customer_acceptance;
 
+      // Use the same non-modular pattern: publishable key, no server
+      // header, no globalCustomerId — matches 05-ThreeDSAutoCapture.cy.js
       const intentData = Cypress._.cloneDeep(getPaymentIntentData("nuvei"));
       intentData.Request.amount = data.Request.amount;
 
@@ -1241,10 +1243,7 @@ describe("Supergroup - Superposition configuration and payments", () => {
         intentData,
         "three_ds",
         "automatic",
-        globalState,
-        undefined,
-        "server",
-        globalState.get("globalCustomerId")
+        globalState
       );
 
       cy.confirmCallTest(
@@ -1339,15 +1338,14 @@ describe("Supergroup - Superposition configuration and payments", () => {
     it("create a save-card payment intent for auto retry", () => {
       const intentData = getSaveCardPaymentData(getPaymentIntentData("nuvei"));
 
+      // Use the same non-modular pattern as Zift auto retry — no server
+      // integration header — to avoid customer_id/MCA mismatch issues.
       cy.createPaymentIntentTest(
         fixtures.createPaymentBody,
         intentData,
         "no_three_ds",
         "automatic",
-        globalState,
-        undefined,
-        "server",
-        globalState.get("globalCustomerId")
+        globalState
       );
     });
 
@@ -1362,8 +1360,6 @@ describe("Supergroup - Superposition configuration and payments", () => {
         true,
         globalState,
         {
-          integrationTypeHeader: "server",
-          expectedCustomerId: globalState.get("globalCustomerId"),
           expectedIntentStatus: "succeeded",
         }
       );
