@@ -30,7 +30,13 @@ use crate::{
         self, admin,
         errors::{self, CustomResult},
         payments::{self, helpers},
-        revenue_recovery::retry_stats,
+        revenue_recovery::{
+            cards::{
+                LastTransactionDetails, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
+                RedisTokenManager,
+            },
+            retry_stats,
+        },
     },
     db::errors::RevenueRecoveryError,
     routes::{app::ReqState, metrics, SessionState},
@@ -39,14 +45,7 @@ use crate::{
         connector_integration_interface::{self, RouterDataConversion},
     },
     types::{
-        self, api, domain,
-        storage::{
-            revenue_recovery as storage_revenue_recovery,
-            revenue_recovery_redis_operation::{
-                LastTransactionDetails, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
-                RedisTokenManager,
-            },
-        },
+        self, api, domain, storage::revenue_recovery as storage_revenue_recovery,
         transformers::ForeignFrom,
     },
     workflows::revenue_recovery as revenue_recovery_flow,

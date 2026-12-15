@@ -58,12 +58,7 @@ use crate::routes::app::ReqState;
 #[cfg(feature = "v2")]
 use crate::services;
 #[cfg(feature = "v2")]
-use crate::types::storage::{
-    revenue_recovery::RetryLimitsConfig,
-    revenue_recovery_redis_operation::{
-        PaymentProcessorTokenStatus, PaymentProcessorTokenWithRetryInfo, RedisTokenManager,
-    },
-};
+use crate::types::storage::revenue_recovery::RetryLimitsConfig;
 #[cfg(feature = "v2")]
 use crate::workflows::revenue_recovery::pcr::api;
 #[cfg(feature = "v2")]
@@ -74,17 +69,17 @@ use crate::{
         revenue_recovery::{
             self as pcr,
             card_selection::{self, CardAvailability, CardSelection},
+            cards::{
+                PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
+                PaymentProcessorTokenWithRetryInfo, RedisTokenManager,
+            },
             retry_stats::events::get_cluster_key_for_card,
         },
     },
     db::StorageInterface,
     errors::StorageError,
     types::{
-        api as api_types, domain,
-        storage::{
-            revenue_recovery as pcr_storage_types,
-            revenue_recovery_redis_operation::PaymentProcessorTokenDetails,
-        },
+        api as api_types, domain, storage::revenue_recovery as pcr_storage_types,
         transformers::ForeignFrom,
     },
 };

@@ -4729,9 +4729,8 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::{
-        core::revenue_recovery::{get_workflow_entries, map_recovery_status},
-        types::storage::revenue_recovery_redis_operation::RedisTokenManager,
+    use crate::core::revenue_recovery::{
+        cards::RedisTokenManager, get_workflow_entries, map_recovery_status,
     };
 
     // Get payment intent using the existing operation

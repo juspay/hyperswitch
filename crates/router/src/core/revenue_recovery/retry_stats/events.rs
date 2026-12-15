@@ -14,12 +14,12 @@ use crate::{
     consts,
     core::{
         payments::helpers,
-        revenue_recovery::types::{
-            get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
+        revenue_recovery::{
+            cards::{LastTransactionDetails, RedisTokenManager},
+            types::{get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY},
         },
     },
     routes::SessionState,
-    types::storage::revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
 };
 
 pub struct RetryOutcomeEvent {

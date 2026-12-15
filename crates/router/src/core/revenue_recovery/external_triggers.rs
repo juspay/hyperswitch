@@ -29,6 +29,7 @@ use time::{Duration, PrimitiveDateTime};
 use super::{
     api,
     card_selection::{self, CardAvailability, CardSelection},
+    cards::{LastTransactionDetails, RedisTokenManager},
     get_recovery_grace_window_end, is_retry_budget_exhausted,
     schedule::StaticLadderProgress,
 };
@@ -51,10 +52,7 @@ use crate::{
     routes::{lock_utils, metrics, SessionState},
     types::{
         api as api_types, domain,
-        storage::{
-            self, revenue_recovery as pcr,
-            revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
-        },
+        storage::{self, revenue_recovery as pcr},
     },
     workflows::revenue_recovery::{self as revenue_recovery_workflow, RetryTiming},
 };

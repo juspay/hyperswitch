@@ -15,7 +15,10 @@ use time::{macros::format_description, Date};
 
 use crate::{
     connection,
-    core::errors::{self, RouterResult},
+    core::{
+        errors::{self, RouterResult},
+        revenue_recovery::cards,
+    },
     routes::SessionState,
     types::{domain, storage},
 };
@@ -68,8 +71,7 @@ pub async fn unlock_connector_customer_status_handler(
     connector_customer_id: String,
     payment_id: id_type::GlobalPaymentId,
 ) -> RouterResult<ApplicationResponse<UnlockStatusResponse>> {
-    let unlocked = storage::revenue_recovery_redis_operation::
-        RedisTokenManager::unlock_connector_customer_status(&state, &connector_customer_id, &payment_id)
+    let unlocked = cards::RedisTokenManager::unlock_connector_customer_status(&state, &connector_customer_id, &payment_id)
         .await
         .map_err(|e| {
             logger::error!(
@@ -120,12 +122,8 @@ pub async fn get_redis_data(
     connector_customer_id: &str,
     key_type: &RedisKeyType,
 ) -> RouterResult<ApplicationResponse<RedisDataResponse>> {
-    match storage::revenue_recovery_redis_operation::RedisTokenManager::get_redis_key_data_raw(
-        &state,
-        connector_customer_id,
-        key_type,
-    )
-    .await
+    match cards::RedisTokenManager::get_redis_key_data_raw(&state, connector_customer_id, key_type)
+        .await
     {
         Ok((exists, ttl_seconds, data)) => {
             let response = RedisDataResponse {
@@ -159,15 +157,14 @@ pub async fn redis_update_additional_details_for_revenue_recovery(
     request: UpdateTokenStatusRequest,
 ) -> RouterResult<ApplicationResponse<UpdateTokenStatusResponse>> {
     // Get existing token
-    let existing_token = storage::revenue_recovery_redis_operation::
-        RedisTokenManager::get_payment_processor_token_using_token_id(
-            &state,
-            &request.connector_customer_id,
-            &request.payment_processor_token.clone().expose(),
-        )
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to retrieve existing token data")?;
+    let existing_token = cards::RedisTokenManager::get_payment_processor_token_using_token_id(
+        &state,
+        &request.connector_customer_id,
+        &request.payment_processor_token.clone().expose(),
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to retrieve existing token data")?;
 
     // Check if token exists
     let mut token_status = existing_token.ok_or_else(|| {
@@ -227,15 +224,14 @@ pub async fn redis_update_additional_details_for_revenue_recovery(
         token_status,
     );
 
-    storage::revenue_recovery_redis_operation::
-        RedisTokenManager::update_or_add_connector_customer_payment_processor_tokens(
-            &state,
-            &request.connector_customer_id,
-            tokens_map,
-        )
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to update token status in Redis")?;
+    cards::RedisTokenManager::update_or_add_connector_customer_payment_processor_tokens(
+        &state,
+        &request.connector_customer_id,
+        tokens_map,
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to update token status in Redis")?;
 
     let updated_fields_str = if updated_fields.is_empty() {
         "no fields were updated".to_string()
@@ -303,8 +299,7 @@ async fn process_payment_method_record(
         Some(token) if !token.is_empty() => {
             logger::info!("Updating Redis for customer: {}", record.customer_id_resp,);
 
-            storage::revenue_recovery_redis_operation::
-            RedisTokenManager::update_redis_token_with_comprehensive_card_data(
+            cards::RedisTokenManager::update_redis_token_with_comprehensive_card_data(
                 state,
                 &record.customer_id_resp,
                 &token,

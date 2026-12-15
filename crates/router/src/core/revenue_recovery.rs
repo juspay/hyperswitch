@@ -1,5 +1,6 @@
 pub mod api;
 pub mod card_selection;
+pub mod cards;
 pub(crate) mod external_triggers;
 pub mod retry_stats;
 pub mod schedule;
@@ -331,7 +332,7 @@ pub async fn record_internal_attempt_and_execute_payment(
     tracking_data: &pcr::RevenueRecoveryWorkflowTrackingData,
     revenue_recovery_payment_data: &pcr::RevenueRecoveryPaymentData,
     payment_intent: &PaymentIntent,
-    payment_processor_token: &storage::revenue_recovery_redis_operation::PaymentProcessorTokenStatus,
+    payment_processor_token: &cards::PaymentProcessorTokenStatus,
     revenue_recovery_metadata: &mut api_models::payments::PaymentRevenueRecoveryMetadata,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     let db = &*state.store;
@@ -432,7 +433,7 @@ pub async fn perform_execute_payment(
                 // Calculate records the card it picked on the task, so the payment is made with
                 // exactly that card
                 Some(payment_processor_token) => {
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::get_retryable_token_using_token_id(
+                    cards::RedisTokenManager::get_retryable_token_using_token_id(
                         state,
                         &connector_customer_id,
                         payment_processor_token.peek(),
@@ -452,7 +453,9 @@ pub async fn perform_execute_payment(
                     let adaptive_retry_enabled =
                         crate::core::configs::dimension_state::Dimensions::new()
                             .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                            .with_connector(revenue_recovery_payment_data.billing_mca.connector_name)
+                            .with_connector(
+                                revenue_recovery_payment_data.billing_mca.connector_name,
+                            )
                             .get_adaptive_retry_enabled(
                                 state.store.as_ref(),
                                 state.superposition_service.as_ref(),
@@ -479,7 +482,7 @@ pub async fn perform_execute_payment(
                     // paths, and hands the invoice to the decider only when neither is on.
                     let smart_retry_uses_invoice_token = ab_enabled || adaptive_retry_enabled;
 
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::get_token_based_on_retry_type(
+                    cards::RedisTokenManager::get_token_based_on_retry_type(
                         state,
                         &connector_customer_id,
                         tracking_data.revenue_recovery_retry,
@@ -521,7 +524,7 @@ pub async fn perform_execute_payment(
                     // Unlock the customer status only if all tokens are hard declined and payment intent is in Failed status
                     let _unlocked = match payment_intent.status {
                         IntentStatus::Failed => {
-                            storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
+                            cards::RedisTokenManager::unlock_connector_customer_status(
                                 state,
                                 &connector_customer_id,
                                 &payment_intent.id,
