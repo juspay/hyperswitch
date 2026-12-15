@@ -110,18 +110,12 @@ pub fn get_masked_retiring_webhook_url(
     masked_tokenized_url(account, base_url, mode, token.peek())
 }
 
-/// In legacy mode the URL carries no token, so every rotation-state URL would
-/// collapse into the same token-less path; rotation state is therefore shown
-/// only when tokenized URLs are advertised (migration/enforced).
 fn masked_tokenized_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
     mode: ConnectorWebhookTokenMode,
     token: &str,
 ) -> Option<Secret<String>> {
-    if mode == ConnectorWebhookTokenMode::Legacy {
-        return None;
-    }
     let url = ConnectorWebhookRoute::url(
         base_url,
         &account.connector_name,
