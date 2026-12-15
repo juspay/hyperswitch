@@ -29,7 +29,7 @@ use time::{Duration, PrimitiveDateTime};
 use super::{
     api,
     card_selection::{self, CardAvailability, CardSelection},
-    cards::{LastTransactionDetails, RedisTokenManager},
+    cards::{self, LastTransactionDetails},
     get_recovery_grace_window_end, is_retry_budget_exhausted,
     schedule::StaticLadderProgress,
 };
@@ -252,7 +252,15 @@ async fn decide_recovery_request_retry(
 
 /// A charged card is healthy again, so its retry history starts over, as it does for the retries
 /// Hyperswitch makes.
-async fn reset_card_history_after_a_charge(state: &SessionState, request: &RecoveryPaymentsCreate) {
+async fn reset_card_history_after_a_charge(
+    state: &SessionState,
+    merchant_id: &id_type::MerchantId,
+    request: &RecoveryPaymentsCreate,
+) {
+    let card_owner = cards::CardOwner {
+        merchant_id,
+        connector_customer_id: request.connector_customer_id.peek(),
+    };
     match (
         request.payment_method_data.as_ref(),
         request.transaction_status,
@@ -261,21 +269,21 @@ async fn reset_card_history_after_a_charge(state: &SessionState, request: &Recov
             Some(payment_method_data),
             RecoveryTransactionStatus::Charged | RecoveryTransactionStatus::PartialCharged,
         ) => {
-            let reset = RedisTokenManager::update_payment_processor_token_after_transaction(
+            let is_merchant_initiated_charge =
+                is_merchant_initiated(request.customer_present, request.setup_future_usage);
+            let payment_processor_token = payment_method_data
+                .primary_processor_payment_method_token
+                .peek()
+                .clone();
+            let reset = cards::record(
                 state,
-                request.connector_customer_id.peek(),
-                &None,
-                &None,
-                is_merchant_initiated(request.customer_present, request.setup_future_usage)
-                    .then_some(LastTransactionDetails::charged(
-                        request.transaction_created_at,
-                    )),
-                Some(
-                    payment_method_data
-                        .primary_processor_payment_method_token
-                        .peek()
-                        .as_str(),
-                ),
+                &card_owner,
+                cards::CardEvent::Charged {
+                    payment_processor_token: Some(payment_processor_token),
+                    merchant_transaction: is_merchant_initiated_charge.then_some(
+                        LastTransactionDetails::charged(request.transaction_created_at),
+                    ),
+                },
             )
             .await;
             if let Err(error) = reset {
@@ -485,11 +493,13 @@ async fn get_card_availability(
         })
         .or_else(|| revenue_recovery_workflow::get_invoice_payment_processor_token(payment_intent));
 
-    match RedisTokenManager::get_payment_processor_metadata_for_connector_customer(
-        state,
-        request.connector_customer_id.peek(),
-    )
-    .await
+    let card_owner = cards::CardOwner {
+        merchant_id: &payment_intent.merchant_id,
+        connector_customer_id: request.connector_customer_id.peek(),
+    };
+    match cards::load(state, &card_owner)
+        .await
+        .map(|customer_cards| customer_cards.with_retry_info(state))
     {
         Ok(tokens) => card_selection::pick_card_for_retry_time(
             CardSelection::InvoiceCard,
@@ -1395,7 +1405,8 @@ async fn decide_after_recording(
     previous_trigger_state: Option<&ExternalTriggerState>,
     is_existing_invoice: bool,
 ) -> Result<RecoveryRequestOutcome, sch_errors::ProcessTrackerError> {
-    reset_card_history_after_a_charge(context.state, context.request).await;
+    reset_card_history_after_a_charge(context.state, &payment_intent.merchant_id, context.request)
+        .await;
 
     match check_retry_eligibility(context.request, previous_trigger_state) {
         RecoveryRequestStep::Continue(()) => {
