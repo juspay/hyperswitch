@@ -44,7 +44,11 @@ use hyperswitch_masking::{Secret, WithoutType};
 use serde::Serialize;
 use transformers as elavon;
 
-use crate::{constants::headers, types::ResponseRouterData, utils};
+use crate::{
+    constants::headers,
+    types::ResponseRouterData,
+    utils::{self, PaymentsAuthorizeRequestData as _},
+};
 
 pub fn struct_to_xml<T: Serialize>(
     item: &T,
@@ -616,7 +620,7 @@ static ELAVON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
             specific_features: Some(
                 api_models::feature_matrix::PaymentMethodSpecificFeatures::Card({
                     api_models::feature_matrix::CardSpecificFeatures {
-                        three_ds: common_enums::FeatureStatus::NotSupported,
+                        three_ds: common_enums::FeatureStatus::Supported,
                         no_three_ds: common_enums::FeatureStatus::Supported,
                         supported_card_networks: supported_card_network.clone(),
                     }
@@ -635,12 +639,24 @@ static ELAVON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
             specific_features: Some(
                 api_models::feature_matrix::PaymentMethodSpecificFeatures::Card({
                     api_models::feature_matrix::CardSpecificFeatures {
-                        three_ds: common_enums::FeatureStatus::NotSupported,
+                        three_ds: common_enums::FeatureStatus::Supported,
                         no_three_ds: common_enums::FeatureStatus::Supported,
                         supported_card_networks: supported_card_network.clone(),
                     }
                 }),
             ),
+        },
+    );
+
+    // Converge decrypts the Google Pay token itself; Hyperswitch passes it through unchanged.
+    elavon_supported_payment_methods.add(
+        PaymentMethod::Wallet,
+        PaymentMethodType::GooglePay,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::Supported,
+            refunds: enums::FeatureStatus::Supported,
+            supported_capture_methods: supported_capture_methods.clone(),
+            specific_features: None,
         },
     );
 
@@ -667,5 +683,47 @@ impl ConnectorSpecifications for Elavon {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&ELAVON_SUPPORTED_WEBHOOK_FLOWS)
+    }
+
+    /// 3DS runs on Elavon's 3DS Server through UCS: PreAuthenticate is `/3ds2/authenticate`,
+    /// which returns a frictionless result or the ACS challenge.
+    fn is_pre_authentication_flow_required(&self, current_flow: api::CurrentFlowInfo) -> bool {
+        match current_flow {
+            api::CurrentFlowInfo::Authorize {
+                auth_type,
+                request_data,
+                connector_meta_data: _,
+            } => {
+                auth_type.is_three_ds()
+                    && request_data.is_card()
+                    // 3DS results run elsewhere go straight on the payment.
+                    && request_data.authentication_data.is_none()
+            }
+            api::CurrentFlowInfo::CompleteAuthorize { .. }
+            | api::CurrentFlowInfo::SetupMandate { .. }
+            | api::CurrentFlowInfo::Psync { .. }
+            | api::CurrentFlowInfo::UpdatePostConfirm { .. }
+            | api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
+        }
+    }
+
+    /// After a challenge, PostAuthenticate reads the result from `/3ds2/challenge_result`.
+    fn is_post_authentication_flow_required(&self, current_flow: api::CurrentFlowInfo) -> bool {
+        matches!(current_flow, api::CurrentFlowInfo::CompleteAuthorize { .. })
+    }
+
+    fn get_preprocessing_flow_if_needed(
+        &self,
+        current_flow_info: api::CurrentFlowInfo,
+    ) -> Option<api::PreProcessingFlowName> {
+        match current_flow_info {
+            api::CurrentFlowInfo::CompleteAuthorize { .. } => {
+                Some(api::PreProcessingFlowName::PostAuthenticate)
+            }
+            _ => None,
+        }
     }
 }

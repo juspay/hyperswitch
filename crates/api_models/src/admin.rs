@@ -1425,8 +1425,8 @@ pub struct RevenueRecoveryMetadata {
     #[serde(default)]
     #[schema(default = false, example = false)]
     pub enable_partial_authorization: bool,
-    /// Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not
-    /// provided.
+    /// Number of merchant-initiated hard declined transactions an invoice may have; it is not
+    /// retried once it has more. Defaults to 0 when not provided.
     #[serde(default)]
     #[schema(value_type = u16, default = 0, example = "0")]
     pub max_hard_decline_retries: u16,
@@ -1461,8 +1461,8 @@ pub struct RevenueRecoveryConfig {
     #[serde(default)]
     #[schema(default = false, example = false)]
     pub enable_partial_authorization: bool,
-    /// Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not
-    /// provided.
+    /// Number of merchant-initiated hard declined transactions an invoice may have; it is not
+    /// retried once it has more. Defaults to 0 when not provided.
     #[serde(default)]
     #[schema(value_type = u16, default = 0, example = "0")]
     pub max_hard_decline_retries: u16,

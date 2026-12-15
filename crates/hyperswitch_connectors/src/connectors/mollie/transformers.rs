@@ -59,7 +59,7 @@ pub struct MolliePaymentsRequest {
     description: String,
     redirect_url: Secret<String>,
     cancel_url: Option<String>,
-    webhook_url: String,
+    webhook_url: Secret<String>,
     locale: Option<String>,
     #[serde(flatten)]
     payment_method_data: MolliePaymentMethodData,
@@ -420,7 +420,7 @@ impl TryFrom<&MollieRouterData<&types::SetupMandateRouterData>> for MolliePaymen
             cancel_url: None,
 
             webhook_url: match router_env::env::which() {
-                router_env::Env::Development => "".to_string(),
+                router_env::Env::Development => Secret::new("".to_string()),
                 _ => item.router_data.request.get_webhook_url()?,
             },
 
@@ -526,7 +526,7 @@ impl TryFrom<&MollieRouterData<&types::PaymentsAuthorizeRouterData>> for MollieP
             redirect_url,
             cancel_url: None,
             webhook_url: match router_env::env::which() {
-                router_env::Env::Development => "".to_string(),
+                router_env::Env::Development => Secret::new("".to_string()),
                 _ => item.router_data.request.get_webhook_url()?,
             },
             locale: None,
@@ -757,7 +757,7 @@ pub struct MolliePaymentsResponse {
     pub is_cancelable: Option<bool>,
     pub sequence_type: Option<SequenceType>,
     pub redirect_url: Option<Secret<String>>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     #[serde(rename = "_links")]
     pub links: Links,
     pub mandate_id: Option<Secret<String>>,

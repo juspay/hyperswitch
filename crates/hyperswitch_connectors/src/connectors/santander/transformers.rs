@@ -3449,7 +3449,7 @@ impl TryFrom<&ConnectorWebhookRegisterRouterData> for SantanderBoletoWebhookRegi
                     code: boleto_metadata.covenant_code.peek().clone(),
                 },
             ],
-            webhook_url: item.request.webhook_url.clone().expose(),
+            webhook_url: Secret::new(item.request.webhook_url.clone().expose()),
             bank_slip_billing_webhook_active: true,
             pix_billing_webhook_active: true,
         })
