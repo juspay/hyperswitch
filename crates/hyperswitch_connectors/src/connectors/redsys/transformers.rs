@@ -660,7 +660,7 @@ pub struct RedsysEmv3DSData {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreedsInvokeRequest {
-    three_d_s_method_notification_u_r_l: String,
+    three_d_s_method_notification_u_r_l: Secret<String>,
     #[serde(alias = "threeds_server_transaction_id")]
     three_d_s_server_trans_i_d: String,
 }
@@ -729,7 +729,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<RedsysResponse>>
 fn handle_redsys_response(
     response: &RedsysResponse,
     http_code: u16,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
 ) -> Result<
     (
         enums::AttemptStatus,
@@ -767,7 +767,7 @@ fn handle_redsys_response(
 // Common success response handler
 fn handle_success_response(
     response_data: &RedsysPaymentsResponse,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
 ) -> Result<
     (
         enums::AttemptStatus,
@@ -868,7 +868,7 @@ impl ForeignTryFrom<&ThreeDsInvokeExempt> for router_request_types::UcsAuthentic
 // Build 3DS invoke response
 fn build_threeds_invoke_response(
     response_data: &RedsysPaymentsResponse,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
     three_d_s_method_u_r_l: String,
     three_d_s_server_trans_i_d: String,
     protocol_version: String,
@@ -880,7 +880,7 @@ fn build_threeds_invoke_response(
     error_stack::Report<errors::ConnectorError>,
 > {
     let threeds_invoke_data = ThreedsInvokeRequest {
-        three_d_s_method_notification_u_r_l: webhook_url.to_string(),
+        three_d_s_method_notification_u_r_l: webhook_url.clone(),
         three_d_s_server_trans_i_d: three_d_s_server_trans_i_d.clone(),
     };
 

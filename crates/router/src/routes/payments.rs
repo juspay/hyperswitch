@@ -3500,7 +3500,7 @@ pub async fn payments_manual_update(
         &req,
         payload,
         |state, _auth, req, _req_state| payments::payments_manual_update(state, req),
-        &auth::AdminApiAuthWithMerchantIdFromHeader,
+        &auth::AdminApiAuth,
         locking_action,
     ))
     .await

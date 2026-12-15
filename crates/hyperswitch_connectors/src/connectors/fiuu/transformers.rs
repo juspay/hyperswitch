@@ -7,7 +7,7 @@ use common_types::payments::ApplePayPredecryptData;
 use common_utils::{
     crypto::{self, GenerateDigest},
     errors::CustomResult,
-    ext_traits::Encode,
+    ext_traits::{Encode, SecretTryMapExt},
     pii::Email,
     request::Method,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
@@ -332,7 +332,7 @@ pub struct FiuuPaymentRequest {
     #[serde(rename = "ReturnURL")]
     return_url: Option<Secret<String>>,
     #[serde(rename = "NotificationURL")]
-    notification_url: Option<Url>,
+    notification_url: Option<Secret<Url>>,
     #[serde(flatten)]
     payment_method_data: FiuuPaymentMethodData,
 }
@@ -477,7 +477,10 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuPaymentReque
             true => 0,
         };
         let notification_url = Some(
-            Url::parse(&item.router_data.request.get_webhook_url()?)
+            item.router_data
+                .request
+                .get_webhook_url()?
+                .try_map(|webhook_url| Url::parse(&webhook_url))
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?,
         );
         let payment_method_data = match item
@@ -1130,7 +1133,7 @@ pub struct FiuuRefundRequest {
     pub amount: StringMajorUnit,
     pub signature: Secret<String>,
     #[serde(rename = "notify_url")]
-    pub notify_url: Option<Url>,
+    pub notify_url: Option<Secret<Url>>,
 }
 #[derive(Debug, Serialize, Display)]
 pub enum RefundType {
@@ -1160,7 +1163,10 @@ impl TryFrom<&FiuuRouterData<&RefundsRouterData<Execute>>> for FiuuRefundRequest
                 txn_amount.get_amount_as_string()
             ))?,
             notify_url: Some(
-                Url::parse(&item.router_data.request.get_webhook_url()?)
+                item.router_data
+                    .request
+                    .get_webhook_url()?
+                    .try_map(|webhook_url| Url::parse(&webhook_url))
                     .change_context(errors::ConnectorError::RequestEncodingFailed)?,
             ),
         })
