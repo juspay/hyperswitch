@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::core::revenue_recovery::cards::{
+use crate::core::revenue_recovery::tokens::{
     PaymentProcessorTokenStatus, PaymentProcessorTokenWithRetryInfo,
 };
 
@@ -106,7 +106,7 @@ mod tests {
     use common_utils::id_type;
 
     use super::*;
-    use crate::core::revenue_recovery::cards::PaymentProcessorTokenDetails;
+    use crate::core::revenue_recovery::tokens::PaymentProcessorTokenDetails;
 
     const INVOICE_CARD: &str = "invoice_card";
 

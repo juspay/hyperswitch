@@ -1,4 +1,4 @@
-//! What is stored about a card.
+//! What is stored about a token.
 
 use std::collections::HashMap;
 
@@ -48,17 +48,17 @@ pub struct PaymentProcessorTokenStatus {
     pub account_update_history: Option<Vec<AccountUpdateHistoryRecord>>,
     /// Previous Decision threshold for selecting the best slot
     pub decision_threshold: Option<f64>,
-    /// The card's last merchant-initiated transaction
+    /// The token's last merchant-initiated transaction
     #[serde(default, deserialize_with = "deserialize_or_none")]
     pub last_transaction_details: Option<LastTransactionDetails>,
-    /// Set by a token-table write that also saved this card's details to the token table; any
+    /// Set by a token-table write that also saved this token's details to the token table; any
     /// other write drops it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_saved_in_token_table: Option<bool>,
 }
 
 impl PaymentProcessorTokenStatus {
-    /// Writes a merchant-initiated transaction, if any, to the card as its last one, unless the card
+    /// Writes a merchant-initiated transaction, if any, to the token as its last one, unless the token
     /// holds a later one. A time later than now is recorded as now.
     pub(super) fn record_merchant_transaction(
         &mut self,
@@ -80,7 +80,7 @@ impl PaymentProcessorTokenStatus {
     }
 }
 
-/// Reads a field of a card's record as none when it does not parse, so the card keeps the rest of
+/// Reads a field of a token's record as none when it does not parse, so the token keeps the rest of
 /// its record.
 fn deserialize_or_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -100,7 +100,7 @@ where
         .flatten())
 }
 
-/// A merchant-initiated transaction of a card
+/// A merchant-initiated transaction of a token
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LastTransactionDetails {
     /// When it was made
@@ -145,7 +145,7 @@ impl LastTransactionDetails {
         )
     }
 
-    /// The transaction a recorded attempt made at `attempted_at` leaves on its card: a charge for a
+    /// The transaction a recorded attempt made at `attempted_at` leaves on its token: a charge for a
     /// charge or partial charge, a failure for a terminal failure, and for any other status a
     /// failure only when an error code was reported, none otherwise.
     pub fn for_recorded_attempt(

@@ -16,7 +16,7 @@ use crate::{
     core::{
         payments::helpers,
         revenue_recovery::{
-            cards::{self, LastTransactionDetails},
+            tokens::{self, LastTransactionDetails},
             types::{get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY},
         },
     },
@@ -146,11 +146,11 @@ pub async fn get_cluster_key_for_card(
 ) -> RetryStatsClusterKey {
     let card = match (connector_customer_id, payment_processor_token) {
         (Some(connector_customer_id), Some(payment_processor_token)) => {
-            let card_owner = cards::CardOwner {
+            let token_owner = tokens::TokenOwner {
                 merchant_id,
                 connector_customer_id,
             };
-            cards::find_card(state, &card_owner, payment_processor_token)
+            tokens::find_token(state, &token_owner, payment_processor_token)
                 .await
                 .map_err(|error| {
                     logger::warn!(

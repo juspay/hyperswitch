@@ -39,9 +39,8 @@ use crate::{
         errors::{self, RouterResult},
         payments::{self, helpers, operations::Operation, transformers::GenerateResponse},
         revenue_recovery::{
-            self as revenue_recovery_core,
-            cards::{self, LastTransactionDetails},
-            pcr, perform_calculate_workflow,
+            self as revenue_recovery_core, pcr, perform_calculate_workflow,
+            tokens::{self, LastTransactionDetails},
         },
         webhooks::{
             create_event_and_trigger_outgoing_webhook, recovery_incoming as recovery_incoming_flow,
@@ -125,7 +124,7 @@ impl RevenueRecoveryPaymentIntentStatus {
             .extract_connector_customer_id_from_payment_intent()
             .change_context(errors::RecoveryError::ValueNotFound)
             .attach_printable("Failed to extract customer ID from payment intent")?;
-        let card_owner = cards::CardOwner {
+        let token_owner = tokens::TokenOwner {
             merchant_id: &payment_intent.merchant_id,
             connector_customer_id: &connector_customer_id,
         };
@@ -169,7 +168,7 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .await?;
 
                 let card_last_mit_failure =
-                    cards::find_last_mit_failure(state, &card_owner, used_token.as_deref()).await;
+                    tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref()).await;
 
                 // Record the psync-resolved retry outcome into revenue_recovery_retry_stats.
                 retry_stats::RetryOutcomeEvent::from_attempt(
@@ -201,10 +200,10 @@ impl RevenueRecoveryPaymentIntentStatus {
                 };
 
                 // update the status of token in redis
-                cards::record(
+                tokens::record(
                     state,
-                    &card_owner,
-                    cards::CardEvent::Charged {
+                    &token_owner,
+                    tokens::TokenEvent::Charged {
                         payment_processor_token: used_token.clone(),
                         merchant_transaction: Some(LastTransactionDetails::charged(
                             payment_attempt.created_at,
@@ -221,7 +220,7 @@ impl RevenueRecoveryPaymentIntentStatus {
                 .ok();
 
                 // unlocking the token
-                let _unlock_the_connector_customer_id = cards::customer_lock::unlock_customer(
+                let _unlock_the_connector_customer_id = tokens::customer_lock::unlock_customer(
                     state,
                     &connector_customer_id,
                     &payment_intent.id,
@@ -286,10 +285,10 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .ok();
 
                 // update the status of token in redis
-                cards::record(
+                tokens::record(
                     state,
-                    &card_owner,
-                    cards::CardEvent::Charged {
+                    &token_owner,
+                    tokens::TokenEvent::Charged {
                         payment_processor_token: used_token.clone(),
                         merchant_transaction: Some(LastTransactionDetails::charged(
                             payment_attempt.created_at,
@@ -348,7 +347,7 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .await?;
 
                 let card_last_mit_failure =
-                    cards::find_last_mit_failure(state, &card_owner, used_token.as_deref()).await;
+                    tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref()).await;
 
                 retry_stats::RetryOutcomeEvent::from_attempt(
                     state,
@@ -388,10 +387,10 @@ impl RevenueRecoveryPaymentIntentStatus {
                     LastTransactionDetails::for_failed_attempt(&psync_response.payment_attempt);
 
                 // update the status of token in redis
-                cards::record(
+                tokens::record(
                     state,
-                    &card_owner,
-                    cards::CardEvent::Declined {
+                    &token_owner,
+                    tokens::TokenEvent::Declined {
                         payment_processor_token: used_token.clone(),
                         error_code,
                         is_hard_decline,
@@ -408,7 +407,7 @@ impl RevenueRecoveryPaymentIntentStatus {
                 .ok();
 
                 // unlocking the token
-                let _unlock_the_connector_customer_id = cards::customer_lock::unlock_customer(
+                let _unlock_the_connector_customer_id = tokens::customer_lock::unlock_customer(
                     state,
                     &connector_customer_id,
                     &payment_intent.id,
@@ -585,13 +584,13 @@ impl Action {
         revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
         revenue_recovery_metadata: &PaymentRevenueRecoveryMetadata,
         latest_attempt_id: &id_type::GlobalAttemptId,
-        scheduled_token: &cards::PaymentProcessorTokenStatus,
+        scheduled_token: &tokens::PaymentProcessorTokenStatus,
     ) -> RecoveryResult<Self> {
         let connector_customer_id = payment_intent
             .extract_connector_customer_id_from_payment_intent()
             .change_context(errors::RecoveryError::ValueNotFound)
             .attach_printable("Failed to extract customer ID from payment intent")?;
-        let card_owner = cards::CardOwner {
+        let token_owner = tokens::TokenOwner {
             merchant_id: &payment_intent.merchant_id,
             connector_customer_id: &connector_customer_id,
         };
@@ -619,7 +618,7 @@ impl Action {
         // handle proxy api's response
         match response {
             Ok(payment_data) => {
-                let account_updater_event = cards::account_updater::card_event_for_mandate(
+                let account_updater_event = tokens::account_updater::token_event_for_mandate(
                     state,
                     &connector_customer_id,
                     scheduled_token,
@@ -634,7 +633,7 @@ impl Action {
                 .flatten();
 
                 let _account_updater_result = account_updater_event
-                    .async_map(|event| cards::record(state, &card_owner, event))
+                    .async_map(|event| tokens::record(state, &token_owner, event))
                     .await
                     .transpose()
                     .inspect_err(|e| {
@@ -671,10 +670,10 @@ impl Action {
                     };
 
                         // update the status of token in redis
-                        cards::record(
+                        tokens::record(
                             state,
-                            &card_owner,
-                            cards::CardEvent::Charged {
+                            &token_owner,
+                            tokens::TokenEvent::Charged {
                                 payment_processor_token: Some(
                                     scheduled_token
                                         .payment_processor_token_details
@@ -697,7 +696,7 @@ impl Action {
 
                         // unlocking the token
 
-                        cards::customer_lock::unlock_customer(
+                        tokens::customer_lock::unlock_customer(
                             state,
                             &connector_customer_id,
                             &payment_intent.id,
@@ -740,10 +739,10 @@ impl Action {
                             );
 
                         // update the status of token in redis
-                        cards::record(
+                        tokens::record(
                             state,
-                            &card_owner,
-                            cards::CardEvent::Charged {
+                            &token_owner,
+                            tokens::TokenEvent::Charged {
                                 payment_processor_token: Some(
                                     scheduled_token
                                         .payment_processor_token_details
@@ -826,10 +825,10 @@ impl Action {
                             &payment_data.payment_attempt,
                         );
 
-                        cards::record(
+                        tokens::record(
                             state,
-                            &card_owner,
-                            cards::CardEvent::Declined {
+                            &token_owner,
+                            tokens::TokenEvent::Declined {
                                 payment_processor_token: Some(
                                     scheduled_token
                                         .payment_processor_token_details
@@ -851,7 +850,7 @@ impl Action {
                         .ok();
 
                         // unlocking the token
-                        cards::customer_lock::unlock_customer(
+                        tokens::customer_lock::unlock_customer(
                             state,
                             &connector_customer_id,
                             &payment_intent.id,
@@ -1123,20 +1122,20 @@ impl Action {
                         .extract_connector_customer_id_from_payment_intent()
                         .change_context(errors::RecoveryError::ValueNotFound)
                         .attach_printable("Failed to extract customer ID from payment intent")?;
-                    let card_owner = cards::CardOwner {
+                    let token_owner = tokens::TokenOwner {
                         merchant_id: &payment_intent.merchant_id,
                         connector_customer_id: &connector_customer_id,
                     };
 
                     let card_last_mit_failure =
-                        cards::find_last_mit_failure(state, &card_owner, used_token.as_deref())
+                        tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref())
                             .await;
 
                     // update the status of token in redis
-                    cards::record(
+                    tokens::record(
                         state,
-                        &card_owner,
-                        cards::CardEvent::Charged {
+                        &token_owner,
+                        tokens::TokenEvent::Charged {
                             payment_processor_token: used_token.clone(),
                             merchant_transaction: Some(LastTransactionDetails::charged(
                                 payment_attempt.created_at,
@@ -1154,7 +1153,7 @@ impl Action {
 
                     // unlocking the token
                     let intent_status = payment_intent.status;
-                    cards::customer_lock::unlock_customer(
+                    tokens::customer_lock::unlock_customer(
                         state,
                         &connector_customer_id,
                         &payment_intent.id,
@@ -1171,16 +1170,16 @@ impl Action {
                         .extract_connector_customer_id_from_payment_intent()
                         .change_context(errors::RecoveryError::ValueNotFound)
                         .attach_printable("Failed to extract customer ID from payment intent")?;
-                    let card_owner = cards::CardOwner {
+                    let token_owner = tokens::TokenOwner {
                         merchant_id: &payment_intent.merchant_id,
                         connector_customer_id: &connector_customer_id,
                     };
 
                     // update the status of token in redis
-                    cards::record(
+                    tokens::record(
                         state,
-                        &card_owner,
-                        cards::CardEvent::Charged {
+                        &token_owner,
+                        tokens::TokenEvent::Charged {
                             payment_processor_token: used_token.clone(),
                             merchant_transaction: Some(LastTransactionDetails::charged(
                                 payment_attempt.created_at,
@@ -1203,7 +1202,7 @@ impl Action {
                         .extract_connector_customer_id_from_payment_intent()
                         .change_context(errors::RecoveryError::ValueNotFound)
                         .attach_printable("Failed to extract customer ID from payment intent")?;
-                    let card_owner = cards::CardOwner {
+                    let token_owner = tokens::TokenOwner {
                         merchant_id: &payment_intent.merchant_id,
                         connector_customer_id: &connector_customer_id,
                     };
@@ -1221,13 +1220,13 @@ impl Action {
                         LastTransactionDetails::for_failed_attempt(&payment_data.payment_attempt);
 
                     let card_last_mit_failure =
-                        cards::find_last_mit_failure(state, &card_owner, used_token.as_deref())
+                        tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref())
                             .await;
 
-                    cards::record(
+                    tokens::record(
                         state,
-                        &card_owner,
-                        cards::CardEvent::Declined {
+                        &token_owner,
+                        tokens::TokenEvent::Declined {
                             payment_processor_token: used_token.clone(),
                             error_code,
                             is_hard_decline,
@@ -1244,7 +1243,7 @@ impl Action {
                     .ok();
                     let intent_status = payment_intent.status;
                     // unlocking the token
-                    cards::customer_lock::unlock_customer(
+                    tokens::customer_lock::unlock_customer(
                         state,
                         &connector_customer_id,
                         &payment_intent.id,

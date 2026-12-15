@@ -1,4 +1,4 @@
-//! What the account updater did to the card a retry was made with, read from the mandate data the
+//! What the account updater did to the token a retry was made with, read from the mandate data the
 //! payment returned.
 
 use api_models::payments::AdditionalCardInfo;
@@ -6,37 +6,37 @@ use common_utils::{errors::CustomResult, id_type};
 use hyperswitch_domain_models::mandates;
 use router_env::logger;
 
-use super::{CardEvent, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus};
+use super::{PaymentProcessorTokenDetails, PaymentProcessorTokenStatus, TokenEvent};
 use crate::{core::webhooks::recovery_incoming::get_card_bin_info, db::errors, SessionState};
 
-/// What the account updater did to `scheduled_token`, the card the retry was made with, as the
+/// What the account updater did to `scheduled_token`, the token the retry was made with, as the
 /// payment's mandate data tells. `None` when it changed nothing.
-pub async fn card_event_for_mandate(
+pub async fn token_event_for_mandate(
     state: &SessionState,
     customer_id: &str,
     scheduled_token: &PaymentProcessorTokenStatus,
     mandate_data: Option<mandates::MandateIds>,
     payment_attempt_id: &id_type::GlobalAttemptId,
-) -> CustomResult<Option<CardEvent>, errors::StorageError> {
+) -> CustomResult<Option<TokenEvent>, errors::StorageError> {
     let account_updater_action =
         handle_account_updater_token_update(customer_id, scheduled_token, mandate_data)?;
 
-    let card_event = match account_updater_action {
+    let token_event = match account_updater_action {
         AccountUpdaterAction::TokenUpdate(new_token, updated_mandate_details) => {
             logger::info!("Handling TokenUpdate action with new token");
-            let new_card =
+            let new_token_details =
                 get_new_card_details(state, scheduled_token, new_token, &updated_mandate_details)
                     .await;
-            Some(CardEvent::TokenReplaced {
-                replaced_card: scheduled_token.clone(),
-                new_card,
+            Some(TokenEvent::TokenReplaced {
+                replaced_token: scheduled_token.clone(),
+                new_token_details,
                 attempt_id: payment_attempt_id.clone(),
                 new_card_info: Box::new(AdditionalCardInfo::from(&updated_mandate_details)),
             })
         }
         AccountUpdaterAction::ExpiryUpdate(updated_mandate_details) => {
             logger::info!("Handling ExpiryUpdate action");
-            Some(CardEvent::ExpiryUpdated {
+            Some(TokenEvent::ExpiryUpdated {
                 card: scheduled_token.clone(),
                 updated_mandate_details,
             })
@@ -51,7 +51,7 @@ pub async fn card_event_for_mandate(
         }
     };
 
-    Ok(card_event)
+    Ok(token_event)
 }
 
 fn handle_account_updater_token_update(
@@ -146,12 +146,12 @@ enum AccountUpdaterAction {
     NoAction,
 }
 
-/// The details of the card that replaced `replaced_card`: its expiry from the mandate, its issuer
-/// and funding type from the card info table, and the replaced card's network when the mandate
+/// The details of the token that replaced `replaced_token`: its expiry from the mandate, its issuer
+/// and funding type from the card info table, and the replaced token's network when the mandate
 /// has none
 async fn get_new_card_details(
     state: &SessionState,
-    replaced_card: &PaymentProcessorTokenStatus,
+    replaced_token: &PaymentProcessorTokenStatus,
     new_token: String,
     updated_mandate_details: &mandates::UpdatedMandateDetails,
 ) -> PaymentProcessorTokenDetails {
@@ -170,7 +170,7 @@ async fn get_new_card_details(
             .as_ref()
             .and_then(|card_bin_info| card_bin_info.card_type.clone()),
         card_network: updated_mandate_details.card_network.clone().or_else(|| {
-            replaced_card
+            replaced_token
                 .payment_processor_token_details
                 .card_network
                 .clone()

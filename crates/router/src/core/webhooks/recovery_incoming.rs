@@ -31,8 +31,8 @@ use crate::{
         errors::{self, CustomResult},
         payments::{self, helpers},
         revenue_recovery::{
-            cards::{self, LastTransactionDetails, PaymentProcessorTokenDetails},
             retry_stats,
+            tokens::{self, LastTransactionDetails, PaymentProcessorTokenDetails},
         },
     },
     db::errors::RevenueRecoveryError,
@@ -1093,13 +1093,13 @@ impl RevenueRecoveryAttempt {
         ) || invoice_card
             .is_none_or(|card| self.0.processor_payment_method_token.as_ref() == Some(card));
 
-        let card_owner = cards::CardOwner {
+        let token_owner = tokens::TokenOwner {
             merchant_id: &recorded_payment_intent.merchant_id,
             connector_customer_id: &self.0.connector_customer_id,
         };
-        let card_last_mit_failure = cards::find_last_mit_failure(
+        let card_last_mit_failure = tokens::find_last_mit_failure(
             state,
-            &card_owner,
+            &token_owner,
             self.0.processor_payment_method_token.as_deref(),
         )
         .await;
@@ -1107,7 +1107,7 @@ impl RevenueRecoveryAttempt {
         let stored_in_redis = self
             .store_payment_processor_tokens_in_redis(
                 state,
-                &card_owner,
+                &token_owner,
                 &recovery_attempt,
                 gsm_record.as_ref(),
                 is_merchant_initiated,
@@ -1489,7 +1489,7 @@ impl RevenueRecoveryAttempt {
     async fn store_payment_processor_tokens_in_redis(
         &self,
         state: &SessionState,
-        card_owner: &cards::CardOwner<'_>,
+        token_owner: &tokens::TokenOwner<'_>,
         recovery_attempt: &revenue_recovery::RecoveryPaymentAttempt,
         gsm_record: Option<&GatewayStatusMap>,
         is_merchant_initiated: bool,
@@ -1545,7 +1545,7 @@ impl RevenueRecoveryAttempt {
                 .or_else(|| revenue_recovery_attempt_data.card_info.card_type.clone()),
             card_isin: revenue_recovery_attempt_data.card_info.card_isin.clone(),
         };
-        let reported_transaction = cards::ReportedTransaction {
+        let reported_transaction = tokens::ReportedTransaction {
             card_details,
             attempt_id: recovery_attempt.attempt_id.clone(),
             attempted_at: recovery_attempt.created_at,
@@ -1555,10 +1555,10 @@ impl RevenueRecoveryAttempt {
         };
 
         // Make the Redis call to store tokens
-        cards::record(
+        tokens::record(
             state,
-            card_owner,
-            cards::CardEvent::TransactionReported(reported_transaction),
+            token_owner,
+            tokens::TokenEvent::TransactionReported(reported_transaction),
         )
         .await
         .change_context(errors::RevenueRecoveryError::RevenueRecoveryRedisInsertFailed)

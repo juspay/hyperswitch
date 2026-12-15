@@ -29,9 +29,9 @@ use time::{Duration, PrimitiveDateTime};
 use super::{
     api,
     card_selection::{self, CardAvailability, CardSelection},
-    cards::{self, LastTransactionDetails},
     get_recovery_grace_window_end, is_retry_budget_exhausted,
     schedule::StaticLadderProgress,
+    tokens::{self, LastTransactionDetails},
 };
 use crate::{
     core::{
@@ -257,7 +257,7 @@ async fn reset_card_history_after_a_charge(
     merchant_id: &id_type::MerchantId,
     request: &RecoveryPaymentsCreate,
 ) {
-    let card_owner = cards::CardOwner {
+    let token_owner = tokens::TokenOwner {
         merchant_id,
         connector_customer_id: request.connector_customer_id.peek(),
     };
@@ -275,10 +275,10 @@ async fn reset_card_history_after_a_charge(
                 .primary_processor_payment_method_token
                 .peek()
                 .clone();
-            let reset = cards::record(
+            let reset = tokens::record(
                 state,
-                &card_owner,
-                cards::CardEvent::Charged {
+                &token_owner,
+                tokens::TokenEvent::Charged {
                     payment_processor_token: Some(payment_processor_token),
                     merchant_transaction: is_merchant_initiated_charge.then_some(
                         LastTransactionDetails::charged(request.transaction_created_at),
@@ -493,13 +493,13 @@ async fn get_card_availability(
         })
         .or_else(|| revenue_recovery_workflow::get_invoice_payment_processor_token(payment_intent));
 
-    let card_owner = cards::CardOwner {
+    let token_owner = tokens::TokenOwner {
         merchant_id: &payment_intent.merchant_id,
         connector_customer_id: request.connector_customer_id.peek(),
     };
-    match cards::load(state, &card_owner)
+    match tokens::load(state, &token_owner)
         .await
-        .map(|customer_cards| customer_cards.with_retry_info(state))
+        .map(|customer_tokens| customer_tokens.with_retry_info(state))
     {
         Ok(tokens) => card_selection::pick_card_for_retry_time(
             CardSelection::InvoiceCard,

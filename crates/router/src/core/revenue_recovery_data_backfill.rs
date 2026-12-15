@@ -16,7 +16,7 @@ use crate::{
     connection,
     core::{
         errors::{self, RouterResult},
-        revenue_recovery::cards,
+        revenue_recovery::tokens,
     },
     routes::SessionState,
     types::domain,
@@ -70,7 +70,7 @@ pub async fn unlock_connector_customer_status_handler(
     connector_customer_id: String,
     payment_id: id_type::GlobalPaymentId,
 ) -> RouterResult<ApplicationResponse<UnlockStatusResponse>> {
-    let unlocked = cards::customer_lock::unlock_customer(&state, &connector_customer_id, &payment_id)
+    let unlocked = tokens::customer_lock::unlock_customer(&state, &connector_customer_id, &payment_id)
         .await
         .map_err(|e| {
             logger::error!(
@@ -121,7 +121,7 @@ pub async fn get_redis_data(
     connector_customer_id: &str,
     key_type: &RedisKeyType,
 ) -> RouterResult<ApplicationResponse<RedisDataResponse>> {
-    match cards::admin::read_raw_customer_keys(&state, connector_customer_id, key_type).await {
+    match tokens::admin::read_raw_customer_keys(&state, connector_customer_id, key_type).await {
         Ok((exists, ttl_seconds, data)) => {
             let response = RedisDataResponse {
                 exists,
@@ -153,7 +153,7 @@ pub async fn redis_update_additional_details_for_revenue_recovery(
     state: SessionState,
     request: UpdateTokenStatusRequest,
 ) -> RouterResult<ApplicationResponse<UpdateTokenStatusResponse>> {
-    let updated_fields = cards::admin::update_card_retry_state(&state, &request).await?;
+    let updated_fields = tokens::admin::update_token_retry_state(&state, &request).await?;
 
     let updated_fields_str = if updated_fields.is_empty() {
         "no fields were updated".to_string()
@@ -221,7 +221,7 @@ async fn process_payment_method_record(
         Some(token) if !token.is_empty() => {
             logger::info!("Updating Redis for customer: {}", record.customer_id_resp,);
 
-            cards::admin::backfill_card_from_csv(
+            tokens::admin::backfill_token_from_csv(
                 state,
                 &record.customer_id_resp,
                 &token,

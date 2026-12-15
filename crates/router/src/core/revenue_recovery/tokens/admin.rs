@@ -97,9 +97,9 @@ pub async fn read_raw_customer_keys(
     Ok((key_exists, ttl, Some(data)))
 }
 
-/// Update Redis token with comprehensive card data
+/// Update Redis token with comprehensive token data
 #[instrument(skip_all)]
-pub async fn backfill_card_from_csv(
+pub async fn backfill_token_from_csv(
     state: &SessionState,
     customer_id: &str,
     token: &str,
@@ -121,7 +121,7 @@ pub async fn backfill_card_from_csv(
         ))
     })?;
 
-    // Update the token details with new card data
+    // Update the token details with new token data
     card_data.card_type.as_ref().map(|card_type| {
         existing_token.payment_processor_token_details.card_type = Some(card_type.clone())
     });
@@ -212,9 +212,9 @@ pub async fn backfill_card_from_csv(
     Ok(())
 }
 
-/// Sets the schedule, hard decline and error code an `update-token` request carries on its card,
+/// Sets the schedule, hard decline and error code an `update-token` request carries on its token,
 /// and says which fields it set.
-pub async fn update_card_retry_state(
+pub async fn update_token_retry_state(
     state: &SessionState,
     request: &UpdateTokenStatusRequest,
 ) -> RouterResult<Vec<String>> {

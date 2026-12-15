@@ -1,4 +1,4 @@
-//! The customer's cards in Redis: one hash per customer, one JSON value per card.
+//! The customer's tokens in Redis: one hash per customer, one JSON value per token.
 
 use std::collections::HashMap;
 
@@ -8,7 +8,7 @@ use router_env::{instrument, logger, tracing};
 use time::PrimitiveDateTime;
 
 use super::{
-    card_event::{self, CardEvent},
+    token_event::{self, TokenEvent},
     LastTransactionDetails, PaymentProcessorTokenStatus,
 };
 use crate::{db::errors, SessionState};
@@ -90,7 +90,7 @@ pub(super) async fn update_or_add_connector_customer_payment_processor_tokens(
     for (payment_processor_token_id, payment_processor_token_status) in
         payment_processor_token_info_map
     {
-        // This write does not save the card to the token table, so it drops the marker a
+        // This write does not save the token to the token table, so it drops the marker a
         // token-table write left
         let payment_processor_token_status = PaymentProcessorTokenStatus {
             is_saved_in_token_table: None,
@@ -144,24 +144,24 @@ pub(super) async fn get_payment_processor_token_using_token_id(
     Ok(token_details)
 }
 
-/// Stores what `event` did to the customer's cards. Each write reads the cards again and writes
-/// back only the cards it changed.
+/// Stores what `event` did to the customer's tokens. Each write reads the tokens again and writes
+/// back only the tokens it changed.
 pub(super) async fn record(
     state: &SessionState,
     connector_customer_id: &str,
-    event: CardEvent,
+    event: TokenEvent,
 ) -> CustomResult<(), errors::StorageError> {
     match event {
-        CardEvent::TransactionReported(reported_transaction) => {
+        TokenEvent::TransactionReported(reported_transaction) => {
             upsert_payment_processor_token(
                 state,
                 connector_customer_id,
-                reported_transaction.to_card(),
+                reported_transaction.to_token(),
                 reported_transaction.merchant_transaction,
             )
             .await
         }
-        CardEvent::Charged {
+        TokenEvent::Charged {
             payment_processor_token,
             merchant_transaction,
         } => {
@@ -175,7 +175,7 @@ pub(super) async fn record(
             )
             .await
         }
-        CardEvent::Declined {
+        TokenEvent::Declined {
             payment_processor_token,
             error_code,
             is_hard_decline,
@@ -191,7 +191,7 @@ pub(super) async fn record(
             )
             .await
         }
-        CardEvent::RetryScheduled {
+        TokenEvent::RetryScheduled {
             payment_processor_token,
             scheduled_at,
             decision_threshold,
@@ -207,7 +207,7 @@ pub(super) async fn record(
             )
             .await
         }
-        CardEvent::ScheduleCleared {
+        TokenEvent::ScheduleCleared {
             payment_processor_token,
         } => {
             update_payment_processor_token_schedule_time(
@@ -219,16 +219,16 @@ pub(super) async fn record(
             )
             .await
         }
-        CardEvent::TokenReplaced {
-            replaced_card,
-            new_card,
+        TokenEvent::TokenReplaced {
+            replaced_token,
+            new_token_details,
             attempt_id,
             new_card_info,
         } => {
             upsert_payment_processor_token(
                 state,
                 connector_customer_id,
-                card_event::deactivated_card(&replaced_card),
+                token_event::deactivated_token(&replaced_token),
                 None,
             )
             .await?;
@@ -237,21 +237,26 @@ pub(super) async fn record(
             upsert_payment_processor_token(
                 state,
                 connector_customer_id,
-                card_event::replacing_card(&replaced_card, new_card, attempt_id, new_card_info),
+                token_event::replacing_token(
+                    &replaced_token,
+                    new_token_details,
+                    attempt_id,
+                    new_card_info,
+                ),
                 None,
             )
             .await?;
             logger::info!("Successfully updated token with new token information.");
             Ok(())
         }
-        CardEvent::ExpiryUpdated {
+        TokenEvent::ExpiryUpdated {
             card,
             updated_mandate_details,
         } => {
             upsert_payment_processor_token(
                 state,
                 connector_customer_id,
-                card_event::card_with_updated_expiry(&card, &updated_mandate_details),
+                token_event::token_with_updated_expiry(&card, &updated_mandate_details),
                 None,
             )
             .await?;
@@ -278,9 +283,9 @@ async fn upsert_payment_processor_token(
         .payment_processor_token
         .clone();
 
-    card_event::upsert_card(&mut token_map, token_data, last_transaction);
+    token_event::upsert_token(&mut token_map, token_data, last_transaction);
 
-    // Only this card is written back, so a write to another card of the customer made since
+    // Only this token is written back, so a write to another token of the customer made since
     // the read is not overwritten.
     update_or_add_connector_customer_payment_processor_tokens(
         state,
@@ -296,7 +301,7 @@ async fn upsert_payment_processor_token(
     Ok(())
 }
 
-// Update a card's record after a transaction on it: error code, decline flag, retry history
+// Update a token's record after a transaction on it: error code, decline flag, retry history
 // and last transaction
 #[instrument(skip_all)]
 async fn update_payment_processor_token_after_transaction(
@@ -319,7 +324,7 @@ async fn update_payment_processor_token_after_transaction(
                         == token_id
                 })
                 .map(|status| {
-                    card_event::card_after_transaction(
+                    token_event::token_after_transaction(
                         status,
                         error_code,
                         is_hard_decline,
@@ -375,7 +380,7 @@ async fn update_payment_processor_tokens_schedule_time_to_none(
     let mut updated_tokens_map = HashMap::new();
 
     for (token_id, status) in tokens_map {
-        let updated_status = card_event::card_with_schedule(&status, None, None);
+        let updated_status = token_event::token_with_schedule(&status, None, None);
         updated_tokens_map.insert(token_id, updated_status);
     }
 
@@ -414,7 +419,7 @@ async fn update_payment_processor_token_schedule_time(
                     == payment_processor_token
             })
             .map(|status| {
-                card_event::card_with_schedule(status, schedule_time, decision_threshold)
+                token_event::token_with_schedule(status, schedule_time, decision_threshold)
             });
 
     match updated_token {

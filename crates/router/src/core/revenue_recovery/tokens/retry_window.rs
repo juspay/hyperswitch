@@ -1,4 +1,4 @@
-//! How a card's retries are counted over the last 720 hours, and how long its network's limits
+//! How a token's retries are counted over the last 720 hours, and how long its network's limits
 //! make it wait.
 
 use std::collections::HashMap;
@@ -159,7 +159,7 @@ pub fn payment_processor_token_retry_info(
     network_type: Option<CardNetwork>,
 ) -> TokenRetryInfo {
     // The retries are still recorded in every environment, but the limits are enforced only
-    // in production: test traffic in the other environments must not exhaust a card.
+    // in production: test traffic in the other environments must not exhaust a token.
     if !matches!(router_env::env::which(), router_env::env::Env::Production) {
         return TokenRetryInfo {
             monthly_wait_hours: 0,

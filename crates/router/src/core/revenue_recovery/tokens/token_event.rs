@@ -1,4 +1,4 @@
-//! What can happen to a customer's cards, and how each event changes them.
+//! What can happen to a customer's tokens, and how each event changes them.
 
 use std::collections::HashMap;
 
@@ -13,40 +13,40 @@ use super::{
     retry_window, LastTransactionDetails, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
 };
 
-/// What happened to a customer's card. The card layer decides what is stored where.
-pub enum CardEvent {
-    /// A billing connector reported a transaction on the card
+/// What happened to a customer's token. The token layer decides what is stored where.
+pub enum TokenEvent {
+    /// A billing connector reported a transaction on the token
     TransactionReported(ReportedTransaction),
-    /// A charge on the card: a retry, a sync, or a charge the merchant reported. A payment whose
-    /// card is not known changes no card.
+    /// A charge on the token: a retry, a sync, or a charge the merchant reported. A payment whose
+    /// token is not known changes no token.
     Charged {
         payment_processor_token: Option<String>,
         merchant_transaction: Option<LastTransactionDetails>,
     },
-    /// A failed retry on the card. A payment whose card is not known changes no card.
+    /// A failed retry on the token. A payment whose token is not known changes no token.
     Declined {
         payment_processor_token: Option<String>,
         error_code: Option<String>,
         is_hard_decline: Option<bool>,
         transaction: LastTransactionDetails,
     },
-    /// The decider picked the card for the next retry, so every other card's schedule is cleared
+    /// The decider picked the token for the next retry, so every other token's schedule is cleared
     RetryScheduled {
         payment_processor_token: String,
         scheduled_at: PrimitiveDateTime,
         decision_threshold: Option<f64>,
     },
-    /// A hard declined card an execute task picked loses its schedule
+    /// A hard declined token an execute task picked loses its schedule
     ScheduleCleared { payment_processor_token: String },
-    /// The account updater replaced the card's token. `replaced_card` is the card as read before
-    /// the payment.
+    /// The account updater replaced the token with a new one. `replaced_token` is the token as read
+    /// before the payment.
     TokenReplaced {
-        replaced_card: PaymentProcessorTokenStatus,
-        new_card: PaymentProcessorTokenDetails,
+        replaced_token: PaymentProcessorTokenStatus,
+        new_token_details: PaymentProcessorTokenDetails,
         attempt_id: id_type::GlobalAttemptId,
         new_card_info: Box<AdditionalCardInfo>,
     },
-    /// The account updater renewed the card's expiry. `card` is the card as read before the
+    /// The account updater renewed the token's expiry. `token` is the token as read before the
     /// payment.
     ExpiryUpdated {
         card: PaymentProcessorTokenStatus,
@@ -54,7 +54,7 @@ pub enum CardEvent {
     },
 }
 
-/// A transaction a billing connector reported on a card
+/// A transaction a billing connector reported on a token
 pub struct ReportedTransaction {
     pub card_details: PaymentProcessorTokenDetails,
     pub attempt_id: id_type::GlobalAttemptId,
@@ -65,8 +65,8 @@ pub struct ReportedTransaction {
 }
 
 impl ReportedTransaction {
-    /// The card as this transaction alone leaves it: one retry in the hour it was made
-    pub(super) fn to_card(&self) -> PaymentProcessorTokenStatus {
+    /// The token as this transaction alone leaves it: one retry in the hour it was made
+    pub(super) fn to_token(&self) -> PaymentProcessorTokenStatus {
         let attempted_hour = PrimitiveDateTime::new(
             self.attempted_at.date(),
             Time::from_hms(self.attempted_at.hour(), 0, 0).unwrap_or(Time::MIDNIGHT),
@@ -88,10 +88,10 @@ impl ReportedTransaction {
     }
 }
 
-/// Adds a card to the customer's cards, or merges it into the stored card with its token: its
-/// retry history is added to the stored one, and its error code and decline replace the stored
-/// ones only when its attempt is later than the stored card's last one.
-pub(super) fn upsert_card(
+/// Adds a token to the customer's tokens, or merges it into the stored token with the same payment
+/// processor token: its retry history is added to the stored one, and its error code and decline
+/// replace the stored ones only when its attempt is later than the stored token's last one.
+pub(super) fn upsert_token(
     cards: &mut HashMap<String, PaymentProcessorTokenStatus>,
     token_data: PaymentProcessorTokenStatus,
     last_transaction: Option<LastTransactionDetails>,
@@ -199,10 +199,10 @@ pub(super) fn upsert_card(
         });
 }
 
-/// The card after a transaction on it: its error code, decline and last transaction set, its
+/// The token after a transaction on it: its error code, decline and last transaction set, its
 /// schedule cleared, and a retry added to this hour's count, or its history cleared when the
 /// transaction left no error code
-pub(super) fn card_after_transaction(
+pub(super) fn token_after_transaction(
     card: &PaymentProcessorTokenStatus,
     error_code: Option<String>,
     is_hard_decline: Option<bool>,
@@ -241,9 +241,9 @@ pub(super) fn card_after_transaction(
     token
 }
 
-/// The card with its next retry at `scheduled_at`, or with none. A threshold of `None` keeps the
+/// The token with its next retry at `scheduled_at`, or with none. A threshold of `None` keeps the
 /// stored one.
-pub(super) fn card_with_schedule(
+pub(super) fn token_with_schedule(
     card: &PaymentProcessorTokenStatus,
     scheduled_at: Option<PrimitiveDateTime>,
     decision_threshold: Option<f64>,
@@ -264,11 +264,11 @@ pub(super) fn card_with_schedule(
     }
 }
 
-/// The replaced card, no longer active
-pub(super) fn deactivated_card(
-    replaced_card: &PaymentProcessorTokenStatus,
+/// The replaced token, no longer active
+pub(super) fn deactivated_token(
+    replaced_token: &PaymentProcessorTokenStatus,
 ) -> PaymentProcessorTokenStatus {
-    let mut updated_token = replaced_card.clone();
+    let mut updated_token = replaced_token.clone();
     updated_token.is_active = Some(false);
     updated_token.modified_at = Some(date_time::now());
     // The upsert adds the retry history to the stored one, which already holds it
@@ -276,16 +276,16 @@ pub(super) fn deactivated_card(
     updated_token
 }
 
-/// The new card that replaced `replaced_card`, with the replacement in its account update history
-pub(super) fn replacing_card(
-    replaced_card: &PaymentProcessorTokenStatus,
-    new_card: PaymentProcessorTokenDetails,
+/// The new token that replaced `replaced_token`, with the replacement in its account update history
+pub(super) fn replacing_token(
+    replaced_token: &PaymentProcessorTokenStatus,
+    new_token_details: PaymentProcessorTokenDetails,
     attempt_id: id_type::GlobalAttemptId,
     new_card_info: Box<AdditionalCardInfo>,
 ) -> PaymentProcessorTokenStatus {
-    let new_token = new_card.payment_processor_token.clone();
+    let new_token = new_token_details.payment_processor_token.clone();
     PaymentProcessorTokenStatus {
-        payment_processor_token_details: new_card,
+        payment_processor_token_details: new_token_details,
         inserted_by_attempt_id: Some(attempt_id),
         error_code: None,
         daily_retry_history: HashMap::new(),
@@ -294,14 +294,14 @@ pub(super) fn replacing_card(
         modified_at: Some(date_time::now()),
         is_active: Some(true),
         account_update_history: Some(vec![AccountUpdateHistoryRecord {
-            old_token: replaced_card
+            old_token: replaced_token
                 .payment_processor_token_details
                 .payment_processor_token
                 .clone(),
             new_token,
             updated_at: date_time::now(),
             old_token_info: Some(AdditionalCardInfo::from(
-                &replaced_card.payment_processor_token_details,
+                &replaced_token.payment_processor_token_details,
             )),
             new_token_info: Some(*new_card_info),
         }]),
@@ -311,8 +311,8 @@ pub(super) fn replacing_card(
     }
 }
 
-/// The card with its renewed expiry, and the renewal in its account update history
-pub(super) fn card_with_updated_expiry(
+/// The token with its renewed expiry, and the renewal in its account update history
+pub(super) fn token_with_updated_expiry(
     scheduled_token: &PaymentProcessorTokenStatus,
     updated_mandate_details: &mandates::UpdatedMandateDetails,
 ) -> PaymentProcessorTokenStatus {

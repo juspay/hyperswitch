@@ -69,11 +69,11 @@ use crate::{
         revenue_recovery::{
             self as pcr,
             card_selection::{self, CardAvailability, CardSelection},
-            cards::{
+            retry_stats::events::get_cluster_key_for_card,
+            tokens::{
                 self, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
                 PaymentProcessorTokenWithRetryInfo,
             },
-            retry_stats::events::get_cluster_key_for_card,
         },
     },
     db::StorageInterface,
@@ -463,7 +463,7 @@ async fn should_force_schedule_due_to_missed_slots(
         return Ok(false);
     }
 
-    Ok(cards::retry_window::find_latest_retry_hour(
+    Ok(tokens::retry_window::find_latest_retry_hour(
         &token_with_retry_info.token_status.daily_retry_history,
     )
     // Filter: only consider entries with actual retries (retry_count > 0)
@@ -618,7 +618,7 @@ pub async fn update_token_expiry_based_on_schedule_time(
         .redis_ttl_buffer_in_seconds;
 
     let expiry_time = calculate_difference_in_seconds(delayed_schedule_time) + expiry_buffer;
-    cards::customer_lock::extend_customer_lock(state, connector_customer_id, expiry_time)
+    tokens::customer_lock::extend_customer_lock(state, connector_customer_id, expiry_time)
         .await
         .change_context(errors::ProcessTrackerError::ERedisError(
             errors::RedisError::RedisConnectionError.into(),
@@ -902,11 +902,11 @@ pub(crate) async fn get_retry_timing(
                 // its time.
                 let error_code = match connector_customer_id.as_deref() {
                     Some(connector_customer_id) => {
-                        let card_owner = cards::CardOwner {
+                        let token_owner = tokens::TokenOwner {
                             merchant_id: &payment_intent.merchant_id,
                             connector_customer_id,
                         };
-                        cards::find_last_mit_failure(state, &card_owner, invoice_card).await
+                        tokens::find_last_mit_failure(state, &token_owner, invoice_card).await
                     }
                     None => None,
                 }
@@ -1289,12 +1289,12 @@ async fn get_token_availability_for_schedule_time(
     scheduled_time: time::PrimitiveDateTime,
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     let invoice_token = get_invoice_payment_processor_token(payment_intent);
-    let card_owner = cards::CardOwner {
+    let token_owner = tokens::TokenOwner {
         merchant_id: &payment_intent.merchant_id,
         connector_customer_id,
     };
 
-    let payment_processor_tokens_details = cards::load(state, &card_owner)
+    let payment_processor_tokens_details = tokens::load(state, &token_owner)
         .await
         .change_context(errors::ProcessTrackerError::ERedisError(
             errors::RedisError::RedisConnectionError.into(),
@@ -1344,7 +1344,7 @@ pub async fn get_best_psp_token_available_for_smart_retry(
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     //  Lock using payment_id
     let locked_acquired =
-        cards::customer_lock::lock_customer(state, connector_customer_id, &payment_intent.id)
+        tokens::customer_lock::lock_customer(state, connector_customer_id, &payment_intent.id)
             .await
             .change_context(errors::ProcessTrackerError::ERedisError(
                 errors::RedisError::RedisConnectionError.into(),
@@ -1363,12 +1363,12 @@ pub async fn get_best_psp_token_available_for_smart_retry(
         }
         (false, _) => {
             let invoice_token = get_invoice_payment_processor_token(payment_intent);
-            let card_owner = cards::CardOwner {
+            let token_owner = tokens::TokenOwner {
                 merchant_id: &payment_intent.merchant_id,
                 connector_customer_id,
             };
 
-            let token_details = cards::load(state, &card_owner)
+            let token_details = tokens::load(state, &token_owner)
                 .await
                 .change_context(errors::ProcessTrackerError::ERedisError(
                     errors::RedisError::RedisConnectionError.into(),
@@ -1421,13 +1421,13 @@ async fn get_payment_processor_token_by_calling_decider(
     card_selection: CardSelection,
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     let invoice_token = get_invoice_payment_processor_token(payment_intent);
-    let card_owner = cards::CardOwner {
+    let token_owner = tokens::TokenOwner {
         merchant_id: &payment_intent.merchant_id,
         connector_customer_id,
     };
 
     // Get existing tokens from Redis
-    let result = cards::load(state, &card_owner)
+    let result = tokens::load(state, &token_owner)
         .await
         .change_context(errors::ProcessTrackerError::ERedisError(
             errors::RedisError::RedisConnectionError.into(),
@@ -1644,15 +1644,19 @@ pub async fn call_decider_for_payment_processor_tokens_select_closest_time(
                 && !processor_tokens.is_empty();
             // Unlock the customer status only if all tokens are hard declined and payment intent is in Failed status
             let _unlocked = match payment_intent.status {
-                common_enums::enums::IntentStatus::Failed => cards::customer_lock::unlock_customer(
-                    state,
-                    connector_customer_id,
-                    &payment_intent.id,
-                )
-                .await
-                .change_context(errors::ProcessTrackerError::ERedisError(
-                    errors::RedisError::RedisConnectionError.into(),
-                ))?,
+                common_enums::enums::IntentStatus::Failed => {
+                    tokens::customer_lock::unlock_customer(
+                        state,
+                        connector_customer_id,
+                        &payment_intent.id,
+                    )
+                    .await
+                    .change_context(
+                        errors::ProcessTrackerError::ERedisError(
+                            errors::RedisError::RedisConnectionError.into(),
+                        ),
+                    )?
+                }
                 _ => false,
             };
 
@@ -1668,14 +1672,14 @@ pub async fn call_decider_for_payment_processor_tokens_select_closest_time(
         Some(token) => {
             tracing::debug!("Found payment processor token with least schedule time");
 
-            let card_owner = cards::CardOwner {
+            let token_owner = tokens::TokenOwner {
                 merchant_id: &payment_intent.merchant_id,
                 connector_customer_id,
             };
-            cards::record(
+            tokens::record(
                 state,
-                &card_owner,
-                cards::CardEvent::RetryScheduled {
+                &token_owner,
+                tokens::TokenEvent::RetryScheduled {
                     payment_processor_token: token.token_details.payment_processor_token.clone(),
                     scheduled_at: token.retry_decision.retry_time,
                     decision_threshold: token.retry_decision.decision_threshold,
