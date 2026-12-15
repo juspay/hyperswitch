@@ -864,7 +864,7 @@ static HELCIM_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
         enums::PaymentMethod::Card,
         enums::PaymentMethodType::Credit,
         PaymentMethodDetails {
-            mandates: enums::FeatureStatus::Supported,
+            mandates: enums::FeatureStatus::NotSupported,
             refunds: enums::FeatureStatus::Supported,
             supported_capture_methods: supported_capture_methods.clone(),
             specific_features: Some(
@@ -883,7 +883,7 @@ static HELCIM_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
         enums::PaymentMethod::Card,
         enums::PaymentMethodType::Debit,
         PaymentMethodDetails {
-            mandates: enums::FeatureStatus::Supported,
+            mandates: enums::FeatureStatus::NotSupported,
             refunds: enums::FeatureStatus::Supported,
             supported_capture_methods: supported_capture_methods.clone(),
             specific_features: Some(
@@ -962,6 +962,38 @@ impl ConnectorTransactionId for Helcim {
             Ok(payment_attempt
                 .get_connector_payment_id()
                 .map(ToString::to_string))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_enums::enums::{FeatureStatus, PaymentMethod, PaymentMethodType};
+    use hyperswitch_interfaces::api::ConnectorSpecifications;
+
+    use super::Helcim;
+
+    fn declared_card_support(
+        payment_method_type: PaymentMethodType,
+    ) -> Option<(FeatureStatus, FeatureStatus)> {
+        Helcim::new()
+            .get_supported_payment_methods()
+            .and_then(|payment_methods| payment_methods.get(&PaymentMethod::Card))
+            .and_then(|payment_method_types| payment_method_types.get(&payment_method_type))
+            .map(|details| (details.mandates, details.refunds))
+    }
+
+    // SetupMandate is NotImplemented, MandatePayment is rejected by the request
+    // builders and no response returns a mandate_reference, so the feature matrix
+    // must not advertise mandates. Refunds are implemented and stay Supported.
+    #[test]
+    fn card_mandates_are_not_declared_as_supported() {
+        for payment_method_type in [PaymentMethodType::Credit, PaymentMethodType::Debit] {
+            assert_eq!(
+                declared_card_support(payment_method_type),
+                Some((FeatureStatus::NotSupported, FeatureStatus::Supported)),
+                "{payment_method_type:?}"
+            );
         }
     }
 }
