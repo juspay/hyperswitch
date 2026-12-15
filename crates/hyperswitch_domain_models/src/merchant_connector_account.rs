@@ -27,7 +27,10 @@ use serde_json::Value;
 
 #[cfg(feature = "v2")]
 use crate::errors::api_error_response;
-use crate::{mandates::CommonMandateReference, merchant_key_store::MerchantKeyStore, router_data};
+use crate::{
+    mandates::CommonMandateReference, merchant_key_store::MerchantKeyStore, router_data,
+    type_encryption::EncryptedJsonType,
+};
 
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::ToEncryption, serde::Serialize, serde::Deserialize)]
@@ -53,7 +56,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
     #[encrypt(ty = Value)]
     #[serde(skip)]
-    pub webhook_token: Option<Encryptable<Secret<closed_loop_token::TokenSet>>>,
+    pub webhook_token: Option<Encryptable<Secret<EncryptedJsonType<closed_loop_token::TokenSet>>>>,
     pub profile_id: id_type::ProfileId,
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
@@ -73,17 +76,25 @@ pub struct MerchantConnectorAccount {
 
 #[cfg(feature = "v1")]
 impl MerchantConnectorAccount {
-    pub fn get_webhook_token(&self) -> Option<String> {
+    pub fn get_active_webhook_token(&self) -> Option<Secret<String>> {
+        Some(self.get_webhook_token_set()?.active_token().inner().clone())
+    }
+
+    /// The retiring token while a rotation grace period is open: the
+    /// previously active token, still authenticating until revoked.
+    pub fn get_retiring_webhook_token(&self) -> Option<Secret<String>> {
         Some(
             self.get_webhook_token_set()?
-                .active_token()
-                .peek()
-                .to_owned(),
+                .retiring_token(common_utils::date_time::now())?
+                .inner()
+                .clone(),
         )
     }
 
     pub fn get_webhook_token_set(&self) -> Option<&closed_loop_token::TokenSet> {
-        self.webhook_token.as_ref().map(|token| token.peek())
+        self.webhook_token
+            .as_ref()
+            .map(|token| token.peek().inner())
     }
 
     pub fn get_id(&self) -> id_type::MerchantConnectorAccountId {
@@ -561,7 +572,7 @@ pub enum MerchantConnectorAccountUpdate {
         metadata: Option<pii::SecretSerdeValue>,
     },
     WebhookTokenUpdate {
-        webhook_token: Encryptable<Secret<closed_loop_token::TokenSet>>,
+        webhook_token: Encryptable<Secret<EncryptedJsonType<closed_loop_token::TokenSet>>>,
     },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<Value>,
