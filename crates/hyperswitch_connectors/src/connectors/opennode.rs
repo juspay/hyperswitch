@@ -411,9 +411,11 @@ impl IncomingWebhook for Opennode {
         _merchant_id: &common_utils::id_type::MerchantId,
         _connector_webhook_secrets: &api_models::webhooks::ConnectorWebhookSecrets,
     ) -> CustomResult<Vec<u8>, errors::ConnectorError> {
-        let message = std::str::from_utf8(request.body)
-            .change_context(errors::ConnectorError::ParsingFailed)?;
-        Ok(message.to_string().into_bytes())
+        // OpenNode signs the charge id with the API key, not the callback body.
+        // https://developers.opennode.com/docs/charges-webhooks
+        let notif = serde_urlencoded::from_bytes::<OpennodeWebhookDetails>(request.body)
+            .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
+        Ok(notif.id.into_bytes())
     }
 
     fn get_webhook_object_reference_id(
@@ -503,5 +505,101 @@ impl ConnectorSpecifications for Opennode {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&OPENNODE_SUPPORTED_WEBHOOK_FLOWS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use api_models::webhooks::{ConnectorWebhookSecrets, IncomingWebhookEvent};
+    use common_utils::crypto::SignMessage;
+    use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
+
+    use super::Opennode;
+
+    const API_KEY: &[u8] = b"test-api-key";
+
+    // `hashed_order` as OpenNode computes it: hex(HMAC-SHA256(api key, charge id)).
+    fn hashed_order(charge_id: &str) -> String {
+        let signature = common_utils::crypto::HmacSha256
+            .sign_message(API_KEY, charge_id.as_bytes())
+            .expect("hmac should sign");
+        hex::encode(signature)
+    }
+
+    fn verify(body: &str) -> bool {
+        let headers = actix_web::http::header::HeaderMap::new();
+        let request = IncomingWebhookRequestDetails {
+            method: http::Method::POST,
+            uri: http::Uri::from_static("/webhooks"),
+            headers: &headers,
+            body: body.as_bytes(),
+            query_params: String::new(),
+        };
+        let secrets = ConnectorWebhookSecrets {
+            secret: API_KEY.to_vec(),
+            additional_secret: None,
+        };
+        let opennode = Opennode::new();
+        let signature = opennode
+            .get_webhook_source_verification_signature(&request, &secrets)
+            .expect("signature should be read");
+        let message = opennode
+            .get_webhook_source_verification_message(
+                &request,
+                &common_utils::id_type::MerchantId::default(),
+                &secrets,
+            )
+            .expect("message should be built");
+        opennode
+            .get_webhook_source_verification_algorithm(&request)
+            .expect("algorithm should be known")
+            .verify_signature(API_KEY, &signature, &message)
+            .expect("verification should run")
+    }
+
+    #[test]
+    fn callback_signed_over_charge_id_is_verified() {
+        let body = format!(
+            "id=charge-1&callback_url=https%3A%2F%2Fm.example%2Fcb&success_url=https%3A%2F%2Fm.example%2Fok\
+             &status=paid&order_id=order-1&description=coffee&price=1000&fee=0&auto_settle=false\
+             &payment_method=chain&missing_amt=0&fiat_value=10.00&net_fiat_value=9.70&overpaid_by=0\
+             &hashed_order={}",
+            hashed_order("charge-1")
+        );
+        assert!(verify(&body));
+    }
+
+    #[test]
+    fn callback_signed_over_another_charge_id_is_rejected() {
+        let body = format!(
+            "id=charge-1&callback_url=cb&success_url=ok&status=paid&order_id=order-1\
+             &description=coffee&price=1000&fee=0&auto_settle=false&hashed_order={}",
+            hashed_order("charge-2")
+        );
+        assert!(!verify(&body));
+    }
+
+    #[test]
+    fn documented_callback_without_optional_fields_is_decoded() {
+        // The field list from OpenNode's docs: no payment_method, fiat_value,
+        // net_fiat_value, and missing_amt / overpaid_by only on under/overpayment.
+        let body = format!(
+            "id=charge-1&callback_url=cb&success_url=ok&status=paid&order_id=order-1\
+             &description=coffee&price=1000&fee=0&auto_settle=false&hashed_order={}",
+            hashed_order("charge-1")
+        );
+        let headers = actix_web::http::header::HeaderMap::new();
+        let request = IncomingWebhookRequestDetails {
+            method: http::Method::POST,
+            uri: http::Uri::from_static("/webhooks"),
+            headers: &headers,
+            body: body.as_bytes(),
+            query_params: String::new(),
+        };
+        let event = Opennode::new()
+            .get_webhook_event_type(&request, None)
+            .expect("documented callback should decode");
+        assert_eq!(event, IncomingWebhookEvent::PaymentIntentSuccess);
+        assert!(verify(&body));
     }
 }
