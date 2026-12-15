@@ -971,7 +971,7 @@ pub async fn connector_sync_disputes(
         common_utils::id_type::MerchantConnectorAccountId::wrap(merchant_connector_id)
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse merchant connector account id format")?;
-    let format = time::format_description::parse_borrowed::<1>(
+    let format = time::format_description::parse_borrowed::<3>(
         "[year]-[month]-[day]T[hour]:[minute]:[second]",
     )
     .change_context(errors::ApiErrorResponse::InternalServerError)
