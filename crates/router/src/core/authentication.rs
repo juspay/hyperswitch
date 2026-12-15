@@ -11,6 +11,8 @@ use hyperswitch_domain_models::authentication;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
 use super::errors::StorageErrorExt;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 use crate::{
     consts,
     core::{
@@ -709,13 +711,14 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
         .ok_or(ApiErrorResponse::InternalServerError)
         .attach_printable("Error while finding mca_id from merchant_connector_account")?;
 
-    let auth_webhook_url = auth_merchant_connector_account.get_mca_id().map(|mca_id| {
-        payments_core::helpers::create_webhook_url(
-            &state.base_url,
-            &business_profile.merchant_id,
-            mca_id.get_string_repr(),
-        )
-    });
+    let auth_webhook_url = auth_merchant_connector_account
+        .get_mca_id()
+        .map(|_| {
+            auth_merchant_connector_account
+                .get_webhook_url(&state.base_url)
+                .ok_or(ApiErrorResponse::InternalServerError)
+        })
+        .transpose()?;
 
     let browser_info: Option<core_types::BrowserInformation> = payment_data
         .payment_attempt
@@ -1385,14 +1388,14 @@ async fn call_ucs_authenticate_proxy(
         payment_intent.psd2_sca_exemption_type,
         payment_intent.payment_id.clone(),
     )?;
-    authenticate_router_data.request.webhook_url =
-        auth_merchant_connector_account.get_mca_id().map(|mca_id| {
-            payments_core::helpers::create_webhook_url(
-                &state.base_url,
-                &business_profile.merchant_id,
-                mca_id.get_string_repr(),
-            )
-        });
+    authenticate_router_data.request.webhook_url = auth_merchant_connector_account
+        .get_mca_id()
+        .map(|_| {
+            auth_merchant_connector_account
+                .get_webhook_url(&state.base_url)
+                .ok_or(ApiErrorResponse::InternalServerError)
+        })
+        .transpose()?;
 
     let (execution_path, updated_state, rollout_result) =
         unified_connector_service::should_call_unified_connector_service(
