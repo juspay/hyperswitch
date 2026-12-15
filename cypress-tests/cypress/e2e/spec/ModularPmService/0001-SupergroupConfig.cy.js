@@ -1130,25 +1130,20 @@ describe("Supergroup - Superposition configuration and payments", () => {
 
           // Cardinal loads the challenge form inside an iframe. Use
           // cy.origin since we're on a different host now.
-          cy.origin(
-            "https://centinelapistag.cardinalcommerce.com",
-            () => {
-              // Wait for the iframe to fully render its content.
-              cy.get("iframe", { timeout: 30000 })
-                .should("exist")
-                .its("0.contentDocument.body")
-                .should("not.be.empty")
-                .within(() => {
-                  cy.get('form[name="cardholderInput"]', {
-                    timeout: 30000,
-                  }).should("exist");
-                  cy.get('input[name="challengeDataEntry"]')
-                    .click()
-                    .type("1234");
-                  cy.get('input[value="SUBMIT"]').click();
-                });
-            }
-          );
+          cy.origin("https://centinelapistag.cardinalcommerce.com", () => {
+            // Wait for the iframe to fully render its content.
+            cy.get("iframe", { timeout: 30000 })
+              .should("exist")
+              .its("0.contentDocument.body")
+              .should("not.be.empty")
+              .within(() => {
+                cy.get('form[name="cardholderInput"]', {
+                  timeout: 30000,
+                }).should("exist");
+                cy.get('input[name="challengeDataEntry"]').click().type("1234");
+                cy.get('input[value="SUBMIT"]').click();
+              });
+          });
 
           // After OTP, Cardinal redirects back to hyperswitch server
           // which completes the payment server-side.
@@ -1312,7 +1307,6 @@ describe("Supergroup - Superposition configuration and payments", () => {
       });
     });
   });
-
 
   context("negative path - missing or incorrect integration type", () => {
     [undefined, "client"].forEach((header) => {
