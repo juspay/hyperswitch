@@ -34292,24 +34292,24 @@
           },
           {
             "type": "object",
-            "title": "VaultDataCard",
+            "title": "VaultCard",
             "required": [
-              "vault_data_card"
+              "vault_card"
             ],
             "properties": {
-              "vault_data_card": {
+              "vault_card": {
                 "$ref": "#/components/schemas/ProxyCardData"
               }
             }
           },
           {
             "type": "object",
-            "title": "VaultCardTokenData",
+            "title": "VaultCardToken",
             "required": [
-              "vault_card_token_data"
+              "vault_card_token"
             ],
             "properties": {
-              "vault_card_token_data": {
+              "vault_card_token": {
                 "$ref": "#/components/schemas/VaultCardToken"
               }
             }
@@ -51373,7 +51373,7 @@
       },
       "VaultCardToken": {
         "type": "object",
-        "description": "Card token data carried by the external vault proxy `vault_card_token_data` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
+        "description": "Card token data carried by the external vault proxy `vault_card_token` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
         "required": [
           "card_holder_name"
         ],
