@@ -1,0 +1,134 @@
+name: Required-fields sync
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - crates/router/src/core/required_fields_sync.rs
+      - crates/router/src/core/required_fields_sync/**
+      - crates/router/src/configs/**
+      - crates/router/src/bin/router.rs
+      - crates/router/build.rs
+      - crates/router/Cargo.toml
+      - crates/payment_methods/**
+      - config/required_fields_sync/**
+      - config/superposition_seed.toml
+      - config/development.toml
+      - scripts/required_fields_ci/**
+      - Cargo.lock
+      - .github/workflows/required-fields.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUSTUP_MAX_RETRIES: 10
+  RUST_BACKTRACE: short
+
+jobs:
+  sync:
+    name: Required-fields sync tests
+    runs-on: hyperswitch-runners
+    timeout-minutes: 90
+
+    env:
+      # Same sccache setup as CI-pr's `test` job, under its own cache name.
+      RUSTC_WRAPPER: sccache
+      SCCACHE_DIR: ${{ github.workspace }}/.sccache
+      SCCACHE_CACHE_SIZE: "1536M"
+      SCCACHE_IDLE_TIMEOUT: "0"
+      # No RUSTFLAGS="-D warnings": the attested build (default features plus required_fields_sync,
+      # without email) has 2 pre-existing unused-import warnings in core/analytics_report.rs.
+      # CI-pr's `just clippy` still gates warnings.
+      CARGO_BUILD_JOBS: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mold linker
+        uses: rui314/setup-mold@v1
+        if: ${{ runner.os == 'Linux' }}
+        with:
+          make-default: true
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable 2 weeks ago
+          components: clippy
+
+      - name: Install Protoc
+        uses: arduino/setup-protoc@v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mask S3 cache location in job logs
+        shell: bash
+        run: .github/scripts/sccache-mask-s3-env.sh
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2.90.16
+        with:
+          tool: sccache
+          checksum: true
+
+      # PRs changing third-party crates get their own cache key; others share. See the script.
+      - name: Decide the sccache scope for this PR
+        id: cache_scope
+        shell: bash
+        run: |
+          .github/scripts/sccache-cache-scope.sh \
+            "${{ github.event.pull_request.base.sha }}" \
+            "${{ github.event.pull_request.number }}" \
+            "${{ github.event.pull_request.head.repo.full_name == github.repository }}"
+
+      - name: Restore sccache cache from S3
+        continue-on-error: true
+        shell: bash
+        env:
+          CACHE_SCOPE: ${{ steps.cache_scope.outputs.scope }}
+        run: .github/scripts/sccache-restore-s3.sh required-fields "${CACHE_SCOPE}"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      # The checks are stdlib-only Python and need 3.11 or newer (tomllib, hashlib.file_digest).
+      # uv uses the runner's Python when it is new enough, as cypress-tests-runner.yml does.
+      - name: Provision Python 3.11+
+        shell: bash
+        env:
+          # Use the runner's OS trust store, as cypress-tests-runner.yml does.
+          UV_SYSTEM_CERTS: "true"
+        run: |
+          uv venv --system-certs --python ">=3.11" "${RUNNER_TEMP}/required-fields-python"
+          echo "PYTHON=${RUNNER_TEMP}/required-fields-python/bin/python" >> "$GITHUB_ENV"
+
+      - name: Run required-fields checks
+        shell: bash
+        run: |
+          export RF_CLI_FIXTURE_ROOT="${RUNNER_TEMP}/required-fields-cli"
+          export RF_SEED_FIXTURE_ROOT="${RUNNER_TEMP}/required-fields-seed"
+          bash scripts/required_fields_ci/offline_checks.sh
+
+      - name: Show sccache stats
+        if: always()
+        shell: bash
+        run: sccache --show-stats
+
+      # Only for PRs that changed Cargo.lock (see the scope step). Writes a PR-scoped
+      # key, never clobbering the shared cache. `!cancelled()`: cache on failure, skip on cancel.
+      - name: Save sccache cache to S3
+        if: ${{ !cancelled() && steps.cache_scope.outputs.scope != '' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          CACHE_SCOPE: ${{ steps.cache_scope.outputs.scope }}
+        run: .github/scripts/sccache-save-s3.sh required-fields "${CACHE_SCOPE}"

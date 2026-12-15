@@ -69,6 +69,13 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'dtolnay/rust-toolchain@master'
         - 'taiki-e/install-action@v2.90.16'
+    '.github/workflows/required-fields.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'arduino/setup-protoc@v3.0.0'
+        - 'astral-sh/setup-uv@v10.4.2'
+        - 'dtolnay/rust-toolchain@master'
+        - 'rui314/setup-mold@v1'
+        - 'taiki-e/install-action@v2.90.16'
     '.github/workflows/validate-openapi-spec.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
