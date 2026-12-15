@@ -1411,11 +1411,14 @@ describe("Supergroup - Superposition configuration and payments", () => {
         getPaymentIntentData("ilixium")
       );
 
+      // Use automatic capture so that when the retry succeeds on Worldpay
+      // the payment completes with "succeeded" instead of "requires_capture".
+      // Ilixium will still fail regardless of capture method.
       cy.createPaymentIntentTest(
         fixtures.createPaymentBody,
         intentData,
         "no_three_ds",
-        "manual",
+        "automatic",
         globalState,
         undefined,
         "server",
