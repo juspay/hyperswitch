@@ -60,7 +60,7 @@ pub struct RoutingConfigRequest {
 #[cfg(feature = "v1")]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct RoutingConfigRequest {
-    /// Unique name of the routing configuration.
+    /// Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.
     ///
     /// This identifier is used to reference the routing config internally.
     ///
@@ -71,7 +71,7 @@ pub struct RoutingConfigRequest {
     #[schema(value_type = Option<String>, example = "default_card_routing")]
     pub name: Option<RoutingConfigName>,
 
-    /// Optional human-readable description of the routing configuration.
+    /// Required when creating a routing configuration. Describe what the configuration does.
     ///
     /// Example:
     /// ```json
@@ -80,7 +80,7 @@ pub struct RoutingConfigRequest {
     #[schema(example = "Primary routing strategy for card payments in Middle east")]
     pub description: Option<String>,
 
-    /// Static routing algorithm configuration.
+    /// Required when creating a routing configuration. For priority routing, provide a nonempty list in `data`.
     ///
     /// Defines how connectors should be selected.
     ///
@@ -93,19 +93,17 @@ pub struct RoutingConfigRequest {
     /// ```json
     /// {
     ///   "type": "priority",
-    ///   "connectors": [
+    ///   "data": [
     ///     {
     ///       "connector": "stripe",
-    ///       "mca_id": "mca_ExbsYfO1xFErhNtwY1PX"
+    ///       "merchant_connector_id": "mca_..."
     ///     }
     ///   ]
     /// }
     /// ```
     pub algorithm: Option<StaticRoutingAlgorithm>,
 
-    /// Profile ID associated with this routing configuration.
-    ///
-    /// Routing configs can be scoped per business profile.
+    /// Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.
     ///
     /// Example:
     /// ```json
@@ -229,10 +227,10 @@ pub struct RoutingRetrieveQuery {
 
 /// Payload used to activate a routing configuration.
 ///
-/// Activation can be scoped by transaction type.
+/// Send an empty JSON object (`{}`) to activate a payment routing configuration.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RoutingActivatePayload {
-    /// Transaction type for which the routing config should be activated.
+    /// Transaction type for which the routing config should be activated. Defaults to `payment`.
     ///
     /// Example:
     /// ```json
@@ -368,24 +366,24 @@ pub struct MerchantRoutingAlgorithm {
     /// - Other supported algorithm types
     pub algorithm: RoutingAlgorithmWrapper,
 
-    /// Timestamp (in milliseconds since epoch) when the routing
+    /// Timestamp (in seconds since epoch) when the routing
     /// configuration was created.
     ///
     /// Example:
     /// ```json
-    /// 1718000000000
+    /// 1718000000
     /// ```
-    #[schema(example = 1718000000000i64)]
+    #[schema(example = 1718000000i64)]
     pub created_at: i64,
 
-    /// Timestamp (in milliseconds since epoch) when the routing
+    /// Timestamp (in seconds since epoch) when the routing
     /// configuration was last modified.
     ///
     /// Example:
     /// ```json
-    /// 1718050000000
+    /// 1718050000
     /// ```
-    #[schema(example = 1718050000000i64)]
+    #[schema(example = 1718050000i64)]
     pub modified_at: i64,
 
     /// Transaction type for which this routing algorithm applies.
@@ -624,6 +622,7 @@ pub enum DynamicRoutingAlgorithm {
     ContractBasedAlgorithm(ContractBasedRoutingConfig),
 }
 
+/// Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(
     tag = "type",
@@ -884,9 +883,9 @@ pub struct RoutingDictionaryRecord {
     ///
     /// Example:
     /// ```json
-    /// "static"
+    /// "priority"
     /// ```
-    #[schema(example = "static")]
+    #[schema(example = "priority")]
     pub kind: RoutingAlgorithmKind,
 
     /// Description of this routing configuration.
@@ -898,12 +897,12 @@ pub struct RoutingDictionaryRecord {
     #[schema(example = "Volume split routing for domestic transactions")]
     pub description: String,
 
-    /// Creation timestamp (milliseconds since epoch).
-    #[schema(example = 1718000000000i64)]
+    /// Creation timestamp (seconds since epoch).
+    #[schema(example = 1718000000i64)]
     pub created_at: i64,
 
-    /// Last modification timestamp (milliseconds since epoch).
-    #[schema(example = 1718050000000i64)]
+    /// Last modification timestamp (seconds since epoch).
+    #[schema(example = 1718050000i64)]
     pub modified_at: i64,
 
     /// Transaction type for which this routing applies.

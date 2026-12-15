@@ -922,7 +922,10 @@ impl BlockReason {
 
 /// Specifies how the payment is captured.
 /// - `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.
-/// - `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.
+/// - `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.
+/// - `manual_multiple` allows multiple captures on one authorization, up to the authorized amount, on processors that support it. Send `amount_to_capture` in each capture request.
+/// - `scheduled` is not implemented for v1 payments. Use `manual` or `manual_multiple` to capture later.
+/// - `sequential_automatic` requests authorization followed by capture on supported processors.
 #[derive(
     Clone,
     Copy,
@@ -955,7 +958,7 @@ pub enum CaptureMethod {
     Manual,
     /// The capture will happen only if the merchant triggers a Capture API request. Allows for multiple partial captures up to the authorized amount.
     ManualMultiple,
-    /// The capture can be scheduled to automatically get triggered at a specific date & time.
+    /// Reserved for scheduled capture. Not implemented for v1 payments.
     Scheduled,
     /// Handles separate auth and capture sequentially; effectively the same as `Automatic` for most connectors.
     SequentialAutomatic,
@@ -2468,6 +2471,8 @@ pub enum RecoveryStatus {
 /// - `on_session`: The payment method is intended for use only when the customer is present during checkout.
 ///
 /// If omitted, defaults to `on_session`.
+///
+/// To save a new card with v1 Payments - Create or Payments - Confirm, provide a customer ID and send `customer_acceptance` by confirmation. Without consent, the payment can succeed without saving the card.
 #[derive(
     Clone,
     Copy,
@@ -2708,7 +2713,9 @@ pub enum SamsungPayCardBrand {
     Unknown,
 }
 
-/// Indicates the sub type of payment method. Eg: 'google_pay' & 'apple_pay' for wallets.
+/// The payment method subtype, such as `google_pay` or `apple_pay` for wallets.
+/// For v1 card payments, send `payment_method_type` as `credit` or `debit` when you create or confirm the payment.
+/// Without it, the payment can succeed but a refund can fail with `IR_04` or a later off-session charge can fail with `IR_39`.
 #[derive(
     Clone,
     Copy,
@@ -3335,7 +3342,9 @@ pub enum ConnectorIntegrationType {
     DirectandUCSConnector,
 }
 
-/// The type of the payment that differentiates between normal and various types of mandate payments. Use 'setup_mandate' in case of zero auth flow.
+/// Selects a normal payment or a mandate flow. In v1, use `setup_mandate` only with `"amount": 0` to set up a payment method without charging it.
+/// On Checkout.com and Stripe, a card setup can return `succeeded` even with a positive amount. That amount is not charged.
+/// To charge and save a card in one v1 request, omit `payment_type` and include a customer ID, `setup_future_usage` and `customer_acceptance`.
 #[derive(
     Clone,
     Copy,

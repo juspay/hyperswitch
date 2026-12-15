@@ -5,7 +5,7 @@
   },
   "info": {
     "title": "Hyperswitch - API Documentation",
-    "description": "\n## Get started\n\nHyperswitch provides a collection of APIs that enable you to process and manage payments.\nOur APIs accept and return JSON in the HTTP body, and return standard HTTP response codes.\n\nYou can consume the APIs directly using your favorite HTTP/REST library.\n\nWe have a testing environment referred to \"sandbox\", which you can setup to test API calls without\naffecting production data.\nCurrently, our sandbox environment is live while our production environment is under development\nand will be available soon.\nYou can sign up on our Dashboard to get API keys to access Hyperswitch API.\n\n### Environment\n\nUse the following base URLs when making requests to the APIs:\n\n| Environment   |  Base URL                          |\n|---------------|------------------------------------|\n| Sandbox       | <https://sandbox.hyperswitch.io>   |\n| Production    | <https://api.hyperswitch.io>       |\n\n## Authentication\n\nWhen you sign up on our [dashboard](https://app.hyperswitch.io) and create a merchant\naccount, you are given a secret key (also referred as api-key) and a publishable key.\nYou may authenticate all API requests with Hyperswitch server by providing the appropriate key in\nthe request Authorization header.\n\n| Key             |  Description                                                                                  |\n|-----------------|-----------------------------------------------------------------------------------------------|\n| api-key         | Private key. Used to authenticate all API requests from your merchant server                  |\n| publishable key | Unique identifier for your account. Used to authenticate API requests from your app's client  |\n\nNever share your secret api keys. Keep them guarded and secure.\n",
+    "description": "\n## Get started\n\nHyperswitch provides a collection of APIs that enable you to process and manage payments.\nOur APIs accept and return JSON in the HTTP body, and return standard HTTP response codes.\n\nYou can consume the APIs directly using your favorite HTTP/REST library.\n\nWe have a testing environment referred to \"sandbox\", which you can setup to test API calls without\naffecting production data.\nCurrently, our sandbox environment is live while our production environment is under development\nand will be available soon.\nYou can sign up on our Dashboard to get API keys to access Hyperswitch API.\n\n### Environment\n\nUse the following base URLs when making requests to the APIs:\n\n| Environment   |  Base URL                          |\n|---------------|------------------------------------|\n| Sandbox       | <https://sandbox.hyperswitch.io>   |\n| Production    | <https://api.hyperswitch.io>       |\n\nUse the path shown for each endpoint without adding a `/v1` prefix. For example, create a payment with `POST /payments`.\n\n## Authentication\n\nWhen you sign up on our [dashboard](https://app.hyperswitch.io) and create a merchant\naccount, you are given a secret key (also referred as api-key) and a publishable key.\nSend the key accepted by the endpoint in the corresponding header.\n\n| Key | Header | Example |\n|-----|--------|---------|\n| Merchant secret key | `api-key: <api-key>` | `POST /payments` |\n| Publishable key | `api-key: <publishable-key>` | `GET /customers/payment_methods?client_secret=<client_secret>` |\n| Admin API key | `Authorization: admin-api-key=<admin-key>` | `POST /organization` |\n\nNever share your secret api keys. Keep them guarded and secure.\n",
     "contact": {
       "name": "Hyperswitch Support",
       "url": "https://hyperswitch.io",
@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n\nTo charge a card saved for off-session use, send the same customer ID, `\"confirm\": true`, `\"off_session\": true` and `\"recurring_details\": {\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.\n\nTo create a payment link, send `\"payment_link\": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -83,7 +83,7 @@
                       "udf1": "some-value",
                       "udf2": "some-value"
                     },
-                    "payment_id": "pay_mbabizu24mvu3mela5njyhpit4",
+                    "payment_id": "order_1234",
                     "statement_descriptor_name": "joseph",
                     "statement_descriptor_suffix": "JS"
                   }
@@ -95,16 +95,36 @@
                     "currency": "USD"
                   }
                 },
-                "04. Create a manual capture payment (basic)": {
+                "04. Create a payment for a single manual capture": {
                   "value": {
                     "amount": 6540,
                     "capture_method": "manual",
                     "currency": "USD"
                   }
                 },
+                "04b. Authorize a card for multiple captures": {
+                  "value": {
+                    "amount": 10000,
+                    "authentication_type": "no_three_ds",
+                    "capture_method": "manual_multiple",
+                    "confirm": true,
+                    "currency": "USD",
+                    "payment_method": "card",
+                    "payment_method_data": {
+                      "card": {
+                        "card_cvc": "123",
+                        "card_exp_month": "10",
+                        "card_exp_year": "30",
+                        "card_holder_name": "Jo Doe",
+                        "card_number": "4242424242424242"
+                      }
+                    },
+                    "payment_method_type": "credit"
+                  }
+                },
                 "05. Create a setup mandate payment": {
                   "value": {
-                    "amount": 6540,
+                    "amount": 0,
                     "authentication_type": "no_three_ds",
                     "confirm": true,
                     "currency": "USD",
@@ -145,6 +165,8 @@
                         "card_number": "4242424242424242"
                       }
                     },
+                    "payment_method_type": "credit",
+                    "payment_type": "setup_mandate",
                     "setup_future_usage": "off_session"
                   }
                 },
@@ -191,18 +213,59 @@
                         "card_number": "4242424242424242"
                       }
                     },
+                    "payment_method_type": "credit",
                     "setup_future_usage": "off_session"
                   }
                 },
-                "08. Create a payment using an already saved card's token": {
+                "07b. Charge the card saved in example 07 without the customer present": {
                   "value": {
                     "amount": 6540,
-                    "card_cvc": "123",
-                    "client_secret": "{{client_secret}}",
                     "confirm": true,
                     "currency": "USD",
+                    "customer": {
+                      "id": "StripeCustomer123"
+                    },
+                    "off_session": true,
+                    "recurring_details": {
+                      "data": "{{payment_method_id}}",
+                      "type": "payment_method_id"
+                    }
+                  }
+                },
+                "07c. Charge a card with a network transaction ID from another processor": {
+                  "value": {
+                    "amount": 10000,
+                    "capture_method": "automatic",
+                    "confirm": true,
+                    "currency": "USD",
+                    "off_session": true,
                     "payment_method": "card",
-                    "payment_token": "{{payment_token}}"
+                    "payment_method_type": "credit",
+                    "recurring_details": {
+                      "data": {
+                        "card_exp_month": "10",
+                        "card_exp_year": "2030",
+                        "card_holder_name": "Jo Doe",
+                        "card_number": "4242424242424242",
+                        "network_transaction_id": "{{network_transaction_id}}"
+                      },
+                      "type": "network_transaction_id_and_card_details"
+                    }
+                  }
+                },
+                "08. Start a saved card checkout (list cards with client_secret, then confirm)": {
+                  "value": {
+                    "amount": 10000,
+                    "currency": "USD",
+                    "customer_id": "cus_123"
+                  }
+                },
+                "08b. Create a payment link": {
+                  "value": {
+                    "amount": 10000,
+                    "currency": "USD",
+                    "payment_link": true,
+                    "return_url": "https://example.com/done"
                   }
                 },
                 "09. Create a payment with billing details": {
@@ -351,7 +414,7 @@
                     "value": {
                       "amount": 6540,
                       "attempt_count": 1,
-                      "client_secret": "pay_custmeta_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
+                      "client_secret": "order_1234_secret_szzzzzzzzzzz",
                       "created": "2023-10-26T10:05:00Z",
                       "currency": "USD",
                       "customer": {
@@ -368,7 +431,7 @@
                         "udf1": "some-value",
                         "udf2": "some-value"
                       },
-                      "payment_id": "pay_custmeta_xxxxxxxxxxxx",
+                      "payment_id": "order_1234",
                       "profile_id": "pro_pzzzzzzzzzzz",
                       "statement_descriptor_name": "joseph",
                       "statement_descriptor_suffix": "JS",
@@ -407,15 +470,15 @@
                   },
                   "05. Response for successful setup mandate payment": {
                     "value": {
-                      "amount": 6540,
+                      "amount": 0,
                       "amount_capturable": 0,
-                      "amount_received": 6540,
+                      "amount_received": null,
                       "attempt_count": 1,
                       "authentication_type": "no_three_ds",
                       "client_secret": "pay_mandatesetup_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
+                      "connector": "checkout",
                       "connector_transaction_id": "txn_connectortransidxxxx",
-                      "created": "2023-10-26T10:20:00Z",
+                      "created": "2026-12-01T10:20:00Z",
                       "currency": "USD",
                       "customer_id": "StripeCustomer123",
                       "mandate_data": {
@@ -447,8 +510,10 @@
                           "last4": "4242"
                         }
                       },
+                      "payment_method_id": "pm_xxxxxxxxxxxx",
+                      "payment_method_type": "credit",
                       "profile_id": "pro_pzzzzzzzzzzz",
-                      "setup_future_usage": "on_session",
+                      "setup_future_usage": "off_session",
                       "status": "succeeded"
                     }
                   },
@@ -460,17 +525,18 @@
                       "attempt_count": 1,
                       "authentication_type": "no_three_ds",
                       "client_secret": "pay_recurring_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
+                      "connector": "checkout",
                       "connector_transaction_id": "txn_connectortransidxxxx",
-                      "created": "2023-10-26T10:22:00Z",
+                      "created": "2026-12-01T10:22:00Z",
                       "currency": "USD",
-                      "customer_id": "StripeCustomer",
+                      "customer_id": "StripeCustomer123",
                       "mandate_id": "{{mandate_id}}",
                       "merchant_connector_id": "mca_mcaconnectorxxxx",
                       "merchant_id": "merchant_myyyyyyyyyyyy",
                       "off_session": true,
                       "payment_id": "pay_recurring_xxxxxxxxxxxx",
                       "payment_method": "card",
+                      "payment_method_type": "credit",
                       "profile_id": "pro_pzzzzzzzzzzz",
                       "status": "succeeded"
                     }
@@ -483,9 +549,9 @@
                       "attempt_count": 1,
                       "authentication_type": "no_three_ds",
                       "client_secret": "pay_savecard_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
+                      "connector": "checkout",
                       "connector_transaction_id": "txn_connectortransidxxxx",
-                      "created": "2023-10-26T10:25:00Z",
+                      "created": "2026-12-01T10:25:00Z",
                       "currency": "USD",
                       "customer_id": "StripeCustomer123",
                       "merchant_connector_id": "mca_mcaconnectorxxxx",
@@ -500,30 +566,26 @@
                           "last4": "4242"
                         }
                       },
+                      "payment_method_id": "pm_xxxxxxxxxxxx",
+                      "payment_method_type": "credit",
                       "payment_token": null,
                       "profile_id": "pro_pzzzzzzzzzzz",
-                      "setup_future_usage": "on_session",
+                      "setup_future_usage": "off_session",
                       "status": "succeeded"
                     }
                   },
-                  "08. Response for successful payment using saved card token": {
+                  "08. Use client_secret to list saved cards and payment_id to confirm": {
                     "value": {
-                      "amount": 6540,
-                      "amount_capturable": 0,
-                      "amount_received": 6540,
+                      "amount": 10000,
                       "attempt_count": 1,
                       "client_secret": "pay_token_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
-                      "connector_transaction_id": "txn_connectortransidxxxx",
                       "created": "2023-10-26T10:27:00Z",
                       "currency": "USD",
-                      "merchant_connector_id": "mca_mcaconnectorxxxx",
+                      "customer_id": "cus_123",
                       "merchant_id": "merchant_myyyyyyyyyyyy",
                       "payment_id": "pay_token_xxxxxxxxxxxx",
-                      "payment_method": "card",
-                      "payment_token": "{{payment_token}}",
                       "profile_id": "pro_pzzzzzzzzzzz",
-                      "status": "succeeded"
+                      "status": "requires_payment_method"
                     }
                   },
                   "09. Response for payment with billing details (requires payment method)": {
@@ -955,17 +1017,18 @@
           "Payments"
         ],
         "summary": "Payments - Retrieve",
-        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.",
+        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\nFor example, `GET /payments/order_1234` retrieves a payment created with `\"payment_id\": \"order_1234\"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.\n\nFor a card saved for off-session use, look for `payment_method_id` and pass it in `recurring_details.data` on the later charge.\nThe response may omit `mandate_id` and `network_transaction_id`.",
         "operationId": "Retrieve a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The ID of the payment.",
+            "description": "The `payment_id` returned by Payments - Create, including any ID you supplied in that field.",
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "order_1234"
           },
           {
             "name": "force_sync",
@@ -1057,7 +1120,7 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nTo save the customer's payment method for later payments, send `customer_acceptance` and `setup_future_usage: off_session` here if you didn't send them when you created the payment.\n\nThe payment's status after confirmation:\n- `succeeded`: authorization succeeded and `capture_method` is `automatic`.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nTo pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.\nConfirm the same payment with your secret key in `api-key`, the selected `customer_payment_methods[].payment_token` and the CVC in `payment_method_data.card_token.card_cvc`.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual` or `manual_multiple`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
@@ -1110,6 +1173,18 @@
                     },
                     "payment_method_type": "credit"
                   }
+                },
+                "Confirm with a saved credit card after listing cards for this payment": {
+                  "value": {
+                    "payment_method": "card",
+                    "payment_method_data": {
+                      "card_token": {
+                        "card_cvc": "123"
+                      }
+                    },
+                    "payment_method_type": "credit",
+                    "payment_token": "{{payment_token}}"
+                  }
                 }
               }
             }
@@ -1154,7 +1229,7 @@
           "Payments"
         ],
         "summary": "Payments - Capture",
-        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is in `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's `amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.",
+        "description": "Captures authorized funds. For more than one capture, create the payment with `\"capture_method\": \"manual_multiple\"`.\n\nWith `manual`, capture once in `requires_capture` status. Send `amount_to_capture` to capture part of the authorization. The remaining amount can no longer be captured.\n\nWith `manual_multiple`, send `amount_to_capture` in every request, up to the current `amount_capturable`. For example, on Checkout.com, capturing `2500` of `10000` leaves `7500` available. The status is `partially_captured_and_capturable` and you can capture again.\n\nAfter a successful full capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.",
         "operationId": "Capture a Payment",
         "parameters": [
           {
@@ -1185,12 +1260,17 @@
                 "$ref": "#/components/schemas/PaymentsCaptureRequest"
               },
               "examples": {
-                "Capture part of the amount": {
+                "Capture part of the amount once with manual": {
                   "value": {
                     "amount_to_capture": 654
                   }
                 },
-                "Capture the full amount": {
+                "Capture part of the amount with manual_multiple": {
+                  "value": {
+                    "amount_to_capture": 2500
+                  }
+                },
+                "Capture the full amount with manual": {
                   "value": {}
                 }
               }
@@ -2520,7 +2600,7 @@
           "Refunds"
         ],
         "summary": "Refunds - Create",
-        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
+        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_04`: \"Missing required param: payment_method_type\". For cards, send `payment_method_type` (`credit` or `debit`) when creating or confirming the original payment. The refund request does not accept this field.\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
         "operationId": "Create a Refund",
         "parameters": [
           {
@@ -3313,13 +3393,13 @@
           "Merchant Connector Account"
         ],
         "summary": "Merchant Connector - List",
-        "description": "List Merchant Connector Details for the merchant",
+        "description": "Lists the merchant's connectors. Use the merchant's `merchant_id` as `account_id`.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`. Choose a connector for the profile you want to route.\nIn `POST /routing`, use its `connector_name` as `connector` and include its `merchant_connector_id`.",
         "operationId": "List all Merchant Connectors",
         "parameters": [
           {
             "name": "account_id",
             "in": "path",
-            "description": "The unique identifier for the merchant account",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3366,7 +3446,7 @@
           {
             "name": "account_id",
             "in": "path",
-            "description": "The unique identifier for the merchant account",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3375,7 +3455,7 @@
           {
             "name": "merchant_connector_id",
             "in": "path",
-            "description": "The unique identifier for the Merchant Connector",
+            "description": "Use a `merchant_connector_id` from `GET /account/{account_id}/connectors`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3917,7 +3997,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\nTo list customers, use `GET /customers/list`.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".",
         "operationId": "Create a Customer",
         "requestBody": {
           "content": {
@@ -4109,7 +4189,7 @@
           "Customers"
         ],
         "summary": "Customers - Retrieve using Merchant Reference ID",
-        "description": "Retrieves a customer's details using the merchant-supplied reference ID.",
+        "description": "Retrieves a customer's details using the merchant-supplied reference ID.\nThis path is for deployments that expose the separate Customers API at `/v1/customers`.\nThat service uses `Authorization: api-key=<your_api_key>` and `X-Profile-Id: <your_profile_id>`.\nOn a standalone v1 server, use `GET /customers/{customer_id}` with the merchant key in `api-key`.",
         "operationId": "Retrieve a Customer using Merchant Reference ID",
         "parameters": [
           {
@@ -4431,7 +4511,7 @@
           "Payment Methods"
         ],
         "summary": "List payment methods for a Customer",
-        "description": "Lists all the applicable payment methods for a particular Customer ID.",
+        "description": "Lists all the applicable payment methods for a particular Customer ID.\n\nFor a saved card checkout, create a payment first and use `GET /customers/payment_methods?client_secret={client_secret}`\nwith your publishable key. Passing a token from this customer list directly to `POST /payments` can return `404` `HE_02`.",
         "operationId": "List all Payment Methods for a Customer",
         "parameters": [
           {
@@ -4574,13 +4654,13 @@
           "Payment Methods"
         ],
         "summary": "List customer saved payment methods for a Payment",
-        "description": "Lists all the applicable payment methods for a particular payment tied to the `client_secret`.",
+        "description": "Lists applicable saved methods for a payment. First create an unconfirmed payment with the customer's ID.\nSend its `client_secret` in the query and your publishable key in `api-key`. Sending the merchant secret key\nwith this query returns `422` `IR_06` (\"client_secret is not a valid parameter\").\n\nTake the selected card's `payment_token` from `customer_payment_methods` and send it to\n`POST /payments/{payment_id}/confirm` with your merchant secret key.",
         "operationId": "List Customer Payment Methods via Client Secret",
         "parameters": [
           {
             "name": "client_secret",
             "in": "query",
-            "description": "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "Required with the publishable key. Use the client_secret returned by POST /payments for this checkout.",
             "required": false,
             "schema": {
               "type": "string",
@@ -4685,6 +4765,9 @@
           },
           "404": {
             "description": "Payment Methods does not exist in records"
+          },
+          "422": {
+            "description": "The request includes client_secret with a merchant secret key. Use the publishable key in api-key."
           }
         },
         "deprecated": true,
@@ -5132,13 +5215,13 @@
           "Profile"
         ],
         "summary": "Profile - List",
-        "description": "Lists all the *profiles* under a merchant",
+        "description": "Lists the merchant's profiles. Use the `profile_name` to find the `profile_id` for `POST /routing`.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use the merchant ID as `account_id`\nand send your merchant key in `api-key`. Call `GET /account/{account_id}/connectors` to find the\n`merchant_connector_id` of each processor account for the selected profile.",
         "operationId": "List Profiles",
         "parameters": [
           {
             "name": "account_id",
             "in": "path",
-            "description": "Merchant Identifier",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5179,7 +5262,7 @@
           {
             "name": "account_id",
             "in": "path",
-            "description": "The unique identifier for the merchant account",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5188,7 +5271,7 @@
           {
             "name": "profile_id",
             "in": "path",
-            "description": "The unique identifier for the profile",
+            "description": "Use a `profile_id` from `GET /account/{account_id}/business_profile`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5197,7 +5280,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Profile Updated",
+            "description": "Profile retrieved",
             "content": {
               "application/json": {
                 "schema": {
@@ -6207,7 +6290,7 @@
           "Routing"
         ],
         "summary": "Routing - Create",
-        "description": "Create a routing config",
+        "description": "Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.\nTo activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`\nand send `{}` with `Content-Type: application/json`.\nThe priority example applies to eligible payments for the profile, including non-card payments.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`. Replace the example IDs with those for your profile.",
         "operationId": "Create a routing config",
         "parameters": [
           {
@@ -6227,6 +6310,20 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RoutingConfigRequest"
+              },
+              "example": {
+                "algorithm": {
+                  "data": [
+                    {
+                      "connector": "authorizedotnet",
+                      "merchant_connector_id": "mca_..."
+                    }
+                  ],
+                  "type": "priority"
+                },
+                "description": "Prioritize Authorize.net",
+                "name": "authorize_net_priority",
+                "profile_id": "pro_..."
               }
             }
           },
@@ -6234,7 +6331,7 @@
         },
         "responses": {
           "200": {
-            "description": "Routing config created",
+            "description": "Routing config created. Use its `id` to activate it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6244,7 +6341,7 @@
             }
           },
           "400": {
-            "description": "Request body is malformed"
+            "description": "Malformed request. A missing required field such as `description` or `profile_id` returns `IR_04`."
           },
           "403": {
             "description": "Forbidden"
@@ -6274,13 +6371,13 @@
           "Routing"
         ],
         "summary": "Routing - List",
-        "description": "List all routing configs",
+        "description": "List routing configs with a positive `limit`, for example `GET /routing?limit=10`.\nOmitting `limit` returns `[]` even when configs exist. To check which configs are active for one\nprofile, use `GET /routing/active?profile_id={profile_id}`. For its fallback order, use\n`GET /routing/default/profile` with the `X-Profile-Id` header.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`.",
         "operationId": "List routing configs",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
-            "description": "The number of records to be returned",
+            "description": "Maximum records to return. Defaults to 0. Use a positive value such as 10.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -6302,12 +6399,16 @@
             }
           },
           {
-            "name": "profile_id",
+            "name": "transaction_type",
             "in": "query",
-            "description": "The unique identifier for a merchant profile",
+            "description": "The transaction type to list. Defaults to `payment`.",
             "required": false,
             "schema": {
-              "type": "string",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/TransactionType"
+                }
+              ],
               "nullable": true
             }
           },
@@ -6329,7 +6430,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoutingKind"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoutingDictionaryRecord"
+                  }
                 }
               }
             }
@@ -6358,13 +6462,13 @@
           "Routing"
         ],
         "summary": "Routing - Activate config",
-        "description": "Activate a routing config",
+        "description": "Activates a routing config for its profile. For payments, send `{}` with `Content-Type: application/json`.\nOmitting the body can return `400` `IR_06`.\nTo check activation, look for the config's `id` in `GET /routing/active?profile_id={profile_id}`.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Activate a routing config",
         "parameters": [
           {
             "name": "routing_algorithm_id",
             "in": "path",
-            "description": "The unique identifier for a config",
+            "description": "The `id` returned by `POST /routing`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -6382,6 +6486,17 @@
             "example": "merchant_abc"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingActivatePayload"
+              },
+              "example": {}
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Routing config activated",
@@ -6420,7 +6535,7 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve",
-        "description": "Retrieve a routing algorithm",
+        "description": "Retrieve a routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Retrieve a routing config",
         "parameters": [
           {
@@ -6482,7 +6597,7 @@
           "Routing"
         ],
         "summary": "Routing - Deactivate",
-        "description": "Deactivates a routing config",
+        "description": "Deactivates the routing config for a profile. For payments, send the profile ID in the JSON body.\nUse `GET /routing/active?profile_id={profile_id}` to check which configs are active.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Deactivate a routing config",
         "parameters": [
           {
@@ -6502,6 +6617,9 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RoutingConfigRequest"
+              },
+              "example": {
+                "profile_id": "pro_..."
               }
             }
           },
@@ -6548,7 +6666,7 @@
           "Routing"
         ],
         "summary": "Routing - Update Default Config",
-        "description": "Update default fallback config",
+        "description": "Update the default fallback config. To read the fallback order for one profile, use\n`GET /routing/default/profile` with the `X-Profile-Id` header. This path (`/routing/default`) accepts POST only.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Update default fallback config",
         "parameters": [
           {
@@ -6609,54 +6727,6 @@
             "jwt_key": []
           }
         ]
-      },
-      "get": {
-        "tags": [
-          "Routing"
-        ],
-        "summary": "Routing - Retrieve Default Config",
-        "description": "Retrieve default fallback config",
-        "operationId": "Retrieve default fallback config",
-        "parameters": [
-          {
-            "name": "X-Connected-Merchant-Id",
-            "in": "header",
-            "description": "Merchant ID of the connected merchant on whose behalf the operation is performed. Required when authenticating with a platform merchant's API key. Standard and connected merchants must not send it.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": "merchant_abc"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successfully retrieved default config",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RoutableConnectorChoice"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "deprecated": true,
-        "security": [
-          {
-            "api_key": []
-          },
-          {
-            "jwt_key": []
-          }
-        ]
       }
     },
     "/routing/active": {
@@ -6665,7 +6735,7 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve Config",
-        "description": "Retrieve active config",
+        "description": "Lists active routing configs. Use `profile_id` to restrict the list to one profile.\nThe response is `[]` when there are no matching active configs. To retrieve a profile's\nfallback order, use `GET /routing/default/profile` with the `X-Profile-Id` header.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Retrieve active config",
         "parameters": [
           {
@@ -6675,6 +6745,20 @@
             "required": false,
             "schema": {
               "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "transaction_type",
+            "in": "query",
+            "description": "The transaction type to list. Defaults to `payment`.",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/TransactionType"
+                }
+              ],
               "nullable": true
             }
           },
@@ -6696,7 +6780,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LinkedRoutingConfigRetrieveResponse"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoutingDictionaryRecord"
+                  }
                 }
               }
             }
@@ -6728,9 +6815,19 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve Default For Profile",
-        "description": "Retrieve default config for profiles",
-        "operationId": "Retrieve default configs for all profiles",
+        "description": "Returns the fallback processor order. With a merchant API key, send `X-Profile-Id` to select a profile.\nOmitting the header returns the merchant's fallback order.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`\nto list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.",
+        "operationId": "Retrieve default fallback order",
         "parameters": [
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Profile whose fallback order to retrieve with a merchant API key.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
           {
             "name": "X-Connected-Merchant-Id",
             "in": "header",
@@ -6745,11 +6842,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successfully retrieved default config",
+            "description": "Processors in fallback order",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileDefaultRoutingConfig"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoutableConnectorChoice"
+                  }
                 }
               }
             }
@@ -6778,8 +6878,8 @@
           "Routing"
         ],
         "summary": "Routing - Update Default For Profile",
-        "description": "Update default config for profiles",
-        "operationId": "Update default configs for all profiles",
+        "description": "Updates the fallback order for one profile. Read the current list with `GET /routing/default/profile`\nand the `X-Profile-Id` header. Send the same connectors in the new order.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`\nto list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.",
+        "operationId": "Update default fallback order for a profile",
         "parameters": [
           {
             "name": "profile_id",
@@ -6859,7 +6959,7 @@
           "Routing"
         ],
         "summary": "Routing - Toggle success based dynamic routing for profile",
-        "description": "Create a success based dynamic routing algorithm",
+        "description": "Create a success based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Toggle success based dynamic routing algorithm",
         "parameters": [
           {
@@ -6933,7 +7033,7 @@
           "Routing"
         ],
         "summary": "Routing - Toggle elimination routing for profile",
-        "description": "Create a elimination based dynamic routing algorithm",
+        "description": "Create a elimination based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Toggle elimination routing algorithm",
         "parameters": [
           {
@@ -7007,7 +7107,7 @@
           "Routing"
         ],
         "summary": "Routing - Auth Rate Based",
-        "description": "Create a success based dynamic routing algorithm",
+        "description": "Create a success based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Create success based dynamic routing algorithm",
         "parameters": [
           {
@@ -7103,7 +7203,7 @@
           "Routing"
         ],
         "summary": "Routing - Elimination",
-        "description": "Create a elimination based dynamic routing algorithm",
+        "description": "Create a elimination based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Create elimination routing algorithm",
         "parameters": [
           {
@@ -7199,7 +7299,7 @@
           "Routing"
         ],
         "summary": "Routing - Toggle Contract routing for profile",
-        "description": "Create a Contract based dynamic routing algorithm",
+        "description": "Create a Contract based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Toggle contract routing algorithm",
         "parameters": [
           {
@@ -7355,6 +7455,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Remove an entry",
+        "description": "Remove a fingerprint or BIN by sending the entry's `type` and `data`. Use the same transaction type as when you added it.",
         "operationId": "Unblock a Fingerprint",
         "parameters": [
           {
@@ -7384,6 +7486,10 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BlocklistEntryRequest"
+              },
+              "example": {
+                "data": "424242",
+                "type": "generic_card_bin"
               }
             }
           },
@@ -7420,12 +7526,14 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - List entries",
+        "description": "The `data_kind` query parameter is required. For BIN entries, use `GET /blocklist?data_kind=generic_card_bin`.\nTo check a single value, use `GET /blocklist/lookup?data=424242`.",
         "operationId": "List Blocked fingerprints of a particular kind",
         "parameters": [
           {
             "name": "data_kind",
             "in": "query",
-            "description": "Kind of the fingerprint list requested",
+            "description": "Required. Kind of entry to list, e.g. `generic_card_bin`.",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/BlocklistDataKind"
@@ -7443,6 +7551,30 @@
                 }
               ],
               "nullable": true
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum entries to return. Defaults to 10.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Number of entries to skip. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
             }
           },
           {
@@ -7469,11 +7601,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Blocked Fingerprints",
+            "description": "Blocked entries and counts",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BlocklistResponse"
+                  "$ref": "#/components/schemas/ListBlocklistResponse"
                 }
               }
             }
@@ -7495,6 +7627,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Add an entry",
+        "description": "Block a card fingerprint or BIN. For a BIN, send `generic_card_bin` with 6 to 10 digits.\nThe response returns the submitted value in `fingerprint_id`, even for a BIN.\nTo enforce payment blocks, enable the guard with `POST /blocklist/toggle?status=true`.\nIf you self-host with Superposition, check `payments.payment_blocklist_guard` as well.",
         "operationId": "Block a Fingerprint",
         "parameters": [
           {
@@ -7524,6 +7658,10 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BlocklistEntryRequest"
+              },
+              "example": {
+                "data": "424242",
+                "type": "generic_card_bin"
               }
             }
           },
@@ -7559,6 +7697,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Toggle the payment guard",
+        "description": "Send `POST /blocklist/toggle?status=true` to enable the merchant's payment blocklist guard or `status=false` to disable it.\nThe response reports the merchant setting saved by this call.\nOn self-hosted deployments, a value returned by Superposition for `payments.payment_blocklist_guard` takes precedence over this setting.",
         "operationId": "Toggle blocklist guard for a particular merchant",
         "parameters": [
           {
@@ -7589,6 +7729,9 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ToggleBlocklistResponse"
+                },
+                "example": {
+                  "blocklist_guard_status": "enabled"
                 }
               }
             }
@@ -7612,6 +7755,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Count entries",
+        "description": "Counts entries for the required `data_kind`, such as `generic_card_bin`.",
         "operationId": "Count blocked fingerprints of a particular kind",
         "parameters": [
           {
@@ -7689,6 +7834,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Look up a value",
+        "description": "Use `GET /blocklist/lookup?data=424242` to check a BIN. Read `blocked` and `transaction_types` in the response.",
         "operationId": "Look up whether a value is blocked",
         "parameters": [
           {
@@ -7743,6 +7890,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BlocklistLookupResponse"
+                },
+                "examples": {
+                  "Blocked for payments": {
+                    "value": {
+                      "blocked": true,
+                      "data": "424242",
+                      "transaction_types": [
+                        "payment"
+                      ]
+                    }
+                  },
+                  "No matching entry": {
+                    "value": {
+                      "blocked": false,
+                      "data": "411111",
+                      "transaction_types": []
+                    }
+                  }
                 }
               }
             }
@@ -7766,6 +7931,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Upload a batch",
+        "description": "Upload a CSV file of entries to add to the blocklist.",
         "operationId": "Upload a batch blocklist CSV",
         "parameters": [
           {
@@ -7843,6 +8010,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - List jobs",
+        "description": "List blocklist jobs for the merchant.",
         "operationId": "List batch blocklist jobs",
         "parameters": [
           {
@@ -7932,6 +8101,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Retrieve a job",
+        "description": "Check the status of a blocklist job by ID.",
         "operationId": "Get batch blocklist job status",
         "parameters": [
           {
@@ -7985,6 +8156,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Export entries",
+        "description": "Start a CSV export of blocklist entries for a profile.",
         "operationId": "Start a blocklist CSV export",
         "parameters": [
           {
@@ -14458,14 +14631,10 @@
             "properties": {
               "ach_bank_debit": {
                 "type": "object",
-                "description": "Payment Method data for Ach bank debit",
+                "description": "For an initial Stripe ACH debit with a mandate in v1, set `payment_method_type` to `ach`.\nInclude `customer_id`, `setup_future_usage: off_session` and `mandate_data` with the customer's acceptance in the payment request.\nOmit `bank_name` for this flow. The field does not accept `ACH`.",
                 "required": [
                   "account_number",
-                  "routing_number",
-                  "bank_account_holder_name",
-                  "bank_name",
-                  "bank_type",
-                  "bank_holder_type"
+                  "routing_number"
                 ],
                 "properties": {
                   "billing_details": {
@@ -14489,22 +14658,28 @@
                   "bank_account_holder_name": {
                     "type": "string",
                     "description": "The account holder's name.",
-                    "example": "John Doe"
+                    "example": "John Doe",
+                    "nullable": true
                   },
                   "bank_name": {
-                    "type": "string",
-                    "description": "The account holder's bank.",
-                    "example": "ACH"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankNames"
+                      }
+                    ],
+                    "nullable": true
                   },
                   "bank_type": {
                     "type": "string",
                     "description": "The type of bank account, for example `checking` or `savings`.",
-                    "example": "checking"
+                    "example": "checking",
+                    "nullable": true
                   },
                   "bank_holder_type": {
                     "type": "string",
                     "description": "Who holds the account: `personal` or `business`.",
-                    "example": "personal"
+                    "example": "personal",
+                    "nullable": true
                   }
                 }
               }
@@ -17780,7 +17955,8 @@
         ],
         "properties": {
           "data": {
-            "type": "string"
+            "type": "string",
+            "description": "The value that was looked up."
           },
           "blocked": {
             "type": "boolean",
@@ -17893,7 +18069,8 @@
         ],
         "properties": {
           "fingerprint_id": {
-            "type": "string"
+            "type": "string",
+            "description": "The BIN or card fingerprint sent in `data`."
           },
           "data_kind": {
             "$ref": "#/components/schemas/BlocklistDataKind"
@@ -18601,7 +18778,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows multiple captures on one authorization, up to the authorized amount, on processors that support it. Send `amount_to_capture` in each capture request.\n- `scheduled` is not implemented for v1 payments. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` requests authorization followed by capture on supported processors.",
         "enum": [
           "automatic",
           "manual",
@@ -19744,18 +19921,17 @@
       "CardToken": {
         "type": "object",
         "description": "The cardholder name and CVC to use with a saved card.",
-        "required": [
-          "card_holder_name"
-        ],
         "properties": {
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_cvc": {
             "type": "string",
-            "description": "The card's CVC.",
+            "description": "For a saved card checkout in v1, send the CVC here with the top-level `payment_token` in Payments - Confirm.",
+            "example": "123",
             "nullable": true
           },
           "card_cvc_token": {
@@ -22672,7 +22848,7 @@
       },
       "CustomerAcceptance": {
         "type": "object",
-        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.",
+        "description": "Records the customer's consent to save their payment method or set up a mandate, including how it was given (online or offline), when, and from which device.\nRequired to save a card with `setup_future_usage` in v1. Send this object in Payments - Create or Payments - Confirm unless the SDK supplies it at confirmation.",
         "required": [
           "acceptance_type"
         ],
@@ -22780,7 +22956,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "The identifier for the customer. By default, creating a payment with a new v1 customer ID creates the customer.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,
@@ -22996,8 +23172,8 @@
         "properties": {
           "payment_token": {
             "type": "string",
-            "description": "Token for payment method in temporary card locker which gets refreshed often",
-            "example": "7ebf443f-a050-4067-84e5-e6f6d4800aef"
+            "description": "Temporary token for the saved payment method. For a card checkout, get this value from\n`GET /customers/payment_methods?client_secret={client_secret}` and pass it to Payments - Confirm.",
+            "example": "token_..."
           },
           "payment_method_id": {
             "type": "string",
@@ -26472,7 +26648,7 @@
       },
       "FutureUsage": {
         "type": "string",
-        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.",
+        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.\n\nTo save a new card with v1 Payments - Create or Payments - Confirm, provide a customer ID and send `customer_acceptance` by confirmation. Without consent, the payment can succeed without saving the card.",
         "enum": [
           "off_session",
           "on_session"
@@ -28573,6 +28749,33 @@
           }
         }
       },
+      "ListBlocklistResponse": {
+        "type": "object",
+        "required": [
+          "count",
+          "total_count",
+          "data"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "The number of blocked entries in the current response",
+            "minimum": 0
+          },
+          "total_count": {
+            "type": "integer",
+            "description": "The total number of blocked entries for the given data_kind",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlocklistResponse"
+            },
+            "description": "The list of blocked payment method entries"
+          }
+        }
+      },
       "LocalBankTransferAdditionalData": {
         "type": "object",
         "description": "Details of the local bank transfer.",
@@ -28698,7 +28901,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.",
+        "description": "For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -30994,14 +31197,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000000\n```",
-            "example": 1718000000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000\n```",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000000\n```",
-            "example": 1718050000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000\n```",
+            "example": 1718050000
           },
           "algorithm_for": {
             "$ref": "#/components/schemas/TransactionType"
@@ -31569,7 +31772,6 @@
           "card_number",
           "card_exp_month",
           "card_exp_year",
-          "card_holder_name",
           "network_transaction_id"
         ],
         "properties": {
@@ -31591,7 +31793,8 @@
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_issuer": {
             "type": "string",
@@ -36157,7 +36360,7 @@
       },
       "PaymentMethodType": {
         "type": "string",
-        "description": "Indicates the sub type of payment method. Eg: 'google_pay' & 'apple_pay' for wallets.",
+        "description": "The payment method subtype, such as `google_pay` or `apple_pay` for wallets.\nFor v1 card payments, send `payment_method_type` as `credit` or `debit` when you create or confirm the payment.\nWithout it, the payment can succeed but a refund can fail with `IR_04` or a later off-session charge can fail with `IR_39`.",
         "enum": [
           "ach",
           "affirm",
@@ -36610,7 +36813,7 @@
       },
       "PaymentType": {
         "type": "string",
-        "description": "The type of the payment that differentiates between normal and various types of mandate payments. Use 'setup_mandate' in case of zero auth flow.",
+        "description": "Selects a normal payment or a mandate flow. In v1, use `setup_mandate` only with `\"amount\": 0` to set up a payment method without charging it.\nOn Checkout.com and Stripe, a card setup can return `succeeded` even with a positive amount. That amount is not charged.\nTo charge and save a card in one v1 request, omit `payment_type` and include a customer ID, `setup_future_usage` and `customer_acceptance`.",
         "enum": [
           "normal",
           "new_mandate",
@@ -36680,7 +36883,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to capture, in the lowest denomination of the currency. If omitted, the entire `amount_capturable` of the payment will be captured. Must be less than or equal to the current `amount_capturable`.",
+            "description": "The amount to capture, in the lowest denomination of the currency. Required on every `manual_multiple` capture.\nSend a positive amount up to the current `amount_capturable`, unless overcapture is enabled.\nWith `manual`, omit it for a full capture if you haven't already specified an amount to capture.",
             "example": 6540,
             "nullable": true
           },
@@ -36763,7 +36966,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "example": 6540,
             "nullable": true,
             "minimum": 0
@@ -36786,7 +36989,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -36799,8 +37002,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -36852,7 +37055,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -36867,7 +37070,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "The ID of the customer this payment belongs to. Use `customer.id` instead.",
+            "description": "The ID of the customer this payment belongs to. By default, creating a payment with a new v1 customer ID creates the customer.\nIf your organization disables implicit creation or uses merchant reference IDs for lookup, the customer must already exist. Prefer `customer.id` for new integrations.",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
@@ -36876,7 +37079,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -36888,7 +37091,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -36919,8 +37122,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "shipping": {
@@ -37049,7 +37252,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37139,7 +37342,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -37361,7 +37564,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "minimum": 0
           },
           "order_tax_amount": {
@@ -37377,7 +37580,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -37390,8 +37593,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -37443,7 +37646,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37458,7 +37661,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "The ID of the customer this payment belongs to. Use `customer.id` instead.",
+            "description": "The ID of the customer this payment belongs to. By default, creating a payment with a new v1 customer ID creates the customer.\nIf your organization disables implicit creation or uses merchant reference IDs for lookup, the customer must already exist. Prefer `customer.id` for new integrations.",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
@@ -37467,7 +37670,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -37479,7 +37682,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -37510,8 +37713,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "shipping": {
@@ -37641,7 +37844,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37744,7 +37947,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -38001,10 +38204,10 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
-            "maxLength": 30,
-            "minLength": 30
+            "description": "The ID supplied as `payment_id` at creation or generated by Hyperswitch. Use it in `GET /payments/{payment_id}`.",
+            "example": "order_1234",
+            "maxLength": 64,
+            "minLength": 1
           },
           "merchant_id": {
             "type": "string",
@@ -38042,9 +38245,9 @@
           "amount_capturable": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount (in minor units) that can still be captured for this payment. This is relevant when `capture_method` is `manual`. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
+            "description": "The amount (in minor units) that can still be captured for this payment. With `manual_multiple`, check this before each capture. With `manual`, even a partial capture leaves 0 available. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
             "example": 6540,
-            "minimum": 100
+            "minimum": 0
           },
           "amount_received": {
             "type": "integer",
@@ -39220,7 +39423,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "example": 6540,
             "nullable": true,
             "minimum": 0
@@ -39243,7 +39446,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -39256,8 +39459,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -39323,7 +39526,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -39338,7 +39541,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "The ID of the customer this payment belongs to. Use `customer.id` instead.",
+            "description": "The ID of the customer this payment belongs to. By default, creating a payment with a new v1 customer ID creates the customer.\nIf your organization disables implicit creation or uses merchant reference IDs for lookup, the customer must already exist. Prefer `customer.id` for new integrations.",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
@@ -39379,7 +39582,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -39391,7 +39594,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -39422,8 +39625,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "card_cvc": {
@@ -39587,7 +39790,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -39690,7 +39893,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -39948,10 +40151,10 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
-            "maxLength": 30,
-            "minLength": 30
+            "description": "The ID supplied as `payment_id` at creation or generated by Hyperswitch. Use it in `GET /payments/{payment_id}`.",
+            "example": "order_1234",
+            "maxLength": 64,
+            "minLength": 1
           },
           "merchant_id": {
             "type": "string",
@@ -39989,9 +40192,9 @@
           "amount_capturable": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount (in minor units) that can still be captured for this payment. This is relevant when `capture_method` is `manual`. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
+            "description": "The amount (in minor units) that can still be captured for this payment. With `manual_multiple`, check this before each capture. With `manual`, even a partial capture leaves 0 available. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
             "example": 6540,
-            "minimum": 100
+            "minimum": 0
           },
           "amount_received": {
             "type": "integer",
@@ -41045,7 +41248,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "example": 6540,
             "nullable": true,
             "minimum": 0
@@ -41068,7 +41271,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -41081,8 +41284,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -41134,7 +41337,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -41149,7 +41352,7 @@
           },
           "customer_id": {
             "type": "string",
-            "description": "The ID of the customer this payment belongs to. Use `customer.id` instead.",
+            "description": "The ID of the customer this payment belongs to. By default, creating a payment with a new v1 customer ID creates the customer.\nIf your organization disables implicit creation or uses merchant reference IDs for lookup, the customer must already exist. Prefer `customer.id` for new integrations.",
             "deprecated": true,
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
@@ -41158,7 +41361,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -41170,7 +41373,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -41201,8 +41404,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "shipping": {
@@ -41317,7 +41520,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -41415,7 +41618,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -46682,7 +46885,7 @@
             }
           }
         ],
-        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.\n\nIn v1, for a card saved for off-session use, send the same customer ID, `\"confirm\": true` and `\"off_session\": true`. Set `recurring_details` to `{\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`, using the ID returned when you saved the card. The API rejects a top-level `payment_method_id`.\n\nFor a v1 card charge with a network transaction ID from another processor, send `\"payment_method\": \"card\"`, the card's `payment_method_type` and `\"off_session\": true`. Set `type` to `network_transaction_id_and_card_details` and put `network_transaction_id`, `card_number`, `card_exp_month` and `card_exp_year` directly inside `data`.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -48317,6 +48520,20 @@
           "threedsecureio"
         ]
       },
+      "RoutingActivatePayload": {
+        "type": "object",
+        "description": "Payload used to activate a routing configuration.\n\nSend an empty JSON object (`{}`) to activate a payment routing configuration.",
+        "properties": {
+          "transaction_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransactionType"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
       "RoutingAlgorithmKind": {
         "type": "string",
         "enum": [
@@ -48343,13 +48560,13 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Unique name of the routing configuration.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```",
+            "description": "Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```",
             "example": "default_card_routing",
             "nullable": true
           },
           "description": {
             "type": "string",
-            "description": "Optional human-readable description of the routing configuration.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```",
+            "description": "Required when creating a routing configuration. Describe what the configuration does.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```",
             "example": "Primary routing strategy for card payments in Middle east",
             "nullable": true
           },
@@ -48363,7 +48580,7 @@
           },
           "profile_id": {
             "type": "string",
-            "description": "Profile ID associated with this routing configuration.\n\nRouting configs can be scoped per business profile.\n\nExample:\n```json\n\"profile_123\"\n```",
+            "description": "Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.\n\nExample:\n```json\n\"profile_123\"\n```",
             "example": "profile_123",
             "nullable": true
           },
@@ -48445,14 +48662,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Creation timestamp (milliseconds since epoch).",
-            "example": 1718000000000
+            "description": "Creation timestamp (seconds since epoch).",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Last modification timestamp (milliseconds since epoch).",
-            "example": 1718050000000
+            "description": "Last modification timestamp (seconds since epoch).",
+            "example": 1718050000
           },
           "algorithm_for": {
             "allOf": [
@@ -50354,6 +50571,7 @@
             }
           }
         ],
+        "description": "Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -51585,7 +51803,8 @@
         ],
         "properties": {
           "blocklist_guard_status": {
-            "type": "string"
+            "type": "string",
+            "description": "The saved merchant setting, `enabled` or `disabled`."
           }
         }
       },

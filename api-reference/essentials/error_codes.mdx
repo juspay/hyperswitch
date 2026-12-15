@@ -49,7 +49,7 @@ If the request body isn't valid JSON or doesn't match the expected field types, 
 | IR_01 | 401 | API key not provided or invalid API key used | Provide a valid API key in the `api-key` header, or create a new API key from the dashboard |
 | IR_02 | 404 | Unrecognized request URL | Please recheck and enter the correct request URL. Refer to our API documentation |
 | IR_03 | 405 | The HTTP method is not applicable for this API | Please recheck the HTTP method used in the request. Refer to our API documentation |
-| IR_04 | 400 | `Missing required param: {field_name}` | Please pass the missing required parameter. Refer to our API documentation |
+| IR_04 | 400 | `Missing required param: {field_name}` | Pass the missing parameter. If a refund reports a missing `payment_method_type`, this field belongs on the original payment. Send `credit` or `debit` with card details when creating or confirming the payment. |
 | IR_05 | 422 | `{field_name} contains invalid data. Expected format is {expected_format}` | Please pass the data in the expected format. Refer to our API documentation |
 | IR_06 | 422 | A message describing what's wrong with the request | Refer to our API documentation for required fields and format |
 | IR_07 | 400 | `Invalid value provided: {field_name}`. Or, from the Customers API: `Invalid value provided:{message}` | Provide a valid value for the required fields in the expected format. Refer to our API documentation |
@@ -84,7 +84,7 @@ If the request body isn't valid JSON or doesn't match the expected field types, 
 | IR_36 | 400 | File content type not found | Ensure the file content type is specified and is valid. |
 | IR_37 | 404 | A message describing the resource that wasn't found | Check the request for the resource being accessed and ensure it exists. |
 | IR_38 | 400 | A message describing the duplicate | Check for any duplicate entries in the request and correct them. |
-| IR_39 | 400 | No eligible connector was found for the current payment method configuration | Verify that the required payment method is correctly configured for all connectors in use. |
+| IR_39 | 400 | No eligible connector was found for the current payment method configuration | Verify that the required payment method is correctly configured for all connectors in use. For an off-session charge, check that you sent `payment_method_type` (`credit` or `debit`) when saving the card and the response shows `setup_future_usage: off_session`. |
 | IR_40 | 400 | A message describing the payout link configuration error | Correct the payout link configuration. |
 | IR_41 | 400 | Payout failed while processing with connector. | Check the payout details and retry the payout. |
 | IR_42 | 401 | Cookies are not found in the request | Send the request with the required cookies. |
@@ -122,7 +122,7 @@ If the request body isn't valid JSON or doesn't match the expected field types, 
 | HE_00 | 500 | Something went wrong. Or: `{component} health check failed with error: {message}` | Please wait for a few moments and try again. If the error still persists, please reach out to Hyperswitch support |
 | HE_00 | 422 | Failed to convert currency to minor unit. Or: There was an issue processing the webhook body | Please wait for a few moments and try again. If the error still persists, please reach out to Hyperswitch support |
 | HE_01 | 400 | A message naming the resource that already exists, for example: The payment with the specified payment_id already exists in our records | Use a new identifier, or retrieve the existing resource. |
-| HE_02 | 404 | A message naming the resource that wasn't found, for example: Payment does not exist in our records | Please verify the details (customer, payment, merchant, refund, as applicable on the basis of request) and enter valid details. |
+| HE_02 | 404 | A message naming the resource that wasn't found, for example: Payment does not exist in our records | Please verify the details (customer, payment, merchant, refund, as applicable on the basis of request) and enter valid details. If Create returns "Payment method does not exist in our records" with a saved card token, create the payment without the token, list cards with `GET /customers/payment_methods?client_secret={client_secret}` and the publishable key, then use the selected token in Confirm. |
 | HE_02 | 500 | Mandate update failed | Please wait for a few moments and try again. If the error still persists, please reach out to Hyperswitch support |
 | HE_03 | 400 | A message describing the failed validation, for example: The payment has not succeeded yet. Please pass a successful payment to initiate refund | Please verify the details again and enter valid details |
 | HE_03 | 404 | Return URL is not configured and not passed in payments request | Pass `return_url` in the payment request, or configure one in the business profile. |

@@ -1,3 +1,7 @@
 ---
 openapi: get /v1/customers/reference/{merchant_reference_id}
 ---
+
+This endpoint requires the separate Customers API at `/v1/customers`. Use the path as shown without adding another `/v1` prefix. Send `Authorization: api-key=<your_api_key>` and `X-Profile-Id: <your_profile_id>`.
+
+On a standalone v1 server, retrieve a customer by ID with `GET /customers/{customer_id}` and your merchant key in `api-key`.

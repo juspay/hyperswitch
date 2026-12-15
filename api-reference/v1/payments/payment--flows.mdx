@@ -5,6 +5,9 @@ sidebarTitle: "Payment Flows (Guide)"
 icon: "arrows-retweet"
 iconType: "solid"
 ---
+
+For v1 requests, use the paths shown without adding a `/v1` prefix. For example, create a payment with `POST /payments`.
+
 Hyperswitch provides flexible payment processing with multiple flow patterns to accommodate different business needs. The system supports one-time payments, saved payment methods, and recurring billing through a comprehensive API design.
 
 ```mermaid
@@ -82,7 +85,9 @@ sequenceDiagram
 3. **Capture:** `POST /payments/{payment_id}/capture`
 4. **Final Status:** `succeeded`
 
-**Capture Methods:** Hyperswitch supports `automatic` (funds captured immediately), `manual` (funds captured in a separate step), `manual_multiple` (funds captured in multiple partial amounts via separate steps), `scheduled` (funds captured automatically at a future predefined time) and `sequential_automatic` (authorize and capture as separate steps, effectively the same as `automatic` for most connectors) capture methods.
+With `manual`, you can capture only once. A partial capture leaves the remainder unavailable for capture. For several captures, create the payment with `"capture_method": "manual_multiple"` and send `amount_to_capture` in each capture request. Check `amount_capturable` before the next capture.
+
+Use `automatic` for immediate capture or `sequential_automatic` for authorization followed by capture on supported processors. The v1 API does not implement `scheduled`.
 
 ### 3. Fully Decoupled Flow
 **Use Case:** Complex checkout journeys with multiple modification steps. Useful in headless checkout or B2B portals where data is filled progressively.
@@ -148,7 +153,11 @@ Redirect the customer to the URL in `next_action.redirect_to_url`.
 
 ### Create the Customer First
 
-Saving a payment method, paying with a saved payment method, and recurring payments all need a customer. Create the customer with the Customers API before you create the payment, then pass the customer's `id` in the payment request. A one-time payment that doesn't save the payment method doesn't need a customer.
+Saving a card and charging it later by ID both need a customer. A one-time payment that doesn't save the payment method doesn't need a customer.
+
+On a v1 server, use [Customers - Create](/v1/customers/customers--create) (`POST /customers`) with your secret key in `api-key`. Pass the returned `customer_id` as `customer.id` in `POST /payments`. By default you can also create the customer during payment by passing a new v1 customer ID.
+
+The example below is for deployments that expose the separate Customers API at `/v1/customers`. That endpoint returns `id` and uses different headers.
 
 ```mermaid
 sequenceDiagram
@@ -196,18 +205,19 @@ Pass the `id` returned by Customers - Create, not the customer's `merchant_refer
 
 ```mermaid
 graph LR
-    A["Payment Request"] --> B["Add setup_future_usage"]
+    A["Payment Request"] --> B["Add setup_future_usage and customer_acceptance"]
     B --> C{"Usage Type"}
     C -->|"off_session"| D["For Recurring/MIT"]
     C -->|"on_session"| E["For Customer-Present"]
-    D --> F["payment_method_id Returned"]
+    D --> F["Check for payment_method_id"]
     E --> F
 ```
 
 **During Payment Creation:**
 - Add `setup_future_usage: "off_session"` or `"on_session"`
-- Include `customer.id`, the ID of a customer you [created first](#create-the-customer-first)
-- **Result:** `payment_method_id` returned on success
+- Include `customer.id` and the card's `payment_method_type` (`credit` or `debit`).
+- Send the customer's consent in `customer_acceptance` when creating or confirming the payment. Without it, the payment can succeed without saving the card.
+- **Result:** Check for `payment_method_id`. If it isn't in the initial response, retrieve the payment with `GET /payments/{payment_id}` after confirmation.
 
 **Understanding `setup_future_usage`:**
 - **`on_session`**: Use when the customer is actively present during the transaction. This is typical for scenarios like saving card details for faster checkouts in subsequent sessions where the customer will still be present to initiate the payment (e.g., card vaulting for e-commerce sites).
@@ -220,34 +230,71 @@ sequenceDiagram
     participant Client
     participant Hyperswitch
     
-    Client->>Hyperswitch: POST /payments<br/>{customer: {id}}
-    Hyperswitch-->>Client: client_secret
+    Client->>Hyperswitch: POST /payments<br/>{amount, currency, customer_id}
+    Hyperswitch-->>Client: payment_id + client_secret
     
-    Client->>Hyperswitch: GET /customers/payment_methods<br/>{client_secret, publishable_key}
+    Client->>Hyperswitch: GET /customers/payment_methods?client_secret={client_secret}
     Hyperswitch-->>Client: List of payment_tokens
     
-    Client->>Hyperswitch: POST /payments/{id}/confirm<br/>{payment_token}
+    Client->>Hyperswitch: POST /payments/{payment_id}/confirm<br/>{payment_token, payment_method, payment_method_type, payment_method_data}
     Hyperswitch-->>Client: Payment Result
 ```
 
-**Steps:**
-1. **Initiate:** Create payment with `customer.id`
-2. **List:** Get saved cards via `GET /customers/payment_methods`
-3. **Confirm:** Use selected `payment_token` in confirm call
+With the customer present, use these three requests. Replace `cus_123` with the ID of the customer who saved the card.
+
+**1. Create an unconfirmed payment on your server.** Keep the `payment_id` and `client_secret` from the response.
+
+```bash
+curl --request POST 'https://sandbox.hyperswitch.io/payments' \
+  --header 'api-key: <your_api_key>' \
+  --header 'Content-Type: application/json' \
+  --data '{"amount": 10000, "currency": "USD", "customer_id": "cus_123"}'
+```
+
+**2. List saved cards for this payment.** Use the `client_secret` from step 1 and your **publishable key**. The merchant secret key with this query returns `422` `IR_06` ("client_secret is not a valid parameter").
+
+```bash
+curl 'https://sandbox.hyperswitch.io/customers/payment_methods?client_secret=<client_secret>' \
+  --header 'api-key: <your_publishable_key>'
+```
+
+**3. Confirm the payment on your server.** Use the `payment_id` from step 1 and replace `token_...` with the selected card's `customer_payment_methods[].payment_token` from step 2. This example uses a credit card and sends the CVC in `payment_method_data.card_token.card_cvc`.
+
+```bash
+curl --request POST 'https://sandbox.hyperswitch.io/payments/<payment_id>/confirm' \
+  --header 'api-key: <your_api_key>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "payment_method": "card",
+    "payment_method_type": "credit",
+    "payment_token": "token_...",
+    "payment_method_data": { "card_token": { "card_cvc": "123" } }
+  }'
+```
+
+Check for `"status": "succeeded"` after a successful automatic capture.
+
+<Note>
+Using a token from `GET /customers/{customer_id}/payment_methods` directly in `POST /payments` can return `404` `HE_02` ("Payment method does not exist in our records"). Use the token from step 2 at confirmation.
+
+For a [merchant-initiated charge](#recurring-payment-flows) without the customer present, use `recurring_details` with the saved `payment_method_id` instead of `payment_token`.
+</Note>
 
 ### PCI Compliance and `payment_method_id`
-Storing `payment_method_id` (which is a token representing the actual payment instrument, which could be a payment token, network token, or payment processor token) significantly reduces your PCI DSS scope. Hyperswitch securely stores the sensitive card details and provides you with this token. While you still need to ensure your systems handle `payment_method_id` and related customer data securely, you avoid the complexities of storing raw card numbers. Always consult with a PCI QSA to understand your specific compliance obligations.
+Hyperswitch stores the card details. The `payment_method_id` identifies the saved card. The separate `payment_token` is a temporary reference for checkout. While you still need to ensure your systems handle `payment_method_id` and related customer data securely, you avoid the complexities of storing raw card numbers. Always consult with a PCI QSA to understand your specific compliance obligations.
 
 ## Recurring Payment Flows
 
 ### 1. Customer-Initiated Transaction (CIT) Setup
 
+For either setup, send the customer ID, the card details including `payment_method_type`, and the customer's consent in `customer_acceptance`. Use `payment_type: "setup_mandate"` only for a zero-amount setup.
+
 ```mermaid
 graph TD
-    A["CIT Setup"] --> B{"Setup Type"}
-    B -->|"With Charge"| C["Amount > 0<br/>setup_future_usage: off_session"]
+    A["customer_id, customer_acceptance<br/>setup_future_usage: off_session"] --> B{"Setup Type"}
+    B -->|"With Charge"| C["Amount > 0"]
     B -->|"Zero Dollar Auth"| D["Amount: 0<br/>payment_type: setup_mandate"]
-    C --> E["payment_method_id"]
+    C --> E["Check for payment_method_id"]
     D --> E
 ```
 
@@ -270,7 +317,7 @@ sequenceDiagram
     
     Note over Merchant: Subscription billing trigger
     
-    Merchant->>Hyperswitch: POST /payments<br/>{off_session: true, recurring_details}
+    Merchant->>Hyperswitch: POST /payments<br/>{amount, currency, customer_id, confirm: true, off_session: true, recurring_details}
     Hyperswitch->>Processor: Process with saved payment_method_id
     Processor-->>Hyperswitch: Payment Result
     Hyperswitch-->>Merchant: Status: succeeded
@@ -282,7 +329,7 @@ sequenceDiagram
         "type": "payment_method_id",
         "data": "<from_setup>"}`
 
-Send the same `customer.id` that you used for the CIT setup.
+Send the same customer ID that you used for the CIT setup. In `POST /payments`, include `amount`, `currency` and `confirm: true`. Put the saved ID in `recurring_details.data`. A top-level `payment_method_id` is rejected.
 
 **Use Case:** Subscription charges, scheduled billing without customer interaction
 
@@ -296,7 +343,7 @@ Hyperswitch handles the complex functionality of a comprehensive payments flow t
 | requires_confirmation | After attaching a payment method through payments/update endpoint, the payments object requires you to confirm the payment. |
 | requires_customer_action | Once the payment is confirmed through payments/confirm endpoint, if additional authentication is required, the payments object transitions to this state. |
 | requires_merchant_action | The payment is waiting on some action from the merchant (e.g., manual fraud approval). |
-| requires_capture | If you want to do separate authorize and capture, setting `capture_method` to ‘manual’ during payments/create or confirm call will transition the payment object to this state after customer action succeeds. |
+| requires_capture | The payment is authorized and ready for capture. Choose `manual` for one capture or `manual_multiple` for several when creating the payment. |
 | processing | In case of automatic capture, the payments object transitions to processing state post confirm call and subsequent customer authentication if available. |
 | succeeded | The payments object reaches success state post confirmation of successful processing from the payment processor. |
 | failed | The payments object transitions to a failed state when the payment processor confirms the processing failure. |

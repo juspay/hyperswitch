@@ -151,7 +151,7 @@ pub struct BankCodeResponse {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerDetails {
-    /// The identifier for the customer.
+    /// The identifier for the customer. By default, creating a payment with a new v1 customer ID creates the customer.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     #[smithy(value_type = "Option<String>")]
     pub id: Option<id_type::CustomerId>,
@@ -790,7 +790,8 @@ pub struct PaymentsIntentResponse {
     #[schema(value_type = External3dsAuthenticationRequest)]
     pub request_external_three_ds_authentication: common_enums::External3dsAuthenticationRequest,
 
-    /// The type of the payment that differentiates between normal and various types of mandate payments
+    /// Use `setup_mandate` only with `"amount": 0` to set up a payment method without charging it.
+    /// On Checkout.com and Stripe, a successful card setup does not collect a positive amount sent with `setup_mandate`.
     #[schema(value_type = PaymentType)]
     pub payment_type: api_enums::PaymentType,
 
@@ -1248,6 +1249,7 @@ impl From<InstallmentRequest> for common_payments_types::InstallmentData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct PaymentsRequest {
     /// The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.
+    /// For a zero-amount setup, send `"amount": 0` and `"payment_type": "setup_mandate"`. If you confirm separately, also send `payment_type` in the confirmation request.
     #[schema(value_type = Option<u64>, example = 6540)]
     #[serde(default, deserialize_with = "amount::deserialize_option")]
     #[mandatory_in(PaymentsCreateRequest = u64)]
@@ -1267,6 +1269,7 @@ pub struct PaymentsRequest {
     pub currency: Option<api_enums::Currency>,
 
     /// The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.
+    /// With `manual_multiple`, include `amount_to_capture` in every capture request.
     #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub amount_to_capture: Option<MinorUnit>,
@@ -1276,12 +1279,14 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// Your unique identifier for the payment, up to 64 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
+    /// Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.
+    /// If omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.
+    /// Use this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.
     #[schema(
         value_type = Option<String>,
         min_length = 1,
         max_length = 64,
-        example = "pay_mbabizu24mvu3mela5njyhpit4"
+        example = "order_1234"
     )]
     #[serde(default, deserialize_with = "payment_id_type::deserialize_option")]
     #[smithy(value_type = "Option<String>", length = "30..=30")]
@@ -1306,6 +1311,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<Vec<Connector>>")]
     pub connector: Option<Vec<api_enums::Connector>>,
 
+    /// Use `manual` for one capture or `manual_multiple` for multiple captures on one authorization.
     #[schema(value_type = Option<CaptureMethod>, example = "automatic")]
     #[smithy(value_type = "Option<CaptureMethod>")]
     pub capture_method: Option<api_enums::CaptureMethod>,
@@ -1326,6 +1332,7 @@ pub struct PaymentsRequest {
     pub capture_on: Option<PrimitiveDateTime>,
 
     /// If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.
+    /// When creating a payment link, omit this field or set it to `false`.
     #[schema(default = false, example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub confirm: Option<bool>,
@@ -1334,7 +1341,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CustomerDetails>")]
     pub customer: Option<CustomerDetails>,
 
-    /// The ID of the customer this payment belongs to. Use `customer.id` instead.
+    /// The ID of the customer this payment belongs to. By default, creating a payment with a new v1 customer ID creates the customer.
+    /// If your organization disables implicit creation or uses merchant reference IDs for lookup, the customer must already exist. Prefer `customer.id` for new integrations.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub customer_id: Option<id_type::CustomerId>,
@@ -1359,7 +1367,7 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub phone_country_code: Option<String>,
 
-    /// Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory
+    /// Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.
     #[schema(example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub off_session: Option<bool>,
@@ -1370,10 +1378,12 @@ pub struct PaymentsRequest {
     pub description: Option<String>,
 
     /// The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).
+    /// Required in the same request when creating a payment with `payment_link: true`.
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io", max_length = 2048)]
     #[smithy(value_type = "Option<String>")]
     pub return_url: Option<Url>,
 
+    /// To save a new card, provide a customer ID and send `customer_acceptance` by confirmation. Without consent, the payment can succeed without saving the card.
     #[schema(value_type = Option<FutureUsage>, example = "off_session")]
     #[smithy(value_type = "Option<FutureUsage>")]
     pub setup_future_usage: Option<api_enums::FutureUsage>,
@@ -1387,8 +1397,11 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<PaymentMethod>")]
     pub payment_method: Option<api_enums::PaymentMethod>,
 
-    /// As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.
-    #[schema(example = "187282ab-40ef-47a9-9206-5099ba31e432")]
+    /// For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`
+    /// to call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`
+    /// when confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.
+    /// For an off-session charge with a saved card, use `recurring_details` instead.
+    #[schema(example = "token_...")]
     #[smithy(value_type = "Option<String>")]
     pub payment_token: Option<String>,
 
@@ -1427,12 +1440,12 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub client_secret: Option<String>,
 
-    /// Passing this object during payments creates a mandate. The mandate_type sub object is passed by the server.
+    /// For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<MandateData>")]
     pub mandate_data: Option<MandateData>,
 
-    /// This "CustomerAcceptance" object is passed during Payments-Confirm request, it enlists the type, time, and mode of acceptance properties related to an acceptance done by the customer. The customer_acceptance sub object is usually passed by the SDK or client.
+    /// The customer's consent to save the payment method. Required to save a card with `setup_future_usage`. Send this in Payments - Create or Payments - Confirm unless the SDK supplies it at confirmation.
     #[schema(value_type = Option<CustomerAcceptance>)]
     #[smithy(value_type = "Option<CustomerAcceptance>")]
     pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
@@ -1463,8 +1476,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<PaymentExperience>")]
     pub payment_experience: Option<api_enums::PaymentExperience>,
 
-    /// Can be used to specify the Payment Method Type
-    #[schema(value_type = Option<PaymentMethodType>, example = "google_pay")]
+    /// Send `credit` or `debit` with card details. Without this subtype, the payment can succeed but a refund or a later off-session charge can fail.
+    #[schema(value_type = Option<PaymentMethodType>, example = "credit")]
     #[smithy(value_type = "Option<PaymentMethodType>")]
     pub payment_method_type: Option<api_enums::PaymentMethodType>,
 
@@ -1513,7 +1526,8 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub feature_metadata: Option<FeatureMetadata>,
 
-    /// Whether to generate the payment link for this payment or not (if applicable)
+    /// Set to `true` to generate a payment link. Include `return_url` in the same request.
+    /// Omit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.
     #[schema(default = false, example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub payment_link: Option<bool>,
@@ -1568,7 +1582,7 @@ pub struct PaymentsRequest {
     /// Three Ds Data supplied by the Merchant, Merchant have done the external authentication
     pub three_ds_data: Option<ExternalThreeDsData>,
 
-    /// Details required for recurring payment
+    /// For a saved card, send `{"type": "payment_method_id", "data": "pm_..."}` here with the same customer ID and `"off_session": true`. The API rejects a top-level `payment_method_id`.
     #[smithy(value_type = "Option<RecurringDetails>")]
     pub recurring_details: Option<RecurringDetails>,
 
@@ -1585,6 +1599,7 @@ pub struct PaymentsRequest {
     pub request_extended_authorization: Option<RequestExtendedAuthorizationBool>,
 
     /// Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.
+    /// This field does not set the `payment_id` used by `GET /payments/{payment_id}`.
     #[schema(
         value_type = Option<String>,
         max_length = 255,
@@ -2639,7 +2654,7 @@ pub struct VerifyRequest {
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
 }
 
-/// Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.
+/// For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.
 // The fields on this struct are optional, as we want to allow the merchant to provide partial
 // information about creating mandates
 #[derive(
@@ -3115,12 +3130,12 @@ impl GetAddressFromPaymentMethodData for CardWithNoCVC {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CardToken {
     /// The cardholder's name.
-    #[schema(value_type = String, example = "John Test")]
+    #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
-    /// The card's CVC.
-    #[schema(value_type = Option<String>)]
+    /// For a saved card checkout in v1, send the CVC here with the top-level `payment_token` in Payments - Confirm.
+    #[schema(value_type = Option<String>, example = "123")]
     #[smithy(value_type = "Option<String>")]
     pub card_cvc: Option<Secret<String>>,
 
@@ -3314,7 +3329,9 @@ impl GetAddressFromPaymentMethodData for PayLaterData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankDebitData {
-    /// Payment Method data for Ach bank debit
+    /// For an initial Stripe ACH debit with a mandate in v1, set `payment_method_type` to `ach`.
+    /// Include `customer_id`, `setup_future_usage: off_session` and `mandate_data` with the customer's acceptance in the payment request.
+    /// Omit `bank_name` for this flow. The field does not accept `ACH`.
     #[smithy(nested_value_type)]
     #[schema(title = "ACH bank debit")]
     AchBankDebit {
@@ -3331,22 +3348,22 @@ pub enum BankDebitData {
         routing_number: Secret<String>,
 
         /// The account holder's name.
-        #[schema(value_type = String, example = "John Doe")]
+        #[schema(value_type = Option<String>, example = "John Doe")]
         #[smithy(value_type = "Option<String>")]
         bank_account_holder_name: Option<Secret<String>>,
 
-        /// The account holder's bank.
-        #[schema(value_type = String, example = "ACH")]
+        /// The account holder's bank. Omit this field if unknown.
+        #[schema(value_type = Option<BankNames>)]
         #[smithy(value_type = "Option<BankNames>")]
         bank_name: Option<common_enums::BankNames>,
 
         /// The type of bank account, for example `checking` or `savings`.
-        #[schema(value_type = String, example = "checking")]
+        #[schema(value_type = Option<String>, example = "checking")]
         #[smithy(value_type = "Option<BankType>")]
         bank_type: Option<common_enums::BankType>,
 
         /// Who holds the account: `personal` or `business`.
-        #[schema(value_type = String, example = "personal")]
+        #[schema(value_type = Option<String>, example = "personal")]
         #[smithy(value_type = "Option<BankHolderType>")]
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
@@ -7321,7 +7338,9 @@ pub struct PaymentsCaptureRequest {
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
     pub merchant_id: Option<id_type::MerchantId>,
-    /// The amount to capture, in the lowest denomination of the currency. If omitted, the entire `amount_capturable` of the payment will be captured. Must be less than or equal to the current `amount_capturable`.
+    /// The amount to capture, in the lowest denomination of the currency. Required on every `manual_multiple` capture.
+    /// Send a positive amount up to the current `amount_capturable`, unless overcapture is enabled.
+    /// With `manual`, omit it for a full capture if you haven't already specified an amount to capture.
     #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub amount_to_capture: Option<MinorUnit>,
@@ -8113,12 +8132,11 @@ pub struct ReceiverDetails {
 #[generate_schemas(PaymentsCreateResponseOpenApi)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct PaymentsResponse {
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// The ID supplied as `payment_id` at creation or generated by Hyperswitch. Use it in `GET /payments/{payment_id}`.
     #[schema(
-        min_length = 30,
-        max_length = 30,
-        example = "pay_mbabizu24mvu3mela5njyhpit4",
+        min_length = 1,
+        max_length = 64,
+        example = "order_1234",
         value_type = String,
     )]
     #[smithy(value_type = "String")]
@@ -8150,8 +8168,8 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// The amount (in minor units) that can still be captured for this payment. This is relevant when `capture_method` is `manual`. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.
-    #[schema(value_type = i64, minimum = 100, example = 6540)]
+    /// The amount (in minor units) that can still be captured for this payment. With `manual_multiple`, check this before each capture. With `manual`, even a partial capture leaves 0 available. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.
+    #[schema(value_type = i64, minimum = 0, example = 6540)]
     #[smithy(value_type = "i64")]
     pub amount_capturable: MinorUnit,
 

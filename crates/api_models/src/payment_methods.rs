@@ -4141,8 +4141,9 @@ pub enum PaymentMethodListData {
 #[derive(Debug, Clone, serde::Serialize, ToSchema)]
 /// A customer's saved payment method.
 pub struct CustomerPaymentMethod {
-    /// Token for payment method in temporary card locker which gets refreshed often
-    #[schema(example = "7ebf443f-a050-4067-84e5-e6f6d4800aef")]
+    /// Temporary token for the saved payment method. For a card checkout, get this value from
+    /// `GET /customers/payment_methods?client_secret={client_secret}` and pass it to Payments - Confirm.
+    #[schema(example = "token_...")]
     pub payment_token: String,
     /// The unique identifier of the payment method.
     #[schema(example = "pm_iouuy468iyuowqs")]

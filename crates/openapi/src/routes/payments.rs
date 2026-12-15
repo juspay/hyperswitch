@@ -1,7 +1,24 @@
 /// Payments - Create
 ///
 /// Creates a payment resource, which represents a customer's intent to pay.
+/// To retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `"payment_id": "order_1234"` lets you call `GET /payments/order_1234`.
+///
 /// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
+///
+/// With card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.
+///
+/// To pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.
+///
+/// To set up a card without charging it, send `"amount": 0` and `"payment_type": "setup_mandate"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.
+///
+/// For a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).
+/// Use the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.
+/// Send the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.
+/// Using a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.
+///
+/// To charge a card saved for off-session use, send the same customer ID, `"confirm": true`, `"off_session": true` and `"recurring_details": {"type": "payment_method_id", "data": "pm_..."}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.
+///
+/// To create a payment link, send `"payment_link": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.
 ///
 #[utoipa::path(
     post,
@@ -19,7 +36,7 @@
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
-                    "payment_id": "pay_mbabizu24mvu3mela5njyhpit4",
+                    "payment_id": "order_1234",
                     "customer": {
                       "id": "cus_abcdefgh",
                       "name": "John Dough",
@@ -46,7 +63,7 @@
                 )
             ),
             (
-                "04. Create a manual capture payment (basic)" = (
+                "04. Create a payment for a single manual capture" = (
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
@@ -55,9 +72,32 @@
                 )
             ),
             (
+                "04b. Authorize a card for multiple captures" = (
+                    value = json!({
+                    "amount": 10000,
+                    "currency": "USD",
+                    "capture_method": "manual_multiple",
+                    "confirm": true,
+                    "authentication_type": "no_three_ds",
+                    "payment_method": "card",
+                    "payment_method_type": "credit",
+                    "payment_method_data": {
+                      "card": {
+                        "card_number": "4242424242424242",
+                        "card_exp_month": "10",
+                        "card_exp_year": "30",
+                        "card_holder_name": "Jo Doe",
+                        "card_cvc": "123"
+                      }
+                    }
+                  })
+                )
+            ),
+            (
                 "05. Create a setup mandate payment" = (
                     value = json!({
-                    "amount": 6540,
+                    "amount": 0,
+                    "payment_type": "setup_mandate",
                     "currency": "USD",
                     "confirm": true,
                     "customer": {
@@ -65,6 +105,7 @@
                     },
                     "authentication_type": "no_three_ds",
                     "payment_method": "card",
+                    "payment_method_type": "credit",
                     "payment_method_data": {
                       "card": {
                         "card_number": "4242424242424242",
@@ -131,6 +172,7 @@
                     },
                     "authentication_type": "no_three_ds",
                     "payment_method": "card",
+                    "payment_method_type": "credit",
                     "payment_method_data": {
                       "card": {
                         "card_number": "4242424242424242",
@@ -153,15 +195,28 @@
                 )
             ),
             (
-                "08. Create a payment using an already saved card's token" = (
+                "07b. Charge the card saved in example 07 without the customer present" = (
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
                     "confirm": true,
-                    "client_secret": "{{client_secret}}",
-                    "payment_method": "card",
-                    "payment_token": "{{payment_token}}",
-                    "card_cvc": "123"
+                    "customer": {
+                      "id": "StripeCustomer123"
+                    },
+                    "off_session": true,
+                    "recurring_details": {
+                      "type": "payment_method_id",
+                      "data": "{{payment_method_id}}"
+                    }
+                  })
+                )
+            ),
+            (
+                "08. Start a saved card checkout (list cards with client_secret, then confirm)" = (
+                    value = json!({
+                    "amount": 10000,
+                    "currency": "USD",
+                    "customer_id": "cus_123"
                   })
                 )
             ),
@@ -284,6 +339,39 @@
               })
               )
             ),
+            (
+                "07c. Charge a card with a network transaction ID from another processor" = (
+                    value = json!({
+                    "amount": 10000,
+                    "currency": "USD",
+                    "confirm": true,
+                    "capture_method": "automatic",
+                    "payment_method": "card",
+                    "payment_method_type": "credit",
+                    "off_session": true,
+                    "recurring_details": {
+                      "type": "network_transaction_id_and_card_details",
+                      "data": {
+                        "card_number": "4242424242424242",
+                        "card_exp_month": "10",
+                        "card_exp_year": "2030",
+                        "card_holder_name": "Jo Doe",
+                        "network_transaction_id": "{{network_transaction_id}}"
+                      }
+                    }
+                  })
+                )
+            ),
+            (
+                "08b. Create a payment link" = (
+                    value = json!({
+                        "amount": 10000,
+                        "currency": "USD",
+                        "payment_link": true,
+                        "return_url": "https://example.com/done"
+                    })
+                )
+            ),
         ),
     ),
     responses(
@@ -306,7 +394,7 @@
                 )),
                 ("02. Response for payment with customer details (requires payment method)" = (
                     value = json!({
-                        "payment_id": "pay_custmeta_xxxxxxxxxxxx",
+                        "payment_id": "order_1234",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
                         "status": "requires_payment_method",
                         "amount": 6540,
@@ -325,7 +413,7 @@
                             "udf1": "some-value",
                             "udf2": "some-value"
                         },
-                        "client_secret": "pay_custmeta_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
+                        "client_secret": "order_1234_secret_szzzzzzzzzzz",
                         "created": "2023-10-26T10:05:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
@@ -367,11 +455,11 @@
                         "payment_id": "pay_mandatesetup_xxxxxxxxxxxx",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
                         "status": "succeeded",
-                        "amount": 6540,
+                        "amount": 0,
                         "currency": "USD",
                         "amount_capturable": 0,
-                        "amount_received": 6540,
-                        "connector": "fauxpay",
+                        "amount_received": null,
+                        "connector": "checkout",
                         "customer_id": "StripeCustomer123",
                         "mandate_id": "man_xxxxxxxxxxxx",
                         "mandate_data": {
@@ -382,14 +470,16 @@
                             },
                             "mandate_type": { "single_use": { "amount": 6540, "currency": "USD" } }
                         },
-                        "setup_future_usage": "on_session",
+                        "setup_future_usage": "off_session",
                         "payment_method": "card",
+                        "payment_method_type": "credit",
+                        "payment_method_id": "pm_xxxxxxxxxxxx",
                         "payment_method_data": {
                             "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "2030", "card_holder_name": "joseph Doe" }
                         },
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_mandatesetup_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                        "created": "2023-10-26T10:20:00Z",
+                        "created": "2026-12-01T10:20:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
                         "merchant_connector_id": "mca_mcaconnectorxxxx",
@@ -405,14 +495,15 @@
                         "currency": "USD",
                         "amount_capturable": 0,
                         "amount_received": 6540,
-                        "connector": "fauxpay",
-                        "customer_id": "StripeCustomer",
+                        "connector": "checkout",
+                        "customer_id": "StripeCustomer123",
                         "mandate_id": "{{mandate_id}}",
                         "off_session": true,
                         "payment_method": "card",
+                        "payment_method_type": "credit",
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_recurring_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                        "created": "2023-10-26T10:22:00Z",
+                        "created": "2026-12-01T10:22:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
                         "merchant_connector_id": "mca_mcaconnectorxxxx",
@@ -428,41 +519,37 @@
                         "currency": "USD",
                         "amount_capturable": 0,
                         "amount_received": 6540,
-                        "connector": "fauxpay",
+                        "connector": "checkout",
                         "customer_id": "StripeCustomer123",
-                        "setup_future_usage": "on_session",
+                        "setup_future_usage": "off_session",
                         "payment_method": "card",
+                        "payment_method_type": "credit",
+                        "payment_method_id": "pm_xxxxxxxxxxxx",
                         "payment_method_data": {
                             "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "2030", "card_holder_name": "joseph Doe" }
                         },
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_savecard_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                        "created": "2023-10-26T10:25:00Z",
+                        "created": "2026-12-01T10:25:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
                         "merchant_connector_id": "mca_mcaconnectorxxxx",
                         "connector_transaction_id": "txn_connectortransidxxxx",
-                        "payment_token": null // Assuming payment_token is for subsequent use, not in this response.
+                        "payment_token": null
                     })
                 )),
-                ("08. Response for successful payment using saved card token" = (
+                ("08. Use client_secret to list saved cards and payment_id to confirm" = (
                     value = json!({
                         "payment_id": "pay_token_xxxxxxxxxxxx",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
-                        "status": "succeeded",
-                        "amount": 6540,
+                        "status": "requires_payment_method",
+                        "amount": 10000,
                         "currency": "USD",
-                        "amount_capturable": 0,
-                        "amount_received": 6540,
-                        "connector": "fauxpay",
-                        "payment_method": "card",
-                        "payment_token": "{{payment_token}}",
+                        "customer_id": "cus_123",
                         "client_secret": "pay_token_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
                         "created": "2023-10-26T10:27:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
-                        "attempt_count": 1,
-                        "merchant_connector_id": "mca_mcaconnectorxxxx",
-                        "connector_transaction_id": "txn_connectortransidxxxx"
+                        "attempt_count": 1
                     })
                 )),
                 ("09. Response for payment with billing details (requires payment method)" = (
@@ -669,13 +756,15 @@ pub fn payments_create() {}
 /// Payments - Retrieve
 ///
 /// Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.
+/// For example, `GET /payments/order_1234` retrieves a payment created with `"payment_id": "order_1234"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.
 ///
-/// After a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.
+/// For a card saved for off-session use, look for `payment_method_id` and pass it in `recurring_details.data` on the later charge.
+/// The response may omit `mandate_id` and `network_transaction_id`.
 #[utoipa::path(
     get,
     path = "/payments/{payment_id}",
     params(
-        ("payment_id" = String, Path, description = "The ID of the payment."),
+        ("payment_id" = String, Path, description = "The `payment_id` returned by Payments - Create, including any ID you supplied in that field.", example = "order_1234"),
         ("force_sync" = Option<bool>, Query, description = "If `true`, Hyperswitch gets the latest status from the processor before it responds."),
         ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK."),
         ("expand_attempts" = Option<bool>, Query, description = "If `true`, the response lists every attempt for this payment in `attempts`."),
@@ -852,11 +941,18 @@ pub fn payments_update() {}
 ///
 /// Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.
 ///
-/// To save the customer's payment method for later payments, send `customer_acceptance` and `setup_future_usage: off_session` here if you didn't send them when you created the payment.
+/// With card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.
+///
+/// To save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.
+///
+/// For a zero-amount setup, send `"payment_type": "setup_mandate"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.
+///
+/// To pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.
+/// Confirm the same payment with your secret key in `api-key`, the selected `customer_payment_methods[].payment_token` and the CVC in `payment_method_data.card_token.card_cvc`.
 ///
 /// The payment's status after confirmation:
-/// - `succeeded`: authorization succeeded and `capture_method` is `automatic`.
-/// - `requires_capture`: authorization succeeded and `capture_method` is `manual`.
+/// - `succeeded`: the automatic payment or the setup succeeded.
+/// - `requires_capture`: authorization succeeded and `capture_method` is `manual` or `manual_multiple`.
 /// - `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.
 /// - `failed`: authorization failed.
 ///
@@ -902,6 +998,16 @@ pub fn payments_update() {}
             }
           )
         )
+      ),
+      (
+        "Confirm with a saved credit card after listing cards for this payment" = (
+          value = json!({
+              "payment_method": "card",
+              "payment_method_type": "credit",
+              "payment_token": "{{payment_token}}",
+              "payment_method_data": { "card_token": { "card_cvc": "123" } }
+          })
+        )
       )
      )
     ),
@@ -917,11 +1023,13 @@ pub fn payments_confirm() {}
 
 /// Payments - Capture
 ///
-/// Captures the funds for a payment that was authorized with `capture_method: manual` and is in `requires_capture` status.
+/// Captures authorized funds. For more than one capture, create the payment with `"capture_method": "manual_multiple"`.
 ///
-/// Send `amount_to_capture` to capture part of the amount. It can't be more than the payment's `amount_capturable`. Leave it out to capture the full capturable amount.
+/// With `manual`, capture once in `requires_capture` status. Send `amount_to_capture` to capture part of the authorization. The remaining amount can no longer be captured.
 ///
-/// After a successful capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.
+/// With `manual_multiple`, send `amount_to_capture` in every request, up to the current `amount_capturable`. For example, on Checkout.com, capturing `2500` of `10000` leaves `7500` available. The status is `partially_captured_and_capturable` and you can capture again.
+///
+/// After a successful full capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.
 ///
 /// When authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.
 #[utoipa::path(
@@ -941,13 +1049,18 @@ pub fn payments_confirm() {}
         content = PaymentsCaptureRequest,
         examples(
             (
-                "Capture the full amount" = (
+                "Capture the full amount with manual" = (
                     value = json!({})
                 )
             ),
             (
-                "Capture part of the amount" = (
+                "Capture part of the amount once with manual" = (
                     value = json!({"amount_to_capture": 654})
+                )
+            ),
+            (
+                "Capture part of the amount with manual_multiple" = (
+                    value = json!({"amount_to_capture": 2500})
                 )
             ),
         )

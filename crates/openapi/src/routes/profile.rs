@@ -77,11 +77,11 @@ pub async fn profile_update() {}
     get,
     path = "/account/{account_id}/business_profile/{profile_id}",
     params(
-        ("account_id" = String, Path, description = "The unique identifier for the merchant account"),
-        ("profile_id" = String, Path, description = "The unique identifier for the profile")
+        ("account_id" = String, Path, description = "Use the `merchant_id` from a payment response."),
+        ("profile_id" = String, Path, description = "Use a `profile_id` from `GET /account/{account_id}/business_profile`.")
     ),
     responses(
-        (status = 200, description = "Profile Updated", body = ProfileResponse),
+        (status = 200, description = "Profile retrieved", body = ProfileResponse),
         (status = 400, description = "Invalid data")
     ),
     tag = "Profile",
@@ -114,12 +114,18 @@ pub async fn profile_delete() {}
 
 /// Profile - List
 ///
-/// Lists all the *profiles* under a merchant
+/// Lists the merchant's profiles. Use the `profile_name` to find the `profile_id` for `POST /routing`.
+///
+/// ### Find your IDs
+///
+/// Look for `merchant_id` and `profile_id` in a payment response. Use the merchant ID as `account_id`
+/// and send your merchant key in `api-key`. Call `GET /account/{account_id}/connectors` to find the
+/// `merchant_connector_id` of each processor account for the selected profile.
 #[utoipa::path(
     get,
     path = "/account/{account_id}/business_profile",
     params (
-        ("account_id" = String, Path, description = "Merchant Identifier"),
+        ("account_id" = String, Path, description = "Use the `merchant_id` from a payment response."),
     ),
     responses(
         (status = 200, description = "Profiles Retrieved", body = Vec<ProfileResponse>)

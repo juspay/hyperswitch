@@ -1,6 +1,7 @@
 /// Customers - Create
 ///
 /// Creates a customer object and stores the customer details to be reused for future payments.
+/// To list customers, use `GET /customers/list`.
 ///
 /// If the customer already exists, the API returns a `400` error with code `IR_12`: "Customer with the given `customer_id` already exists".
 #[utoipa::path(
@@ -250,6 +251,9 @@ pub async fn customers_retrieve_by_merchant_reference_id() {}
 /// Customers - Retrieve using Merchant Reference ID
 ///
 /// Retrieves a customer's details using the merchant-supplied reference ID.
+/// This path is for deployments that expose the separate Customers API at `/v1/customers`.
+/// That service uses `Authorization: api-key=<your_api_key>` and `X-Profile-Id: <your_profile_id>`.
+/// On a standalone v1 server, use `GET /customers/{customer_id}` with the merchant key in `api-key`.
 #[utoipa::path(
     get,
     path = "/v1/customers/reference/{merchant_reference_id}",

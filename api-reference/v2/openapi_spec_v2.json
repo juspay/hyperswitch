@@ -8101,14 +8101,10 @@
             "properties": {
               "ach_bank_debit": {
                 "type": "object",
-                "description": "Payment Method data for Ach bank debit",
+                "description": "For an initial Stripe ACH debit with a mandate in v1, set `payment_method_type` to `ach`.\nInclude `customer_id`, `setup_future_usage: off_session` and `mandate_data` with the customer's acceptance in the payment request.\nOmit `bank_name` for this flow. The field does not accept `ACH`.",
                 "required": [
                   "account_number",
-                  "routing_number",
-                  "bank_account_holder_name",
-                  "bank_name",
-                  "bank_type",
-                  "bank_holder_type"
+                  "routing_number"
                 ],
                 "properties": {
                   "billing_details": {
@@ -8132,22 +8128,28 @@
                   "bank_account_holder_name": {
                     "type": "string",
                     "description": "The account holder's name.",
-                    "example": "John Doe"
+                    "example": "John Doe",
+                    "nullable": true
                   },
                   "bank_name": {
-                    "type": "string",
-                    "description": "The account holder's bank.",
-                    "example": "ACH"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankNames"
+                      }
+                    ],
+                    "nullable": true
                   },
                   "bank_type": {
                     "type": "string",
                     "description": "The type of bank account, for example `checking` or `savings`.",
-                    "example": "checking"
+                    "example": "checking",
+                    "nullable": true
                   },
                   "bank_holder_type": {
                     "type": "string",
                     "description": "Who holds the account: `personal` or `business`.",
-                    "example": "personal"
+                    "example": "personal",
+                    "nullable": true
                   }
                 }
               }
@@ -11318,7 +11320,8 @@
         ],
         "properties": {
           "fingerprint_id": {
-            "type": "string"
+            "type": "string",
+            "description": "The BIN or card fingerprint sent in `data`."
           },
           "data_kind": {
             "$ref": "#/components/schemas/BlocklistDataKind"
@@ -11822,7 +11825,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows multiple captures on one authorization, up to the authorized amount, on processors that support it. Send `amount_to_capture` in each capture request.\n- `scheduled` is not implemented for v1 payments. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` requests authorization followed by capture on supported processors.",
         "enum": [
           "automatic",
           "manual",
@@ -12779,18 +12782,17 @@
       "CardToken": {
         "type": "object",
         "description": "The cardholder name and CVC to use with a saved card.",
-        "required": [
-          "card_holder_name"
-        ],
         "properties": {
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_cvc": {
             "type": "string",
-            "description": "The card's CVC.",
+            "description": "For a saved card checkout in v1, send the CVC here with the top-level `payment_token` in Payments - Confirm.",
+            "example": "123",
             "nullable": true
           },
           "card_cvc_token": {
@@ -14991,7 +14993,7 @@
       },
       "CustomerAcceptance": {
         "type": "object",
-        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.",
+        "description": "Records the customer's consent to save their payment method or set up a mandate, including how it was given (online or offline), when, and from which device.\nRequired to save a card with `setup_future_usage` in v1. Send this object in Payments - Create or Payments - Confirm unless the SDK supplies it at confirmation.",
         "required": [
           "acceptance_type"
         ],
@@ -15106,7 +15108,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "The identifier for the customer. By default, creating a payment with a new v1 customer ID creates the customer.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,
@@ -17830,7 +17832,7 @@
       },
       "FutureUsage": {
         "type": "string",
-        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.",
+        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.\n\nTo save a new card with v1 Payments - Create or Payments - Confirm, provide a customer ID and send `customer_acceptance` by confirmation. Without consent, the payment can succeed without saving the card.",
         "enum": [
           "off_session",
           "on_session"
@@ -19952,7 +19954,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.",
+        "description": "For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -21624,14 +21626,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000000\n```",
-            "example": 1718000000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000\n```",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000000\n```",
-            "example": 1718050000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000\n```",
+            "example": 1718050000
           },
           "algorithm_for": {
             "$ref": "#/components/schemas/TransactionType"
@@ -22413,7 +22415,6 @@
           "card_number",
           "card_exp_month",
           "card_exp_year",
-          "card_holder_name",
           "network_transaction_id"
         ],
         "properties": {
@@ -22435,7 +22436,8 @@
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_issuer": {
             "type": "string",
@@ -27213,7 +27215,7 @@
       },
       "PaymentMethodType": {
         "type": "string",
-        "description": "Indicates the sub type of payment method. Eg: 'google_pay' & 'apple_pay' for wallets.",
+        "description": "The payment method subtype, such as `google_pay` or `apple_pay` for wallets.\nFor v1 card payments, send `payment_method_type` as `credit` or `debit` when you create or confirm the payment.\nWithout it, the payment can succeed but a refund can fail with `IR_04` or a later off-session charge can fail with `IR_39`.",
         "enum": [
           "ach",
           "affirm",
@@ -27700,7 +27702,7 @@
       },
       "PaymentType": {
         "type": "string",
-        "description": "The type of the payment that differentiates between normal and various types of mandate payments. Use 'setup_mandate' in case of zero auth flow.",
+        "description": "Selects a normal payment or a mandate flow. In v1, use `setup_mandate` only with `\"amount\": 0` to set up a payment method without charging it.\nOn Checkout.com and Stripe, a card setup can return `succeeded` even with a positive amount. That amount is not charged.\nTo charge and save a card in one v1 request, omit `payment_type` and include a customer ID, `setup_future_usage` and `customer_acceptance`.",
         "enum": [
           "normal",
           "new_mandate",
@@ -34591,7 +34593,7 @@
             }
           }
         ],
-        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.\n\nIn v1, for a card saved for off-session use, send the same customer ID, `\"confirm\": true` and `\"off_session\": true`. Set `recurring_details` to `{\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`, using the ID returned when you saved the card. The API rejects a top-level `payment_method_id`.\n\nFor a v1 card charge with a network transaction ID from another processor, send `\"payment_method\": \"card\"`, the card's `payment_method_type` and `\"off_session\": true`. Set `type` to `network_transaction_id_and_card_details` and put `network_transaction_id`, `card_number`, `card_exp_month` and `card_exp_year` directly inside `data`.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -35963,14 +35965,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Creation timestamp (milliseconds since epoch).",
-            "example": 1718000000000
+            "description": "Creation timestamp (seconds since epoch).",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Last modification timestamp (milliseconds since epoch).",
-            "example": 1718050000000
+            "description": "Last modification timestamp (seconds since epoch).",
+            "example": 1718050000
           },
           "algorithm_for": {
             "allOf": [
@@ -37700,6 +37702,7 @@
             }
           }
         ],
+        "description": "Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.",
         "discriminator": {
           "propertyName": "type"
         }
@@ -38432,7 +38435,8 @@
         ],
         "properties": {
           "blocklist_guard_status": {
-            "type": "string"
+            "type": "string",
+            "description": "The saved merchant setting, `enabled` or `disabled`."
           }
         }
       },

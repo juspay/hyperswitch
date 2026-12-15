@@ -1,14 +1,34 @@
 #[cfg(feature = "v1")]
 /// Routing - Create
 ///
-/// Create a routing config
+/// Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.
+/// To activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`
+/// and send `{}` with `Content-Type: application/json`.
+/// The priority example applies to eligible payments for the profile, including non-card payments.
+///
+/// ### Find your IDs
+///
+/// Look for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use
+/// `GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`
+/// to find each processor's `merchant_connector_id` and `profile_id`. Replace the example IDs with those for your profile.
 #[utoipa::path(
     post,
     path = "/routing",
-    request_body = RoutingConfigRequest,
+    request_body(
+        content = RoutingConfigRequest,
+        example = json!({
+            "name": "authorize_net_priority",
+            "description": "Prioritize Authorize.net",
+            "profile_id": "pro_...",
+            "algorithm": {
+                "type": "priority",
+                "data": [{"connector": "authorizedotnet", "merchant_connector_id": "mca_..."}]
+            }
+        })
+    ),
     responses(
-        (status = 200, description = "Routing config created", body = RoutingDictionaryRecord),
-        (status = 400, description = "Request body is malformed"),
+        (status = 200, description = "Routing config created. Use its `id` to activate it.", body = RoutingDictionaryRecord),
+        (status = 400, description = "Malformed request. A missing required field such as `description` or `profile_id` returns `IR_04`."),
         (status = 500, description = "Internal server error"),
         (status = 404, description = "Resource missing"),
         (status = 422, description = "Unprocessable request"),
@@ -55,12 +75,24 @@ pub async fn routing_create_config() {}
 #[cfg(feature = "v1")]
 /// Routing - Activate config
 ///
-/// Activate a routing config
+/// Activates a routing config for its profile. For payments, send `{}` with `Content-Type: application/json`.
+/// Omitting the body can return `400` `IR_06`.
+/// To check activation, look for the config's `id` in `GET /routing/active?profile_id={profile_id}`.
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
 #[utoipa::path(
     post,
     path = "/routing/{routing_algorithm_id}/activate",
+    request_body(
+        content = RoutingActivatePayload,
+        example = json!({})
+    ),
     params(
-        ("routing_algorithm_id" = String, Path, description = "The unique identifier for a config"),
+        ("routing_algorithm_id" = String, Path, description = "The `id` returned by `POST /routing`."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -86,6 +118,12 @@ pub async fn routing_link_config() {}
 /// Routing - Retrieve
 ///
 /// Retrieve a routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
 #[utoipa::path(
     get,
     path = "/routing/{routing_algorithm_id}",
@@ -137,14 +175,23 @@ pub async fn routing_retrieve_config() {}
 #[cfg(feature = "v1")]
 /// Routing - List
 ///
-/// List all routing configs
+/// List routing configs with a positive `limit`, for example `GET /routing?limit=10`.
+/// Omitting `limit` returns `[]` even when configs exist. To check which configs are active for one
+/// profile, use `GET /routing/active?profile_id={profile_id}`. For its fallback order, use
+/// `GET /routing/default/profile` with the `X-Profile-Id` header.
+///
+/// ### Find your IDs
+///
+/// Look for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use
+/// `GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`
+/// to find each processor's `merchant_connector_id` and `profile_id`.
 #[utoipa::path(
     get,
     path = "/routing",
     params(
-        ("limit" = Option<u16>, Query, description = "The number of records to be returned"),
+        ("limit" = Option<u16>, Query, description = "Maximum records to return. Defaults to 0. Use a positive value such as 10."),
         ("offset" = Option<u8>, Query, description = "The record offset from which to start gathering of results"),
-        ("profile_id" = Option<String>, Query, description = "The unique identifier for a merchant profile"),
+        ("transaction_type" = Option<TransactionType>, Query, description = "The transaction type to list. Defaults to `payment`."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -154,7 +201,7 @@ pub async fn routing_retrieve_config() {}
         )
     ),
     responses(
-        (status = 200, description = "Successfully fetched routing configs", body = RoutingKind),
+        (status = 200, description = "Successfully fetched routing configs", body = Vec<RoutingDictionaryRecord>),
         (status = 500, description = "Internal server error"),
         (status = 404, description = "Resource missing")
     ),
@@ -168,11 +215,21 @@ pub async fn list_routing_configs() {}
 #[cfg(feature = "v1")]
 /// Routing - Deactivate
 ///
-/// Deactivates a routing config
+/// Deactivates the routing config for a profile. For payments, send the profile ID in the JSON body.
+/// Use `GET /routing/active?profile_id={profile_id}` to check which configs are active.
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
 #[utoipa::path(
     post,
     path = "/routing/deactivate",
-    request_body = RoutingConfigRequest,
+    request_body(
+        content = RoutingConfigRequest,
+        example = json!({"profile_id": "pro_..."})
+    ),
     responses(
         (status = 200, description = "Successfully deactivated routing config", body = RoutingDictionaryRecord),
         (status = 500, description = "Internal server error"),
@@ -199,7 +256,14 @@ pub async fn routing_unlink_config() {}
 #[cfg(feature = "v1")]
 /// Routing - Update Default Config
 ///
-/// Update default fallback config
+/// Update the default fallback config. To read the fallback order for one profile, use
+/// `GET /routing/default/profile` with the `X-Profile-Id` header. This path (`/routing/default`) accepts POST only.
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
 #[utoipa::path(
     post,
     path = "/routing/default",
@@ -256,12 +320,21 @@ pub async fn routing_retrieve_default_config() {}
 #[cfg(feature = "v1")]
 /// Routing - Retrieve Config
 ///
-/// Retrieve active config
+/// Lists active routing configs. Use `profile_id` to restrict the list to one profile.
+/// The response is `[]` when there are no matching active configs. To retrieve a profile's
+/// fallback order, use `GET /routing/default/profile` with the `X-Profile-Id` header.
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
 #[utoipa::path(
     get,
     path = "/routing/active",
     params(
         ("profile_id" = Option<String>, Query, description = "The unique identifier for a merchant profile"),
+        ("transaction_type" = Option<TransactionType>, Query, description = "The transaction type to list. Defaults to `payment`."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -271,7 +344,7 @@ pub async fn routing_retrieve_default_config() {}
         )
     ),
     responses(
-        (status = 200, description = "Successfully retrieved active config", body = LinkedRoutingConfigRetrieveResponse),
+        (status = 200, description = "Successfully retrieved active config", body = Vec<RoutingDictionaryRecord>),
         (status = 500, description = "Internal server error"),
         (status = 404, description = "Resource missing"),
         (status = 403, description = "Forbidden")
@@ -286,16 +359,23 @@ pub async fn routing_retrieve_linked_config() {}
 #[cfg(feature = "v1")]
 /// Routing - Retrieve Default For Profile
 ///
-/// Retrieve default config for profiles
+/// Returns the fallback processor order. With a merchant API key, send `X-Profile-Id` to select a profile.
+/// Omitting the header returns the merchant's fallback order.
+///
+/// ### Find your IDs
+///
+/// Look for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`
+/// to list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.
 #[utoipa::path(
     get,
     path = "/routing/default/profile",
     responses(
-        (status = 200, description = "Successfully retrieved default config", body = ProfileDefaultRoutingConfig),
+        (status = 200, description = "Processors in fallback order", body = Vec<RoutableConnectorChoice>),
         (status = 500, description = "Internal server error"),
         (status = 404, description = "Resource missing")
     ),
    params(
+       ("X-Profile-Id" = Option<String>, Header, description = "Profile whose fallback order to retrieve with a merchant API key."),
        (
            "X-Connected-Merchant-Id" = Option<String>, Header,
            description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -305,7 +385,7 @@ pub async fn routing_retrieve_linked_config() {}
        )
    ),
    tag = "Routing",
-   operation_id = "Retrieve default configs for all profiles",
+   operation_id = "Retrieve default fallback order",
    security(("api_key" = []), ("jwt_key" = []))
 )]
 #[deprecated]
@@ -314,7 +394,13 @@ pub async fn routing_retrieve_default_config_for_profiles() {}
 #[cfg(feature = "v1")]
 /// Routing - Update Default For Profile
 ///
-/// Update default config for profiles
+/// Updates the fallback order for one profile. Read the current list with `GET /routing/default/profile`
+/// and the `X-Profile-Id` header. Send the same connectors in the new order.
+///
+/// ### Find your IDs
+///
+/// Look for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`
+/// to list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.
 #[utoipa::path(
     post,
     path = "/routing/default/profile/{profile_id}",
@@ -338,7 +424,7 @@ pub async fn routing_retrieve_default_config_for_profiles() {}
         (status = 403, description = "Forbidden"),
     ),
    tag = "Routing",
-   operation_id = "Update default configs for all profiles",
+   operation_id = "Update default fallback order for a profile",
    security(("api_key" = []), ("jwt_key" = []))
 )]
 #[deprecated]
@@ -348,6 +434,12 @@ pub async fn routing_update_default_config_for_profile() {}
 /// Routing - Toggle success based dynamic routing for profile
 ///
 /// Create a success based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/success_based/toggle",
@@ -374,6 +466,12 @@ pub async fn toggle_success_based_routing() {}
 /// Routing - Auth Rate Based
 ///
 /// Create a success based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/success_based/create",
@@ -409,6 +507,12 @@ pub async fn create_success_based_routing() {}
 /// Routing - Toggle elimination routing for profile
 ///
 /// Create a elimination based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/elimination/toggle",
@@ -435,6 +539,12 @@ pub async fn toggle_elimination_routing() {}
 /// Routing - Elimination
 ///
 /// Create a elimination based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/elimination/create",
@@ -470,6 +580,12 @@ pub async fn create_elimination_routing() {}
 /// Routing - Toggle Contract routing for profile
 ///
 /// Create a Contract based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/contracts/toggle",
