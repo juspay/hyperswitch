@@ -1071,6 +1071,28 @@ impl RedisTokenManager {
         Ok(token_details)
     }
 
+    /// The card's last MIT transaction when it failed; `None` otherwise or when it can't be read.
+    pub async fn get_last_mit_failure(
+        state: &SessionState,
+        connector_customer_id: &str,
+        payment_processor_token: Option<&str>,
+    ) -> Option<LastTransactionDetails> {
+        let payment_processor_token = payment_processor_token?;
+        Self::get_payment_processor_token_using_token_id(
+            state,
+            connector_customer_id,
+            payment_processor_token,
+        )
+        .await
+        .inspect_err(|error| {
+            logger::warn!(?error, "Failed to read the card's last failure");
+        })
+        .ok()
+        .flatten()
+        .and_then(|token| token.last_transaction_details)
+        .filter(|transaction| !transaction.is_success)
+    }
+
     // Check if all tokens are hard declined or no token found for the customer
     #[instrument(skip_all)]
     pub async fn are_all_tokens_hard_declined(
