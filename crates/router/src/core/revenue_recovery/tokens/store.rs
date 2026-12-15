@@ -5,10 +5,10 @@ use common_utils::{errors::CustomResult, id_type};
 use router_env::{logger, tracing};
 
 use super::{
-    customer_tokens::TokenToFind, redis_store, CustomerTokens, ExecuteTokenPick,
+    customer_tokens::TokenToFind, redis_store, table_store, CustomerTokens, ExecuteTokenPick,
     LastTransactionDetails, PaymentProcessorTokenStatus, TokenEvent,
 };
-use crate::{db::errors, SessionState};
+use crate::{core::configs::dimension_state::Dimensions, db::errors, SessionState};
 
 /// Whose tokens: the merchant, and its customer at the payment processor
 pub struct TokenOwner<'a> {
@@ -16,17 +16,35 @@ pub struct TokenOwner<'a> {
     pub connector_customer_id: &'a str,
 }
 
-// Every token is in Redis for now. The token-table flag will choose the backend for the owner's
-// merchant here, and nowhere else.
+/// Whether the owner's merchant keeps its tokens in the token table rather than in redis. The
+/// token-table flag is read here and nowhere else.
+async fn is_token_table_enabled(state: &SessionState, owner: &TokenOwner<'_>) -> bool {
+    Dimensions::new()
+        .with_processor_merchant_id(owner.merchant_id.clone().into())
+        .get_revrec_token_table_enabled(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await
+}
 
 /// All of the customer's tokens
 pub async fn load(
     state: &SessionState,
     owner: &TokenOwner<'_>,
 ) -> CustomResult<CustomerTokens, errors::StorageError> {
-    redis_store::get_connector_customer_payment_processor_tokens(state, owner.connector_customer_id)
-        .await
-        .map(CustomerTokens::new)
+    let is_token_table_enabled = is_token_table_enabled(state, owner).await;
+    let tokens = if is_token_table_enabled {
+        table_store::load(state, owner).await?
+    } else {
+        redis_store::get_connector_customer_payment_processor_tokens(
+            state,
+            owner.connector_customer_id,
+        )
+        .await?
+    };
+    Ok(CustomerTokens::new(tokens))
 }
 
 /// Stores what `event` did to the customer's tokens
@@ -35,7 +53,12 @@ pub async fn record(
     owner: &TokenOwner<'_>,
     event: TokenEvent,
 ) -> CustomResult<(), errors::StorageError> {
-    redis_store::record(state, owner.connector_customer_id, event).await
+    let is_token_table_enabled = is_token_table_enabled(state, owner).await;
+    if is_token_table_enabled {
+        table_store::record(state, owner, event).await
+    } else {
+        redis_store::record(state, owner.connector_customer_id, event).await
+    }
 }
 
 /// The customer's token with this payment processor token, if it has one

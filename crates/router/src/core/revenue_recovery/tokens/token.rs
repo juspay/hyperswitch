@@ -123,7 +123,11 @@ impl From<&PaymentProcessorTokenDetails> for api_models::payments::AdditionalCar
     }
 }
 
-fn parse_datetime_key<'de, D>(deserializer: D) -> Result<HashMap<PrimitiveDateTime, i32>, D::Error>
+/// Reads a retry history whose hours are written as `2026-12-16 10:00:00.0` (or, from old
+/// records, as a bare date)
+pub(super) fn parse_datetime_key<'de, D>(
+    deserializer: D,
+) -> Result<HashMap<PrimitiveDateTime, i32>, D::Error>
 where
     D: Deserializer<'de>,
 {

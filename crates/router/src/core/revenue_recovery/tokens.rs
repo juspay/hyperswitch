@@ -8,6 +8,7 @@ mod customer_tokens;
 mod redis_store;
 pub mod retry_window;
 mod store;
+mod table_store;
 mod token;
 mod token_event;
 
