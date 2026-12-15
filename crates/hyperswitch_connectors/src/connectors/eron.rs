@@ -393,8 +393,8 @@ static ERON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyL
         },
     );
 
-    // Local bank transfer — Mexico (SPEI, CoDi, Banamex, Santander SuperNet, Afirme,
-    // Banorte) and Brazil (Pix, Itaú, Nubank, MercadoPago). UCS resolves the Eron
+    // Local bank transfer — Chile (All Banks, `TR`), Mexico (SPEI, CoDi, Banamex,
+    // Santander SuperNet, Afirme, Banorte) and Brazil (Pix, Itaú, Nubank, MercadoPago). UCS resolves the Eron
     // method code from `bank_code` and the billing country. The customer pushes the
     // transfer from their own bank, so it is auto-capture only. Refunds stay
     // unsupported: a Eron bank-transfer refund needs the customer's bank account,
@@ -415,7 +415,7 @@ static ERON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyL
 
 static ERON_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
     display_name: "Eron",
-    description: "Eron — Latin American payments: WebPay, Transbank's Chilean card redirect (Chile only, CLP and USD), and local bank transfers in Mexico (MXN and USD) and Brazil (BRL and USD). No card data passes through Hyperswitch.",
+    description: "Eron — Latin American payments: WebPay, Transbank's Chilean card redirect (Chile only, CLP and USD), and local bank transfers in Chile (CLP and USD), Mexico (MXN and USD) and Brazil (BRL and USD). No card data passes through Hyperswitch.",
     connector_type: enums::HyperswitchConnectorCategory::PaymentGateway,
     integration_status: enums::ConnectorIntegrationStatus::Beta,
 };
