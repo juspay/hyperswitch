@@ -130,6 +130,8 @@ impl ProcessTrackerWorkflow<SessionState> for PaymentsSyncWorkflow {
                     .connector
                     .clone()
                     .ok_or(sch_errors::ProcessTrackerError::MissingRequiredField)?;
+                let is_stripe =
+                    connector == common_enums::connector_enums::Connector::Stripe.to_string();
 
                 let is_last_retry = retry_sync_task(
                     db,
@@ -140,9 +142,10 @@ impl ProcessTrackerWorkflow<SessionState> for PaymentsSyncWorkflow {
                 )
                 .await?;
 
-                // If the payment status is still processing and there is no connector transaction_id
-                // then change the payment status to failed if all retries exceeded
+                // Keep Stripe payments pending without a transaction ID. Stripe may have already
+                // accepted the payment, and a late webhook can reconcile the outcome.
                 if is_last_retry
+                    && !is_stripe
                     && payment_data.payment_attempt.status == enums::AttemptStatus::Pending
                     && payment_data
                         .payment_attempt
