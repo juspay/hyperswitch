@@ -85,6 +85,7 @@ impl<'a> ConnectorContentType<'a> {
         match self.mime.essence_str() {
             "application/json" => Some(ContentType::Json),
             "application/xml" | "text/xml" => Some(ContentType::Xml),
+            "application/x-www-form-urlencoded" => Some(ContentType::FormUrlEncoded),
             kind if kind.ends_with("+json") => Some(ContentType::Json),
             kind if kind.ends_with("+xml") => Some(ContentType::Xml),
             _ => None,
