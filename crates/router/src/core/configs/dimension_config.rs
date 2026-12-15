@@ -396,6 +396,21 @@ impl DatabaseBackedConfig for CardTestingGuardConfig {
     const KEY: &'static str = "card_testing_guard_config";
 }
 
+// An empty resolved object uses business_profile.payment_link_config.
+// Keep the raw object to distinguish {} before deserializing a non-empty override.
+config! {
+    superposition_key = PAYMENT_LINK_CONFIG,
+    output = serde_json::Value,
+    default = serde_json::json!({}),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantIdAndProfileId,
+    targeting_key = id_type::PaymentId
+}
+
+impl DatabaseBackedConfig for PaymentLinkConfig {
+    const KEY: &'static str = "payment_link_config";
+}
+
 config! {
     superposition_key = SHOULD_ALLOW_PAYOUTS,
     output = bool,
