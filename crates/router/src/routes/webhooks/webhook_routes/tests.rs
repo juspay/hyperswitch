@@ -53,8 +53,7 @@ async fn generated_paths_match_registered_routes() {
     )
     .await;
     for token in [Some(token.to_string()), None] {
-        let path =
-            ConnectorWebhookRoute::url("", "stripe", &merchant, "mca_1", token).expose();
+        let path = ConnectorWebhookRoute::url("", "stripe", &merchant, "mca_1", token).expose();
         for method in [Method::GET, Method::POST, Method::PUT] {
             let request = actix_test::TestRequest::default()
                 .method(method)
