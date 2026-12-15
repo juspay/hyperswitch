@@ -71,7 +71,7 @@ use crate::{
             card_selection::{self, CardAvailability, CardSelection},
             cards::{
                 self, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
-                PaymentProcessorTokenWithRetryInfo, RedisTokenManager,
+                PaymentProcessorTokenWithRetryInfo,
             },
             retry_stats::events::get_cluster_key_for_card,
         },
@@ -902,12 +902,11 @@ pub(crate) async fn get_retry_timing(
                 // its time.
                 let error_code = match connector_customer_id.as_deref() {
                     Some(connector_customer_id) => {
-                        RedisTokenManager::get_last_mit_failure(
-                            state,
+                        let card_owner = cards::CardOwner {
+                            merchant_id: &payment_intent.merchant_id,
                             connector_customer_id,
-                            invoice_card,
-                        )
-                        .await
+                        };
+                        cards::find_last_mit_failure(state, &card_owner, invoice_card).await
                     }
                     None => None,
                 }
@@ -1289,16 +1288,17 @@ async fn get_token_availability_for_schedule_time(
     scheduled_time: time::PrimitiveDateTime,
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     let invoice_token = get_invoice_payment_processor_token(payment_intent);
+    let card_owner = cards::CardOwner {
+        merchant_id: &payment_intent.merchant_id,
+        connector_customer_id,
+    };
 
-    let payment_processor_tokens_details =
-        RedisTokenManager::get_payment_processor_metadata_for_connector_customer(
-            state,
-            connector_customer_id,
-        )
+    let payment_processor_tokens_details = cards::load(state, &card_owner)
         .await
         .change_context(errors::ProcessTrackerError::ERedisError(
             errors::RedisError::RedisConnectionError.into(),
-        ))?;
+        ))?
+        .with_retry_info(state);
 
     let payment_processor_token_response = match card_selection::pick_card_for_retry_time(
         card_selection,
@@ -1362,16 +1362,17 @@ pub async fn get_best_psp_token_available_for_smart_retry(
         }
         (false, _) => {
             let invoice_token = get_invoice_payment_processor_token(payment_intent);
+            let card_owner = cards::CardOwner {
+                merchant_id: &payment_intent.merchant_id,
+                connector_customer_id,
+            };
 
-            let token_details =
-                RedisTokenManager::get_payment_processor_metadata_for_connector_customer(
-                    state,
-                    connector_customer_id,
-                )
+            let token_details = cards::load(state, &card_owner)
                 .await
                 .change_context(errors::ProcessTrackerError::ERedisError(
                     errors::RedisError::RedisConnectionError.into(),
-                ))?;
+                ))?
+                .with_retry_info(state);
 
             // Check token with schedule time in Redis
             let token_info_with_schedule_time = token_details
@@ -1419,25 +1420,18 @@ async fn get_payment_processor_token_by_calling_decider(
     card_selection: CardSelection,
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     let invoice_token = get_invoice_payment_processor_token(payment_intent);
+    let card_owner = cards::CardOwner {
+        merchant_id: &payment_intent.merchant_id,
+        connector_customer_id,
+    };
 
     // Get existing tokens from Redis
-    let existing_tokens = RedisTokenManager::get_connector_customer_payment_processor_tokens(
-        state,
-        connector_customer_id,
-    )
-    .await
-    .change_context(errors::ProcessTrackerError::ERedisError(
-        errors::RedisError::RedisConnectionError.into(),
-    ))?;
-
-    let admitted_tokens: HashMap<_, _> = existing_tokens
-        .into_iter()
-        .filter(|(token_id, token_status)| {
-            card_selection.admits(token_id, token_status, invoice_token.as_deref())
-        })
-        .collect();
-
-    let result = cards::retry_window::get_tokens_with_retry_metadata(state, &admitted_tokens);
+    let result = cards::load(state, &card_owner)
+        .await
+        .change_context(errors::ProcessTrackerError::ERedisError(
+            errors::RedisError::RedisConnectionError.into(),
+        ))?
+        .admitted_with_retry_info(state, card_selection, invoice_token.as_deref());
 
     let payment_processor_token_response =
         call_decider_for_payment_processor_tokens_select_closest_time(
@@ -1669,19 +1663,18 @@ pub async fn call_decider_for_payment_processor_tokens_select_closest_time(
         Some(token) => {
             tracing::debug!("Found payment processor token with least schedule time");
 
-            RedisTokenManager::update_payment_processor_tokens_schedule_time_to_none(
-                state,
+            let card_owner = cards::CardOwner {
+                merchant_id: &payment_intent.merchant_id,
                 connector_customer_id,
-            )
-            .await
-            .change_context(errors::ProcessTrackerError::EApiErrorResponse)?;
-
-            RedisTokenManager::update_payment_processor_token_schedule_time(
+            };
+            cards::record(
                 state,
-                connector_customer_id,
-                &token.token_details.payment_processor_token,
-                Some(token.retry_decision.retry_time),
-                token.retry_decision.decision_threshold,
+                &card_owner,
+                cards::CardEvent::RetryScheduled {
+                    payment_processor_token: token.token_details.payment_processor_token.clone(),
+                    scheduled_at: token.retry_decision.retry_time,
+                    decision_threshold: token.retry_decision.decision_threshold,
+                },
             )
             .await
             .change_context(errors::ProcessTrackerError::EApiErrorResponse)?;
