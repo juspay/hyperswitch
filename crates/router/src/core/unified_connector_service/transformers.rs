@@ -3757,6 +3757,7 @@ impl
             .transpose()?;
 
         Ok(Self {
+            enable_avs_check: router_data.request.enable_avs_check,
             // Stripe's setup_intents needs this for on_behalf_of on a destination charge,
             // and echoes the charge details back as mandate_reference.mandate_metadata.
             split_payments: router_data
@@ -7932,7 +7933,8 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
         Ok(Self {
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
-            cb_score: value.cb_score,
+            cb_score: Some(value.cb_score),
+            transaction_status_reason: None,
         })
     }
 }
