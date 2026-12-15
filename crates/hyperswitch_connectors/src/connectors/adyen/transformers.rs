@@ -5608,6 +5608,7 @@ pub fn is_transaction_event(event_code: &WebhookEventCode) -> bool {
         event_code,
         WebhookEventCode::Authorisation
             | WebhookEventCode::OfferClosed
+            | WebhookEventCode::Expire
             | WebhookEventCode::RecurringContract
     )
 }
@@ -5812,7 +5813,7 @@ pub(crate) fn get_adyen_webhook_event(
         WebhookEventCode::CaptureFailed => {
             api_models::webhooks::IncomingWebhookEvent::PaymentIntentCaptureFailure
         }
-        WebhookEventCode::OfferClosed => {
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
             api_models::webhooks::IncomingWebhookEvent::PaymentIntentExpired
         }
         WebhookEventCode::RecurringContract => {
