@@ -5,6 +5,9 @@ use common_utils::id_type;
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount;
 use hyperswitch_interfaces::configs::MerchantConnectorAccountType;
 use hyperswitch_masking::{PeekInterface, Secret};
+use router_env::logger;
+
+use crate::core::metrics;
 
 pub struct ConnectorWebhookRoute;
 
@@ -62,7 +65,16 @@ impl ConnectorWebhookRoute {
                 &token,
                 connector_id,
             ),
-            None => Self::legacy_path(merchant_id.get_string_repr(), connector_id),
+            None => {
+                metrics::WEBHOOK_LEGACY_URL_GENERATED_COUNT.add(1, &[]);
+                logger::info!(
+                    merchant_id = merchant_id.get_string_repr(),
+                    connector_id,
+                    connector_name,
+                    "Generated legacy (token-less) connector webhook URL"
+                );
+                Self::legacy_path(merchant_id.get_string_repr(), connector_id)
+            }
         };
         Secret::new(format!("{base_url}{}{path}", Self::SCOPE))
     }
