@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS revenue_recovery_payment_processor_token (
     payment_processor_token VARCHAR(255) NOT NULL,
     payment_instrument_metadata JSONB,
     last_transaction_details JSONB,
-    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    is_default BOOLEAN,
     created_at TIMESTAMP NOT NULL DEFAULT now(),
     modified_at TIMESTAMP NOT NULL DEFAULT now(),
     PRIMARY KEY (merchant_id, payment_processor_customer_id, payment_processor_token)

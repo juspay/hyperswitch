@@ -1688,7 +1688,7 @@ diesel::table! {
         payment_processor_token -> Varchar,
         payment_instrument_metadata -> Nullable<Jsonb>,
         last_transaction_details -> Nullable<Jsonb>,
-        is_default -> Bool,
+        is_default -> Nullable<Bool>,
         created_at -> Timestamp,
         modified_at -> Timestamp,
     }

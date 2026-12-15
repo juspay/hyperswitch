@@ -16,7 +16,7 @@ pub struct RevenueRecoveryPaymentProcessorToken {
     pub payment_processor_token: String,
     pub payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
     pub last_transaction_details: Option<LastTransactionDetails>,
-    pub is_default: bool,
+    pub is_default: Option<bool>,
     pub created_at: PrimitiveDateTime,
     pub modified_at: PrimitiveDateTime,
 }

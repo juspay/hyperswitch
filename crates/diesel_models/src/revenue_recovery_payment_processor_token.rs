@@ -24,7 +24,7 @@ pub struct RevenueRecoveryPaymentProcessorToken {
     pub payment_instrument_metadata: Option<Secret<serde_json::Value>>,
     /// The card's last merchant-initiated transaction: `transaction_at`, `is_success` and `standardised_error_code`
     pub last_transaction_details: Option<serde_json::Value>,
-    pub is_default: bool,
+    pub is_default: Option<bool>,
     pub created_at: PrimitiveDateTime,
     pub modified_at: PrimitiveDateTime,
 }
