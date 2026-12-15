@@ -2047,6 +2047,16 @@ impl PaymentsRequest {
                 },
             )?;
 
+            common_utils::fp_utils::when(
+                self.setup_future_usage == Some(api_enums::FutureUsage::OffSession)
+                    && self.get_customer_id().is_none(),
+                || {
+                    Err(ValidationError::InvalidValue {
+                        message: "customer_id is required when setup_future_usage is off_session for vault_wallet".into(),
+                    })
+                },
+            )?;
+
             if let ProxyWalletData::ApplePay(apple_pay) = wallet.as_ref() {
                 common_utils::fp_utils::when(
                     apple_pay
