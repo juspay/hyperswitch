@@ -219,13 +219,12 @@ impl RevenueRecoveryPaymentIntentStatus {
                 .ok();
 
                 // unlocking the token
-                let _unlock_the_connector_customer_id =
-                    cards::RedisTokenManager::unlock_connector_customer_status(
-                        state,
-                        &connector_customer_id,
-                        &payment_intent.id,
-                    )
-                    .await;
+                let _unlock_the_connector_customer_id = cards::customer_lock::unlock_customer(
+                    state,
+                    &connector_customer_id,
+                    &payment_intent.id,
+                )
+                .await;
 
                 let payments_response = psync_response
                     .clone()
@@ -407,13 +406,12 @@ impl RevenueRecoveryPaymentIntentStatus {
                 .ok();
 
                 // unlocking the token
-                let _unlock_the_connector_customer_id =
-                    cards::RedisTokenManager::unlock_connector_customer_status(
-                        state,
-                        &connector_customer_id,
-                        &payment_intent.id,
-                    )
-                    .await;
+                let _unlock_the_connector_customer_id = cards::customer_lock::unlock_customer(
+                    state,
+                    &connector_customer_id,
+                    &payment_intent.id,
+                )
+                .await;
 
                 Box::pin(reopen_calculate_workflow_on_payment_failure(
                     state,
@@ -616,7 +614,7 @@ impl Action {
         match response {
             Ok(payment_data) => {
                 let account_updater_action =
-                    cards::RedisTokenManager::handle_account_updater_token_update(
+                    cards::account_updater::handle_account_updater_token_update(
                         state,
                         &connector_customer_id,
                         scheduled_token,
@@ -705,7 +703,7 @@ impl Action {
 
                         // unlocking the token
 
-                        cards::RedisTokenManager::unlock_connector_customer_status(
+                        cards::customer_lock::unlock_customer(
                             state,
                             &connector_customer_id,
                             &payment_intent.id,
@@ -855,7 +853,7 @@ impl Action {
                         .ok();
 
                         // unlocking the token
-                        cards::RedisTokenManager::unlock_connector_customer_status(
+                        cards::customer_lock::unlock_customer(
                             state,
                             &connector_customer_id,
                             &payment_intent.id,
@@ -1155,7 +1153,7 @@ impl Action {
 
                     // unlocking the token
                     let intent_status = payment_intent.status;
-                    cards::RedisTokenManager::unlock_connector_customer_status(
+                    cards::customer_lock::unlock_customer(
                         state,
                         &connector_customer_id,
                         &payment_intent.id,
@@ -1236,7 +1234,7 @@ impl Action {
                     .ok();
                     let intent_status = payment_intent.status;
                     // unlocking the token
-                    cards::RedisTokenManager::unlock_connector_customer_status(
+                    cards::customer_lock::unlock_customer(
                         state,
                         &connector_customer_id,
                         &payment_intent.id,

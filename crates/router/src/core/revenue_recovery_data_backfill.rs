@@ -2,12 +2,11 @@ use std::collections::HashMap;
 
 use api_models::revenue_recovery_data_backfill::{
     BackfillError, ComprehensiveCardData, GetRedisDataQuery, RedisDataResponse, RedisKeyType,
-    RevenueRecoveryBackfillRequest, RevenueRecoveryDataBackfillResponse, ScheduledAtUpdate,
-    UnlockStatusResponse, UpdateTokenStatusRequest, UpdateTokenStatusResponse,
+    RevenueRecoveryBackfillRequest, RevenueRecoveryDataBackfillResponse, UnlockStatusResponse,
+    UpdateTokenStatusRequest, UpdateTokenStatusResponse,
 };
 use common_enums::{CardNetwork, PaymentMethodType};
 use common_utils::id_type;
-use error_stack::ResultExt;
 use hyperswitch_domain_models::api::ApplicationResponse;
 use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, logger};
@@ -20,7 +19,7 @@ use crate::{
         revenue_recovery::cards,
     },
     routes::SessionState,
-    types::{domain, storage},
+    types::domain,
 };
 
 pub async fn revenue_recovery_data_backfill(
@@ -71,7 +70,7 @@ pub async fn unlock_connector_customer_status_handler(
     connector_customer_id: String,
     payment_id: id_type::GlobalPaymentId,
 ) -> RouterResult<ApplicationResponse<UnlockStatusResponse>> {
-    let unlocked = cards::RedisTokenManager::unlock_connector_customer_status(&state, &connector_customer_id, &payment_id)
+    let unlocked = cards::customer_lock::unlock_customer(&state, &connector_customer_id, &payment_id)
         .await
         .map_err(|e| {
             logger::error!(
@@ -122,9 +121,7 @@ pub async fn get_redis_data(
     connector_customer_id: &str,
     key_type: &RedisKeyType,
 ) -> RouterResult<ApplicationResponse<RedisDataResponse>> {
-    match cards::RedisTokenManager::get_redis_key_data_raw(&state, connector_customer_id, key_type)
-        .await
-    {
+    match cards::admin::read_raw_customer_keys(&state, connector_customer_id, key_type).await {
         Ok((exists, ttl_seconds, data)) => {
             let response = RedisDataResponse {
                 exists,
@@ -156,82 +153,7 @@ pub async fn redis_update_additional_details_for_revenue_recovery(
     state: SessionState,
     request: UpdateTokenStatusRequest,
 ) -> RouterResult<ApplicationResponse<UpdateTokenStatusResponse>> {
-    // Get existing token
-    let existing_token = cards::RedisTokenManager::get_payment_processor_token_using_token_id(
-        &state,
-        &request.connector_customer_id,
-        &request.payment_processor_token.clone().expose(),
-    )
-    .await
-    .change_context(errors::ApiErrorResponse::InternalServerError)
-    .attach_printable("Failed to retrieve existing token data")?;
-
-    // Check if token exists
-    let mut token_status = existing_token.ok_or_else(|| {
-        error_stack::Report::new(errors::ApiErrorResponse::GenericNotFoundError {
-            message: format!(
-                "Token '{:?}' not found for connector customer id:- '{}'",
-                request.payment_processor_token, request.connector_customer_id
-            ),
-        })
-    })?;
-
-    let mut updated_fields = Vec::new();
-
-    // Handle scheduled_at update
-    match request.scheduled_at {
-        Some(ScheduledAtUpdate::SetToDateTime(dt)) => {
-            // Field provided with datetime - update schedule_at field with datetime
-            token_status.scheduled_at = Some(dt);
-            updated_fields.push(format!("scheduled_at: {}", dt));
-            logger::info!(
-                "Set scheduled_at to '{}' for token '{:?}'",
-                dt,
-                request.payment_processor_token
-            );
-        }
-        Some(ScheduledAtUpdate::SetToNull) => {
-            // Field provided with "null" variable - set schedule_at field to null
-            token_status.scheduled_at = None;
-            updated_fields.push("scheduled_at: set to null".to_string());
-            logger::info!(
-                "Set scheduled_at to null for token '{:?}'",
-                request.payment_processor_token
-            );
-        }
-        None => {
-            // Field not provided - we don't update schedule_at field
-            logger::debug!("scheduled_at not provided in request - leaving unchanged");
-        }
-    }
-
-    // Update is_hard_decline field
-    request.is_hard_decline.map(|is_hard_decline| {
-        token_status.is_hard_decline = Some(is_hard_decline);
-        updated_fields.push(format!("is_hard_decline: {}", is_hard_decline));
-    });
-
-    // Update error_code field
-    request.error_code.as_ref().map(|error_code| {
-        token_status.error_code = Some(error_code.clone());
-        updated_fields.push(format!("error_code: {}", error_code));
-    });
-
-    // Update Redis with modified token
-    let mut tokens_map = HashMap::new();
-    tokens_map.insert(
-        request.payment_processor_token.clone().expose(),
-        token_status,
-    );
-
-    cards::RedisTokenManager::update_or_add_connector_customer_payment_processor_tokens(
-        &state,
-        &request.connector_customer_id,
-        tokens_map,
-    )
-    .await
-    .change_context(errors::ApiErrorResponse::InternalServerError)
-    .attach_printable("Failed to update token status in Redis")?;
+    let updated_fields = cards::admin::update_card_retry_state(&state, &request).await?;
 
     let updated_fields_str = if updated_fields.is_empty() {
         "no fields were updated".to_string()
@@ -299,7 +221,7 @@ async fn process_payment_method_record(
         Some(token) if !token.is_empty() => {
             logger::info!("Updating Redis for customer: {}", record.customer_id_resp,);
 
-            cards::RedisTokenManager::update_redis_token_with_comprehensive_card_data(
+            cards::admin::backfill_card_from_csv(
                 state,
                 &record.customer_id_resp,
                 &token,

@@ -524,7 +524,7 @@ pub async fn perform_execute_payment(
                     // Unlock the customer status only if all tokens are hard declined and payment intent is in Failed status
                     let _unlocked = match payment_intent.status {
                         IntentStatus::Failed => {
-                            cards::RedisTokenManager::unlock_connector_customer_status(
+                            cards::customer_lock::unlock_customer(
                                 state,
                                 &connector_customer_id,
                                 &payment_intent.id,
