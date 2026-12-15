@@ -4,6 +4,7 @@
 pub mod account_updater;
 pub mod admin;
 mod card;
+mod card_event;
 mod customer_cards;
 pub mod customer_lock;
 mod redis_store;
@@ -11,7 +12,10 @@ pub mod retry_window;
 mod store;
 
 pub use card::{LastTransactionDetails, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus};
-pub use customer_cards::CustomerCards;
+pub use card_event::{CardEvent, ReportedTransaction};
+pub use customer_cards::{CustomerCards, ExecuteCardPick};
 pub use redis_store::RedisTokenManager;
 pub use retry_window::PaymentProcessorTokenWithRetryInfo;
-pub use store::{find_card, find_last_mit_failure, load, CardOwner};
+pub use store::{
+    find_card, find_last_mit_failure, load, record, resolve_card_for_execute, CardOwner,
+};

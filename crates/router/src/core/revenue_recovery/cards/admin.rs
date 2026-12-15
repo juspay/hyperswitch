@@ -12,7 +12,7 @@ use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, logger, tracing};
 use time::PrimitiveDateTime;
 
-use super::{customer_lock, redis_store, RedisTokenManager};
+use super::{customer_lock, redis_store};
 use crate::{
     core::errors::{self as api_errors, RouterResult},
     db::errors,
@@ -108,8 +108,7 @@ pub async fn backfill_card_from_csv(
 ) -> CustomResult<(), errors::StorageError> {
     // Get existing token data
     let mut token_map =
-        RedisTokenManager::get_connector_customer_payment_processor_tokens(state, customer_id)
-            .await?;
+        redis_store::get_connector_customer_payment_processor_tokens(state, customer_id).await?;
 
     // Find the token to update
     let existing_token = token_map.get_mut(token).ok_or_else(|| {
@@ -198,7 +197,7 @@ pub async fn backfill_card_from_csv(
     });
 
     // Save the updated token map back to Redis
-    RedisTokenManager::update_or_add_connector_customer_payment_processor_tokens(
+    redis_store::update_or_add_connector_customer_payment_processor_tokens(
         state,
         customer_id,
         token_map,
@@ -220,7 +219,7 @@ pub async fn update_card_retry_state(
     request: &UpdateTokenStatusRequest,
 ) -> RouterResult<Vec<String>> {
     // Get existing token
-    let existing_token = RedisTokenManager::get_payment_processor_token_using_token_id(
+    let existing_token = redis_store::get_payment_processor_token_using_token_id(
         state,
         &request.connector_customer_id,
         &request.payment_processor_token.clone().expose(),
@@ -287,7 +286,7 @@ pub async fn update_card_retry_state(
         token_status,
     );
 
-    RedisTokenManager::update_or_add_connector_customer_payment_processor_tokens(
+    redis_store::update_or_add_connector_customer_payment_processor_tokens(
         state,
         &request.connector_customer_id,
         tokens_map,
