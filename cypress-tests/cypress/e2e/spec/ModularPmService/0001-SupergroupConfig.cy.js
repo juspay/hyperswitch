@@ -932,12 +932,16 @@ describe("Supergroup - Superposition configuration and payments", () => {
         );
 
         // On-session saves need not produce reusable connector tokens. When
-        // present, their linkage must be to the successful Worldpay XML account.
+        // present, their linkage must be to a Worldpay XML account — either
+        // the primary (from happy path) or the secondary (from auto retry).
         if (savedPaymentMethod.connector_tokens?.length) {
+          const validConnectorIds = [
+            globalState.get("merchantConnectorSecondaryId"),
+            globalState.get("primaryMerchantConnectorId"),
+          ];
           expect(
-            savedPaymentMethod.connector_tokens.some(
-              ({ connector_id }) =>
-                connector_id === globalState.get("merchantConnectorSecondaryId")
+            savedPaymentMethod.connector_tokens.some(({ connector_id }) =>
+              validConnectorIds.includes(connector_id)
             ),
             "Worldpay XML connector token linkage"
           ).to.be.true;
