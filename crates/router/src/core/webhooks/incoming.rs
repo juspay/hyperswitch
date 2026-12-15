@@ -42,7 +42,7 @@ use super::{source_verification::IncomingWebhookVerifier, MERCHANT_ID};
 use crate::{
     consts,
     core::{
-        api_locking,
+        admin, api_locking,
         configs::dimension_state,
         errors::{self, CustomResult, RouterResponse, StorageErrorExt},
         metrics,
@@ -83,6 +83,8 @@ pub async fn incoming_webhooks_wrapper(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> RouterResponse<serde_json::Value> {
     let (webhook_response, webhooks_response_tracker, serialized_req) =
         Box::pin(incoming_webhooks_core(
@@ -93,6 +95,8 @@ pub async fn incoming_webhooks_wrapper(
             connector_name_or_mca_id,
             body.clone(),
             is_relay_webhook,
+            merchant_connector_account,
+            pending_candidate_token,
         ))
         .await?;
 
@@ -183,13 +187,21 @@ async fn incoming_webhooks_core(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> errors::RouterResult<(
     WebhookResponse<serde_json::Value>,
     WebhookResponseTracker,
     common_utils::pii::SecretSerdeValue,
 )> {
-    let merchant_connector_account =
-        validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?;
+    // The tokenized route's authenticator has already fetched and verified the
+    // account; the legacy route resolves it here.
+    let merchant_connector_account = match merchant_connector_account {
+        Some(account) => Some(account),
+        None => {
+            validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?
+        }
+    };
 
     // Initial setup and metrics
     metrics::WEBHOOK_INCOMING_COUNT.add(
@@ -435,7 +447,7 @@ async fn incoming_webhooks_core(
                 None => &request_details,
             };
 
-            let effect = match Box::pin(process_webhook_business_logic(
+            let business_outcome = Box::pin(process_webhook_business_logic(
                 &state,
                 req_state,
                 &platform,
@@ -450,8 +462,54 @@ async fn incoming_webhooks_core(
                 &processed_mca,
                 *webhook_resource_data,
             ))
-            .await
-            {
+            .await;
+
+            // The request authenticated with a candidate webhook token; the
+            // candidate is promoted to the active token — completing the
+            // two-phase rotation handoff — on either adoption proof:
+            // - source verification resolved true: the connector provably
+            //   produced the request (signature, mTLS, or source IP).
+            // - source verification failed, but the business logic still
+            //   completed against a real object: with the content untrusted,
+            //   the flow is forced to sync with the connector (e.g. PSync)
+            //   instead of consuming the payload, so success proves the
+            //   webhook referenced a live transaction at the connector —
+            //   evidence only a closed-loop party could produce.
+            // Possession of the token alone (e.g. the merchant probing the
+            // new URL with a dummy body) never promotes. Best-effort: a
+            // failure must not affect webhook processing, and the candidate
+            // keeps authenticating until a later webhook promotes it.
+            if let Some(candidate) = pending_candidate_token.as_ref() {
+                let adopted_via_connector_sync = matches!(
+                    &business_outcome,
+                    Ok(effect) if !matches!(effect, WebhookResponseTracker::NoEffect)
+                );
+                if source_verified || adopted_via_connector_sync {
+                    let store = admin::McaWebhookTokenStore {
+                        state: &state,
+                        key_store: platform.get_processor().get_key_store(),
+                    };
+                    match common_utils::closed_loop_token::promote_candidate_token_set(
+                        &store,
+                        *processed_mca,
+                        candidate.peek(),
+                    )
+                    .await
+                    {
+                        Ok(Some(_)) => {
+                            logger::info!(source_verified, "Promoted candidate webhook token")
+                        }
+                        Ok(None) => logger::info!(
+                            "Candidate webhook token no longer present; promotion skipped"
+                        ),
+                        Err(error) => {
+                            logger::error!(?error, "Failed to promote candidate webhook token")
+                        }
+                    }
+                }
+            }
+
+            let effect = match business_outcome {
                 Ok(effect) => effect,
                 Err(error) => match handle_incoming_webhook_error(
                     error,
