@@ -5698,9 +5698,6 @@ pub(crate) fn get_adyen_webhook_event(
                 api_models::webhooks::IncomingWebhookEvent::PaymentIntentCancelFailure
             }
         }
-        WebhookEventCode::Expire => {
-            api_models::webhooks::IncomingWebhookEvent::PaymentIntentExpired
-        }
         WebhookEventCode::AuthorisationAdjustment => {
             if is_success_scenario(is_success) {
                 api_models::webhooks::IncomingWebhookEvent::PaymentIntentExtendAuthorizationSuccess
