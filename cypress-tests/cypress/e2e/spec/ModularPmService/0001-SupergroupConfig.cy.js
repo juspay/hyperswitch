@@ -1204,6 +1204,16 @@ describe("Supergroup - Superposition configuration and payments", () => {
   });
 
   context("Nuvei - 3DS card payment", () => {
+    before("initialize Nuvei prerequisites", () => {
+      if (globalState.get("connectorId") === "nuvei") {
+        const primaryMcaId = globalState.get("primaryMerchantConnectorId");
+        if (primaryMcaId) {
+          globalState.set("merchantConnectorId", primaryMcaId);
+        }
+        cy.createCustomerWithReferenceId(globalState);
+      }
+    });
+
     beforeEach(function () {
       if (globalState.get("connectorId") !== "nuvei") {
         this.skip();
@@ -1268,6 +1278,16 @@ describe("Supergroup - Superposition configuration and payments", () => {
   });
 
   context("auto retries from Nuvei to Worldpay XML", () => {
+    before("initialize Nuvei retry prerequisites", () => {
+      if (globalState.get("connectorId") === "nuvei") {
+        const primaryMcaId = globalState.get("primaryMerchantConnectorId");
+        if (primaryMcaId) {
+          globalState.set("merchantConnectorId", primaryMcaId);
+        }
+        cy.createCustomerWithReferenceId(globalState);
+      }
+    });
+
     beforeEach(function () {
       if (globalState.get("connectorId") !== "nuvei") {
         this.skip();
