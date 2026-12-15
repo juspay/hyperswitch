@@ -15915,6 +15915,12 @@ async fn run_external_surcharge_ucs(
         >,
     >,
 > {
+    // A zero amount (e.g. card verification / setup) has nothing to surcharge.
+    if inputs.amount == MinorUnit::zero() {
+        logger::debug!("Skipping external surcharge calculation for zero amount payment");
+        return Ok(None);
+    }
+
     let merchant_id = processor.get_processor_merchant_id();
     let storage_scheme = processor.get_storage_scheme();
     let key_store = processor.get_key_store();
