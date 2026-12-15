@@ -111,17 +111,8 @@ pub fn get_masked_retiring_webhook_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
 ) -> Option<Secret<String>> {
-    let token = account
-        .get_webhook_token_set()?
-        .retiring_token(common_utils::date_time::now())?;
-    Some(masked_tokenized_url(account, base_url, token.peek()))
-}
-
-fn masked_tokenized_url(
-    account: &MerchantConnectorAccount,
-    base_url: &str,
-    token: &str,
-) -> Secret<String> {
+    let token = account.get_retiring_webhook_token()?;
+    let token = token.peek();
     let url = ConnectorWebhookRoute::url(
         base_url,
         &account.connector_name,
@@ -129,7 +120,7 @@ fn masked_tokenized_url(
         account.get_id().get_string_repr(),
         Some(token.to_owned()),
     );
-    Secret::new(url.peek().replace(token, &mask_token(token)))
+    Some(Secret::new(url.peek().replace(token, &mask_token(token))))
 }
 
 pub trait MerchantConnectorWebhookUrl {

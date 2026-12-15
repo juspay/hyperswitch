@@ -80,6 +80,17 @@ impl MerchantConnectorAccount {
         Some(self.get_webhook_token_set()?.active_token().inner().clone())
     }
 
+    /// The retiring token while a rotation grace period is open: the
+    /// previously active token, still authenticating until revoked.
+    pub fn get_retiring_webhook_token(&self) -> Option<Secret<String>> {
+        Some(
+            self.get_webhook_token_set()?
+                .retiring_token(common_utils::date_time::now())?
+                .inner()
+                .clone(),
+        )
+    }
+
     pub fn get_webhook_token_set(&self) -> Option<&closed_loop_token::TokenSet> {
         self.webhook_token
             .as_ref()
