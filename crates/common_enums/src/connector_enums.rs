@@ -141,6 +141,7 @@ pub enum Connector {
     Iatapay,
     Ilixium,
     Imerchantsolutions,
+    Ipay,
     Itaubank,
     Jpmorgan,
     JpmorganOrbital,
@@ -350,6 +351,8 @@ impl Connector {
                 | (Self::Santander, _)
                 | (Self::Truelayer, _)
                 | (Self::Fiservcommercehub, _)
+                // The EFSTOKEN bearer for Elavon's 3DS Server.
+                | (Self::Elavon, PaymentMethod::Card)
         )
     }
     pub fn requires_order_creation_before_payment(self, payment_method: PaymentMethod) -> bool {
@@ -529,6 +532,7 @@ impl Connector {
             | Self::Ecommpay
             | Self::JpmorganOrbital
             | Self::Payhound
+            | Self::Ipay
             | Self::Givepayments => false,
             Self::Stripe | Self::Checkout | Self::Zift | Self::Nmi | Self::Braintree|
             Self::Cybersource | Self::Archipel | Self::Nuvei | Self::Adyen | Self::Fiservcommercehub | Self::Worldpayxml

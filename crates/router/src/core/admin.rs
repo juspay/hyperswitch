@@ -2316,6 +2316,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        webhook_token: None,
                     },
                 ),
             ),
@@ -2665,6 +2666,10 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        // The webhook token set is minted through the closed
+                        // loop token framework right after the account is
+                        // inserted; a TokenSet cannot be built here.
+                        webhook_token: None,
                     },
                 ),
             ),
@@ -2705,6 +2710,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 }
                 None => None,
             },
+            webhook_token: None,
             profile_id: business_profile.get_id().to_owned(),
             applepay_verified_domains: None,
             pm_auth_config: self.pm_auth_config.clone(),
@@ -3253,10 +3259,7 @@ pub async fn delete_connector(
 
     let is_deleted = state
         .accounts_store
-        .delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
-            &merchant_id,
-            &merchant_connector_id,
-        )
+        .delete_merchant_connector_account_by_merchant_id_merchant_connector_id(&mca)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
             id: merchant_connector_id.get_string_repr().to_string(),

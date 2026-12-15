@@ -55,7 +55,7 @@ use crate::{
             self,
             enums::{self, IntentStatus},
         },
-        transformers::ForeignFrom,
+        transformers::{ForeignFrom, ForeignInto},
     },
     utils::{self, OptionExt},
 };
@@ -151,6 +151,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             recurring_mandate_payment_data,
             mandate_connector,
             payment_method_info,
+            fetched_mandate,
         } = helpers::get_token_pm_type_mandate_details(
             state,
             request,
@@ -273,11 +274,31 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let payment_link_data = match request.payment_link {
             Some(true) => {
                 let default_domain_name = state.base_url.clone();
+                let dimensions = dimensions
+                    .without_provider_merchant_id()
+                    .with_profile_id(profile_id.clone());
+                let superposition_config = dimensions
+                    .get_payment_link_config(db, state.superposition_service.as_ref(), None)
+                    .await;
+                let business_link_config = if superposition_config == serde_json::json!({}) {
+                    business_profile.payment_link_config.clone()
+                } else {
+                    Some(
+                        serde_json::from_value::<api_models::admin::BusinessPaymentLinkConfig>(
+                            superposition_config,
+                        )
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable(
+                            "Invalid payment link config received from Superposition",
+                        )?
+                        .foreign_into(),
+                    )
+                };
 
                 let (payment_link_config, domain_name) =
                     payment_link::get_payment_link_config_based_on_priority(
                         request.payment_link_config.clone(),
-                        business_profile.payment_link_config.clone(),
+                        business_link_config,
                         platform.get_processor(),
                         default_domain_name,
                         request.payment_link_config_id.clone(),
@@ -439,14 +460,18 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             })
             .async_and_then(|mandate_id| async {
-                let mandate = db
-                    .find_mandate_by_merchant_id_mandate_id(
-                        platform.get_processor().get_account().get_id(),
-                        mandate_id,
-                        platform.get_processor().get_account().storage_scheme,
-                    )
-                    .await
-                    .to_not_found_response(errors::ApiErrorResponse::MandateNotFound);
+                let mandate =
+                    match fetched_mandate.filter(|mandate| mandate.mandate_id == *mandate_id) {
+                        Some(mandate) => Ok(mandate),
+                        None => db
+                            .find_mandate_by_merchant_id_mandate_id(
+                                platform.get_processor().get_account().get_id(),
+                                mandate_id,
+                                platform.get_processor().get_account().storage_scheme,
+                            )
+                            .await
+                            .to_not_found_response(errors::ApiErrorResponse::MandateNotFound),
+                    };
                 Some(mandate.and_then(|mandate_obj| {
                     match (
                         mandate_obj.network_transaction_id,
@@ -959,6 +984,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         platform: &domain::Platform,
         feature_config: &core_utils::FeatureConfig,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
+        _payment_pre_fetched_info: Option<&operations::PaymentPreFetchedInformation>,
     ) -> RouterResult<operations::PaymentMethodFetchData> {
         let business_profile = core_utils::get_profile_from_business_details(
             req.business_country,

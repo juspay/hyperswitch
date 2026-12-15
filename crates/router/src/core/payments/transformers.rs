@@ -8434,7 +8434,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                     payment_connector_transmission: Some(
                         payment_revenue_recovery_metadata.payment_connector_transmission,
                     ),
-                    connector: payment_revenue_recovery_metadata.connector,
+                    connector: payment_revenue_recovery_metadata.connector.clone(),
                     billing_connector_id: payment_revenue_recovery_metadata
                         .billing_connector_id
                         .clone(),
@@ -8469,6 +8469,8 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                         .external_trigger_state
                         .clone(),
                     last_failure_code: payment_revenue_recovery_metadata.last_failure_code,
+                    total_hard_decline_count: payment_revenue_recovery_metadata
+                        .total_hard_decline_count,
                 }
             });
         let apple_pay_details = feature_metadata
@@ -8821,6 +8823,7 @@ impl From<pm_types::TokenResponse> for domain::NetworkTokenData {
             card_type: None,
             card_issuing_country: None,
             bank_code: None,
+            card_holder_name: None,
             nick_name: None,
             eci: None,
             par: token_response

@@ -3086,6 +3086,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3107,6 +3108,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3496,7 +3498,7 @@ pub async fn payments_manual_update(
         &req,
         payload,
         |state, _auth, req, _req_state| payments::payments_manual_update(state, req),
-        &auth::AdminApiAuthWithMerchantIdFromHeader,
+        &auth::AdminApiAuth,
         locking_action,
     ))
     .await
