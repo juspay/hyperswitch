@@ -38950,7 +38950,7 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method\nWhen provided, the system will fetch the payment method data from the locker/vault",
+            "description": "The payment token to look up the saved payment method\nWhen provided, the system will fetch the payment method data from the locker/vault.\nMust not be blank, and must not be sent together with `payment_method_data`.",
             "example": "token_abc123xyz"
           }
         }
@@ -38976,7 +38976,8 @@
         "description": "Request body for the eligibility endpoint.\nCombines eligibility checks with external surcharge calculation in a single call.",
         "required": [
           "client_secret",
-          "payment_method_type"
+          "payment_method_type",
+          "payment_token"
         ],
         "properties": {
           "client_secret": {
@@ -39013,9 +39014,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method. Send either this or `payment_method_data`. If you send neither, the API returns a `400` error with code `IR_04`.",
-            "example": "token_abc123xyz",
-            "nullable": true
+            "description": "The payment token to look up the saved payment method.\nMust not be blank, and must not be sent together with `payment_method_data`.",
+            "example": "token_abc123xyz"
           }
         }
       },

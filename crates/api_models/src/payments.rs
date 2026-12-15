@@ -14741,32 +14741,52 @@ pub struct PaymentsEligibilityCheckRequest {
     #[schema(value_type = Option<BrowserInformation>)]
     pub browser_info: Option<BrowserInformation>,
     /// The payment token to look up the saved payment method
-    /// When provided, the system will fetch the payment method data from the locker/vault
+    /// When provided, the system will fetch the payment method data from the locker/vault.
+    /// Must not be blank, and must not be sent together with `payment_method_data`.
     #[schema(value_type = String, example = "token_abc123xyz")]
     pub payment_token: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v1")]
 impl PaymentsEligibilityCheckRequest {
-    /// Validates that either payment_token or payment_method_data is provided
+    /// Validates that exactly one of `payment_token` or `payment_method_data` is provided,
+    /// and that a provided `payment_token` is not blank
     pub fn validate_payment_method_input(
         &self,
     ) -> common_utils::errors::CustomResult<(), ValidationError> {
         let has_payment_token = self.payment_token.is_some();
+        let is_payment_token_blank = self
+            .payment_token
+            .as_ref()
+            .is_some_and(|payment_token| payment_token.peek().trim().is_empty());
         let has_payment_method_data = self
             .payment_method_data
             .as_ref()
             .and_then(|pmd| pmd.payment_method_data.as_ref())
             .is_some();
 
-        if !has_payment_token && !has_payment_method_data {
-            return Err(ValidationError::MissingRequiredField {
-                field_name: "Either payment_token or payment_method_data".to_string(),
-            }
-            .into());
-        }
+        common_utils::fp_utils::when(is_payment_token_blank, || {
+            Err(error_stack::report!(
+                ValidationError::IncorrectValueProvided {
+                    field_name: "payment_token".into(),
+                }
+            ))
+        })?;
 
-        Ok(())
+        common_utils::fp_utils::when(has_payment_token && has_payment_method_data, || {
+            Err(error_stack::report!(ValidationError::InvalidValue {
+                message: "Only one of payment_token or payment_method_data should be provided"
+                    .to_string(),
+            }))
+        })?;
+
+        common_utils::fp_utils::when(!has_payment_token && !has_payment_method_data, || {
+            Err(error_stack::report!(
+                ValidationError::MissingRequiredField {
+                    field_name: "Either payment_token or payment_method_data".to_string(),
+                }
+            ))
+        })
     }
 }
 
@@ -15001,8 +15021,9 @@ pub struct PaymentsEligibilityRequest {
     /// The browser information for the payment
     #[schema(value_type = Option<BrowserInformation>)]
     pub browser_info: Option<BrowserInformation>,
-    /// The payment token to look up the saved payment method. Send either this or `payment_method_data`. If you send neither, the API returns a `400` error with code `IR_04`.
-    #[schema(value_type = Option<String>, example = "token_abc123xyz")]
+    /// The payment token to look up the saved payment method.
+    /// Must not be blank, and must not be sent together with `payment_method_data`.
+    #[schema(value_type = String, example = "token_abc123xyz")]
     pub payment_token: Option<Secret<String>>,
 }
 
@@ -15139,8 +15160,8 @@ pub struct PaymentRevenueRecoveryMetadata {
     #[schema(example = "klarna", value_type = PaymentMethodType)]
     pub payment_method_subtype: common_enums::PaymentMethodType,
     /// The name of the payment connector through which the payment attempt was made.
-    #[schema(value_type = Connector, example = "stripe")]
-    pub connector: common_enums::connector_enums::Connector,
+    #[schema(example = "stripe")]
+    pub connector: String,
     #[schema(value_type = BillingConnectorPaymentMethodDetails)]
     /// Extra Payment Method Details that are needed to be stored
     pub billing_connector_payment_method_details: Option<BillingConnectorPaymentMethodDetails>,
@@ -15171,6 +15192,10 @@ pub struct PaymentRevenueRecoveryMetadata {
     #[schema(value_type = Option<StandardisedCode>)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure_code: Option<common_enums::StandardisedCode>,
+    /// Number of merchant-initiated hard declined transactions recorded on the invoice.
+    #[schema(value_type = u16, example = "0")]
+    #[serde(default)]
+    pub total_hard_decline_count: u16,
 }
 
 #[cfg(feature = "v2")]
@@ -15224,10 +15249,13 @@ impl PaymentRevenueRecoveryMetadata {
     pub fn get_connector_accounts(
         &self,
     ) -> Option<common_payments_types::RecoveryConnectorAccounts> {
+        // An invoice recorded against connector accounts keeps the name of the account's
+        // connector, so it is always one of Hyperswitch's connectors.
+        let payment_connector = self.connector.parse().ok()?;
         Some(common_payments_types::RecoveryConnectorAccounts {
             billing_connector_id: self.billing_connector_id.clone()?,
             payment_connector_id: self.active_attempt_payment_connector_id.clone()?,
-            connector: self.connector,
+            connector: payment_connector,
         })
     }
 
@@ -15347,6 +15375,11 @@ pub struct PaymentsAttemptRecordRequest {
     /// Standardised error code of the attempt, when it failed.
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_error_code: Option<common_enums::StandardisedCode>,
+
+    /// Whether the attempt failed with a hard decline. Set by the recovery flow, never read from a
+    /// request body.
+    #[serde(skip_deserializing)]
+    pub is_hard_decline: bool,
 }
 
 // Serialize is required because the api event requires Serialize to be implemented

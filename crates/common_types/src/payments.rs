@@ -1080,19 +1080,24 @@ pub enum RecoveryConnector {
     Cybersource,
     /// Razorpay.
     Razorpay,
+    /// Yuno.
+    Yuno,
 }
 
-impl From<RecoveryConnector> for common_enums::connector_enums::Connector {
-    fn from(connector: RecoveryConnector) -> Self {
-        match connector {
-            RecoveryConnector::Adyen => Self::Adyen,
-            RecoveryConnector::Stripe => Self::Stripe,
-            RecoveryConnector::Paypal => Self::Paypal,
-            RecoveryConnector::Shift4 => Self::Shift4,
-            RecoveryConnector::Dlocal => Self::Dlocal,
-            RecoveryConnector::Worldpay => Self::Worldpay,
-            RecoveryConnector::Cybersource => Self::Cybersource,
-            RecoveryConnector::Razorpay => Self::Razorpay,
+impl RecoveryConnector {
+    /// The processor's name, as the merchant sends it and as standardised error codes are kept
+    /// under.
+    pub fn get_name(self) -> &'static str {
+        match self {
+            Self::Adyen => "adyen",
+            Self::Stripe => "stripe",
+            Self::Paypal => "paypal",
+            Self::Shift4 => "shift4",
+            Self::Dlocal => "dlocal",
+            Self::Worldpay => "worldpay",
+            Self::Cybersource => "cybersource",
+            Self::Razorpay => "razorpay",
+            Self::Yuno => "yuno",
         }
     }
 }
@@ -1118,7 +1123,7 @@ pub enum RecoveryConnectorDetails {
     /// Reported by the merchant without any connector account, so what was reported is final.
     ReportedByMerchant {
         /// The processor that was reported.
-        connector: common_enums::connector_enums::Connector,
+        connector: RecoveryConnector,
     },
 }
 
@@ -1149,10 +1154,10 @@ impl RecoveryConnectorDetails {
     }
 
     /// The payment connector of the transaction.
-    pub fn get_connector(&self) -> common_enums::connector_enums::Connector {
+    pub fn get_connector(&self) -> String {
         match self {
-            Self::ConnectorAccounts(accounts) => accounts.connector,
-            Self::ReportedByMerchant { connector } => *connector,
+            Self::ConnectorAccounts(accounts) => accounts.connector.to_string(),
+            Self::ReportedByMerchant { connector } => connector.get_name().to_string(),
         }
     }
 }
@@ -1168,9 +1173,16 @@ pub enum RecoveryNoRetryReason {
     /// The grace period of the invoice is over, or would be over by the time of the next retry.
     #[serde(alias = "grace_period_exceeded")]
     GracePeriodExpired,
-    /// The card was hard declined, and the retries the profile allows after that are used up.
+    /// Deprecated, use `hard_decline_limit_exceeded`. The card was hard declined, and the retries
+    /// the profile allows after that are used up. No longer given; invoices decided with it keep it.
+    #[deprecated(
+        note = "use HardDeclineLimitExceeded; kept so invoices decided with it can be read"
+    )]
     #[serde(alias = "hard_decline")]
     HardDeclined,
+    /// The invoice has more merchant-initiated hard declined transactions than the
+    /// `max_hard_decline_retries` of the profile allows.
+    HardDeclineLimitExceeded,
     /// The retry algorithm of the profile is `monitoring`, so transactions are only recorded.
     Monitoring,
     /// The invoice is cancelled.
@@ -1223,10 +1235,6 @@ impl RecoveryNextRetry {
 pub struct ExternalTriggerState {
     /// Positions of the static retry ladder the invoice has used.
     pub consumed_ladder_rungs: u32,
-    /// Retries made with the card of the invoice since it was first hard declined. Absent while it
-    /// has not been.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retries_after_hard_decline: Option<u16>,
     /// What the merchant was last told to do.
     pub next_retry: RecoveryNextRetry,
     /// Id of the recovery request this state was last saved for, so a re-run of that request is

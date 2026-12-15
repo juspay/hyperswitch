@@ -57,7 +57,7 @@ pub struct PayjustnowinstorePaymentsRequest {
     amount: MinorUnit,
     currency: common_enums::Currency,
     merchant_reference: String,
-    callback_url: String,
+    callback_url: Secret<String>,
     items: Vec<OrderItem>,
 }
 
@@ -125,7 +125,7 @@ impl TryFrom<&PayjustnowinstoreRouterData<&PaymentsAuthorizeRouterData>>
                 .router_data
                 .request
                 .get_optional_webhook_url()
-                .unwrap_or("n/a".to_string()),
+                .unwrap_or_else(|| Secret::new("n/a".to_string())),
             items,
         })
     }

@@ -52,8 +52,9 @@ impl Headers {
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
 pub struct ProxyRequest {
-    /// The request body that needs to be forwarded: JSON, or an XML document as a string with
-    /// an XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.
+    /// The request body that needs to be forwarded: JSON, or an XML document or
+    /// form-urlencoded body as a string with its Content-Type. Other Content-Types are rejected.
+    /// GET and DELETE send no body.
     /// `{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`
     /// writes the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or
     /// 4-digit year as 4 digits. A field stored without a value is sent as `null` when its
