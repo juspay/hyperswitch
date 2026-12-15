@@ -807,6 +807,7 @@ pub mod routes {
             payload,
             |state, auth: AuthenticationData, req, _| async move {
                 let auth_info = auth.platform.to_merchant_level_auth_info();
+                analytics::utils::validate_time_range(&req)?;
                 let status_with_count = state
                     .pool
                     .get_intent_status_with_count(&auth_info, &req)
@@ -849,6 +850,7 @@ pub mod routes {
                 #[cfg(feature = "v2")]
                 let profile_id = auth.profile.get_id().clone();
                 let auth_info = auth.platform.to_profile_level_auth_info(profile_id);
+                analytics::utils::validate_time_range(&req)?;
                 let status_with_count = state
                     .pool
                     .get_intent_status_with_count(&auth_info, &req)
