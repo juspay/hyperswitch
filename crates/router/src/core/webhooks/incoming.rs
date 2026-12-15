@@ -2327,6 +2327,7 @@ async fn update_authentication_and_resume_payment(
                     external_vault_req,
                     services::api::AuthFlow::Merchant,
                     payments::CallConnectorAction::Trigger,
+                    None,
                     HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                     None,
                 ))
