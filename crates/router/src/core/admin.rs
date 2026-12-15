@@ -15,8 +15,11 @@ use diesel_models::payment_method;
 use diesel_models::{business_profile::CardTestingGuardConfig, organization::OrganizationBridge};
 use error_stack::{report, FutureExt, ResultExt};
 use external_services::http_client::{client, outbound_destination};
-use hyperswitch_domain_models::merchant_connector_account::{
-    FromRequestEncryptableMerchantConnectorAccount, UpdateEncryptableMerchantConnectorAccount,
+use hyperswitch_domain_models::{
+    merchant_connector_account::{
+        FromRequestEncryptableMerchantConnectorAccount, UpdateEncryptableMerchantConnectorAccount,
+    },
+    type_encryption::EncryptedJsonType,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use pm_auth::types as pm_auth_types;
@@ -44,7 +47,12 @@ use crate::{
     },
     db::AccountsStorageInterface,
     logger,
-    routes::{app::SessionStateInfo, metrics, SessionState},
+    routes::{
+        app::SessionStateInfo,
+        metrics,
+        webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl},
+        SessionState,
+    },
     services::{self, api as service_api, authentication, pm_auth as payment_initiation_service},
     types::{
         self,
@@ -2998,12 +3006,11 @@ pub async fn create_connector(
     );
 
     #[cfg(feature = "v1")]
-    let webhook_url = {
-        use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
-
-        mca.get_webhook_token()
-            .and_then(|_| mca.get_webhook_url(webhook_base_url))
-    };
+    let webhook_url = mca
+        .get_active_webhook_token()
+        .is_some()
+        .then(|| mca.get_webhook_url(webhook_base_url))
+        .flatten();
     #[cfg(feature = "v1")]
     let mca_response = connector_account_to_response(&state, mca).await?;
     #[cfg(feature = "v2")]
@@ -3167,11 +3174,13 @@ impl common_utils::closed_loop_token::TokenSetStore for McaWebhookTokenStore<'_>
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
     /// A merchant may rotate again before the connector has adopted the
-    /// previously minted URL; keep up to two unverified candidate tokens. The
-    /// default token generator (UUIDv4), unbounded candidate TTL, and
-    /// unbounded retiring grace period are used.
-    const MAX_CANDIDATE_TOKENS: std::num::NonZeroUsize =
-        std::num::NonZeroUsize::new(2).expect("2 is nonzero");
+    /// previously minted URL; keep a bounded number of unverified candidate
+    /// tokens, set by the `webhook_token.max_candidate_tokens` deployment
+    /// config (default 100). The default token generator (UUIDv4), unbounded
+    /// candidate TTL, and unbounded retiring grace period are used.
+    fn max_candidate_tokens(&self) -> std::num::NonZeroUsize {
+        self.state.conf.webhook_token.max_candidate_tokens
+    }
 
     fn load_token_set(
         &self,
@@ -3185,24 +3194,22 @@ impl common_utils::closed_loop_token::TokenSetStore for McaWebhookTokenStore<'_>
         owner: Self::Owner,
         token_set: common_utils::closed_loop_token::TokenSet,
     ) -> Result<Self::Owner, Self::Error> {
-        let encrypted_token: common_utils::crypto::Encryptable<Secret<serde_json::Value>> =
-            domain_types::crypto_operation(
-                &self.state.into(),
-                type_name!(domain::MerchantConnectorAccount),
-                domain_types::CryptoOperation::Encrypt(Secret::new(
-                    serde_json::to_value(&token_set)
-                        .change_context(errors::ApiErrorResponse::InternalServerError)
-                        .attach_printable("Failed to serialize webhook token set")?,
-                )),
-                km_types::Identifier::Merchant(self.key_store.merchant_id.clone()),
-                self.key_store.key.peek(),
-            )
-            .await
-            .and_then(|value| value.try_into_operation())
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to encrypt webhook token")?;
+        let encrypted_token = domain_types::crypto_operation::<
+            EncryptedJsonType<common_utils::closed_loop_token::TokenSet>,
+            hyperswitch_masking::WithType,
+        >(
+            &self.state.into(),
+            type_name!(domain::MerchantConnectorAccount),
+            domain_types::CryptoOperation::Encrypt(Secret::new(EncryptedJsonType::from(token_set))),
+            km_types::Identifier::Merchant(self.key_store.merchant_id.clone()),
+            self.key_store.key.peek(),
+        )
+        .await
+        .and_then(|value| value.try_into_operation())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to encrypt webhook token")?;
         let update = domain::MerchantConnectorAccountUpdate::WebhookTokenUpdate {
-            webhook_token: encrypted_token.map(|_| Secret::new(token_set)),
+            webhook_token: encrypted_token,
         };
         self.state
             .accounts_store
@@ -3277,8 +3284,6 @@ async fn mint_connector_webhook_token(
     merchant_connector_id: id_type::MerchantConnectorAccountId,
     expectation: TokenSetExpectation,
 ) -> RouterResponse<api_models::admin::MerchantConnectorWebhookTokenResponse> {
-    use crate::routes::webhooks::webhook_routes::ConnectorWebhookRoute;
-
     let key_store = processor.get_key_store();
     let account = find_connector_account_for_webhook_token(
         &state,

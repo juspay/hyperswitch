@@ -14,14 +14,14 @@
 //!
 //! 1. [`mint_token`] mints a **candidate** token; the active token is
 //!    untouched, so nothing breaks if the counterparty never adopts it. A
-//!    candidate not promoted within [`TokenSetStore::CANDIDATE_TTL`] stops
+//!    candidate not promoted within [`TokenSetStore::candidate_ttl`] stops
 //!    verifying on its own.
 //! 2. Once the candidate is seen working — the counterparty presents it and
 //!    [`TokenSet::verify`] reports [`VerifyOutcome::MatchedCandidate`] —
 //!    [`promote_candidate_token_set`] promotes it to active. The previously
 //!    active token becomes the retiring token (it keeps verifying — the grace
 //!    period, optionally time-bounded by
-//!    [`TokenSetStore::RETIRING_GRACE_PERIOD`]), and the remaining candidates
+//!    [`TokenSetStore::retiring_grace_period`]), and the remaining candidates
 //!    are dropped.
 //! 3. [`revoke_retiring_token_set`] drops the retiring token once the
 //!    counterparty has fully switched over.
@@ -51,6 +51,11 @@ impl ClosedLoopToken {
     /// webhook URL). Treat the returned value as a secret.
     pub fn peek(&self) -> &str {
         self.0.peek()
+    }
+
+    /// Returns the reference to the inner Secret String.
+    pub fn inner(&self) -> &Secret<String> {
+        &self.0
     }
 
     /// Constant-time comparison against a presented value.
@@ -336,17 +341,21 @@ pub trait TokenSetStore {
     /// stops verifying immediately. Nonzero by type: with a bound of zero,
     /// minting into an existing set would evict the just-minted token and
     /// hand the caller a token that can never verify or be promoted.
-    const MAX_CANDIDATE_TOKENS: NonZeroUsize;
+    fn max_candidate_tokens(&self) -> NonZeroUsize;
 
     /// How long a candidate may wait to be verified and promoted. `None` (the
     /// default) means candidates only die by eviction or by a sibling's
     /// promotion.
-    const CANDIDATE_TTL: Option<Duration> = None;
+    fn candidate_ttl(&self) -> Option<Duration> {
+        None
+    }
 
     /// How long the demoted token keeps verifying after the promotion that
     /// demoted it. `None` (the default) means the retiring token only dies by
     /// revocation or by being replaced at the next promotion.
-    const RETIRING_GRACE_PERIOD: Option<Duration> = None;
+    fn retiring_grace_period(&self) -> Option<Duration> {
+        None
+    }
 
     /// Mints a fresh token value for this purpose: a UUIDv4 by default.
     /// Override to change the format, length, or entropy source.
@@ -398,7 +407,12 @@ where
     let new_token = generated.clone();
     let (token_set, pending_verification) = match store.load_token_set(&owner) {
         Some(existing) => (
-            existing.add_candidate(generated, now, S::MAX_CANDIDATE_TOKENS, S::CANDIDATE_TTL),
+            existing.add_candidate(
+                generated,
+                now,
+                store.max_candidate_tokens(),
+                store.candidate_ttl(),
+            ),
             true,
         ),
         None => (TokenSet::mint(generated, now), false),
@@ -438,7 +452,7 @@ where
     let Some(token_set) = store.load_token_set(&owner) else {
         return Ok(None);
     };
-    let Some(promoted) = token_set.promote_candidate(presented, now, S::RETIRING_GRACE_PERIOD)
+    let Some(promoted) = token_set.promote_candidate(presented, now, store.retiring_grace_period())
     else {
         return Ok(None);
     };

@@ -289,7 +289,9 @@ mod store {
         type Owner = u32;
         type Error = std::convert::Infallible;
 
-        const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+        fn max_candidate_tokens(&self) -> NonZeroUsize {
+            MAX_CANDIDATE_TOKENS
+        }
 
         fn generate_token(&self) -> ClosedLoopToken {
             let count = self.minted.fetch_add(1, Ordering::Relaxed) + 1;
@@ -319,7 +321,9 @@ mod store {
             type Owner = ();
             type Error = std::convert::Infallible;
 
-            const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+            fn max_candidate_tokens(&self) -> NonZeroUsize {
+                MAX_CANDIDATE_TOKENS
+            }
 
             fn load_token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
                 None
