@@ -447,7 +447,7 @@ async fn incoming_webhooks_core(
                 request_for_biz,
                 is_relay_webhook,
                 reference,
-                *processed_mca,
+                &processed_mca,
                 *webhook_resource_data,
             ))
             .await
@@ -560,7 +560,7 @@ async fn process_webhook_business_logic(
     request_details: &IncomingWebhookRequestDetails<'_>,
     is_relay_webhook: bool,
     object_reference_id: api::ObjectReferenceId,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     webhook_resource_data: Option<WebhookResourceData>,
 ) -> errors::RouterResult<WebhookResponseTracker> {
     let object_ref_id = object_reference_id;
@@ -588,7 +588,7 @@ async fn process_webhook_business_logic(
         unverified_rate_limit::check_unverified_webhook_rate_limit(
             state,
             platform,
-            &merchant_connector_account,
+            merchant_connector_account,
         )
         .await?;
     }
@@ -635,7 +635,7 @@ async fn process_webhook_business_logic(
             );
 
             let _response = connector
-                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details))
+                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details.clone()))
                     .switch()
                     .attach_printable(
                         "Failed while early return in case of not supported event type in relay webhooks",
@@ -2066,7 +2066,7 @@ async fn external_authentication_incoming_webhook_flow(
     connector: &ConnectorEnum,
     object_ref_id: api::ObjectReferenceId,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     if source_verified {
@@ -2182,7 +2182,7 @@ async fn update_authentication_and_resume_payment(
     authentication_update: hyperswitch_domain_models::authentication::AuthenticationUpdate,
     authentication: hyperswitch_domain_models::authentication::Authentication,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     // Store the authentication value before publishing the successful authentication state.
@@ -2224,6 +2224,7 @@ async fn update_authentication_and_resume_payment(
             helper_utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
                 merchant_connector_account
                     .metadata
+                    .clone()
                     .map(|metadata| metadata.expose()),
             );
         // Merchant doesn't have pull mechanism enabled and if it's challenge flow, we have to authorize whenever we receive a ARes webhook
@@ -2453,7 +2454,7 @@ async fn mandates_incoming_webhook_flow(
     webhook_details: api::IncomingWebhookDetails,
     source_verified: bool,
     event_type: webhooks::IncomingWebhookEvent,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     match event_type {
         webhooks::IncomingWebhookEvent::MandateActionRequired => {
@@ -2514,7 +2515,7 @@ async fn update_connector_managed_mandate_by_connector_txn_id(
     state: SessionState,
     platform: domain::Platform,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     connector_transaction_id: String,
     event_type: webhooks::IncomingWebhookEvent,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
