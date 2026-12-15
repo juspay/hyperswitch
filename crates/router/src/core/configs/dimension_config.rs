@@ -873,6 +873,24 @@ impl DatabaseBackedConfig for PtMappingAdaptiveRetries {
 }
 
 config! {
+    superposition_key = ADAPTIVE_RETRY_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorMerchantIdAndConnector,
+    targeting_key = id_type::PaymentId
+}
+
+impl DatabaseBackedConfig for AdaptiveRetryEnabled {
+    const KEY: &'static str = "adaptive_retry_enabled";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_processor_merchant_id()
+            .map(|merchant_id| format!("{}_{}", merchant_id.get_string_repr(), Self::KEY))
+    }
+}
+
+config! {
     superposition_key = CARD_SWITCHING_ENABLED,
     output = bool,
     default = false,
@@ -891,15 +909,15 @@ impl DatabaseBackedConfig for CardSwitchingEnabled {
 }
 
 config! {
-    superposition_key = REVENUE_RECOVERY_DECIDER_ENABLED,
+    superposition_key = REVENUE_RECOVERY_AB_ENABLED,
     output = bool,
     default = false,
     requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
     targeting_key = id_type::PaymentId
 }
 
-impl DatabaseBackedConfig for RevenueRecoveryDeciderEnabled {
-    const KEY: &'static str = "revenue_recovery_decider_enabled";
+impl DatabaseBackedConfig for RevenueRecoveryAbEnabled {
+    const KEY: &'static str = "revenue_recovery_ab_enabled";
 
     fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
         dimensions
