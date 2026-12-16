@@ -148,7 +148,10 @@ use crate::{
             DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
         },
         errors::{self, CustomResult, RouterResponse, RouterResult},
-        payment_methods::{cards, network_tokenization, transformers as pm_transformers},
+        payment_methods::{
+            cards, network_tokenization, retrieve_payment_method_core,
+            transformers as pm_transformers,
+        },
         payments::helpers::{
             get_applepay_metadata, is_applepay_predecrypted_flow_supported,
             is_googlepay_predecrypted_flow_supported,
@@ -10796,26 +10799,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
 
@@ -10845,26 +10843,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
                     TokenizationAction::TokenizeInConnector
