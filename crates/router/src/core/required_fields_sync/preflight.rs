@@ -112,21 +112,24 @@ pub(super) fn schema_accepts(schema: &Json, value: &Json) -> PlanResult<()> {
         }
         "array" => {
             let values = checked(value.array()).map_err(|_| refuse(PlanCode::UnsupportedSchema))?;
-            let items = checked(schema.get("items"))?;
-            if checked(checked(items.get("type"))?.string())? != "string" {
-                return Err(refuse(PlanCode::UnsupportedSchema));
-            }
-            // An empty value must not hide unsupported constraints in its item schema.
-            let representative = match checked(items.optional("enum"))? {
-                Some(values) => checked(values.array())?
-                    .first()
-                    .cloned()
-                    .ok_or_else(|| refuse(PlanCode::UnsupportedSchema))?,
-                None => json(&"")?,
-            };
-            schema_accepts(items, &representative)?;
-            for value in values {
-                schema_accepts(items, value)?;
+            // An absent `items` places no constraint on elements. The committed seed declares every
+            // `_dropdown_options` default as `{"type":"array"}`; a present `items` stays strict.
+            if let Some(items) = checked(schema.optional("items"))? {
+                if checked(checked(items.get("type"))?.string())? != "string" {
+                    return Err(refuse(PlanCode::UnsupportedSchema));
+                }
+                // An empty value must not hide unsupported constraints in its item schema.
+                let representative = match checked(items.optional("enum"))? {
+                    Some(values) => checked(values.array())?
+                        .first()
+                        .cloned()
+                        .ok_or_else(|| refuse(PlanCode::UnsupportedSchema))?,
+                    None => json(&"")?,
+                };
+                schema_accepts(items, &representative)?;
+                for value in values {
+                    schema_accepts(items, value)?;
+                }
             }
             if let Some(min) = entries.get("minItems") {
                 let min = usize::try_from(checked(min.unsigned())?)

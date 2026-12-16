@@ -1533,3 +1533,31 @@ fn empty_values_do_not_hide_unsupported_schema_constraints() {
         PlanCode::UnsupportedSchema
     );
 }
+
+#[test]
+fn array_schema_without_items_accepts_option_vectors_as_the_seed_declares_them() {
+    // config/superposition_seed.toml declares every `_dropdown_options` default this way.
+    let seed = json(&v!({"type":"array"})).unwrap();
+    for value in [v!([]), v!(["checking", "savings"])] {
+        schema_accepts(&seed, &json(&value).unwrap()).unwrap();
+    }
+    assert_eq!(
+        code(schema_accepts(&seed, &json(&v!("checking")).unwrap())),
+        PlanCode::UnsupportedSchema
+    );
+    // A declared item schema is still enforced exactly.
+    assert_eq!(
+        code(schema_accepts(
+            &json(&v!({"type":"array","items":{"type":"boolean"}})).unwrap(),
+            &json(&v!([])).unwrap()
+        )),
+        PlanCode::UnsupportedSchema
+    );
+    assert_eq!(
+        code(schema_accepts(
+            &json(&v!({"type":"array","items":{"type":"string","enum":["A"]}})).unwrap(),
+            &json(&v!(["B"])).unwrap()
+        )),
+        PlanCode::UnsupportedSchema
+    );
+}
