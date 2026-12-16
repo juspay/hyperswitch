@@ -1969,6 +1969,22 @@ impl Currency {
             2
         }
     }
+
+    /// Digits after the decimal point in `version` of ISO 4217, or
+    /// `number_of_digits_after_decimal_point` when no version is given
+    pub fn number_of_digits_after_decimal_point_in(self, version: Option<Iso4217Version>) -> u8 {
+        match (version, self) {
+            (Some(Iso4217Version::BeforeAmendment155), Self::UGX) => 2,
+            _ => self.number_of_digits_after_decimal_point(),
+        }
+    }
+}
+
+/// A revision of the ISO 4217 minor-unit table that differs from the one core follows
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Iso4217Version {
+    /// The table before Amendment 155 (2013), which changed UGX from two decimals to zero
+    BeforeAmendment155,
 }
 
 #[derive(

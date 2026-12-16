@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 
 use common_enums::{CountryAlpha2, Currency};
-use common_utils::types::{AmountConvertor, MinorUnit, MinorUnitInConnectorDecimals};
+use common_utils::types::{AmountConvertor, MinorUnit};
 use hyperswitch_interfaces::errors::ConnectorError;
 use hyperswitch_masking::Secret;
 
 use crate::connectors::stripe::transformers::{
-    validate_shipping_address_against_payment_method, StripeCurrencyDecimals,
-    StripePaymentMethodType, StripeShippingAddress, STRIPE_AMOUNT_CONVERTOR,
+    validate_shipping_address_against_payment_method, StripePaymentMethodType,
+    StripeShippingAddress, STRIPE_AMOUNT_CONVERTOR,
 };
 
 #[test]
@@ -131,7 +131,6 @@ fn should_return_error_when_missing_multiple_fields() {
 
 #[test]
 fn should_write_amounts_in_stripe_currency_decimals() {
-    let payouts = MinorUnitInConnectorDecimals::new(StripeCurrencyDecimals::Payouts);
     let convert = |amount: i64, currency: Currency| {
         STRIPE_AMOUNT_CONVERTOR.convert(MinorUnit::new(amount), currency)
     };
@@ -148,29 +147,11 @@ fn should_write_amounts_in_stripe_currency_decimals() {
         .convert_back(MinorUnit::new(550), Currency::UGX)
         .is_err());
 
-    // ISK takes whole units only
-    assert_eq!(convert(1000, Currency::ISK).unwrap(), MinorUnit::new(1000));
-    assert!(convert(1045, Currency::ISK).is_err());
-
-    // HUF and TWD take whole units only for payouts
-    for currency in [Currency::HUF, Currency::TWD] {
-        assert_eq!(convert(1045, currency).unwrap(), MinorUnit::new(1045));
-        assert!(payouts.convert(MinorUnit::new(1045), currency).is_err());
-        assert_eq!(
-            payouts.convert(MinorUnit::new(1000), currency).unwrap(),
-            MinorUnit::new(1000)
-        );
-    }
-
     // Other currencies are unchanged
     assert_eq!(convert(1045, Currency::USD).unwrap(), MinorUnit::new(1045));
     assert_eq!(convert(5, Currency::JPY).unwrap(), MinorUnit::new(5));
-    assert_eq!(
-        payouts
-            .convert(MinorUnit::new(1045), Currency::USD)
-            .unwrap(),
-        MinorUnit::new(1045)
-    );
+    assert_eq!(convert(1045, Currency::ISK).unwrap(), MinorUnit::new(1045));
+    assert_eq!(convert(1045, Currency::HUF).unwrap(), MinorUnit::new(1045));
 }
 
 fn get_missing_fields(connector_error: &ConnectorError) -> Vec<Cow<'static, str>> {

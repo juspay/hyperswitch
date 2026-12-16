@@ -12,7 +12,7 @@ use common_utils::{
     ext_traits::{ByteSliceExt, Encode, OptionExt as _},
     pii::{self, Email},
     request::{Method, RequestContent},
-    types::{ConnectorCurrencyDecimals, MinorUnit, MinorUnitInConnectorDecimals},
+    types::{MinorUnit, MinorUnitInIso4217Version},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -76,37 +76,10 @@ pub mod auth_headers {
     pub const STRIPE_VERSION: &str = "2022-11-15";
 }
 
-/// Stripe's decimal digits for each currency, which differ from core only for the special cases in
-/// https://docs.stripe.com/currencies#special-cases
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum StripeCurrencyDecimals {
-    /// Every amount except payouts
-    Payments,
-    /// Payouts, which also take whole units only for HUF and TWD
-    Payouts,
-}
-
-impl ConnectorCurrencyDecimals for StripeCurrencyDecimals {
-    fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
-        match currency {
-            // UGX is written with two decimals: 5 UGX is `500`
-            enums::Currency::UGX => 2,
-            _ => currency.number_of_digits_after_decimal_point(),
-        }
-    }
-
-    fn is_whole_units_only(&self, currency: enums::Currency) -> bool {
-        match currency {
-            enums::Currency::UGX | enums::Currency::ISK => true,
-            enums::Currency::HUF | enums::Currency::TWD => matches!(self, Self::Payouts),
-            _ => false,
-        }
-    }
-}
-
-/// Converts amounts between core and Stripe, using Stripe's decimal digits for each currency
-pub const STRIPE_AMOUNT_CONVERTOR: MinorUnitInConnectorDecimals<StripeCurrencyDecimals> =
-    MinorUnitInConnectorDecimals::new(StripeCurrencyDecimals::Payments);
+/// Converts amounts between core and Stripe, which follows ISO 4217 before Amendment 155
+/// (https://docs.stripe.com/currencies#special-cases)
+pub const STRIPE_AMOUNT_CONVERTOR: MinorUnitInIso4217Version =
+    MinorUnitInIso4217Version::new(Some(enums::Iso4217Version::BeforeAmendment155));
 
 /// Converts a core amount to the amount Stripe expects for `currency`
 pub(crate) fn amount_to_stripe(

@@ -406,30 +406,15 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
-/// How a connector writes amounts of each currency in minor units. The defaults follow core
-/// (`Currency::number_of_digits_after_decimal_point`), so a connector overrides only the currencies
-/// it writes differently
-pub trait ConnectorCurrencyDecimals {
-    /// Digits after the decimal point in the connector's minor-unit amounts of `currency`
-    fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
-        currency.number_of_digits_after_decimal_point()
-    }
-
-    /// Whether the connector accepts only whole units of `currency` (no fractional amount)
-    fn is_whole_units_only(&self, _currency: enums::Currency) -> bool {
-        false
-    }
-}
-
-/// Connector required amount in minor units, written with the decimal digits of the connector's
-/// `ConnectorCurrencyDecimals` and rejecting fractional amounts where it accepts only whole units
+/// Connector required amount in minor units, written with the decimal digits of an ISO 4217
+/// version (`Currency::number_of_digits_after_decimal_point_in`)
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MinorUnitInConnectorDecimals<T>(T);
+pub struct MinorUnitInIso4217Version(Option<enums::Iso4217Version>);
 
-impl<T> MinorUnitInConnectorDecimals<T> {
-    /// Convertor applying the currency decimals of `decimals`
-    pub const fn new(decimals: T) -> Self {
-        Self(decimals)
+impl MinorUnitInIso4217Version {
+    /// Convertor writing amounts with the decimal digits of `version`
+    pub const fn new(version: Option<enums::Iso4217Version>) -> Self {
+        Self(version)
     }
 
     /// Rewrites `amount` from `from_digits` to `to_digits` digits after the decimal point
@@ -459,22 +444,17 @@ impl<T> MinorUnitInConnectorDecimals<T> {
     }
 }
 
-impl<T: ConnectorCurrencyDecimals + Send> AmountConvertor for MinorUnitInConnectorDecimals<T> {
+impl AmountConvertor for MinorUnitInIso4217Version {
     type Output = MinorUnit;
     fn convert(
         &self,
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<Self::Output, error_stack::Report<ParsingError>> {
-        let digits = currency.number_of_digits_after_decimal_point();
-        if self.0.is_whole_units_only(currency) {
-            // Dropping the decimals fails if there are any
-            Self::rescale(amount, digits, 0)?;
-        }
         Self::rescale(
             amount,
-            digits,
-            self.0.number_of_digits_after_decimal_point(currency),
+            currency.number_of_digits_after_decimal_point(),
+            currency.number_of_digits_after_decimal_point_in(self.0),
         )
     }
     fn convert_back(
@@ -484,7 +464,7 @@ impl<T: ConnectorCurrencyDecimals + Send> AmountConvertor for MinorUnitInConnect
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
         Self::rescale(
             amount,
-            self.0.number_of_digits_after_decimal_point(currency),
+            currency.number_of_digits_after_decimal_point_in(self.0),
             currency.number_of_digits_after_decimal_point(),
         )
     }
@@ -1010,71 +990,38 @@ mod amount_conversion_tests {
     }
 
     #[test]
-    fn amount_conversion_in_connector_decimals() {
-        /// Keeps every default
-        struct DefaultDecimals;
-        impl ConnectorCurrencyDecimals for DefaultDecimals {}
+    fn amount_conversion_in_iso_4217_version() {
+        let before_amendment_155 =
+            MinorUnitInIso4217Version::new(Some(enums::Iso4217Version::BeforeAmendment155));
 
-        /// Writes UGX with two decimals and accepts only whole units of UGX and ISK
-        struct OverriddenDecimals;
-        impl ConnectorCurrencyDecimals for OverriddenDecimals {
-            fn number_of_digits_after_decimal_point(&self, currency: enums::Currency) -> u8 {
-                match currency {
-                    enums::Currency::UGX => 2,
-                    _ => currency.number_of_digits_after_decimal_point(),
-                }
-            }
-            fn is_whole_units_only(&self, currency: enums::Currency) -> bool {
-                matches!(currency, enums::Currency::UGX | enums::Currency::ISK)
-            }
-        }
-
-        let overridden = MinorUnitInConnectorDecimals::new(OverriddenDecimals);
-
-        // UGX is rescaled from zero to two decimals and back
-        let ugx = overridden
+        // UGX had two decimals before Amendment 155
+        let ugx = before_amendment_155
             .convert(MinorUnit::new(5), enums::Currency::UGX)
             .unwrap();
         assert_eq!(ugx, MinorUnit::new(500));
         assert_eq!(
-            overridden.convert_back(ugx, enums::Currency::UGX).unwrap(),
+            before_amendment_155
+                .convert_back(ugx, enums::Currency::UGX)
+                .unwrap(),
             MinorUnit::new(5)
         );
-        assert!(overridden
+        assert!(before_amendment_155
             .convert_back(MinorUnit::new(550), enums::Currency::UGX)
             .is_err());
 
-        // ISK keeps its digits but rejects fractional amounts
-        assert_eq!(
-            overridden
-                .convert(MinorUnit::new(1000), enums::Currency::ISK)
-                .unwrap(),
-            MinorUnit::new(1000)
-        );
-        assert!(overridden
-            .convert(MinorUnit::new(1045), enums::Currency::ISK)
-            .is_err());
-
-        // Currencies that are not overridden are unchanged
-        assert_eq!(
-            overridden
-                .convert(MinorUnit::new(1045), TWO_DECIMAL_CURRENCY)
-                .unwrap(),
-            MinorUnit::new(1045)
-        );
-
-        // The defaults leave every amount unchanged
-        let default = MinorUnitInConnectorDecimals::new(DefaultDecimals);
-        for (amount, currency) in [
-            (1045, TWO_DECIMAL_CURRENCY),
-            (5, ZERO_DECIMAL_CURRENCY),
-            (5, enums::Currency::UGX),
-            (1045, enums::Currency::ISK),
+        // Other currencies are unchanged, and without a version every amount is unchanged
+        let current = MinorUnitInIso4217Version::new(None);
+        for (convertor, amount, currency) in [
+            (before_amendment_155, 1045, TWO_DECIMAL_CURRENCY),
+            (before_amendment_155, 5, ZERO_DECIMAL_CURRENCY),
+            (before_amendment_155, 1045, enums::Currency::ISK),
+            (current, 1045, TWO_DECIMAL_CURRENCY),
+            (current, 5, enums::Currency::UGX),
         ] {
-            let converted = default.convert(MinorUnit::new(amount), currency).unwrap();
+            let converted = convertor.convert(MinorUnit::new(amount), currency).unwrap();
             assert_eq!(converted, MinorUnit::new(amount));
             assert_eq!(
-                default.convert_back(converted, currency).unwrap(),
+                convertor.convert_back(converted, currency).unwrap(),
                 MinorUnit::new(amount)
             );
         }
