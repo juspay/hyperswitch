@@ -791,7 +791,7 @@ pub async fn attach_evidence(
         .to_not_found_response(errors::ApiErrorResponse::DisputeNotFound {
             dispute_id: dispute_id.clone(),
         })?;
-    core_utils::validate_profile_id_from_auth_layer(profile_id, &dispute)?;
+    core_utils::validate_profile_id_from_auth_layer(profile_id.clone(), &dispute)?;
     common_utils::fp_utils::when(
         !(dispute.dispute_stage == storage_enums::DisputeStage::Dispute
             && dispute.dispute_status == storage_enums::DisputeStatus::DisputeOpened),
@@ -809,6 +809,7 @@ pub async fn attach_evidence(
     let create_file_response = Box::pin(files::files_create_core(
         state.clone(),
         platform,
+        profile_id,
         attach_evidence_request.create_file_request,
     ))
     .await?;
