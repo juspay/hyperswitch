@@ -1588,6 +1588,56 @@ async fn create_payment_method_retrieval_token(
 }
 
 #[cfg(feature = "v2")]
+fn get_card_payment_method_create_request(
+    card: api_models::payments::CardWithNoCVC,
+    card_cvc: Option<hyperswitch_masking::Secret<String>>,
+    request: &payment_methods::PaymentMethodSessionConfirmRequest,
+    billing_address: Option<&api_models::payments::Address>,
+    payment_method_session: &domain::payment_methods::PaymentMethodSession,
+    storage_type: common_enums::StorageType,
+) -> RouterResult<payment_methods::PaymentMethodCreate> {
+    payments_core::helpers::validate_card_expiry(&card.card_exp_month, &card.card_exp_year)?;
+
+    let card_detail = payment_methods::CardDetail {
+        card_number: card.card_number,
+        card_exp_month: card.card_exp_month,
+        card_exp_year: card.card_exp_year,
+        card_holder_name: card.card_holder_name,
+        nick_name: card.nick_name,
+        card_issuing_country: card
+            .card_issuing_country
+            .as_ref()
+            .map(|c| api_enums::CountryAlpha2::from_str(c))
+            .transpose()
+            .ok()
+            .flatten(),
+        card_network: card.card_network,
+        card_issuer: card.card_issuer,
+        card_type: card
+            .card_type
+            .as_ref()
+            .map(|c| payment_methods::CardType::from_str(c))
+            .transpose()
+            .ok()
+            .flatten(),
+        card_subtype: card.card_subtype,
+        card_segment_type: card.card_segment_type,
+        funding_source: card.funding_source,
+        card_cvc,
+    };
+    Ok(payment_methods::PaymentMethodCreate {
+        payment_method_type: request.payment_method_type,
+        payment_method_subtype: request.payment_method_subtype,
+        metadata: None,
+        customer_id: payment_method_session.customer_id.clone(),
+        payment_method_data: payment_methods::PaymentMethodCreateData::Card(card_detail),
+        billing: billing_address.map(ToOwned::to_owned),
+        network_tokenization: payment_method_session.network_tokenization.clone(),
+        storage_type,
+    })
+}
+
+#[cfg(feature = "v2")]
 #[instrument(skip_all)]
 pub(crate) async fn get_payment_method_create_request(
     state: &SessionState,
@@ -1603,49 +1653,24 @@ pub(crate) async fn get_payment_method_create_request(
     let customer_id = payment_method_session.customer_id.clone();
     match &request.payment_method_data.payment_method_data {
         payment_methods::PaymentMethodSessionData::Card(card) => {
-            payments_core::helpers::validate_card_expiry(
-                &card.card_exp_month,
-                &card.card_exp_year,
-            )?;
-
-            let card_detail = payment_methods::CardDetail {
-                card_number: card.card_number.clone(),
-                card_exp_month: card.card_exp_month.clone(),
-                card_exp_year: card.card_exp_year.clone(),
-                card_holder_name: card.card_holder_name.clone(),
-                nick_name: card.nick_name.clone(),
-                card_issuing_country: card
-                    .card_issuing_country
-                    .as_ref()
-                    .map(|c| api_enums::CountryAlpha2::from_str(c))
-                    .transpose()
-                    .ok()
-                    .flatten(),
-                card_network: card.card_network.clone(),
-                card_issuer: card.card_issuer.clone(),
-                card_type: card
-                    .card_type
-                    .as_ref()
-                    .map(|c| payment_methods::CardType::from_str(c))
-                    .transpose()
-                    .ok()
-                    .flatten(),
-                card_subtype: card.card_subtype.clone(),
-                card_segment_type: card.card_segment_type,
-                funding_source: card.funding_source,
-                card_cvc: Some(card.card_cvc.clone()),
-            };
-            let payment_method_request = payment_methods::PaymentMethodCreate {
-                payment_method_type,
-                payment_method_subtype,
-                metadata: None,
-                customer_id,
-                payment_method_data: payment_methods::PaymentMethodCreateData::Card(card_detail),
-                billing: billing_address.map(ToOwned::to_owned),
-                network_tokenization: payment_method_session.network_tokenization.clone(),
+            get_card_payment_method_create_request(
+                api_models::payments::CardWithNoCVC::from(card.clone()),
+                Some(card.card_cvc.clone()),
+                request,
+                billing_address,
+                payment_method_session,
                 storage_type,
-            };
-            Ok(payment_method_request)
+            )
+        }
+        payment_methods::PaymentMethodSessionData::CardWithNoCVC(card) => {
+            get_card_payment_method_create_request(
+                card.clone(),
+                None,
+                request,
+                billing_address,
+                payment_method_session,
+                storage_type,
+            )
         }
         payment_methods::PaymentMethodSessionData::BankDebit(bank_debit) => {
             let bank_debit_detail = match bank_debit {
