@@ -1001,6 +1001,7 @@ diesel::table! {
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
         google_pay_decryption_config -> Nullable<Jsonb>,
         google_pay_decryption_config_encrypted -> Nullable<Bytea>,
+        agentic_payments_config -> Nullable<Bytea>,
     }
 }
 

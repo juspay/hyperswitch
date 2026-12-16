@@ -446,6 +446,8 @@ pub mod superposition {
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
     pub const OFFER_ENGINE_CREDENTIAL_SOURCE: &str = "offer_engine.credential_source";
+    /// Agentic payments gate: `false` (default) refuses every agentic API.
+    pub const AGENTIC_PAYMENTS_ENABLED: &str = "agentic_payments.enabled";
     /// Merchant integration type key: `"client"` (default), `"server"` or `"client_and_server"`. The `X-Integration-Type` header on payment requests must match it.
     pub const MERCHANT_INTEGRATION_TYPE: &str = "system.payment_integration_type";
     /// Account Updater master gate key: `false` (default) disables all Account Updater calls.

@@ -661,6 +661,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                     apple_pay_certificates_encrypted: None,
                     google_pay_decryption_config: None,
                     google_pay_decryption_config_encrypted: None,
+                    agentic_payments_config: None,
                 },
             )
         }
@@ -973,6 +974,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                     apple_pay_certificates_encrypted: None,
                     google_pay_decryption_config: None,
                     google_pay_decryption_config_encrypted: None,
+                    agentic_payments_config: None,
                 }),
             )
         }
@@ -1271,6 +1273,21 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Unable to encrypt offer_engine_config")?;
 
+        let agentic_payments_config = self
+            .agentic_payments_config
+            .async_map(|value| {
+                core_utils::create_encrypted_data(
+                    key_manager_state,
+                    key_store,
+                    value,
+                    type_name!(storage::MerchantAccount),
+                )
+            })
+            .await
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unable to encrypt agentic_payments_config")?;
+
         let identifier = km_types::Identifier::Merchant(key_store.merchant_id.clone());
         Ok(storage::MerchantAccountUpdate::Update {
             merchant_name: self
@@ -1328,6 +1345,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             routing_algorithm: self.routing_algorithm,
             network_tokenization_credentials,
             offer_engine_config,
+            agentic_payments_config,
         })
     }
 }

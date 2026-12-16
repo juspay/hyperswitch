@@ -452,6 +452,15 @@ pub struct OfferEngineMerchantConfig {
     pub merchant_id: String,
 }
 
+/// Merchant-level agentic payments account
+#[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgenticPaymentsMerchantConfig {
+    /// API key of the merchant's agentic tokenization account
+    #[schema(value_type = String)]
+    pub api_key: Secret<String>,
+}
+
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -539,6 +548,10 @@ pub struct MerchantAccountUpdate {
     /// Merchant-level Offer Engine credentials, used when the resolved credential source is `merchant`
     #[schema(value_type = Option<OfferEngineMerchantConfig>)]
     pub offer_engine_config: Option<OfferEngineMerchantConfig>,
+
+    /// Merchant-level agentic payments account
+    #[schema(value_type = Option<AgenticPaymentsMerchantConfig>)]
+    pub agentic_payments_config: Option<AgenticPaymentsMerchantConfig>,
 }
 
 #[cfg(feature = "v1")]

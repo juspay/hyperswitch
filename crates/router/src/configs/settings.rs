@@ -216,6 +216,12 @@ pub struct Settings<S: SecretState> {
     pub authentication_service_enabled_connectors: AuthenticationServiceEnabledConnectors,
     pub save_payment_method_on_session: OnSessionConfig,
     pub account_updater: Option<SecretStateContainer<AccountUpdaterConfig, S>>,
+    pub agentic_payments: Option<AgenticPaymentsConfig>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AgenticPaymentsConfig {
+    pub base_url: url::Url,
 }
 
 #[cfg(feature = "deja")]
@@ -1722,6 +1728,11 @@ impl Settings<SecuredSecret> {
         self.account_updater
             .as_ref()
             .map(|account_updater| account_updater.get_inner().validate())
+            .transpose()?;
+
+        self.agentic_payments
+            .as_ref()
+            .map(|agentic_payments| agentic_payments.validate())
             .transpose()?;
 
         self.paze_decrypt_keys
