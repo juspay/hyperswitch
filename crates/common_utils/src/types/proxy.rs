@@ -98,7 +98,9 @@ pub enum ProxyEncoding {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum ProxySignEncoding {
+    /// Apply one encoding specified as a scalar.
     Single(ProxyEncoding),
+    /// Apply one or two encodings in the order listed.
     Multiple(Vec<ProxyEncoding>),
 }
 
