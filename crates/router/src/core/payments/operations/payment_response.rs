@@ -3524,6 +3524,14 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
             .map(|info| info.status = status)
     });
 
+    if let Some(payment_method) = payment_data.payment_method_info.as_mut().filter(|pm| {
+        pm.version == common_enums::ApiVersion::V2
+            && pm.status != common_enums::PaymentMethodStatus::Active
+    }) {
+        payment_method.status =
+            common_enums::PaymentMethodStatus::from(payment_data.payment_attempt.status);
+    }
+
     if payment_data.payment_attempt.status == enums::AttemptStatus::Failure {
         card_testing_guard_utils::increment_blocked_count_in_cache(
             state,

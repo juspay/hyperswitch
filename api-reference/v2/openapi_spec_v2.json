@@ -25656,6 +25656,7 @@
           "customer_id",
           "payment_method_type",
           "storage_type",
+          "status",
           "network_transaction_id",
           "raw_payment_method_data"
         ],
@@ -25740,6 +25741,9 @@
           },
           "storage_type": {
             "$ref": "#/components/schemas/StorageType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentMethodStatus"
           },
           "card_cvc_token_storage": {
             "allOf": [

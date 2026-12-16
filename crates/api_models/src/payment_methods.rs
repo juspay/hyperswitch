@@ -1718,6 +1718,11 @@ pub struct PaymentMethodResponse {
     #[schema(value_type = StorageType)]
     pub storage_type: common_enums::StorageType,
 
+    /// The status of the payment method. A payment method saved during a payment stays `new`
+    /// until the payment authorizes.
+    #[schema(value_type = PaymentMethodStatus)]
+    pub status: common_enums::PaymentMethodStatus,
+
     /// Card CVC token storage details
     pub card_cvc_token_storage: Option<CardCVCTokenStorageDetails>,
 
