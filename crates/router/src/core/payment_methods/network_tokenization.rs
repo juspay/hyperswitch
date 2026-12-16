@@ -124,6 +124,7 @@ pub async fn mk_tokenization_req(
     payload_bytes: &[u8],
     customer_id: id_type::CustomerId,
     tokenization_service: &settings::NetworkTokenizationService,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<
     (pm_types::CardNetworkTokenResponsePayload, Option<String>),
     errors::NetworkTokenizationError,
@@ -153,6 +154,7 @@ pub async fn mk_tokenization_req(
         order_data,
         should_send_token: true,
         key_id: Secret::new(key_id.clone()),
+        skip_aup: skip_call_to_cau,
     };
     let masked_request_body = api_payload
         .masked_serialize()
@@ -296,6 +298,7 @@ pub async fn generate_network_token(
     payload_bytes: &[u8],
     customer_id: id_type::GlobalCustomerId,
     tokenization_service: &settings::NetworkTokenizationService,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<
     (pm_types::GenerateNetworkTokenResponsePayload, String),
     errors::NetworkTokenizationError,
@@ -325,6 +328,7 @@ pub async fn generate_network_token(
         order_data,
         should_send_token: true,
         key_id: Secret::new(key_id.clone()),
+        skip_aup: skip_call_to_cau,
     };
     let masked_request_body = api_payload
         .masked_serialize()
@@ -401,6 +405,7 @@ pub async fn make_card_network_tokenization_request(
     card: &domain::CardDetail,
     optional_cvc: Option<Secret<String>>,
     customer_id: &id_type::CustomerId,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<
     (pm_types::CardNetworkTokenResponsePayload, Option<String>),
     errors::NetworkTokenizationError,
@@ -426,6 +431,7 @@ pub async fn make_card_network_tokenization_request(
                     payload_bytes,
                     customer_id.clone(),
                     network_tokenization_service.get_inner(),
+                    skip_call_to_cau,
                 )
                 .await
                 .inspect_err(
@@ -450,6 +456,7 @@ pub async fn make_card_network_tokenization_request(
     state: &routes::SessionState,
     card: &api_payment_methods::CardDetail,
     customer_id: &id_type::GlobalCustomerId,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<(NetworkTokenDetails, String), errors::NetworkTokenizationError> {
     let card_data = pm_types::CardData {
         card_number: card.card_number.clone(),
@@ -478,6 +485,7 @@ pub async fn make_card_network_tokenization_request(
                 payload_bytes,
                 customer_id.clone(),
                 network_tokenization_service,
+                skip_call_to_cau,
             )
             .await
             .inspect_err(|e| logger::error!(error=?e, "Error while making tokenization request"))

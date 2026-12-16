@@ -30,6 +30,7 @@ deja_record = { value = false, schema = { type = "boolean" }, description = "Dej
     "none",
     "application",
 ] }, description = "Source of Account Updater credentials once account_updater.enabled is true: 'none' skips Account Updater; 'application' uses the static account_updater application config. Future org/merchant/profile sources will extend the enum alongside their credential storage.", change_reason = "Account Updater credential source is a string enum: 'none' disables, 'application' enables; extensible to org/merchant/profile sources" }
+"network_tokenization.skip_call_to_cau" = { value = false, schema = { type = "boolean" }, description = "Whether to skip the card account updater (CAU) call during network token generation. Defaults to false. An org-level override skips the CAU call for all network tokenization requests of the org, unless the payments request provides a per-request override via feature_metadata.skip_call_to_cau, which takes precedence.", change_reason = "Add org-level skip card account updater (CAU) call toggle for network tokenization" }
 client_session_validation_enabled = { value = true, schema = { type = "boolean" } }
 "dynamic_fields.bank_debit.ach_bank_debit.account_number._confirm_request_write_path" = { value = "payment_method_data.bank_debit.ach_bank_debit.account_number", schema = { type = "string" } }
 "dynamic_fields.bank_debit.ach_bank_debit.account_number._default_label_text" = { value = "Account Number", schema = { type = "string" } }

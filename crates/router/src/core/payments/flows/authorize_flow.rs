@@ -1263,6 +1263,14 @@ impl mandate::MandateBehaviour for types::PaymentsAuthorizeData {
     }
 }
 
+impl tokenization::NetworkTokenizationRequestExt for types::PaymentsAuthorizeData {
+    fn get_skip_call_to_cau(&self) -> Option<bool> {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+    }
+}
+
 pub async fn authorize_postprocessing_steps<F: Clone>(
     state: &SessionState,
     router_data: &types::RouterData<F, types::PaymentsAuthorizeData, types::PaymentsResponseData>,

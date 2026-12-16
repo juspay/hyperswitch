@@ -5406,6 +5406,7 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
                 boleto_additional_details: None,
                 pix_automatico_additional_details: None,
                 finix_additional_details: None,
+                skip_call_to_cau: None,
             }),
             ..Default::default()
         };
@@ -6023,6 +6024,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     boleto_additional_details: None,
                     pix_automatico_additional_details: None,
                     finix_additional_details: None,
+                    skip_call_to_cau: None,
                 }),
                 ..Default::default()
             };
@@ -6994,10 +6996,25 @@ where
         if let (Some(domain::PaymentMethodData::Card(card_data)), Some(customer_id)) =
             (payment_method_data, customer_id)
         {
+            let request_skip_call_to_cau = payment_data
+                .get_payment_intent()
+                .get_optional_feature_metadata()
+                .ok()
+                .flatten()
+                .and_then(|feature_metadata| feature_metadata.skip_call_to_cau);
+            let skip_call_to_cau = tokenization::resolve_skip_call_to_cau(
+                state,
+                &dimensions,
+                Some(&platform.get_provider().get_account().organization_id),
+                request_skip_call_to_cau,
+            )
+            .await;
+
             let vault_operation = Box::pin(get_vault_operation_for_pre_network_tokenization(
                 state,
                 customer_id,
                 card_data,
+                skip_call_to_cau,
             ))
             .await;
             match vault_operation {
@@ -12016,11 +12033,13 @@ pub async fn get_vault_operation_for_pre_network_tokenization(
     state: &SessionState,
     customer_id: id_type::CustomerId,
     card_data: &hyperswitch_domain_models::payment_method_data::Card,
+    skip_call_to_cau: Option<bool>,
 ) -> payments::VaultOperation {
     let pre_tokenization_response = Box::pin(tokenization::pre_payment_tokenization(
         state,
         customer_id,
         card_data,
+        skip_call_to_cau,
     ))
     .await
     .ok();

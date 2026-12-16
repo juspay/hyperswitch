@@ -211,7 +211,7 @@ pub async fn save_payment_method<FData>(
     dimensions: &DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<SavePaymentMethodDataResponse>
 where
-    FData: mandate::MandateBehaviour + Clone,
+    FData: mandate::MandateBehaviour + NetworkTokenizationRequestExt + Clone,
 {
     let mut pm_status = None;
     let cards = PmCards {
@@ -333,6 +333,18 @@ where
                 .get_card_data()
                 .and_then(|card| card.card_network.clone());
 
+            let skip_call_to_cau = if business_profile.is_network_tokenization_enabled {
+                resolve_skip_call_to_cau(
+                    state,
+                    dimensions,
+                    Some(&platform.get_provider().get_account().organization_id),
+                    save_payment_method_data.request.get_skip_call_to_cau(),
+                )
+                .await
+            } else {
+                None
+            };
+
             // `payment_method_pending_network_tokenization` carries the id of a payment method
             // that may still need a network token generated asynchronously by the process
             // tracker. It is produced alongside `pm_id` by the branches below instead of being
@@ -433,6 +445,7 @@ where
                         is_network_tokenization_enabled,
                         business_profile,
                         wallet_decrypt_preference,
+                        skip_call_to_cau,
                     ))
                     .await?
                 };
@@ -1161,6 +1174,7 @@ where
                             payment_method_type,
                             billing_name: billing_name_for_network_tokenization,
                             card_network: card_network_for_network_tokenization,
+                            skip_call_to_cau,
                         },
                         state.conf.application_source,
                     )
@@ -1241,11 +1255,53 @@ where
     todo!()
 }
 
+/// Provides access to the network-tokenization-related fields of a payments request. Implemented
+/// by the request-data types of the flows that can schedule network tokenization (authorize and
+/// setup mandate), so that `save_payment_method` can read the per-request CAU-skip override
+/// without depending on a concrete request type.
+pub trait NetworkTokenizationRequestExt {
+    /// The per-request override for skipping the card account updater (CAU) call during network
+    /// token generation. `None` means the organization-level configuration applies.
+    fn get_skip_call_to_cau(&self) -> Option<bool>;
+}
+
+#[cfg(feature = "v1")]
+/// Resolves whether the card account updater (CAU) call should be skipped during network token
+/// generation: the per-request override takes precedence, falling back to the organization-level
+/// Superposition config (`SKIP_CALL_TO_CAU`), which defaults to `false`.
+///
+/// Returns `Some(true)` when the CAU call should be skipped and `Some(false)` only when the
+/// request explicitly opted out of skipping; `None` is returned when the resolved value is the
+/// default `false`, so the `skipAUP` field is omitted from the tokenization service payload.
+pub async fn resolve_skip_call_to_cau(
+    state: &SessionState,
+    dimensions: &DimensionsWithProcessorAndProviderMerchantId,
+    organization_id: Option<&id_type::OrganizationId>,
+    request_override: Option<bool>,
+) -> Option<bool> {
+    match (request_override, organization_id) {
+        (Some(value), _) => Some(value),
+        (None, Some(organization_id)) => {
+            let org_dimensions = dimensions.with_organization_id(organization_id.clone());
+            let skip_call_to_cau = org_dimensions
+                .get_skip_call_to_cau(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    Some(organization_id),
+                )
+                .await;
+            skip_call_to_cau.then_some(true)
+        }
+        (None, None) => None,
+    }
+}
+
 #[cfg(feature = "v1")]
 pub async fn pre_payment_tokenization(
     state: &SessionState,
     customer_id: id_type::CustomerId,
     card: &payment_method_data::Card,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<(Option<pm_types::TokenResponse>, Option<String>)> {
     let network_tokenization_supported_card_networks = &state
         .conf
@@ -1266,6 +1322,7 @@ pub async fn pre_payment_tokenization(
                 &card_detail,
                 optional_card_cvc,
                 &customer_id,
+                skip_call_to_cau,
             ),
         )
         .await
@@ -1712,6 +1769,7 @@ pub async fn save_network_token_in_locker(
     card_data: &payment_method_data::Card,
     network_token_data: Option<api::CardDetail>,
     payment_method_request: api::PaymentMethodCreate,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<(
     Option<domain::PaymentMethodResponse>,
     Option<payment_methods::transformers::DataDuplicationCheck>,
@@ -1758,6 +1816,7 @@ pub async fn save_network_token_in_locker(
                         &domain::CardDetail::from(card_data),
                         optional_card_cvc,
                         &customer_id,
+                        skip_call_to_cau,
                     ),
                 )
                 .await
@@ -2213,6 +2272,7 @@ pub async fn save_card_and_network_token_in_locker(
     _is_network_tokenization_enabled: bool,
     business_profile: &domain::Profile,
     wallet_decrypt_preference: WalletDecryptedToken,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<(
     (
         domain::PaymentMethodResponse,
@@ -2291,6 +2351,7 @@ pub async fn save_card_and_network_token_in_locker(
                     &save_card_and_network_token_data.card_data,
                     Some(network_token_data),
                     payment_method_create_request.clone(),
+                    skip_call_to_cau,
                 ))
                 .await
                 .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -2368,6 +2429,7 @@ async fn generate_network_token_and_update_payment_method(
     billing_name: Option<Secret<String>>,
     payment_method_billing_address: Option<&hyperswitch_domain_models::address::Address>,
     payment_method_info: Option<domain::PaymentMethod>,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<()> {
     // check if payment method already has a network token associated
     if let Some(true) = payment_method_info.as_ref().map(|pm| {
@@ -2399,6 +2461,7 @@ async fn generate_network_token_and_update_payment_method(
                     card_data,
                     None,
                     payment_method_create_request.clone(),
+                    skip_call_to_cau,
                 ))
                 .await
                 .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -2602,6 +2665,7 @@ pub async fn generate_network_token_for_payment_method(
         tracking_data.billing_name.clone(),
         None,
         Some(payment_method),
+        tracking_data.skip_call_to_cau,
     ))
     .await
 }

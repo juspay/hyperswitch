@@ -322,6 +322,8 @@ pub struct ApiPayload {
     pub order_data: OrderData,
     pub should_send_token: bool,
     pub key_id: Secret<String>,
+    #[serde(rename = "skipAUP", skip_serializing_if = "Option::is_none")]
+    pub skip_aup: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]

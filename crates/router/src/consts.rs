@@ -614,6 +614,8 @@ pub mod superposition {
         "webhooks.unverified_webhook_merchant_connector_account_rate_limit";
     /// save wallet decrypted data in locker
     pub const SAVE_WALLET_DECRYPTED_DATA: &str = "vaulting.save_wallet_decrypted_data";
+    /// Whether to skip the card account updater (CAU) call during network token generation
+    pub const SKIP_CALL_TO_CAU: &str = "network_tokenization.skip_call_to_cau";
     /// UCS rollout configuration key (contains RolloutConfig with percentage, URLs, etc.)
     pub const UCS_ROLLOUT_CONFIG: &str = "ucs.rollout_config";
     /// Global request-failure threshold for the UCS shadow kill switch.
