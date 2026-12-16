@@ -64,6 +64,8 @@ pub mod decision;
 pub mod embedded;
 pub mod idle_session;
 mod ip_restriction;
+#[cfg(feature = "v1")]
+pub mod webhook;
 
 #[cfg(feature = "partial-auth")]
 mod detached;
