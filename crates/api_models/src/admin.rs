@@ -1140,6 +1140,75 @@ pub struct MerchantConnectorId {
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
 }
 
+/// Marker for the one owner type whose mint outcome may reveal a webhook URL.
+/// Implemented only for the merchant connector account, next to that type.
+#[cfg(feature = "v1")]
+pub trait WebhookUrlMintOwner {}
+
+/// Full tokenized webhook URL, revealed exactly where a webhook token was just
+/// minted: the only constructor demands the merchant connector account's mint
+/// outcome as witness, so no other flow can produce one.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct RevealedWebhookUrl(Secret<String>);
+
+/// Revealing a webhook URL in full is a capability of the mint outcome
+/// itself, available only when the token's owner is marked as
+/// [`WebhookUrlMintOwner`].
+#[cfg(feature = "v1")]
+pub trait RevealWebhookUrl {
+    /// The freshly minted webhook URL, revealed in full.
+    fn reveal_webhook_url(&self, url: Secret<String>) -> RevealedWebhookUrl;
+}
+
+#[cfg(feature = "v1")]
+impl<Owner: WebhookUrlMintOwner> RevealWebhookUrl
+    for common_utils::closed_loop_token::MintTokenOutcome<Owner>
+{
+    fn reveal_webhook_url(&self, url: Secret<String>) -> RevealedWebhookUrl {
+        RevealedWebhookUrl(url)
+    }
+}
+
+#[cfg(feature = "v1")]
+const MASKED_TOKEN_VISIBLE_CHARS: usize = 4;
+
+/// Tokenized webhook URL with all but the first few characters of the token
+/// hidden: the only constructor applies the mask, so a full URL cannot exist
+/// behind this type.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct MaskedWebhookUrl(Secret<String>);
+
+#[cfg(feature = "v1")]
+impl MaskedWebhookUrl {
+    /// Masks `token` wherever it appears in `url`.
+    pub fn new(url: Secret<String>, token: &Secret<String>) -> Self {
+        let token = token.peek();
+        let masked_token = format!(
+            "{}****",
+            token
+                .chars()
+                .take(MASKED_TOKEN_VISIBLE_CHARS)
+                .collect::<String>()
+        );
+        Self(Secret::new(url.peek().replace(token, &masked_token)))
+    }
+}
+
+/// Webhook URL as returned in merchant connector responses: revealed in full
+/// exactly once, in the response of the operation that minted its token, and
+/// masked in every other response. Both variants serialize as a plain string.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum SecureWebhookUrl {
+    /// The one-time full reveal, constructible only from a mint outcome.
+    Revealed(RevealedWebhookUrl),
+    /// The masked form served by every other operation.
+    Masked(MaskedWebhookUrl),
+}
+
 #[cfg(feature = "v1")]
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MerchantConnectorWebhookTokenResponse {
@@ -1148,7 +1217,7 @@ pub struct MerchantConnectorWebhookTokenResponse {
     /// candidate token, and the previous URL stays active until the connector
     /// is seen calling this one.
     #[schema(value_type = String)]
-    pub webhook_url: Secret<String>,
+    pub webhook_url: RevealedWebhookUrl,
 }
 
 #[cfg(feature = "v1")]
@@ -1809,7 +1878,7 @@ impl MerchantConnectorResponse {
 
 /// Response of creating a new Merchant Connector for the merchant account."
 #[cfg(feature = "v1")]
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MerchantConnectorResponse {
     /// Type of the Connector for the financial use case. Could range from Payments to Accounting to Banking.
@@ -1928,14 +1997,14 @@ pub struct MerchantConnectorResponse {
     /// token is shown in full only when the account is created, and is partially masked otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
-    pub secure_webhook_url: Option<Secret<String>>,
+    pub secure_webhook_url: Option<SecureWebhookUrl>,
 
     /// The previous webhook URL (masked), still authenticating during the rotation grace period.
     /// Present until the retiring token is revoked; its presence means there is something for the
     /// revoke endpoint to drop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
-    pub retiring_webhook_url: Option<Secret<String>>,
+    pub retiring_webhook_url: Option<MaskedWebhookUrl>,
 }
 
 #[cfg(feature = "v1")]
