@@ -1603,7 +1603,6 @@ pub(crate) async fn get_payment_method_create_request(
     let customer_id = payment_method_session.customer_id.clone();
     match &request.payment_method_data.payment_method_data {
         payment_methods::PaymentMethodSessionData::Card(card) => {
-            payments_core::helpers::validate_card_cvc(&card.card_cvc)?;
             payments_core::helpers::validate_card_expiry(
                 &card.card_exp_month,
                 &card.card_exp_year,
@@ -2132,6 +2131,14 @@ pub async fn create_payment_method_core(
     customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     req.validate()?;
+    // Validated before the duplicate lookup, so a card that is already saved is checked too
+    if let payment_methods::PaymentMethodCreateData::Card(card) = &req.payment_method_data {
+        card.card_cvc
+            .as_ref()
+            .map(payments_core::helpers::validate_card_cvc)
+            .transpose()?;
+        payments_core::helpers::validate_card_expiry(&card.card_exp_month, &card.card_exp_year)?;
+    }
     let (resolved_payment_method_data, is_encrypted_wallet) = match &req.payment_method_data {
         payment_methods::PaymentMethodCreateData::Wallet(
             payment_methods::WalletPaymentMethodData::GooglePay(google_pay),
@@ -3746,22 +3753,6 @@ async fn execute_payment_method_create(
     >,
     locker_resolver: LockerTypeResolver,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
-    match resolved_payment_method_data {
-        api::PaymentMethodCreateData::Card(card_data) => {
-            card_data
-                .card_cvc
-                .as_ref()
-                .map(payments_core::helpers::validate_card_cvc)
-                .transpose()?;
-            payments_core::helpers::validate_card_expiry(
-                &card_data.card_exp_month,
-                &card_data.card_exp_year,
-            )?;
-        }
-        _ => {
-            logger::debug!("Payment method data is not CardDetail");
-        }
-    }
     let db = &*state.store;
 
     let locker = LockerType::from_micro_services_config(&state.conf.micro_services);
@@ -7724,6 +7715,12 @@ pub async fn update_payment_method_core(
     existing_payment_method: Option<domain::PaymentMethod>,
     network_tokenization_resp: Option<NetworkTokenPaymentMethodDetails>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
+    request
+        .fetch_card_cvc_update()
+        .as_ref()
+        .map(payments_core::helpers::validate_card_cvc)
+        .transpose()?;
+
     // `PayThenVault` defers vaulting to the acknowledgement, so this update is what writes the
     // card to the vault and the database. Both update endpoints reach this point.
     let is_activation = request.status == Some(enums::PaymentMethodStatus::Active);
@@ -8519,6 +8516,10 @@ pub async fn payment_methods_session_update_payment_method(
             .payment_method_data
             .as_ref(),
     );
+    card_cvc
+        .as_ref()
+        .map(payments_core::helpers::validate_card_cvc)
+        .transpose()?;
 
     // If only CVC/holder name are provided (no payment_method_token), this is a
     // temporary card token flow: store CVC in Redis and return a new token.
