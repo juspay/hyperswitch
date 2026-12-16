@@ -184,6 +184,33 @@ fn revoke_retiring_drops_only_the_retiring_token_and_is_idempotent() {
 }
 
 #[test]
+fn retiring_token_accessor_tracks_the_lifecycle_and_hides_expiry() {
+    let set = TokenSet::mint(token("old"), NOW).add_candidate(
+        token("new"),
+        NOW,
+        MAX_CANDIDATE_TOKENS,
+        None,
+    );
+    assert!(set.retiring_token(LATER).is_none());
+
+    let promoted = set.promote_candidate("new", NOW, None).unwrap();
+    assert_eq!(promoted.retiring_token(LATER).unwrap().peek(), "old");
+    assert!(promoted
+        .clone()
+        .revoke_retiring()
+        .retiring_token(LATER)
+        .is_none());
+
+    // A grace-period expiry hides the retiring token once it stops verifying.
+    let promoted = TokenSet::mint(token("old"), NOW)
+        .add_candidate(token("new"), NOW, MAX_CANDIDATE_TOKENS, None)
+        .promote_candidate("new", NOW, Some(Duration::hours(1)))
+        .unwrap();
+    assert_eq!(promoted.retiring_token(NOW).unwrap().peek(), "old");
+    assert!(promoted.retiring_token(LATER).is_none());
+}
+
+#[test]
 fn a_payload_without_an_active_token_is_rejected() {
     assert!(serde_json::from_value::<TokenSet>(serde_json::json!({ "candidates": [] })).is_err());
 }
@@ -262,7 +289,9 @@ mod store {
         type Owner = u32;
         type Error = std::convert::Infallible;
 
-        const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+        fn max_candidate_tokens(&self) -> NonZeroUsize {
+            MAX_CANDIDATE_TOKENS
+        }
 
         fn generate_token(&self) -> ClosedLoopToken {
             let count = self.minted.fetch_add(1, Ordering::Relaxed) + 1;
@@ -292,7 +321,9 @@ mod store {
             type Owner = ();
             type Error = std::convert::Infallible;
 
-            const MAX_CANDIDATE_TOKENS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+            fn max_candidate_tokens(&self) -> NonZeroUsize {
+                MAX_CANDIDATE_TOKENS
+            }
 
             fn load_token_set(&self, _owner: &Self::Owner) -> Option<TokenSet> {
                 None

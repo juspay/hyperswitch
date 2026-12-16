@@ -116,6 +116,8 @@ pub struct Settings<S: SecretState> {
     pub jwekey: SecretStateContainer<Jwekey, S>,
     pub webhooks: WebhooksSettings,
     pub incoming_webhooks: IncomingWebhooksSettings,
+    #[serde(default)]
+    pub webhook_token: WebhookTokenSettings,
     pub pm_filters: ConnectorFilters,
     pub customer_acceptance_support: CustomerAcceptanceSupportConfig,
     pub bank_config: BankRedirectConfig,
@@ -1370,6 +1372,29 @@ pub struct IncomingWebhooksSettings {
     pub mtls_verified_header: Option<String>,
     /// Deprecated in favour of `server.source_ip_header`, which takes precedence.
     pub source_ip_header: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WebhookTokenSettings {
+    /// Maximum number of unverified candidate webhook tokens kept per merchant
+    /// connector account; rotating beyond the bound evicts the oldest
+    /// candidate, which stops verifying immediately.
+    pub max_candidate_tokens: std::num::NonZeroUsize,
+}
+
+impl Default for WebhookTokenSettings {
+    fn default() -> Self {
+        const DEFAULT_MAX_CANDIDATE_TOKENS: std::num::NonZeroUsize =
+            match std::num::NonZeroUsize::new(100) {
+                Some(value) => value,
+                // Unreachable: the literal is nonzero.
+                None => std::num::NonZeroUsize::MIN,
+            };
+        Self {
+            max_candidate_tokens: DEFAULT_MAX_CANDIDATE_TOKENS,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

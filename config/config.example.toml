@@ -321,6 +321,9 @@ redis_lock_expiry_seconds = 180
 # mtls_verified_header = "<value>"
 # source_ip_header = "<value>"                # Deprecated, use `server.source_ip_header`, which takes precedence
 
+[webhook_token]
+max_candidate_tokens = 100 # Max unverified candidate webhook tokens kept per merchant connector account during rotation
+
 # Controls whether merchant ID authentication is enabled.
 # When enabled, payment endpoints will accept and require a x-merchant-id header in the request.
 [merchant_id_auth]
