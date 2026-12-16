@@ -14,6 +14,9 @@ pub use hyperswitch_domain_models::consts::{
 };
 pub use hyperswitch_interfaces::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
 
+#[cfg(feature = "v1")]
+pub(crate) const TIME_FORMAT_DESCRIPTION_VERSION: usize = 3;
+
 // ID generation
 pub(crate) const ID_LENGTH: usize = 20;
 pub(crate) const MAX_ID_LENGTH: usize = 64;

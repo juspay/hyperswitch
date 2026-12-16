@@ -8,6 +8,7 @@ use scheduler::{
 };
 
 use crate::{
+    consts::TIME_FORMAT_DESCRIPTION_VERSION,
     core::{
         blocklist::export,
         errors::{self, RouterResult},
@@ -292,7 +293,7 @@ fn parse_http_date(date: &str) -> Option<time::PrimitiveDateTime> {
             .map(|value| time::PrimitiveDateTime::new(value.date(), value.time()));
 
     from_rfc_2822.or_else(|| {
-        time::format_description::parse_borrowed::<3>(
+        time::format_description::parse_borrowed::<TIME_FORMAT_DESCRIPTION_VERSION>(
             "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] GMT",
         )
         .ok()
