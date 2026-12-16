@@ -1443,9 +1443,9 @@ impl PaymentCreate {
         };
 
         utils::when(
-            request_customer_id.as_ref().is_some_and(|customer_id| {
-                pm_info.payment_method.customer_id.as_ref() != Some(customer_id)
-            }),
+            // A payment method that belongs to a customer can only be used by that customer.
+            pm_info.payment_method.customer_id.is_some()
+                && pm_info.payment_method.customer_id != request_customer_id,
             || {
                 logger::info!(
                     "Payment method id does not belong to the customer id provided in the request."
