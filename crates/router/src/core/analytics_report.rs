@@ -441,23 +441,18 @@ async fn send_emails(
     }
 }
 
-/// One email to the requester and the other requested addresses, blind-copying the BCC list;
-/// each address once, ignoring case.
+/// One email to the requester, blind-copying the BCC list with each address once, ignoring case.
 #[cfg(any(feature = "email", test))]
 fn email_recipients(
     request: &GenerateReportRequest,
     bcc: &[Email],
 ) -> external_services::email::EmailRecipients {
     let mut recipients = external_services::email::EmailRecipients::default();
+    recipients.to.push(request.email.clone());
     let seen = |list: &[Email], email: &Email| {
         list.iter()
             .any(|existing| existing.peek().eq_ignore_ascii_case(email.peek()))
     };
-    for email in std::iter::once(&request.email).chain(request.request.emails.iter().flatten()) {
-        if !seen(&recipients.to, email) {
-            recipients.to.push(email.clone());
-        }
-    }
     for email in bcc {
         if !seen(&recipients.to, email) && !seen(&recipients.bcc, email) {
             recipients.bcc.push(email.clone());
@@ -597,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn email_recipients_are_deduplicated() {
+    fn additional_email_recipients_are_ignored() {
         let email = |value: &str| Email::try_from(value.to_owned()).unwrap();
         let data = tracking_data(
             profile_auth(),
@@ -605,14 +600,11 @@ mod tests {
         );
         let recipients = email_recipients(
             &data.request,
-            &[email("audit@example.com"), email("OPS@example.com")],
+            &[email("audit@example.com"), email("OWNER@example.com")],
         );
         let addresses =
             |list: &[Email]| list.iter().map(|e| e.peek().to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            addresses(&recipients.to),
-            ["owner@example.com", "ops@example.com"]
-        );
+        assert_eq!(addresses(&recipients.to), ["owner@example.com"]);
         assert_eq!(addresses(&recipients.bcc), ["audit@example.com"]);
     }
 }

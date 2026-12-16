@@ -1954,40 +1954,45 @@ pub mod routes {
     }
 
     /// Who receives the report: a dashboard user receives it themselves; an API key request names
-    /// its recipients, the first being the primary one.
+    /// its primary recipient as the first email.
     async fn report_recipients(
         state: &SessionState,
         user_id: Option<String>,
         payload: ReportRequest,
     ) -> Result<(Email, ReportRequest), error_stack::Report<AnalyticsError>> {
-        let (email, emails) = match user_id {
+        let email = match user_id {
             Some(user_id) => {
                 let user = state
                     .global_store
                     .find_active_user_by_user_id(&user_id)
                     .await
                     .change_context(AnalyticsError::UnknownError)?;
-                let email = Email::try_from(
+                Email::try_from(
                     UserEmail::from_pii_email(user.email)
                         .change_context(AnalyticsError::UnknownError)?
                         .get_secret()
                         .expose()
                         .to_string(),
                 )
-                .change_context(AnalyticsError::MissingEmail)?;
-                (email, payload.emails.clone())
+                .change_context(AnalyticsError::MissingEmail)?
             }
             None => {
                 validate_report_request(&payload)?;
-                let mut emails = payload
+                payload
                     .emails
-                    .clone()
-                    .filter(|emails| !emails.is_empty())
-                    .ok_or(AnalyticsError::MissingEmail)?;
-                (emails.remove(0), Some(emails))
+                    .as_ref()
+                    .and_then(|emails| emails.first())
+                    .cloned()
+                    .ok_or(AnalyticsError::MissingEmail)?
             }
         };
-        Ok((email, ReportRequest { emails, ..payload }))
+        Ok((
+            email,
+            ReportRequest {
+                emails: None,
+                ..payload
+            },
+        ))
     }
 
     /// The key signing the report webhook; only fetched when the request names a `return_url`.
