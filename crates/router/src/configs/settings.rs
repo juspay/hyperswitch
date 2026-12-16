@@ -1381,8 +1381,14 @@ pub struct WebhookTokenSettings {
 
 impl Default for WebhookTokenSettings {
     fn default() -> Self {
+        const DEFAULT_MAX_CANDIDATE_TOKENS: std::num::NonZeroUsize =
+            match std::num::NonZeroUsize::new(100) {
+                Some(value) => value,
+                // Unreachable: the literal is nonzero.
+                None => std::num::NonZeroUsize::MIN,
+            };
         Self {
-            max_candidate_tokens: std::num::NonZeroUsize::new(100).expect("100 is nonzero"),
+            max_candidate_tokens: DEFAULT_MAX_CANDIDATE_TOKENS,
         }
     }
 }
