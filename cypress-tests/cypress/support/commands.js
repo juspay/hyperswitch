@@ -68,6 +68,21 @@ function getManagementAuthHeaders(globalState) {
     : { Authorization: `admin-api-key=${globalState.get("adminApiKey")}` };
 }
 
+function assertPaymentChannel(
+  response,
+  requestData,
+  skipPaymentChannelAssertion = false
+) {
+  if (
+    !skipPaymentChannelAssertion &&
+    Object.prototype.hasOwnProperty.call(requestData || {}, "payment_channel")
+  ) {
+    expect(response.body.payment_channel, "payment_channel").to.equal(
+      requestData.payment_channel
+    );
+  }
+}
+
 // Returns true (after logging a consistent skip line) when a redirection
 // command should bail out early because we're in replay mode.
 function skipRedirectionInMockServer(commandName) {
@@ -3304,6 +3319,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (resData.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           expect(response.body).to.have.property("client_secret");
           const clientSecret = response.body.client_secret;
           globalState.set("clientSecret", clientSecret);
@@ -3725,6 +3745,11 @@ Cypress.Commands.add(
             expect(resData.body[key], [key]).to.deep.equal(response.body[key]);
           }
         } else if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           if (expectSurcharge) {
             assertPaymentSurcharge(response.body, globalState, expectSurcharge);
           }
@@ -4656,6 +4681,11 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
 
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentAmount", createConfirmPaymentBody.amount);
           globalState.set("paymentID", response.body.payment_id);
           if (response.body.mandate_id) {
@@ -5297,6 +5327,7 @@ Cypress.Commands.add(
   }) => {
     const {
       Configs: configs = {},
+      Request: reqData = {},
       Response: resData = {},
       ExpectAmountReceived: expectAmountReceived,
     } = data || {};
@@ -5335,6 +5366,11 @@ Cypress.Commands.add(
         if (response.status === 200) {
           expect(response.headers["content-type"]).to.include(
             "application/json"
+          );
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
           );
           expect(response.body.payment_id).to.equal(payment_id);
           expect(response.body.amount).to.equal(
@@ -5942,6 +5978,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
           expect(response.body.payment_method_data, "payment_method_data").to
             .not.be.empty;
@@ -6266,6 +6307,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
           if (response.body.payment_method_data) {
             expect(response.body.payment_method_data, "payment_method_data").to
@@ -6508,6 +6554,11 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
 
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
 
           if (response.body.status === "failed") {

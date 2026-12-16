@@ -606,6 +606,7 @@ export const CONNECTOR_LISTS = {
     SPLIT_PAYMENTS: ["stripeconnect", "payloadconnect"],
     PROCESSING_METHOD_ID: ["payload"],
     MANDATES_USING_NTID_PROXY: ["cybersource", "checkout"],
+    MOTO_PAYMENTS: ["cybersource"],
     // Card and mandate flows of 54-TsysTransitMandates. The mandates need a
     // profile with connector agnostic MIT enabled, which keeps them out of the
     // shared mandate specs, so the whole spec is scoped to this connector
