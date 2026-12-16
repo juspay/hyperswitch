@@ -40,6 +40,9 @@ pub enum TransformError {
     /// An encrypt step specifies an encoding other than `base64`.
     #[error("Encrypt steps only support base64 encoding")]
     InvalidEncoding,
+    /// A signature has no encoding or more than two encodings.
+    #[error("Sign steps require one or two encodings")]
+    InvalidSignatureEncoding,
     /// An encrypt field is missing or not a string.
     #[error("Encrypt field is missing or not a string")]
     InvalidField,
@@ -95,16 +98,21 @@ struct Payload {
 struct EncodedAlgorithm<A> {
     algorithm: A,
     encoding: ProxyEncoding,
+    next_encoding: Option<ProxyEncoding>,
 }
 
 impl<A> EncodedAlgorithm<A> {
     /// Encode the algorithm's output as text.
     fn encode(&self, bytes: &[u8]) -> String {
-        match self.encoding {
-            ProxyEncoding::Base64 => BASE64_ENGINE.encode(bytes),
-            ProxyEncoding::LowerHexThenBase64UrlPadded => {
-                BASE64_ENGINE_URL_SAFE.encode(hex::encode(bytes))
-            }
+        let encode = |encoding, input: &[u8]| match encoding {
+            ProxyEncoding::Base64 => BASE64_ENGINE.encode(input),
+            ProxyEncoding::LowerHex => hex::encode(input),
+            ProxyEncoding::Base64UrlPadded => BASE64_ENGINE_URL_SAFE.encode(input),
+        };
+        let encoded = encode(self.encoding, bytes);
+        match self.next_encoding {
+            Some(next) => encode(next, encoded.as_bytes()),
+            None => encoded,
         }
     }
 }
@@ -178,10 +186,6 @@ fn step(
 ) -> Result<Box<dyn Step>, TransformError> {
     match instruction {
         ProxyTransformInstruction::Encrypt {
-            encoding: ProxyEncoding::LowerHexThenBase64UrlPadded,
-            ..
-        } => Err(TransformError::InvalidEncoding),
-        ProxyTransformInstruction::Encrypt {
             field,
             scheme,
             key,
@@ -197,7 +201,7 @@ fn step(
             key,
             encoding,
             header,
-        } => sign::SignStep::new(message, *scheme, key, *encoding, header, headers)
+        } => sign::SignStep::new(message, *scheme, key, encoding, header, headers)
             .map(|step| -> Box<dyn Step> { Box::new(step) }),
     }
 }
@@ -230,11 +234,18 @@ fn validate_encrypt_fields(steps: &[ProxyTransformInstruction]) -> Result<(), Tr
     let fields: Vec<&str> = steps
         .iter()
         .filter_map(|step| match step {
-            ProxyTransformInstruction::Encrypt { field, .. } => Some(field.as_str()),
+            ProxyTransformInstruction::Encrypt {
+                field, encoding, ..
+            } => Some(match encoding {
+                ProxyEncoding::Base64 => Ok(field.as_str()),
+                ProxyEncoding::LowerHex | ProxyEncoding::Base64UrlPadded => {
+                    Err(TransformError::InvalidEncoding)
+                }
+            }),
             ProxyTransformInstruction::Serialize { .. }
             | ProxyTransformInstruction::Sign { .. } => None,
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let repeated = fields
         .iter()
         .enumerate()

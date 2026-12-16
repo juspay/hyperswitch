@@ -1091,11 +1091,65 @@ Never share your secret api keys. Keep them guarded and secure.
         common_types::payments::TokenSource,
         common_types::payments::NetworkTransactionIdAndDecryptedWalletTokenDetails,
     )),
-    modifiers(&SecurityAddon)
+    modifiers(&SecurityAddon, &ProxySignInstructions)
 )]
 // Bypass clippy lint for not being constructed
 #[allow(dead_code)]
 pub(crate) struct ApiDoc;
+
+// Keep the original scalar sign instruction. Moving its enum under a property-level
+// oneOf makes API compatibility tools report that the base64 value was removed.
+struct ProxySignInstructions;
+
+impl utoipa::Modify for ProxySignInstructions {
+    #[expect(
+        clippy::expect_used,
+        reason = "Do not generate a partial proxy API contract"
+    )]
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::{ArrayBuilder, Ref, RefOr, Schema};
+
+        let components = openapi
+            .components
+            .as_mut()
+            .expect("Missing OpenAPI components");
+        let steps = components
+            .schemas
+            .get_mut("ProxyTransformInstruction")
+            .and_then(|schema| match schema {
+                RefOr::T(Schema::OneOf(steps)) => Some(steps),
+                _ => None,
+            })
+            .expect("ProxyTransformInstruction must be a oneOf schema");
+        let encoding = Ref::from_schema_name("ProxyEncoding");
+        let mut sign = steps
+            .items
+            .iter()
+            .find_map(|step| {
+                let RefOr::T(Schema::Object(obj)) = step else {
+                    return None;
+                };
+                let RefOr::T(Schema::Object(operation)) = obj.properties.get("operation")? else {
+                    return None;
+                };
+                let [value] = operation.enum_values.as_deref()? else {
+                    return None;
+                };
+                (value == "sign"
+                    && obj.properties.get("encoding") == Some(&RefOr::Ref(encoding.clone())))
+                .then(|| obj.clone())
+            })
+            .expect("Missing sign instruction with scalar ProxyEncoding");
+        let sequence = ArrayBuilder::new()
+            .items(encoding)
+            .min_items(Some(1))
+            .max_items(Some(2));
+        sign.properties.insert("encoding".into(), sequence.into());
+        let name = "ProxySignSequenceInstruction";
+        steps.items.push(Ref::from_schema_name(name).into());
+        components.schemas.insert(name.into(), sign.into());
+    }
+}
 
 struct SecurityAddon;
 

@@ -94,6 +94,7 @@ impl EncryptStep {
             scheme: EncodedAlgorithm {
                 algorithm: algorithm(scheme, key)?,
                 encoding,
+                next_encoding: None,
             },
         })
     }

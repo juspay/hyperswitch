@@ -49,8 +49,10 @@ pub enum ProxyTransformInstruction {
         /// The signing secret
         #[schema(value_type = String)]
         key: Secret<String>,
-        /// The encoding of the signature
-        encoding: ProxyEncoding,
+        /// One encoding or a list of one or two encodings applied in order.
+        // The v2 OpenAPI generator adds the list form as a separate sign instruction.
+        #[schema(value_type = ProxyEncoding)]
+        encoding: ProxySignEncoding,
         /// The header the signature is written to; it must not already be in the request
         header: String,
     },
@@ -86,9 +88,18 @@ pub enum ProxySerializeFormat {
 pub enum ProxyEncoding {
     /// Standard base64 with padding
     Base64,
-    /// Encode the signature as lowercase hexadecimal, then as padded URL-safe base64.
-    /// This encoding is not valid for encryption.
-    LowerHexThenBase64UrlPadded,
+    /// Lowercase hexadecimal
+    LowerHex,
+    /// URL-safe base64 with padding
+    Base64UrlPadded,
+}
+
+/// A scalar preserves the original wire format for a single encoding.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ProxySignEncoding {
+    Single(ProxyEncoding),
+    Multiple(Vec<ProxyEncoding>),
 }
 
 // Keep the shared injector type, but exclude signature-only encodings from encryption requests.

@@ -1,7 +1,7 @@
 //! Sign steps concatenate the message parts in order and write the encoded signature to a header.
 //! They do not change the body bytes.
 
-use api_models::proxy::{Headers, ProxyEncoding, ProxyMessagePart, ProxySignScheme};
+use api_models::proxy::{Headers, ProxyMessagePart, ProxySignEncoding, ProxySignScheme};
 use common_utils::{
     crypto::{self, SignMessage},
     fp_utils::when,
@@ -90,14 +90,23 @@ impl SignStep {
         message: &[ProxyMessagePart],
         scheme: ProxySignScheme,
         key: &Secret<String>,
-        encoding: ProxyEncoding,
+        encoding: &ProxySignEncoding,
         header: &str,
         headers: &Headers,
     ) -> Result<Self, TransformError> {
         when(message.is_empty(), || Err(TransformError::InvalidMessage))?;
+        let (encoding, next_encoding) = match encoding {
+            ProxySignEncoding::Single(encoding) => (*encoding, None),
+            ProxySignEncoding::Multiple(encodings) => match encodings.as_slice() {
+                [first] => (*first, None),
+                [first, second] => (*first, Some(*second)),
+                _ => return Err(TransformError::InvalidSignatureEncoding),
+            },
+        };
         let scheme = EncodedAlgorithm {
             algorithm: algorithm(scheme, key)?,
             encoding,
+            next_encoding,
         };
         message
             .iter()

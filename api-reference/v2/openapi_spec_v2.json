@@ -32204,7 +32204,8 @@
         "description": "Encodings for ciphertexts and signatures",
         "enum": [
           "base64",
-          "lower_hex_then_base64_url_padded"
+          "lower_hex",
+          "base64_url_padded"
         ]
       },
       "ProxyEncryptScheme": {
@@ -32350,6 +32351,52 @@
           "hmac_sha256"
         ]
       },
+      "ProxySignSequenceInstruction": {
+        "type": "object",
+        "description": "Sign a message built from literals, request headers, the signing key, or the serialized body.\nWrite the encoded signature to a header.",
+        "required": [
+          "message",
+          "scheme",
+          "key",
+          "encoding",
+          "header",
+          "operation"
+        ],
+        "properties": {
+          "message": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxyMessagePart"
+            },
+            "description": "Supply at least one part. The proxy concatenates the parts in order.\nEach literal must contain 1 to 256 bytes. Use `signing_key` at most once per message."
+          },
+          "scheme": {
+            "$ref": "#/components/schemas/ProxySignScheme"
+          },
+          "key": {
+            "type": "string",
+            "description": "The signing secret"
+          },
+          "encoding": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxyEncoding"
+            },
+            "maxItems": 2,
+            "minItems": 1
+          },
+          "header": {
+            "type": "string",
+            "description": "The header the signature is written to; it must not already be in the request"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "sign"
+            ]
+          }
+        }
+      },
       "ProxyTransformInstruction": {
         "oneOf": [
           {
@@ -32448,6 +32495,9 @@
                 ]
               }
             }
+          },
+          {
+            "$ref": "#/components/schemas/ProxySignSequenceInstruction"
           }
         ],
         "description": "One transformation step",
