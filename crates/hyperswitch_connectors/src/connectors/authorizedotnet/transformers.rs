@@ -607,6 +607,7 @@ impl TryFrom<&SetupMandateRouterData> for CreateCustomerPaymentProfileRequest {
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -918,6 +919,7 @@ impl TryFrom<&AuthorizedotnetRouterData<&PaymentsAuthorizeRouterData>>
                     | PaymentMethodData::Crypto(_)
                     | PaymentMethodData::MandatePayment
                     | PaymentMethodData::Reward
+                    | PaymentMethodData::ExternalVaultProxy(_)
                     | PaymentMethodData::RealTimePayment(_)
                     | PaymentMethodData::MobilePayment(_)
                     | PaymentMethodData::Upi(_)
@@ -999,6 +1001,7 @@ impl
                 | PaymentMethodData::Crypto(_)
                 | PaymentMethodData::MandatePayment
                 | PaymentMethodData::Reward
+                | PaymentMethodData::ExternalVaultProxy(_)
                 | PaymentMethodData::RealTimePayment(_)
                 | PaymentMethodData::MobilePayment(_)
                 | PaymentMethodData::Upi(_)

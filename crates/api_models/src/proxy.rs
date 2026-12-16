@@ -56,9 +56,11 @@ pub struct ProxyRequest {
     /// form-urlencoded body as a string with its Content-Type. Other Content-Types are rejected.
     /// GET and DELETE send no body.
     /// `{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`
-    /// writes the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or
-    /// 4-digit year as 4 digits. A field stored without a value is sent as `null` when its
-    /// placeholder is the whole JSON value, and is left empty inside text.
+    /// writes the value's length in UTF-8 bytes, `{{$field | exp_year_4}}` writes a 2- or
+    /// 4-digit year as 4 digits, and `{{$field | map(05:SECURE_ECOM,07:CHANNEL_ENCRYPTED)}}`
+    /// writes the table entry for the value, or no value when the table does not have it.
+    /// A field stored without a value is sent as `null` when its placeholder is the whole JSON
+    /// value, and is left empty inside text.
     pub request_body: Value,
     /// The non-empty HTTP or HTTPS destination URL. Configured proxy bypass hosts are rejected.
     /// IP literals must be publicly routable.

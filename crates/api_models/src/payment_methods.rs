@@ -2131,6 +2131,49 @@ pub struct PaymentMethodDataWalletInfo {
     pub provider_details: Option<WalletProviderDetails>,
 }
 
+impl PaymentMethodDataWalletInfo {
+    /// The masked wallet details recorded on a payment attempt.
+    pub fn get_additional_payment_data(
+        self,
+        payment_method_type: Option<api_enums::PaymentMethodType>,
+    ) -> Option<payments::AdditionalPaymentData> {
+        match payment_method_type {
+            Some(api_enums::PaymentMethodType::ApplePay) => {
+                Some(payments::AdditionalPaymentData::Wallet {
+                    apple_pay: Box::<payments::ApplepayPaymentMethod>::try_from(self)
+                        .inspect_err(|err| {
+                            tracing::error!(
+                                ?err,
+                                "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod"
+                            )
+                        })
+                        .ok(),
+                    google_pay: None,
+                    samsung_pay: None,
+                    paypal: None,
+                })
+            }
+            Some(api_enums::PaymentMethodType::GooglePay) => {
+                Some(payments::AdditionalPaymentData::Wallet {
+                    apple_pay: None,
+                    google_pay: Some(Box::new(self.into())),
+                    samsung_pay: None,
+                    paypal: None,
+                })
+            }
+            Some(api_enums::PaymentMethodType::SamsungPay) => {
+                Some(payments::AdditionalPaymentData::Wallet {
+                    apple_pay: None,
+                    google_pay: None,
+                    samsung_pay: Some(Box::new(self.into())),
+                    paypal: None,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
 /// Details from the wallet provider. For PayPal, the payer ID.
 pub enum WalletProviderDetails {
