@@ -837,7 +837,7 @@ pub trait PaymentsAuthorizeRequestData {
     fn is_mandate_payment(&self) -> bool;
     fn is_cit_mandate_payment(&self) -> bool;
     fn is_customer_initiated_mandate_payment(&self) -> bool;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_wallet(&self) -> bool;
     fn is_card(&self) -> bool;
@@ -949,7 +949,7 @@ impl PaymentsAuthorizeRequestData for types::PaymentsAuthorizeData {
         (self.customer_acceptance.is_some() || self.setup_mandate_details.is_some())
             && self.setup_future_usage == Some(storage_enums::FutureUsage::OffSession)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -1262,7 +1262,7 @@ impl PaymentsCancelRequestData for PaymentsCancelData {
 
 pub trait RefundsRequestData {
     fn get_connector_refund_id(&self) -> Result<String, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_connector_metadata(&self) -> Result<serde_json::Value, Error>;
 }
@@ -1275,7 +1275,7 @@ impl RefundsRequestData for types::RefundsData {
             .get_required_value("connector_refund_id")
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
