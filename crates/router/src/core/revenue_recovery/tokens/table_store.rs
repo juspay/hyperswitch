@@ -1,5 +1,5 @@
 //! The customer's tokens in table mode: each token's details and last transaction in the token
-//! table, and its 30-day retry history in a redis hash of the customer's own (one field per token).
+//! table, and its 30-day retry history in a redis key of the token's own.
 //! Schedules, declines, error codes and account updates are not stored.
 
 use std::collections::HashMap;
@@ -25,12 +25,14 @@ use crate::{db::errors, SessionState};
 /// A token's retry count per hour over the last 30 days
 type RetryHistory = HashMap<PrimitiveDateTime, i32>;
 
-/// The redis hash that holds the retry history of each of the customer's tokens
-fn retry_history_key(owner: &TokenOwner<'_>) -> String {
+/// The redis key that holds the token's retry history, such as
+/// `customer:{merchant_id}:{connector_customer_id}:{payment_processor_token}:retry_history`
+fn retry_history_key(owner: &TokenOwner<'_>, payment_processor_token: &str) -> String {
     format!(
-        "customer:{}:{}:token_retry_history",
+        "customer:{}:{}:{}:retry_history",
         owner.merchant_id.get_string_repr(),
-        owner.connector_customer_id
+        owner.connector_customer_id,
+        payment_processor_token
     )
 }
 
@@ -48,14 +50,16 @@ pub(super) async fn load(
             owner.connector_customer_id,
         )
         .await?;
-    let mut retry_histories = read_retry_histories(state, owner).await?;
+    let payment_processor_tokens: Vec<&str> = rows
+        .iter()
+        .map(|row| row.payment_processor_token.as_str())
+        .collect();
+    let retry_histories = read_retry_histories(state, owner, &payment_processor_tokens).await?;
 
     Ok(rows
         .into_iter()
-        .map(|row| {
-            let retry_history = retry_histories
-                .remove(&row.payment_processor_token)
-                .unwrap_or_default();
+        .zip(retry_histories)
+        .map(|(row, retry_history)| {
             (
                 row.payment_processor_token.clone(),
                 token_from_row(row, retry_history),
@@ -316,24 +320,31 @@ fn redis_connection(
         ))
 }
 
-/// The retry history of each of the customer's tokens. A history that does not parse is read as
-/// empty.
+/// The retry history of each of `payment_processor_tokens`, in the same order, read in one redis
+/// call. A history that is not stored, or does not parse, is read as empty.
 async fn read_retry_histories(
     state: &SessionState,
     owner: &TokenOwner<'_>,
-) -> CustomResult<HashMap<String, RetryHistory>, errors::StorageError> {
-    let stored_histories: HashMap<String, String> = redis_connection(state)?
-        .get_hash_fields(&retry_history_key(owner).into())
+    payment_processor_tokens: &[&str],
+) -> CustomResult<Vec<RetryHistory>, errors::StorageError> {
+    let keys: Vec<_> = payment_processor_tokens
+        .iter()
+        .map(|payment_processor_token| retry_history_key(owner, payment_processor_token).into())
+        .collect();
+    let stored_histories: Vec<Option<String>> = redis_connection(state)?
+        .get_multiple_keys(&keys)
         .await
         .change_context(errors::StorageError::RedisError(
-            errors::RedisError::GetHashFieldFailed.into(),
+            errors::RedisError::GetFailed.into(),
         ))?;
 
-    Ok(stored_histories
-        .into_iter()
+    Ok(payment_processor_tokens
+        .iter()
+        .zip(stored_histories)
         .map(|(payment_processor_token, stored_history)| {
-            let retry_history = parse_retry_history(&payment_processor_token, &stored_history);
-            (payment_processor_token, retry_history)
+            stored_history
+                .map(|stored_history| parse_retry_history(payment_processor_token, &stored_history))
+                .unwrap_or_default()
         })
         .collect())
 }
@@ -345,10 +356,10 @@ async fn read_retry_history(
     payment_processor_token: &str,
 ) -> CustomResult<RetryHistory, errors::StorageError> {
     let stored_history: Option<String> = redis_connection(state)?
-        .get_hash_field(&retry_history_key(owner).into(), payment_processor_token)
+        .get_key(&retry_history_key(owner, payment_processor_token).into())
         .await
         .change_context(errors::StorageError::RedisError(
-            errors::RedisError::GetHashFieldFailed.into(),
+            errors::RedisError::GetFailed.into(),
         ))?;
 
     Ok(stored_history
@@ -369,7 +380,7 @@ fn parse_retry_history(payment_processor_token: &str, stored_history: &str) -> R
         .unwrap_or_default()
 }
 
-/// Writes the token's retry history, renewing the expiry of the customer's histories
+/// Writes the token's retry history, renewing its expiry
 async fn write_retry_history(
     state: &SessionState,
     owner: &TokenOwner<'_>,
@@ -382,13 +393,13 @@ async fn write_retry_history(
     let ttl_in_seconds = state.conf.revenue_recovery.redis_ttl_in_seconds;
 
     redis_connection(state)?
-        .set_hash_fields(
-            &retry_history_key(owner).into(),
-            vec![(payment_processor_token.to_owned(), serialized_history)],
-            Some(ttl_in_seconds),
+        .set_key_with_expiry(
+            &retry_history_key(owner, payment_processor_token).into(),
+            serialized_history,
+            ttl_in_seconds,
         )
         .await
         .change_context(errors::StorageError::RedisError(
-            errors::RedisError::SetHashFieldFailed.into(),
+            errors::RedisError::SetExFailed.into(),
         ))
 }
