@@ -1,3 +1,4 @@
+use common_types::ip_restriction;
 use common_utils::{
     crypto::{OptionalEncryptableName, OptionalEncryptableValue},
     encryption::Encryption,
@@ -52,6 +53,7 @@ pub struct MerchantAccount {
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
     pub agentic_payments_config: OptionalEncryptableValue,
 }
 
@@ -97,6 +99,7 @@ pub struct MerchantAccountSetter {
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
     pub agentic_payments_config: OptionalEncryptableValue,
 }
 
@@ -142,6 +145,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             apple_pay_certificates_encrypted: item.apple_pay_certificates_encrypted,
             google_pay_decryption_config: item.google_pay_decryption_config,
             google_pay_decryption_config_encrypted: item.google_pay_decryption_config_encrypted,
+            ip_restriction: item.ip_restriction,
             agentic_payments_config: item.agentic_payments_config,
         }
     }
@@ -170,6 +174,7 @@ pub struct MerchantAccountSetter {
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
     pub agentic_payments_config: OptionalEncryptableValue,
 }
 
@@ -196,6 +201,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             apple_pay_certificates_encrypted,
             google_pay_decryption_config,
             google_pay_decryption_config_encrypted,
+            ip_restriction,
             agentic_payments_config,
         } = item;
         Self {
@@ -218,6 +224,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             apple_pay_certificates_encrypted,
             google_pay_decryption_config,
             google_pay_decryption_config_encrypted,
+            ip_restriction,
             agentic_payments_config,
         }
     }
@@ -245,6 +252,7 @@ pub struct MerchantAccount {
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: OptionalEncryptableValue,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
     pub agentic_payments_config: OptionalEncryptableValue,
 }
 

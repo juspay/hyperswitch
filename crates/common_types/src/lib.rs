@@ -6,6 +6,7 @@ pub mod consts;
 pub mod customers;
 pub mod disputes;
 pub mod domain;
+pub mod ip_restriction;
 pub mod payment_methods;
 pub mod payments;
 pub mod payouts;
