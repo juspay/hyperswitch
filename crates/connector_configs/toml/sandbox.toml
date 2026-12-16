@@ -9919,6 +9919,18 @@ merchant_secret = "Secret key"
   required = true
   type = "MultiSelect"
   options = ["CRYPTOGRAM_3DS"]
+[worldpayraft.metadata.stp_bank_id]
+name = "stp_bank_id"
+label = "STP Bank ID"
+placeholder = "Enter the 4-digit bank ID assigned by Worldpay"
+required = true
+type = "Text"
+[worldpayraft.metadata.stp_terminal_id]
+name = "stp_terminal_id"
+label = "STP Terminal ID"
+placeholder = "Enter the 3-digit terminal ID assigned by Worldpay"
+required = true
+type = "Text"
 [worldpayraft.connector_auth.BodyKey]
 api_key = "Worldpay License"
 key1 = "Worldpay Merchant ID"
