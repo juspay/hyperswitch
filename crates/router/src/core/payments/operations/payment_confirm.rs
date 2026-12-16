@@ -1345,10 +1345,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                                     payment_method,
                                     req.payment_method_type,
                                     payment_method_data,
-                                    payment_data
-                                        .address
-                                        .get_request_payment_method_billing()
-                                        .cloned(),
+                                    payment_data.address.get_payment_method_billing().cloned(),
                                     global_customer_id,
                                     business_profile.is_network_tokenization_enabled,
                                 )

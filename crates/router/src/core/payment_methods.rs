@@ -30,6 +30,8 @@ use std::sync::Arc;
 pub use api_models::enums as api_enums;
 pub use api_models::enums::Connector;
 use api_models::payment_methods;
+#[cfg(feature = "v2")]
+use api_models::payments::GetAddressFromPaymentMethodData;
 #[cfg(feature = "payouts")]
 pub use api_models::{enums::PayoutConnectors, payouts as payout_types};
 #[cfg(feature = "v2")]
@@ -3809,6 +3811,7 @@ async fn execute_payment_method_create(
                 Some(enums::PaymentMethodStatus::New),
                 None,
                 platform.get_initiator(),
+                None,
             )
             .await
             .attach_printable("unable to create payment method data")?;
@@ -4532,6 +4535,7 @@ pub async fn generate_network_token_for_payment_method(
                     .get_initiator()
                     .and_then(|initiator| initiator.to_created_by())
                     .map(|last_modified_by| last_modified_by.to_string()),
+                payment_method_billing_address: None,
             };
 
             db.update_payment_method(
@@ -5840,6 +5844,9 @@ pub async fn create_pm_additional_data_update(
     status: Option<storage_enums::PaymentMethodStatus>,
     last_used_at: Option<time::PrimitiveDateTime>,
     initiator: Option<&domain::Initiator>,
+    payment_method_billing_address: Option<
+        Encryptable<hyperswitch_domain_models::address::Address>,
+    >,
 ) -> RouterResult<storage::PaymentMethodUpdate> {
     let encrypted_payment_method_data = payment_methods_data
         .async_map(|payment_method_details| async {
@@ -5895,6 +5902,7 @@ pub async fn create_pm_additional_data_update(
         last_modified_by: initiator
             .and_then(|initiator| initiator.to_created_by())
             .map(|last_modified_by| last_modified_by.to_string()),
+        payment_method_billing_address: payment_method_billing_address.map(From::from),
     };
 
     Ok(pm_update)
@@ -8790,6 +8798,16 @@ pub async fn payment_methods_session_confirm(
         })
         .or_else(|| payment_method_session_billing.clone());
 
+    // As in payment confirm, the card holder name fills the billing name when none is given
+    let card_holder_billing_address = match &request.payment_method_data.payment_method_data {
+        payment_methods::PaymentMethodSessionData::Card(card) => card.get_billing_address(),
+        payment_methods::PaymentMethodSessionData::BankDebit(_)
+        | payment_methods::PaymentMethodSessionData::Wallet(_) => None,
+    };
+    let unified_billing_address = unified_billing_address
+        .map(|billing| billing.unify_address(card_holder_billing_address.as_ref()))
+        .or(card_holder_billing_address);
+
     // The session's storage_type carries the merchant's intent (persistent when
     // setup_future_usage and a customer are present at session create). The customer's
     // acceptance at confirm makes the save final: without it the payment method is
@@ -9446,6 +9464,39 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
         let last_used_at =
             (self.request.update_last_used_at == Some(true)).then(common_utils::date_time::now);
 
+        // Billing is saved once, as in legacy: fields already saved are kept, and the request
+        // only fills the missing ones.
+        let key_manager_state = &(self.state).into();
+        let payment_method_billing_address = self
+            .request
+            .billing
+            .clone()
+            .map(|billing| {
+                self.payment_method
+                    .payment_method_billing_address
+                    .as_ref()
+                    .map(|saved| saved.get_inner().unify_address(Some(&billing)))
+                    .unwrap_or(billing)
+            })
+            .async_map(|billing| {
+                core_utils::create_encrypted_data(
+                    key_manager_state,
+                    self.platform.get_provider().get_key_store(),
+                    billing,
+                    common_utils::type_name!(diesel_models::payment_method::PaymentMethod),
+                )
+            })
+            .await
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unable to encrypt payment method billing address")?
+            .map(|encoded_address| {
+                encoded_address.deserialize_inner_value(|value| value.parse_value("address"))
+            })
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unable to parse payment method billing address")?;
+
         let updated_payment_method = match self.insert_promoted_record {
             // The record has only ever lived in redis, and already carries the card, the
             // fingerprints and the acceptance. Writing the vault id and the connector
@@ -9479,6 +9530,8 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .clone()
                         .map(|network_transaction_id| network_transaction_id.expose())
                         .or_else(|| self.payment_method.network_transaction_id.clone()),
+                    payment_method_billing_address: payment_method_billing_address
+                        .or_else(|| self.payment_method.payment_method_billing_address.clone()),
                     ..self.payment_method.clone()
                 };
 
@@ -9553,6 +9606,7 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                     pm_status,
                     last_used_at,
                     self.platform.get_initiator(),
+                    payment_method_billing_address,
                 )
                 .await
                 .attach_printable("Unable to create Payment method data")?;

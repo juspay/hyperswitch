@@ -337,6 +337,11 @@ where
                             .change_context(
                                 ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed,
                             )?,
+                        billing: payment_data
+                            .address
+                            .get_payment_method_billing()
+                            .cloned()
+                            .map(From::from),
                     };
 
                     // #3 - Execute the modular payment-method update call if there is something to be updated
@@ -5087,6 +5092,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRe
                             .status
                             .should_update_payment_method()
                             .then_some(common_enums::AcknowledgementStatus::Authenticated),
+                        billing: None,
                     };
 
                 let payment_method_update_request =

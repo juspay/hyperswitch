@@ -595,6 +595,11 @@ pub struct PaymentMethodUpdate {
     /// Customer's acceptance for vaulting a payment method.
     #[schema(value_type = Option<CustomerAcceptance>)]
     pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+
+    /// The billing details of the payment method. Fields already saved are kept; only missing
+    /// fields are filled from this.
+    #[schema(value_type = Option<Address>)]
+    pub billing: Option<payments::Address>,
 }
 
 #[cfg(feature = "v2")]
