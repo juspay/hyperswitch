@@ -380,6 +380,30 @@ pub struct CreateUserAuthenticationMethodResponse {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateUserAuthenticationMethodRequest {
+    AuthMethod {
+        id: String,
+        auth_config: AuthConfig,
+    },
+    EmailDomain {
+        owner_id: String,
+        email_domain: String,
+    },
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetUserAuthenticationMethodResponse {
+    pub id: String,
+    pub auth_id: String,
+    pub owner_id: String,
+    pub owner_type: common_enums::Owner,
+    pub auth_method: AuthConfig,
+    pub allow_signup: bool,
+    pub email_domain: String,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct SsoSignInRequest {
     pub state: Secret<String>,
     pub code: Secret<String>,

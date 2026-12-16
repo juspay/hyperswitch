@@ -234,6 +234,45 @@ where
         .attach_printable(format!("Unable to parse {type_name}"))
 }
 
+pub async fn decrypt_oidc_private_config(
+    state: &SessionState,
+    encrypted_config: Option<Encryption>,
+    id: String,
+) -> UserResult<user_api::OpenIdConnectPrivateConfig> {
+    let user_auth_key = hex::decode(
+        state
+            .conf
+            .user_auth_methods
+            .get_inner()
+            .encryption_key
+            .clone()
+            .expose(),
+    )
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to decode DEK")?;
+
+    let private_config =
+        domain::types::crypto_operation::<serde_json::Value, hyperswitch_masking::WithType>(
+            &state.into(),
+            type_name!(diesel_models::user::User),
+            domain::types::CryptoOperation::DecryptOptional(encrypted_config),
+            Identifier::UserAuth(id),
+            &user_auth_key,
+        )
+        .await
+        .and_then(|val| val.try_into_optionaloperation())
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to decrypt private config")?
+        .ok_or(UserErrors::InternalServerError)
+        .attach_printable("Private config not found")?
+        .into_inner()
+        .expose();
+
+    serde_json::from_value::<user_api::OpenIdConnectPrivateConfig>(private_config)
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("unable to parse OpenIdConnectPrivateConfig")
+}
+
 pub async fn set_sso_id_in_redis(
     state: &SessionState,
     oidc_state: Secret<String>,

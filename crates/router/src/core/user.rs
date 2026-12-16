@@ -25,6 +25,7 @@ use diesel_models::{
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_env::{env, instrument, logger};
+use storage_impl::errors::StorageError;
 #[cfg(feature = "v1")]
 use subscriptions::RouterResponse;
 #[cfg(not(feature = "email"))]
@@ -2999,6 +3000,141 @@ pub async fn create_user_authentication_method(
             auth_type: inserted_auth_method.auth_type,
             email_domain: Some(inserted_auth_method.email_domain),
             allow_signup: inserted_auth_method.allow_signup,
+        },
+    ))
+}
+
+pub async fn update_user_authentication_method(
+    state: SessionState,
+    req: user_api::UpdateUserAuthenticationMethodRequest,
+) -> UserResponse<()> {
+    let user_auth_encryption_key = hex::decode(
+        state
+            .conf
+            .user_auth_methods
+            .get_inner()
+            .encryption_key
+            .clone()
+            .expose(),
+    )
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to decode DEK")?;
+
+    match req {
+        user_api::UpdateUserAuthenticationMethodRequest::AuthMethod {
+            id,
+            auth_config: auth_method,
+        } => {
+            let (private_config, public_config) =
+                utils::user::construct_public_and_private_db_configs(
+                    &state,
+                    &auth_method,
+                    &user_auth_encryption_key,
+                    id.clone(),
+                )
+                .await?;
+
+            state
+                .store
+                .update_user_authentication_method(
+                    &id,
+                    UserAuthenticationMethodUpdate::UpdateConfig {
+                        private_config,
+                        public_config,
+                    },
+                )
+                .await
+                .map_err(|error| {
+                    let user_error = match error.current_context() {
+                        StorageError::ValueNotFound(_) => {
+                            UserErrors::InvalidAuthMethodOperationWithMessage(
+                                "Auth method not found".to_string(),
+                            )
+                        }
+                        StorageError::DuplicateValue { .. } => {
+                            UserErrors::UserAuthMethodAlreadyExists
+                        }
+                        _ => UserErrors::InternalServerError,
+                    };
+                    error.change_context(user_error)
+                })?;
+        }
+        user_api::UpdateUserAuthenticationMethodRequest::EmailDomain {
+            owner_id,
+            email_domain,
+        } => {
+            let auth_methods = state
+                .store
+                .list_user_authentication_methods_for_owner_id(&owner_id)
+                .await
+                .change_context(UserErrors::InternalServerError)?;
+
+            futures::future::try_join_all(auth_methods.iter().map(|auth_method| async {
+                state
+                    .store
+                    .update_user_authentication_method(
+                        &auth_method.id,
+                        UserAuthenticationMethodUpdate::EmailDomain {
+                            email_domain: email_domain.clone(),
+                        },
+                    )
+                    .await
+                    .to_duplicate_response(UserErrors::UserAuthMethodAlreadyExists)
+            }))
+            .await?;
+        }
+    }
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
+pub async fn get_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::GetUserAuthenticationMethodResponse> {
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
+
+    let auth_method = match user_authentication_method.auth_type {
+        UserAuthType::OpenIdConnect => {
+            let private_config = utils::user::decrypt_oidc_private_config(
+                &state,
+                user_authentication_method.private_config,
+                id,
+            )
+            .await?;
+
+            let public_config = utils::user::parse_value(
+                user_authentication_method
+                    .public_config
+                    .ok_or(UserErrors::InternalServerError)
+                    .attach_printable("Public config not present")?,
+                "OpenIdConnectPublicConfig",
+            )?;
+
+            user_api::AuthConfig::OpenIdConnect {
+                private_config,
+                public_config,
+            }
+        }
+        UserAuthType::MagicLink => user_api::AuthConfig::MagicLink,
+        UserAuthType::Password => user_api::AuthConfig::Password,
+    };
+
+    Ok(ApplicationResponse::Json(
+        user_api::GetUserAuthenticationMethodResponse {
+            id: user_authentication_method.id,
+            auth_id: user_authentication_method.auth_id,
+            owner_id: user_authentication_method.owner_id,
+            owner_type: user_authentication_method.owner_type,
+            auth_method,
+            allow_signup: user_authentication_method.allow_signup,
+            email_domain: user_authentication_method.email_domain,
         },
     ))
 }

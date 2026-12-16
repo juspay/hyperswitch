@@ -328,6 +328,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::TerminateTwoFactorAuth
             | Flow::TwoFactorAuthStatus
             | Flow::CreateUserAuthenticationMethod
+            | Flow::UpdateUserAuthenticationMethod
+            | Flow::GetUserAuthenticationMethod
             | Flow::DeleteUserAuthenticationMethod
             | Flow::GetAuthConfigByOwnerName
             | Flow::GetAuthConfig

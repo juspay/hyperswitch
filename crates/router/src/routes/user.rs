@@ -932,6 +932,45 @@ pub async fn create_user_authentication_method(
     .await
 }
 
+pub async fn update_user_authentication_method(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    json_payload: web::Json<user_api::UpdateUserAuthenticationMethodRequest>,
+) -> HttpResponse {
+    let flow = Flow::UpdateUserAuthenticationMethod;
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        json_payload.into_inner(),
+        |state, _, req_body, _| user_core::update_user_authentication_method(state, req_body),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+pub async fn get_user_authentication_method(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<String>,
+) -> HttpResponse {
+    let flow = Flow::GetUserAuthenticationMethod;
+    let id = path.into_inner();
+
+    Box::pin(api::server_wrap(
+        flow,
+        state.clone(),
+        &req,
+        id,
+        |state, _, id, _| user_core::get_user_authentication_method(state, id),
+        &auth::AdminApiAuth,
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 pub async fn delete_user_authentication_method(
     state: web::Data<AppState>,
     req: HttpRequest,

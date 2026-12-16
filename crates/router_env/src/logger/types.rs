@@ -613,6 +613,10 @@ pub enum Flow {
     TwoFactorAuthStatus,
     /// Create user authentication method
     CreateUserAuthenticationMethod,
+    /// Update user authentication method
+    UpdateUserAuthenticationMethod,
+    /// Get user authentication method
+    GetUserAuthenticationMethod,
     /// Delete user authentication method
     DeleteUserAuthenticationMethod,
     /// Get an owner's auth config by workspace name

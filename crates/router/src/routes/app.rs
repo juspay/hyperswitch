@@ -3140,10 +3140,12 @@ impl User {
             web::scope("/auth")
                 .service(
                     web::resource("")
-                        .route(web::post().to(user::create_user_authentication_method)),
+                        .route(web::post().to(user::create_user_authentication_method))
+                        .route(web::put().to(user::update_user_authentication_method)),
                 )
                 .service(
                     web::resource("/{id}")
+                        .route(web::get().to(user::get_user_authentication_method))
                         .route(web::delete().to(user::delete_user_authentication_method)),
                 )
                 .service(
