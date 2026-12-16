@@ -1187,6 +1187,13 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
                 retry_time,
             )
             .await?;
+            let payment_processor_token_response = take_turn_under_customer_lock(
+                state,
+                connector_customer_id,
+                payment_intent,
+                payment_processor_token_response,
+            )
+            .await?;
 
             // The ladder position is carried back only when a retry is genuinely scheduled.
             // The other responses finish or reschedule the CALCULATE job without an attempt.
@@ -1331,6 +1338,38 @@ async fn get_token_availability_for_schedule_time(
     };
 
     Ok(payment_processor_token_response)
+}
+
+/// A retry scheduled for the invoice runs only once the invoice holds the customer lock, so the
+/// customer's invoices are retried one at a time. While another invoice holds it, the invoice waits
+/// until the lock frees and its time is worked out again then. The retry's outcome releases it.
+#[cfg(feature = "v2")]
+async fn take_turn_under_customer_lock(
+    state: &SessionState,
+    connector_customer_id: &str,
+    payment_intent: &PaymentIntent,
+    payment_processor_token_response: PaymentProcessorTokenResponse,
+) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
+    let PaymentProcessorTokenResponse::ScheduledTime { .. } = payment_processor_token_response
+    else {
+        return Ok(payment_processor_token_response);
+    };
+
+    let customer_lock =
+        tokens::customer_lock::take_customer_lock(state, connector_customer_id, &payment_intent.id)
+            .await
+            .change_context(errors::ProcessTrackerError::ERedisError(
+                errors::RedisError::RedisConnectionError.into(),
+            ))?;
+
+    match customer_lock {
+        tokens::customer_lock::CustomerLock::Held => Ok(payment_processor_token_response),
+        tokens::customer_lock::CustomerLock::HeldByAnotherInvoice { free_at } => {
+            Ok(PaymentProcessorTokenResponse::NextAvailableTime {
+                next_available_time: free_at,
+            })
+        }
+    }
 }
 
 /// The decider's path: the customer's invoices take turns under the customer lock, and the lock
