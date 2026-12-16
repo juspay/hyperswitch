@@ -904,7 +904,10 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
     let webhook_url = Some(
         merchant_connector_account
             .get_webhook_url(&state.base_url)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?,
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
     );
 
     let router_return_url = Some(

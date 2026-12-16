@@ -711,14 +711,9 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
         .ok_or(ApiErrorResponse::InternalServerError)
         .attach_printable("Error while finding mca_id from merchant_connector_account")?;
 
-    let auth_webhook_url = auth_merchant_connector_account
-        .get_mca_id()
-        .map(|_| {
-            auth_merchant_connector_account
-                .get_webhook_url(&state.base_url)
-                .ok_or(ApiErrorResponse::InternalServerError)
-        })
-        .transpose()?;
+    // `None` for cached (config-based) connector accounts, which have no
+    // merchant_connector_id to build the URL from.
+    let auth_webhook_url = auth_merchant_connector_account.get_webhook_url(&state.base_url);
 
     let browser_info: Option<core_types::BrowserInformation> = payment_data
         .payment_attempt
@@ -1388,14 +1383,10 @@ async fn call_ucs_authenticate_proxy(
         payment_intent.psd2_sca_exemption_type,
         payment_intent.payment_id.clone(),
     )?;
-    authenticate_router_data.request.webhook_url = auth_merchant_connector_account
-        .get_mca_id()
-        .map(|_| {
-            auth_merchant_connector_account
-                .get_webhook_url(&state.base_url)
-                .ok_or(ApiErrorResponse::InternalServerError)
-        })
-        .transpose()?;
+    // `None` for cached (config-based) connector accounts, which have no
+    // merchant_connector_id to build the URL from.
+    authenticate_router_data.request.webhook_url =
+        auth_merchant_connector_account.get_webhook_url(&state.base_url);
 
     let (execution_path, updated_state, rollout_result) =
         unified_connector_service::should_call_unified_connector_service(

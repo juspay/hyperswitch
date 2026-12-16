@@ -132,6 +132,10 @@ pub async fn receive_incoming_relay_webhook(
                 connector_id.get_string_repr(),
                 body.clone(),
                 is_relay_webhook,
+                // Relay webhooks authenticate via MerchantIdAuth: no connector
+                // webhook token is presented, so there is no authenticator-fetched
+                // merchant connector account to reuse and no pending candidate
+                // token to promote.
                 None,
                 None,
             )

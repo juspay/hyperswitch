@@ -14440,7 +14440,10 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
     );
     let webhook_url = merchant_connector_account
         .get_webhook_url(&state.base_url)
-        .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let authentication_details = business_profile
         .authentication_connector_details

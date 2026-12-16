@@ -330,7 +330,10 @@ pub(super) async fn construct_payout_router_data_common<F>(
 
     let webhook_url = merchant_connector_account
         .get_webhook_url(&state.base_url)
-        .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let connector_transfer_method_id = payout_data.connector_transfer_method_id.clone().or(
         payout_helpers::should_create_connector_transfer_method(&*payout_data, connector_data)?,
@@ -710,7 +713,10 @@ pub async fn construct_refund_router_data<'a, F>(
     let webhook_url = Some(
         merchant_connector_account
             .get_webhook_url(&state.base_url)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?,
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
     );
     let test_mode: Option<bool> = merchant_connector_account.is_test_mode_on();
 

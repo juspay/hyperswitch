@@ -929,15 +929,10 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external-vault Payment Authenticate Request")?;
 
-    let results_response_notification_url = merchant_connector_account
-        .get_mca_id()
-        .map(|_| {
-            merchant_connector_account
-                .get_webhook_url(&state.base_url)
-                .ok_or(ApiErrorResponse::InternalServerError)
-                .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
-        })
-        .transpose()?;
+    // `None` for cached (config-based) connector accounts, which have no
+    // merchant_connector_id to build the URL from.
+    let results_response_notification_url =
+        merchant_connector_account.get_webhook_url(&state.base_url);
 
     payment_authenticate_request.connector_feature_data =
         ucs_core::build_connector_feature_data_from_auth_mca(

@@ -1459,7 +1459,10 @@ pub async fn authentication_authenticate_core(
 
     let webhook_url = three_ds_connector_account
         .get_webhook_url(&state.base_url)
-        .ok_or(ApiErrorResponse::InternalServerError)?;
+        .ok_or(ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let routing_region = utils::fetch_routing_region_for_uas(&state, &dimensions).await;
 
