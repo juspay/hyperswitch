@@ -12654,6 +12654,9 @@ where
         None
     };
 
+    // Copied before `backend_input` is moved into the routing call below.
+    let cost_aware_inputs = routing::cost_aware::RankingInputs::from_backend_input(&backend_input);
+
     let routing_outcome = if has_straight_through_routing {
         straight_through_outcome
     } else {
@@ -12737,6 +12740,14 @@ where
     };
 
     core_routing::log_connectors("eligibility", &final_connectors);
+
+    // Re-orders only; returns the list unchanged when disabled or on any ranking error.
+    let final_connectors = routing::cost_aware::rerank(
+        &state.conf.cost_aware_routing,
+        final_connectors,
+        &cost_aware_inputs,
+        has_straight_through_routing,
+    );
 
     let connector_data = final_connectors
         .into_iter()

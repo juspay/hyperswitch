@@ -484,3 +484,23 @@ impl super::settings::JuspayAccountUpdaterConfig {
         Ok(())
     }
 }
+
+impl super::settings::CostAwareRoutingConfig {
+    /// Fails startup if the policy or a fee rule is invalid, so a request never meets bad config.
+    /// Checked even when disabled, so turning the flag on cannot expose a config error.
+    pub fn validate(&self) -> Result<(), ApplicationError> {
+        cost_aware_routing::Policy::new(self.min_success_rate, self.min_samples).map_err(
+            |error| {
+                ApplicationError::InvalidConfigurationValueError(format!(
+                    "cost_aware_routing: {error}"
+                ))
+            },
+        )?;
+        cost_aware_routing::FeeTable::from_config(self.fees.clone()).map_err(|error| {
+            ApplicationError::InvalidConfigurationValueError(format!(
+                "cost_aware_routing.fees: {error}"
+            ))
+        })?;
+        Ok(())
+    }
+}

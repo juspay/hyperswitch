@@ -834,6 +834,7 @@ pub(crate) async fn fetch_raw_secrets(
         revenue_recovery: conf.revenue_recovery,
         merchant_advice_codes: conf.merchant_advice_codes,
         debit_routing_config: conf.debit_routing_config,
+        cost_aware_routing: conf.cost_aware_routing,
         clone_connector_allowlist: conf.clone_connector_allowlist,
         merchant_id_auth: conf.merchant_id_auth,
         internal_merchant_id_profile_id_auth,

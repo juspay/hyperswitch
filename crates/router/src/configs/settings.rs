@@ -151,6 +151,7 @@ pub struct Settings<S: SecretState> {
     pub payout_method_filters: ConnectorFilters,
     pub l2_l3_data_config: L2L3DataConfig,
     pub debit_routing_config: DebitRoutingConfig,
+    pub cost_aware_routing: CostAwareRoutingConfig,
     pub applepay_decrypt_keys: SecretStateContainer<ApplePayDecryptConfig, S>,
     pub paze_decrypt_keys: Option<SecretStateContainer<PazeDecryptConfig, S>>,
     pub google_pay_decrypt_keys: Option<SecretStateContainer<GooglePayDecryptConfig, S>>,
@@ -415,6 +416,30 @@ pub struct JuspayAccountUpdaterConfig {
 
 fn default_account_updater_refresh_timeout_in_secs() -> u64 {
     5
+}
+
+/// `[cost_aware_routing]`: re-orders eligible connectors by processing cost, with a
+/// success-rate floor. See `SPEC.md`. When `enabled` is false the routing order is untouched.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(default)]
+pub struct CostAwareRoutingConfig {
+    pub enabled: bool,
+    /// Success-rate floor, 0.0 to 1.0.
+    pub min_success_rate: f64,
+    /// Attempts needed before the floor applies to a connector.
+    pub min_samples: u64,
+    pub fees: Vec<cost_aware_routing::FeeRuleConfig>,
+}
+
+impl Default for CostAwareRoutingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            min_success_rate: 0.80,
+            min_samples: 20,
+            fees: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
@@ -1669,6 +1694,7 @@ impl Settings<SecuredSecret> {
             .map_err(|err| ApplicationError::InvalidConfigurationValueError(err.to_string()))?;
 
         self.lock_settings.validate()?;
+        self.cost_aware_routing.validate()?;
         self.events.validate()?;
 
         #[cfg(feature = "olap")]

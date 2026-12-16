@@ -8045,6 +8045,7 @@ dependencies = [
  "config",
  "connector_configs",
  "cookie 0.18.1",
+ "cost_aware_routing",
  "csv",
  "currency_conversion",
  "deja",
