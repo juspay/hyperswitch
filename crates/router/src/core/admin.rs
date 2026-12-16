@@ -2,8 +2,6 @@ use std::str::FromStr;
 
 #[cfg(feature = "v1")]
 use api_models::admin::RevealWebhookUrl;
-#[cfg(feature = "v1")]
-use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
 use api_models::{
     admin as admin_types, enums as api_enums, organization as org_types, routing as routing_types,
 };
@@ -35,6 +33,8 @@ use {
 };
 
 use super::routing::helpers::redact_cgraph_cache;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
 #[cfg(any(feature = "v1", feature = "v2"))]
 use crate::types::transformers::ForeignFrom;
 use crate::{
