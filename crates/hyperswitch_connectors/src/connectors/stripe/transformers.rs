@@ -1911,10 +1911,12 @@ fn create_stripe_payment_method(
             )
             .into()),
         },
-        PaymentMethodData::Reward => Err(ConnectorError::NotImplemented(
-            get_unimplemented_payment_method_error_message("stripe"),
-        )
-        .into()),
+        PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_) => Err(
+            ConnectorError::NotImplemented(get_unimplemented_payment_method_error_message(
+                "stripe",
+            ))
+            .into(),
+        ),
 
         PaymentMethodData::Voucher(voucher_data) => match voucher_data {
             VoucherData::Boleto(_) | VoucherData::Oxxo => Err(ConnectorError::NotImplemented(
@@ -2767,6 +2769,7 @@ impl TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)> for PaymentIntentRequest
                         | PaymentMethodData::Crypto(_)
                         | PaymentMethodData::MandatePayment
                         | PaymentMethodData::Reward
+                        | PaymentMethodData::ExternalVaultProxy(_)
                         | PaymentMethodData::RealTimePayment(_)
                         | PaymentMethodData::MobilePayment(_)
                         | PaymentMethodData::Upi(_)
@@ -5828,6 +5831,7 @@ impl
             PaymentMethodData::MandatePayment
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::GiftCard(_)

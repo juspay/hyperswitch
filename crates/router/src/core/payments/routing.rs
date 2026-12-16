@@ -457,7 +457,8 @@ pub fn make_dsl_input(
                 | domain::PaymentMethodData::GiftCard(_)
                 | domain::PaymentMethodData::CardToken(_)
                 | domain::PaymentMethodData::OpenBanking(_)
-                | domain::PaymentMethodData::MobilePayment(_) => None,
+                | domain::PaymentMethodData::MobilePayment(_)
+                | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
             }),
         card_discovery: payments_dsl_input.payment_attempt.card_discovery,
     };
@@ -505,7 +506,8 @@ pub fn make_dsl_input(
                 | domain::PaymentMethodData::GiftCard(_)
                 | domain::PaymentMethodData::CardToken(_)
                 | domain::PaymentMethodData::OpenBanking(_)
-                | domain::PaymentMethodData::MobilePayment(_) => None,
+                | domain::PaymentMethodData::MobilePayment(_)
+                | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
             }),
         country: payments_dsl_input.payment_method_data.as_ref().and_then(
             |pm_data| match pm_data {
