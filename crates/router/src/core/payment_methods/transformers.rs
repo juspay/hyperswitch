@@ -788,6 +788,7 @@ pub fn generate_payment_method_response(
         payment_method_subtype: payment_method.get_payment_method_subtype(),
         created: Some(payment_method.created_at),
         recurring_enabled: Some(false),
+        status: payment_method.status,
         last_used_at: Some(payment_method.last_used_at),
         payment_method_data: pmd,
         connector_tokens,
@@ -1572,7 +1573,9 @@ impl DomainPaymentMethodWrapper {
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details,
             customer_acceptance: None,
-            status: common_enums::PaymentMethodStatus::Active, //should be sent from PM service
+            status: response
+                .status
+                .unwrap_or(common_enums::PaymentMethodStatus::Active),
             network_transaction_id: response.network_transaction_id.clone(),
             network_transaction_link_id: None,
             client_secret: None,
@@ -1696,7 +1699,9 @@ impl DomainPaymentMethodWrapper {
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details,
             customer_acceptance: None,
-            status: common_enums::PaymentMethodStatus::Active, //should be sent from PM service
+            status: response
+                .status
+                .unwrap_or(common_enums::PaymentMethodStatus::Active),
             network_transaction_id: None,
             network_transaction_link_id: None,
             client_secret: None,
@@ -1975,7 +1980,9 @@ impl TryFrom<CreatePaymentMethodResponse> for DomainPaymentMethodWrapper {
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details: None,
             customer_acceptance: None,
-            status: common_enums::PaymentMethodStatus::Active, //should be sent from PM service
+            status: response
+                .status
+                .unwrap_or(common_enums::PaymentMethodStatus::Active),
             network_transaction_id: None,
             network_transaction_link_id: None,
             client_secret: None,
