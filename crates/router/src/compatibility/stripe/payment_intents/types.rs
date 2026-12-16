@@ -483,7 +483,7 @@ pub struct StripePaymentIntentResponse {
     pub amount_capturable: i64,
     pub currency: String,
     pub status: StripePaymentStatus,
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
     pub created: Option<i64>,
     pub customer: Option<id_type::CustomerId>,
     pub refunds: Option<Vec<stripe_refunds::StripeRefundResponse>>,

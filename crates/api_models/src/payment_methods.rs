@@ -3307,7 +3307,7 @@ pub struct PaymentMethodListIntentData {
 
     /// Client secret for client-side payment confirmation
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<hyperswitch_masking::Secret<String>>,
+    pub client_secret: Option<hyperswitch_masking::Secret<String, pii::ClientSecret>>,
 
     /// A description for the payment
     pub description: Option<String>,

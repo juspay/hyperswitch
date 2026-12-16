@@ -491,6 +491,10 @@ pub fn install(
     settings: &DejaSettings,
     inherited_brokers: Option<&[String]>,
 ) -> Result<InstallReport, String> {
+    // Each masking strategy's own stand-in, before anything is recorded.
+    common_utils::pii::stand_in::register();
+    cards::validate::register_stand_in();
+
     // Graph capture is coupled to the mode (the graph layer rides the installed
     // Record/Replay hook), so there is no separate graph dial to declare here.
     match &settings.mode {

@@ -4740,7 +4740,7 @@ pub fn make_merchant_url_with_response(
     business_profile: &domain::Profile,
     redirection_response: api::PgRedirectResponse,
     request_return_url: Option<&String>,
-    client_secret: Option<&hyperswitch_masking::Secret<String>>,
+    client_secret: Option<&hyperswitch_masking::Secret<String, pii::ClientSecret>>,
     manual_retry_allowed: Option<bool>,
 ) -> RouterResult<String> {
     // take return url if provided in the request else use merchant return url

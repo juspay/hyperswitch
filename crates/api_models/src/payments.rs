@@ -7810,7 +7810,7 @@ pub struct PaymentsResponse {
     /// A secret token unique to this payment intent. It is primarily used by client-side applications (e.g., Hyperswitch SDKs) to authenticate actions like confirming the payment or handling next actions. This secret should be handled carefully and not exposed publicly beyond its intended client-side use.
     #[schema(value_type = Option<String>, example = "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo")]
     #[smithy(value_type = "Option<String>")]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
 
     /// Timestamp indicating when this payment intent was created, in ISO 8601 format.
     #[schema(example = "2022-09-10T10:11:12Z")]
@@ -9730,7 +9730,7 @@ pub struct PlatformPaymentListItem {
     pub state_metadata: Option<common_types::payments::PaymentIntentStateMetadata>,
 
     /// A secret token unique to this payment intent.
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
 
     #[serde(with = "common_utils::custom_serde::iso8601::option", default)]
     pub created: Option<PrimitiveDateTime>,
@@ -10132,7 +10132,7 @@ pub struct VerifyResponse {
     pub verify_id: Option<id_type::PaymentId>,
     pub merchant_id: Option<id_type::MerchantId>,
     // pub status: enums::VerifyStatus,
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     pub customer_id: Option<id_type::CustomerId>,
     pub email: Option<Email>,
     pub name: Option<Secret<String>>,
@@ -10613,7 +10613,7 @@ pub struct PaymentsPostSessionTokensRequest {
     pub payment_id: id_type::PaymentId,
     /// It's a token used for client side verification.
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     /// Payment method type
     #[schema(value_type = PaymentMethodType)]
     pub payment_method_type: api_enums::PaymentMethodType,
@@ -10643,7 +10643,7 @@ pub struct PaymentsDynamicTaxCalculationRequest {
     pub shipping: Address,
     /// Client Secret
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     /// Payment method type
     #[schema(value_type = PaymentMethodType)]
     pub payment_method_type: api_enums::PaymentMethodType,
@@ -12587,7 +12587,7 @@ pub struct PaymentsCompleteAuthorizeRequest {
     pub shipping: Option<Address>,
     /// Client Secret
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     /// Indicates if 3DS method data was successfully completed or not
     pub threeds_method_comp_ind: Option<ThreeDsCompletionIndicator>,
 }
@@ -12663,7 +12663,7 @@ pub struct PaymentsExternalAuthenticationRequest {
     pub payment_id: id_type::PaymentId,
     /// Client Secret
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     /// SDK Information if request is from SDK
     pub sdk_information: Option<SdkInformation>,
     /// Device Channel indicating whether request is coming from App or Browser
@@ -14208,7 +14208,7 @@ pub struct PaymentsEligibilityCheckRequest {
     pub payment_id: id_type::PaymentId,
     /// Token used for client side verification
     #[schema(value_type = String, example = "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo")]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     /// The payment method to be used for the payment
     #[schema(value_type = PaymentMethod, example = "wallet")]
     pub payment_method_type: api_enums::PaymentMethod,
@@ -14469,7 +14469,7 @@ pub struct PaymentsEligibilityRequest {
     pub payment_id: id_type::PaymentId,
     /// Token used for client side verification
     #[schema(value_type = String, example = "pay_U42c409qyHwOkWo3vK60_secret_el9ksDkiB8hi6j9N78yo")]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, pii::ClientSecret>>,
     /// The payment method to be used for the payment
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method_type: api_enums::PaymentMethod,

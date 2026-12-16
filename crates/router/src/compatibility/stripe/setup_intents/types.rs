@@ -513,7 +513,7 @@ pub struct StripeSetupIntentResponse {
     pub id: id_type::PaymentId,
     pub object: String,
     pub status: StripeSetupStatus,
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
     pub metadata: Option<Value>,
     #[serde(with = "common_utils::custom_serde::iso8601::option")]
     pub created: Option<time::PrimitiveDateTime>,

@@ -78,7 +78,7 @@ pub struct SubscriptionResponse {
 
     #[schema(value_type = Option<String>)]
     /// This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
 
     /// Merchant identifier owning this subscription.
     pub merchant_id: MerchantId,
@@ -109,7 +109,7 @@ impl SubscriptionResponse {
         item_price_id: Option<String>,
         profile_id: ProfileId,
         merchant_id: MerchantId,
-        client_secret: Option<Secret<String>>,
+        client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
         customer_id: CustomerId,
         payment: Option<PaymentResponseData>,
         invoice: Option<Invoice>,
@@ -358,7 +358,7 @@ pub struct PaymentResponseData {
     pub payment_method_type: Option<PaymentMethodType>,
     #[schema(value_type = Option<String>)]
     /// This is a token which expires after 15 minutes, used from the client to authenticate and create sessions from the SDK
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
     pub billing: Option<Address>,
     pub shipping: Option<Address>,
     pub payment_type: Option<PaymentType>,

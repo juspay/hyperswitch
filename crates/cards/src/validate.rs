@@ -399,6 +399,19 @@ impl<'de> Deserialize<'de> for NetworkToken {
 
 pub enum CardNumberStrategy {}
 
+/// deja: the stand-in of a card number. Called once when the recorder is set up.
+///
+/// The ordinary stand-in of text that is a card number is already one made for cards: the
+/// first six and last four digits are kept, as they are what hyperswitch stores and shows, and
+/// the digits between are replaced so that the whole fails the Luhn check and can never be a
+/// live card. [`CardNumber`] accepts such a number while a recording is replayed.
+#[cfg(all(feature = "deja", not(target_arch = "wasm32")))]
+pub fn register_stand_in() {
+    router_env::deja_stand_in::stand_in_for_strategy::<CardNumberStrategy>(|real, ordinary| {
+        ordinary(real)
+    });
+}
+
 impl<T> Strategy<T> for CardNumberStrategy
 where
     T: AsRef<str>,

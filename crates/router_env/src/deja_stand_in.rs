@@ -643,14 +643,28 @@ impl Drop for KeyGuard {
 
 /// Called by the seam (`common_utils::secret`) each time code opens a secret. While the
 /// request that opened it is being recorded, the secret is remembered with its stand-in.
-pub fn opened(value: &dyn std::any::Any) {
+/// `mask` gives the secret as its masking strategy shows it, which says what kind of secret it
+/// is: a strategy with a stand-in of its own gets that one.
+pub fn opened(value: &dyn std::any::Any, mask: &dyn Fn() -> String) {
     // No request is being recorded: nothing to do, and nothing to pay.
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
     }
     if let Some(key) = request_key() {
+        let text = opened_text(value);
+        if text.is_some_and(|text| key.by_strategy(text, &mask()).is_some()) {
+            return;
+        }
         key.learn(value);
     }
+}
+
+/// An opened secret that is text.
+fn opened_text(value: &dyn std::any::Any) -> Option<&str> {
+    value
+        .downcast_ref::<String>()
+        .or_else(|| value.downcast_ref::<Option<String>>()?.as_ref())
+        .map(String::as_str)
 }
 
 /// Called by the crypto seam (`common_utils::crypto`) with what an algorithm computed from a
@@ -662,6 +676,50 @@ pub fn computed(output: &[u8]) {
     }
     if let Some(key) = request_key() {
         key.learn_computed(output);
+    }
+}
+
+/// The stand-in for the secrets of one masking strategy: `real` is the secret, and `ordinary`
+/// gives the stand-in a text gets when nothing is known about it. What comes back must still
+/// be a value of the type the strategy belongs to, so that code reading a recording's value
+/// through that type (replay does) reads it as it read the real one.
+pub type StrategyStandIn = fn(real: &str, ordinary: &dyn Fn(&str) -> String) -> String;
+
+struct StrategyRule {
+    strategy: &'static str,
+    mask: fn(&str) -> String,
+    stand_in: StrategyStandIn,
+}
+
+static STRATEGIES: LazyLock<RwLock<Vec<StrategyRule>>> = LazyLock::new(Default::default);
+
+/// `value` as masking strategy `S` shows it, which is what the recorder sees of a secret's
+/// type: a secret is written masked as its strategy's text and nothing else.
+fn mask_of<S>(value: &str) -> String
+where
+    S: hyperswitch_masking::Strategy<String>,
+{
+    format!(
+        "{:?}",
+        hyperswitch_masking::Secret::<String, S>::new(value.to_owned())
+    )
+}
+
+/// Gives the text secrets of masking strategy `S` the stand-in `stand_in`. Called once per
+/// strategy, where the strategy is defined, before anything is recorded.
+pub fn stand_in_for_strategy<S>(stand_in: StrategyStandIn)
+where
+    S: hyperswitch_masking::Strategy<String> + 'static,
+{
+    let strategy = std::any::type_name::<S>();
+    if let Ok(mut rules) = STRATEGIES.write() {
+        if !rules.iter().any(|rule| rule.strategy == strategy) {
+            rules.push(StrategyRule {
+                strategy,
+                mask: mask_of::<S>,
+                stand_in,
+            });
+        }
     }
 }
 
@@ -1357,8 +1415,56 @@ impl RequestKey {
                     self.replace_raw(item, plain, masked);
                 }
             }
-            (raw, _, _) => self.secret(raw),
+            (raw, plain, masked) => {
+                let by_strategy = match (raw.as_str(), plain.as_str(), masked.as_str()) {
+                    (Some(recorded), Some(real), Some(mask)) if recorded == real => {
+                        self.by_strategy(real, mask)
+                    }
+                    _ => None,
+                };
+                match by_strategy {
+                    Some(stand_in) => *raw = Value::String(stand_in),
+                    None => self.secret(raw),
+                }
+            }
         }
+    }
+
+    /// The stand-in of `real` by its masking strategy, when its type has one: `mask` is what
+    /// that strategy wrote for it. The strategy is the one whose own mask of `real` is `mask`.
+    /// The stand-in is remembered, so every other copy of the value in what the request
+    /// records gets the same one when the request ends.
+    fn by_strategy(&self, real: &str, mask: &str) -> Option<String> {
+        // The masking crate's own strategies say nothing about the value.
+        if mask.starts_with("*** ") {
+            return None;
+        }
+        let stand_in = {
+            let rules = STRATEGIES.read().ok()?;
+            let rule = rules.iter().find(|rule| (rule.mask)(real) == mask)?;
+            let handed_back = self
+                .known
+                .lock()
+                .is_ok_and(|known| known.gave(real.as_bytes()));
+            if handed_back {
+                return Some(real.to_owned());
+            }
+            (rule.stand_in)(real, &|text| self.text(text))
+        };
+        if stand_in != real {
+            if let Ok(mut known) = self.known.lock() {
+                known.remember_text(real, &stand_in);
+                // The part of an email address after the `@` is also used on its own.
+                if let (Some((_, real)), Some((_, stand_in))) =
+                    (real.split_once('@'), stand_in.split_once('@'))
+                {
+                    if real.len() >= MIN_KNOWN_INSIDE_LEN && real != stand_in {
+                        known.remember_text(real, stand_in);
+                    }
+                }
+            }
+        }
+        Some(stand_in)
     }
 }
 
@@ -1734,7 +1840,7 @@ mod tests {
         }
     }
 
-    fn stood_in(key: &RequestKey, value: &Payment) -> Value {
+    fn stood_in<T: Serialize>(key: &RequestKey, value: &T) -> Value {
         let mut recorded = serde_json::to_value(value).expect("serializes");
         stand_in_with(key, value, &mut recorded).expect("stand-ins");
         recorded
@@ -2080,6 +2186,96 @@ mod tests {
         assert!(resolved.contains("\"name\":\"Xqob Zgj\""));
         assert!(resolved.contains("ship to Xqob Zgj, door 2"));
         assert!(!resolved.contains(HOLE_OPEN));
+    }
+
+    /// A masking strategy for this test: an order reference, `ord_<number>_<token>`, of which
+    /// it shows `ord_<number>`.
+    enum OrderRef {}
+
+    impl hyperswitch_masking::Strategy<String> for OrderRef {
+        fn fmt(value: &String, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match value.rsplit_once('_') {
+                Some((shown, token)) => write!(f, "{shown}_{}", "*".repeat(token.len())),
+                None => hyperswitch_masking::WithType::fmt(value, f),
+            }
+        }
+    }
+
+    #[derive(Serialize)]
+    struct Order {
+        reference: Secret<String, OrderRef>,
+        same_value_other_type: Secret<String>,
+        other: Secret<String>,
+    }
+
+    #[test]
+    fn a_secret_gets_the_stand_in_of_its_masking_strategy() {
+        stand_in_for_strategy::<OrderRef>(|real, ordinary| match real.rsplit_once('_') {
+            Some((shown, token)) => format!("{shown}_{}", ordinary(token)),
+            None => ordinary(real),
+        });
+        let key = key();
+        let order = Order {
+            reference: Secret::new("ord_1042_Tq9mZk4Lw2".into()),
+            same_value_other_type: Secret::new("ord_1042_Tq9mZk4Lw2".into()),
+            other: Secret::new("ord_7_Abcdefgh".into()),
+        };
+        let recorded = stood_in(&key, &order);
+        let reference = recorded["reference"].as_str().expect("text").to_owned();
+        // The part the type's code reads is kept, and only the rest is replaced.
+        assert!(reference.starts_with("ord_1042_"), "{reference}");
+        assert_ne!(reference, "ord_1042_Tq9mZk4Lw2");
+        assert_eq!(reference.len(), "ord_1042_Tq9mZk4Lw2".len());
+        // A later copy of the same value under another type gets the same stand-in.
+        assert_eq!(recorded["same_value_other_type"], recorded["reference"]);
+        // A secret of the default strategy is replaced as a whole.
+        assert!(!recorded["other"]
+            .as_str()
+            .expect("text")
+            .starts_with("ord_7_"));
+        // A plain copy, anywhere in what the request records, gets it too when the request ends.
+        let mut plain_copies = json!({
+            "row": "ord_1042_Tq9mZk4Lw2",
+            "query": "/orders?reference=ord_1042_Tq9mZk4Lw2&page=1",
+        });
+        key.sweep(&mut plain_copies);
+        assert_eq!(plain_copies["row"], json!(reference));
+        assert_eq!(
+            plain_copies["query"],
+            json!(format!("/orders?reference={reference}&page=1"))
+        );
+
+        // An address: the part after the `@`, used on its own, is replaced with it.
+        enum Address {}
+        impl hyperswitch_masking::Strategy<String> for Address {
+            fn fmt(value: &String, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                match value.split_once('@') {
+                    Some((user, domain)) => write!(f, "{}@{domain}", "*".repeat(user.len())),
+                    None => hyperswitch_masking::WithType::fmt(value, f),
+                }
+            }
+        }
+        stand_in_for_strategy::<Address>(|real, ordinary| ordinary(real));
+        let address = String::from("jane.carter@example.org");
+        let stand_in = key
+            .by_strategy(&address, &mask_of::<Address>(&address))
+            .expect("a strategy with a stand-in");
+        let mut domain = json!("example.org");
+        key.sweep(&mut domain);
+        assert_eq!(
+            Some(domain.as_str().expect("text")),
+            stand_in.split_once('@').map(|(_, d)| d)
+        );
+
+        // The same when the secret is opened, not recorded by type.
+        let other_request = RequestKey::random().expect("key");
+        let opened = String::from("ord_1042_Tq9mZk4Lw2");
+        let mask = mask_of::<OrderRef>(&opened);
+        assert!(other_request.by_strategy(&opened, &mask).is_some());
+        let mut row = json!("ord_1042_Tq9mZk4Lw2");
+        other_request.sweep(&mut row);
+        assert!(row.as_str().expect("text").starts_with("ord_1042_"));
+        assert_ne!(row, json!("ord_1042_Tq9mZk4Lw2"));
     }
 
     #[test]

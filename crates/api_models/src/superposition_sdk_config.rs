@@ -7,7 +7,7 @@ use crate::enums as api_enums;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SdkConfigRequest {
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
 }
 
 impl ApiEventMetric for SdkConfigRequest {}

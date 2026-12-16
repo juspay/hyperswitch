@@ -96,7 +96,7 @@ pub struct AuthenticationResponse {
 
     /// The client secret for this authentication, to be used for client-side operations.
     #[schema(value_type = Option<String>, example = "auth_mbabizu24mvu3mela5njyhpit4_secret_el9ksDkiB8hi6j9N78yo")]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
 
     /// The amount for the transaction.
     #[schema(value_type = MinorUnit, example = 1000)]
@@ -223,7 +223,7 @@ pub struct AuthenticationEligibilityRequest {
     /// Optional secret value used to identify and authorize the client making the request.
     /// This can help ensure that the payment session is secure and valid.
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
 
     /// Optional identifier for the business profile associated with the payment.
     /// This determines which configurations, rules, and branding are applied to the transaction.
@@ -354,7 +354,7 @@ pub struct AuthenticationEligibilityCheckRequest {
     /// Optional secret value used to identify and authorize the client making the request.
     /// This can help ensure that the payment session is secure and valid.
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
     /// The data for this authentication eligibility check.
     pub eligibility_check_data: AuthenticationEligibilityCheckData,
 }
@@ -533,7 +533,7 @@ pub struct AuthenticationAuthenticateRequest {
     pub authentication_id: id_type::AuthenticationId,
     /// Client secret for the authentication
     #[schema(value_type = String)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
     /// SDK Information if request is from SDK
     pub sdk_information: Option<SdkInformation>,
     /// Device Channel indicating whether request is coming from App or Browser
@@ -631,7 +631,7 @@ pub struct AuthenticationSyncResponse {
 
     /// The client secret for this authentication.
     #[schema(value_type = Option<String>)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
 
     /// The amount for the transaction.
     #[schema(value_type = MinorUnit, example = 1000)]
@@ -891,7 +891,7 @@ impl ApiEventMetric for AuthenticationSyncResponse {
 pub struct AuthenticationSyncRequest {
     /// The client secret for this authentication.
     #[schema(value_type = String)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
     /// Payment method data for Post Authentication sync
     pub payment_method_details: Option<PostAuthenticationRequestPaymentMethodData>,
     /// Authentication ID for the authentication
@@ -971,7 +971,7 @@ pub struct AuthenticationSessionTokenRequest {
     pub authentication_id: id_type::AuthenticationId,
     /// Client Secret for the authentication
     #[schema(value_type = String)]
-    pub client_secret: Option<Secret<String>>,
+    pub client_secret: Option<Secret<String, common_utils::pii::ClientSecret>>,
 }
 
 #[derive(Debug, serde::Serialize, Clone, ToSchema)]

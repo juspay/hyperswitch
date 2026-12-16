@@ -197,7 +197,14 @@ where
             || !client_secret_segments.contains(&"pay")
             || !client_secret_segments.contains(&"secret")
         {
-            return WithType::fmt(val, f);
+            // Any other `<id>_secret_<random>` (a payment method's, a payout's, a payment with
+            // an id of the merchant's own): the id is shown and the rest starred, as above.
+            return match val_str.rsplit_once("_secret_") {
+                Some((id, _)) if !id.is_empty() => {
+                    write!(f, "{id}_{}", "*".repeat(val_str.len() - id.len() - 1))
+                }
+                _ => WithType::fmt(val, f),
+            };
         }
 
         if let Some((client_secret_segments_0, client_secret_segments_1)) = client_secret_segments
@@ -385,6 +392,80 @@ where
     }
 }
 
+/// deja: the stand-ins of the masking strategies defined here.
+///
+/// A recording gives a secret a stand-in where its type says it is one. The masking strategy
+/// is the part of the type that says what kind of secret it is, so each strategy has its own
+/// stand-in, written to still be a value of that kind: what reads the real value through this
+/// type (a parser, a validation, a lookup on the part the mask shows) reads the stand-in the
+/// same way.
+#[cfg(feature = "deja")]
+pub mod stand_in {
+    use router_env::deja_stand_in::stand_in_for_strategy;
+
+    use super::{
+        ClientSecret, EmailStrategy, IpAddress, PhoneNumberStrategy, UpiVpaMaskingStrategy,
+    };
+
+    /// Registers them. Called once when the recorder is set up.
+    pub fn register() {
+        stand_in_for_strategy::<ClientSecret>(client_secret);
+        stand_in_for_strategy::<PhoneNumberStrategy>(phone_number);
+        stand_in_for_strategy::<EmailStrategy>(email);
+        stand_in_for_strategy::<UpiVpaMaskingStrategy>(upi_vpa);
+        stand_in_for_strategy::<IpAddress>(ip_address);
+    }
+
+    /// `<id>_secret_<random>`: the id and the word `secret` are kept, as the code finds the
+    /// payment by splitting on `_secret_`. Only the random part, which is the secret, is replaced.
+    pub fn client_secret(real: &str, ordinary: &dyn Fn(&str) -> String) -> String {
+        match real.rsplit_once("_secret_") {
+            Some((id, random)) => format!("{id}_secret_{}", ordinary(random)),
+            None => ordinary(real),
+        }
+    }
+
+    /// A phone number stays one that parses. Its digits are replaced, and replaced again, up
+    /// to a few times, until the result is a number the phone type accepts; if none is, the
+    /// country and area digits are kept and only the last four are replaced.
+    pub fn phone_number(real: &str, ordinary: &dyn Fn(&str) -> String) -> String {
+        let mut candidate = ordinary(real);
+        for _ in 0..8 {
+            if crate::validation::validate_phone_number(&candidate).is_ok() {
+                return candidate;
+            }
+            candidate = ordinary(&candidate);
+        }
+        match real
+            .len()
+            .checked_sub(4)
+            .and_then(|at| real.split_at_checked(at))
+        {
+            Some((kept, last_four)) => format!("{kept}{}", ordinary(last_four)),
+            None => ordinary(real),
+        }
+    }
+
+    /// `local@domain`: both sides replaced letter for letter, so it is still an address.
+    pub fn email(real: &str, ordinary: &dyn Fn(&str) -> String) -> String {
+        ordinary(real)
+    }
+
+    /// `user@handle`: the handle names the bank and is what the mask shows, so it is kept; the
+    /// user's part is replaced.
+    pub fn upi_vpa(real: &str, ordinary: &dyn Fn(&str) -> String) -> String {
+        match real.split_once('@') {
+            Some((user, handle)) => format!("{}@{handle}", ordinary(user)),
+            None => ordinary(real),
+        }
+    }
+
+    /// An address stays an address: the ordinary stand-in of one is another.
+    pub fn ip_address(real: &str, ordinary: &dyn Fn(&str) -> String) -> String {
+        ordinary(real)
+    }
+}
+
 #[cfg(test)]
 mod pii_masking_strategy_tests {
     use std::str::FromStr;
@@ -396,6 +477,55 @@ mod pii_masking_strategy_tests {
         pii::{EmailStrategy, REDACTED},
         secret::ExposeSecret,
     };
+
+    /// A stand-in for the tests: every letter and digit moved one along.
+    #[cfg(feature = "deja")]
+    fn shifted(text: &str) -> String {
+        text.chars()
+            .map(|ch| match ch {
+                'a'..='y' | 'A'..='Y' | '0'..='8' => {
+                    char::from_u32(u32::from(ch) + 1).unwrap_or(ch)
+                }
+                'z' => 'a',
+                'Z' => 'A',
+                '9' => '0',
+                other => other,
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "deja")]
+    #[test]
+    fn a_stand_in_is_still_a_value_of_its_type() {
+        use super::stand_in;
+
+        // A client secret: the code that splits it finds the same payment.
+        let real = "pay_exampleid00000000000_secret_examplerandom0000000";
+        let client_secret = stand_in::client_secret(real, &shifted);
+        assert_ne!(client_secret, real);
+        assert_eq!(
+            client_secret.rsplit_once("_secret_").map(|(id, _)| id),
+            Some("pay_exampleid00000000000")
+        );
+        // What is not of that form is replaced as a whole.
+        assert_eq!(stand_in::client_secret("abc", &shifted), "bcd");
+
+        // An email address still parses as one.
+        let email = stand_in::email("jane.carter@example.com", &shifted);
+        assert_ne!(email, "jane.carter@example.com");
+        assert!(Email::from_str(&email).is_ok(), "{email}");
+
+        // A phone number still parses as one.
+        let phone = stand_in::phone_number("+14155552671", &shifted);
+        assert_ne!(phone, "+14155552671");
+        assert!(
+            crate::validation::validate_phone_number(&phone).is_ok(),
+            "{phone}"
+        );
+
+        // A UPI address keeps its handle.
+        assert_eq!(stand_in::upi_vpa("jane@okbank", &shifted), "kbof@okbank");
+    }
 
     /*
     #[test]
@@ -480,6 +610,15 @@ mod pii_masking_strategy_tests {
             "pay_uszFB2QGe9MmLY65ojhT_***************************",
             format!("{secret:?}")
         );
+    }
+
+    #[test]
+    fn test_other_client_secret_masking() {
+        let secret: Secret<String, ClientSecret> =
+            Secret::new("pm_ABCdef123_secret_tLjTz9tAQxUV".to_string());
+        assert_eq!("pm_ABCdef123_*******************", format!("{secret:?}"));
+        let no_marker: Secret<String, ClientSecret> = Secret::new("just_text".to_string());
+        assert_eq!("*** alloc::string::String ***", format!("{no_marker:?}"));
     }
 
     #[test]
