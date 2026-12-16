@@ -1,5 +1,9 @@
 use std::str::FromStr;
 
+#[cfg(feature = "v1")]
+use api_models::admin::RevealWebhookUrl;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
 use api_models::{
     admin as admin_types, enums as api_enums, organization as org_types, routing as routing_types,
 };
@@ -47,12 +51,7 @@ use crate::{
     },
     db::AccountsStorageInterface,
     logger,
-    routes::{
-        app::SessionStateInfo,
-        metrics,
-        webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl},
-        SessionState,
-    },
+    routes::{app::SessionStateInfo, metrics, SessionState},
     services::{self, api as service_api, authentication, pm_auth as payment_initiation_service},
     types::{
         self,
@@ -2907,9 +2906,6 @@ pub async fn create_connector(
     };
     let routable_connector = connector_type_and_connector_enum.get_routable_connector()?;
 
-    #[cfg(feature = "v1")]
-    let webhook_base_url = connector_webhook_base_url(&state, req.connector_name).await?;
-
     // The purpose of this merchant account update is just to update the
     // merchant account `modified_at` field for KGraph cache invalidation
     state
@@ -2953,21 +2949,22 @@ pub async fn create_connector(
     // through the closed loop token framework's store orchestration, which
     // persists it onto the account just inserted.
     #[cfg(feature = "v1")]
-    let mca = common_utils::closed_loop_token::mint_token(
+    let outcome = common_utils::closed_loop_token::mint_token(
         &McaWebhookTokenStore {
             state: &state,
             key_store: processor.get_key_store(),
         },
         mca,
     )
-    .await?
-    .owner;
+    .await?;
+    #[cfg(feature = "v1")]
+    let mca = &outcome.owner;
 
     // redact cgraph cache on new connector creation
     redact_cgraph_cache(&state, merchant_id, business_profile.get_id()).await?;
 
     #[cfg(feature = "v1")]
-    disputes::schedule_dispute_sync_task(&state, &business_profile, &mca).await?;
+    disputes::schedule_dispute_sync_task(&state, &business_profile, mca).await?;
 
     #[cfg(feature = "v1")]
     //update merchant default config
@@ -3005,22 +3002,11 @@ pub async fn create_connector(
         ),
     );
 
-    #[cfg(feature = "v1")]
-    let webhook_url = mca
-        .get_active_webhook_token()
-        .is_some()
-        .then(|| mca.get_webhook_url(webhook_base_url))
-        .flatten();
-    #[cfg(feature = "v1")]
-    let mca_response = connector_account_to_response(&state, mca).await?;
-    #[cfg(feature = "v2")]
-    let mca_response: api_models::admin::MerchantConnectorResponse = mca.foreign_try_into()?;
     // The full token is shown only once, in the create response
     #[cfg(feature = "v1")]
-    let mca_response = api_models::admin::MerchantConnectorResponse {
-        secure_webhook_url: webhook_url,
-        ..mca_response
-    };
+    let mca_response = minted_connector_account_to_response(&state, outcome).await?;
+    #[cfg(feature = "v2")]
+    let mca_response: api_models::admin::MerchantConnectorResponse = mca.foreign_try_into()?;
     Ok(service_api::ApplicationResponse::Json(mca_response))
 }
 
@@ -3134,6 +3120,32 @@ pub async fn connector_account_to_response(
     let webhook_base_url = connector_webhook_base_url(state, connector_name).await?;
 
     api_models::admin::MerchantConnectorResponse::foreign_try_from((mca, webhook_base_url))
+}
+
+/// Converts a freshly minted connector account into its response: like
+/// [`connector_account_to_response`], but with the webhook URL revealed in
+/// full, the mint outcome being the witness that permits the one-time reveal.
+#[cfg(feature = "v1")]
+pub async fn minted_connector_account_to_response(
+    state: &SessionState,
+    outcome: common_utils::closed_loop_token::MintTokenOutcome<domain::MerchantConnectorAccount>,
+) -> RouterResult<api_models::admin::MerchantConnectorResponse> {
+    let connector_name = api_enums::Connector::from_str(&outcome.owner.connector_name)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Invalid connector name on merchant connector account")?;
+    let webhook_base_url = connector_webhook_base_url(state, connector_name).await?;
+    let secure_webhook_url = outcome
+        .owner
+        .get_webhook_url(webhook_base_url)
+        .map(|url| api_models::admin::SecureWebhookUrl::Revealed(outcome.reveal_webhook_url(url)));
+
+    Ok(api_models::admin::MerchantConnectorResponse {
+        secure_webhook_url,
+        ..api_models::admin::MerchantConnectorResponse::foreign_try_from((
+            outcome.owner,
+            webhook_base_url,
+        ))?
+    })
 }
 
 #[cfg(feature = "v1")]
@@ -3327,13 +3339,13 @@ async fn mint_connector_webhook_token(
     .await?;
     // The URL must carry the freshly minted token (a candidate pending
     // adoption when rotating), not the owner's active token.
-    let webhook_url = ConnectorWebhookRoute::url(
+    let webhook_url = outcome.reveal_webhook_url(ConnectorWebhookRoute::url(
         webhook_base_url,
         &outcome.owner.connector_name,
         &outcome.owner.merchant_id,
         merchant_connector_id.get_string_repr(),
         Some(outcome.new_token.peek().to_owned()),
-    );
+    ));
 
     Ok(service_api::ApplicationResponse::Json(
         api_models::admin::MerchantConnectorWebhookTokenResponse { webhook_url },

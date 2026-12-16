@@ -1184,7 +1184,8 @@ impl<'a> ForeignTryFrom<(domain::MerchantConnectorAccount, &'a str)>
         let secure_webhook_url = crate::routes::webhooks::webhook_routes::get_masked_webhook_url(
             &item,
             webhook_base_url,
-        );
+        )
+        .map(api_models::admin::SecureWebhookUrl::Masked);
         let retiring_webhook_url =
             crate::routes::webhooks::webhook_routes::get_masked_retiring_webhook_url(
                 &item,

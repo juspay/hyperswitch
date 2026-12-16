@@ -82,27 +82,14 @@ impl ConnectorWebhookRoute {
     }
 }
 
-const MASKED_TOKEN_VISIBLE_CHARS: usize = 4;
-
-fn mask_token(token: &str) -> String {
-    format!(
-        "{}****",
-        token
-            .chars()
-            .take(MASKED_TOKEN_VISIBLE_CHARS)
-            .collect::<String>()
-    )
-}
-
 /// Webhook URL of the account with all but the first few characters of the token hidden.
 pub fn get_masked_webhook_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
-) -> Option<Secret<String>> {
+) -> Option<api_models::admin::MaskedWebhookUrl> {
     let token = account.get_active_webhook_token()?;
-    let token = token.peek();
     let url = account.get_webhook_url(base_url)?;
-    Some(Secret::new(url.peek().replace(token, &mask_token(token))))
+    Some(api_models::admin::MaskedWebhookUrl::new(url, &token))
 }
 
 /// Masked URL carrying the account's retiring token: the previous webhook URL,
@@ -110,17 +97,16 @@ pub fn get_masked_webhook_url(
 pub fn get_masked_retiring_webhook_url(
     account: &MerchantConnectorAccount,
     base_url: &str,
-) -> Option<Secret<String>> {
+) -> Option<api_models::admin::MaskedWebhookUrl> {
     let token = account.get_retiring_webhook_token()?;
-    let token = token.peek();
     let url = ConnectorWebhookRoute::url(
         base_url,
         &account.connector_name,
         &account.merchant_id,
         account.get_id().get_string_repr(),
-        Some(token.to_owned()),
+        Some(token.peek().to_owned()),
     );
-    Some(Secret::new(url.peek().replace(token, &mask_token(token))))
+    Some(api_models::admin::MaskedWebhookUrl::new(url, &token))
 }
 
 pub trait MerchantConnectorWebhookUrl {

@@ -74,6 +74,11 @@ pub struct MerchantConnectorAccount {
     pub apple_pay_certificates_encrypted: Option<Encryptable<Secret<Value>>>,
 }
 
+/// The merchant connector account is the only owner whose webhook token mint
+/// may reveal the tokenized URL in full.
+#[cfg(feature = "v1")]
+impl api_models::admin::WebhookUrlMintOwner for MerchantConnectorAccount {}
+
 #[cfg(feature = "v1")]
 impl MerchantConnectorAccount {
     pub fn get_active_webhook_token(&self) -> Option<Secret<String>> {
