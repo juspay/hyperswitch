@@ -2442,6 +2442,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "cost_aware_routing"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "toml 0.8.22",
+]
+
+[[package]]
 name = "cpf_cnpj"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
