@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.16.0-hotfix1
+
+### Features
+
+- **payments:** Pay vault-held Apple Pay and Google Pay through the external vault proxy ([#15693](https://github.com/juspay/hyperswitch/pull/15693)) ([`e825ca5`](https://github.com/juspay/hyperswitch/commit/e825ca5fb67d34a57c1f4b347446d1125da7cebc))
+
+**Full Changelog:** [`2026.12.16.0...2026.12.16.0-hotfix1`](https://github.com/juspay/hyperswitch/compare/2026.12.16.0...2026.12.16.0-hotfix1)
+
+- - -
+
 ## 2026.12.16.0
 
 ### Features
