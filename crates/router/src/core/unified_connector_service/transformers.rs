@@ -10314,6 +10314,9 @@ impl transformers::ForeignTryFrom<payments_grpc::payout_enums::PayoutStatus>
             payments_grpc::payout_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Ok(Self::RequiresVendorAccountCreation)
             }
+            payments_grpc::payout_enums::PayoutStatus::ManualReview => {
+                Ok(Self::RequiresReview)
+            }
             payments_grpc::payout_enums::PayoutStatus::Unspecified => {
                 Err(error_stack::Report::new(
                     UnifiedConnectorServiceError::ResponseDeserializationFailed,
