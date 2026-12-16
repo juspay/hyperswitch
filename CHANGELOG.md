@@ -4,6 +4,27 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.16.1
+
+### Features
+
+- **connector:** Add worldpay raft stp terminal id & stp bank id field ([#15685](https://github.com/juspay/hyperswitch/pull/15685)) ([`656414a`](https://github.com/juspay/hyperswitch/commit/656414ad1a0d069ede41e7e57ddf71696c7b6aac))
+- **micro_service:** Tag microservice calls in logs ([#15690](https://github.com/juspay/hyperswitch/pull/15690)) ([`37d2b39`](https://github.com/juspay/hyperswitch/commit/37d2b396fff61a36775bbf32f56961cf047ceffd))
+- **payments:** Pay vault-held Apple Pay and Google Pay through the external vault proxy ([#15611](https://github.com/juspay/hyperswitch/pull/15611)) ([`4d51503`](https://github.com/juspay/hyperswitch/commit/4d51503b579860ed7d6269643cf9b5ce8f0e2dbd))
+- **router:** Add IP restriction for merchant API keys ([#15535](https://github.com/juspay/hyperswitch/pull/15535)) ([`93efa13`](https://github.com/juspay/hyperswitch/commit/93efa13feb2ac4465e3d10ce8e1a7a1c99738dbb))
+
+### Bug Fixes
+
+- **connector:** Preserve issuer data on WorldpayWPG declines ([#15680](https://github.com/juspay/hyperswitch/pull/15680)) ([`4dc6994`](https://github.com/juspay/hyperswitch/commit/4dc6994bc704d97dccf92c0e8bb581fb77d319e3))
+
+### Build System / Dependencies
+
+- **deps:** Bump time from 0.3.41 to 0.3.55 ([#15569](https://github.com/juspay/hyperswitch/pull/15569)) ([`bde15fb`](https://github.com/juspay/hyperswitch/commit/bde15fb94201123cd0b5a9922abca0fa082fd002))
+
+**Full Changelog:** [`2026.12.16.0...2026.12.16.1`](https://github.com/juspay/hyperswitch/compare/2026.12.16.0...2026.12.16.1)
+
+- - -
+
 ## 2026.12.16.0
 
 ### Features
