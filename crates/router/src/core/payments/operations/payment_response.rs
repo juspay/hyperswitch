@@ -336,7 +336,15 @@ where
                             .transpose()
                             .change_context(
                                 ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed,
-                            )?,
+                            )?
+                            .or_else(|| {
+                                payment_data
+                                    .setup_mandate
+                                    .as_ref()
+                                    .and_then(|mandate_data| {
+                                        mandate_data.customer_acceptance.clone()
+                                    })
+                            }),
                     };
 
                     // #3 - Execute the modular payment-method update call if there is something to be updated
