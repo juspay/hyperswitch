@@ -1,5 +1,8 @@
 use std::vec::IntoIter;
 
+#[cfg(all(feature = "v1", feature = "retry"))]
+pub(super) mod native;
+
 use common_utils::{ext_traits::Encode, types::MinorUnit};
 use diesel_models::enums as storage_enums;
 use error_stack::ResultExt;

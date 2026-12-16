@@ -22,7 +22,7 @@ use hyperswitch_domain_models::router_response_types::revenue_recovery::{
     BillingConnectorInvoiceSyncResponse, BillingConnectorPaymentsSyncResponse,
 };
 use hyperswitch_domain_models::{
-    router_data::AccessTokenAuthenticationResponse,
+    router_data::{AccessTokenAuthenticationResponse, RouterData},
     router_flow_types::{
         authentication::{
             Authentication, PostAuthentication, PreAuthentication, PreAuthenticationVersionCall,
@@ -34,12 +34,12 @@ use hyperswitch_domain_models::{
             ConnectorWebhookGenerateSecret, ConnectorWebhookRegister,
         },
         payments::{
-            Approve, AuthorizeSessionToken, CalculateSurcharge, CalculateTax, CompleteAuthorize,
-            CompleteRefundSurchrge, CompleteSurcharge, CreateConnectorCustomer, CreateOrder,
-            ExtendAuthorization, GenerateQr, GiftCardBalanceCheck, IncrementalAuthorization,
-            PostCaptureVoid, PostCaptureVoidSync, PostProcessing, PostSessionTokens,
-            PreAuthorizeVoid, PushNotification, Reject, SdkSessionUpdate, SettlementSplitCreate,
-            UpdateMetadata, UpdatePostConfirm,
+            Approve, AuthorizeRetry, AuthorizeSessionToken, CalculateSurcharge, CalculateTax,
+            CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge, CreateConnectorCustomer,
+            CreateOrder, ExtendAuthorization, GenerateQr, GiftCardBalanceCheck,
+            IncrementalAuthorization, PostCaptureVoid, PostCaptureVoidSync, PostProcessing,
+            PostSessionTokens, PreAuthorizeVoid, PushNotification, Reject, SdkSessionUpdate,
+            SettlementSplitCreate, UpdateMetadata, UpdatePostConfirm,
         },
         subscriptions::{
             GetSubscriptionEstimate, GetSubscriptionItemPrices, GetSubscriptionItems,
@@ -72,15 +72,16 @@ use hyperswitch_domain_models::{
         DefendDisputeRequestData, DisputeSyncData, ExternalVaultProxyPaymentsData,
         FetchDisputesRequestData, GenerateQrRequestData, GiftCardBalanceCheckRequestData,
         MandateRevokeRequestData, PaymentsApproveData, PaymentsAuthenticateData,
-        PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData,
-        PaymentsCompleteRefundSurchrgeData, PaymentsCompleteSurchargeData,
-        PaymentsExtendAuthorizationData, PaymentsIncrementalAuthorizationData,
-        PaymentsPostAuthenticateData, PaymentsPostProcessingData, PaymentsPostSessionTokensData,
-        PaymentsPreAuthenticateData, PaymentsPreAuthorizeCancelData, PaymentsRejectData,
-        PaymentsSurchargeCalculationData, PaymentsTaxCalculationData, PaymentsUpdateMetadataData,
-        PaymentsUpdatePostConfirmData, PushNotificationRequestData, RetrieveFileRequestData,
-        SdkPaymentsSessionUpdateData, SettlementSplitRequestData, SubmitEvidenceRequestData,
-        UploadFileRequestData, VaultRequestData, VerifyWebhookSourceRequestData,
+        PaymentsAuthorizeRetryData, PaymentsCancelPostCaptureData,
+        PaymentsCancelPostCaptureSyncData, PaymentsCompleteRefundSurchrgeData,
+        PaymentsCompleteSurchargeData, PaymentsExtendAuthorizationData,
+        PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
+        PaymentsPostProcessingData, PaymentsPostSessionTokensData, PaymentsPreAuthenticateData,
+        PaymentsPreAuthorizeCancelData, PaymentsRejectData, PaymentsSurchargeCalculationData,
+        PaymentsTaxCalculationData, PaymentsUpdateMetadataData, PaymentsUpdatePostConfirmData,
+        PushNotificationRequestData, RetrieveFileRequestData, SdkPaymentsSessionUpdateData,
+        SettlementSplitRequestData, SubmitEvidenceRequestData, UploadFileRequestData,
+        VaultRequestData, VerifyWebhookSourceRequestData,
     },
     router_response_types::{
         merchant_connector_webhook_management::{
@@ -161,7 +162,7 @@ use hyperswitch_interfaces::{
         },
         payments::{
             ConnectorCustomer, ExternalVaultProxyPaymentsCreateV1, PaymentApprove,
-            PaymentAuthorizeSessionToken, PaymentExtendAuthorization,
+            PaymentAuthorizeRetry, PaymentAuthorizeSessionToken, PaymentExtendAuthorization,
             PaymentIncrementalAuthorization, PaymentPostCaptureVoid, PaymentPostCaptureVoidSync,
             PaymentPostSessionTokens, PaymentPreAuthorizeVoid, PaymentReject, PaymentSessionUpdate,
             PaymentUpdate, PaymentUpdateMetadata, PaymentsAuthenticate, PaymentsCompleteAuthorize,
@@ -2397,6 +2398,197 @@ default_imp_for_incremental_authorization!(
     connectors::Zen,
     connectors::Zsl,
     connectors::CtpMastercard
+);
+
+macro_rules! default_imp_for_authorize_retry {
+    ($($path:ident::$connector:ident),*) => {
+        $(
+            impl PaymentAuthorizeRetry for $path::$connector {}
+
+            impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
+                for $path::$connector
+            {
+                fn build_request(
+                    &self,
+                    _req: &RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>,
+                    _connectors: &hyperswitch_interfaces::configs::Connectors,
+                ) -> CustomResult<Option<common_utils::request::Request>, ConnectorError> {
+                    Err(ConnectorError::NotImplemented("AuthorizeRetry".into()).into())
+                }
+            }
+        )*
+    };
+}
+
+default_imp_for_authorize_retry!(
+    connectors::AbsaSanlam,
+    connectors::Aci,
+    connectors::Adyen,
+    connectors::Adyenplatform,
+    connectors::Affirm,
+    connectors::Airwallex,
+    connectors::Amazonpay,
+    connectors::Archipel,
+    connectors::Authipay,
+    connectors::Authorizedotnet,
+    connectors::Bambora,
+    connectors::Bamboraapac,
+    connectors::Bankofamerica,
+    connectors::Barclaycard,
+    connectors::Betterpayment,
+    connectors::Billwerk,
+    connectors::Bitpay,
+    connectors::Blackhawknetwork,
+    connectors::Bluesnap,
+    connectors::Boku,
+    connectors::Braintree,
+    connectors::Breadpay,
+    connectors::Calida,
+    connectors::Cashtocode,
+    connectors::Celero,
+    connectors::Chargebee,
+    connectors::Checkbook,
+    connectors::Checkout,
+    connectors::Citigate,
+    connectors::Coinbase,
+    connectors::Coingate,
+    connectors::Cryptopay,
+    connectors::CtpMastercard,
+    connectors::Custombilling,
+    connectors::Cybersource,
+    connectors::Cybersourcedecisionmanager,
+    connectors::D24,
+    connectors::Datatrans,
+    connectors::Deutschebank,
+    connectors::Digitalvirgo,
+    connectors::Dlocal,
+    connectors::Dwolla,
+    connectors::Ebanx,
+    connectors::Ecommpay,
+    connectors::Elavon,
+    connectors::ElavonPg,
+    connectors::Envoy,
+    connectors::Etisalat,
+    connectors::Facilitapay,
+    connectors::Finix,
+    connectors::Fiserv,
+    connectors::Fiservcommercehub,
+    connectors::Fiservemea,
+    connectors::Fiuu,
+    connectors::Flexiti,
+    connectors::Forte,
+    connectors::Getnet,
+    connectors::Gigadat,
+    connectors::Givepayments,
+    connectors::Globalpay,
+    connectors::GlobalpaymentsHeartland,
+    connectors::GlobalpaymentsRealex,
+    connectors::Globepay,
+    connectors::Gocardless,
+    connectors::GotymeSanlam,
+    connectors::Gpayments,
+    connectors::Helcim,
+    connectors::Hipay,
+    connectors::Hyperpg,
+    connectors::HyperswitchVault,
+    connectors::Hyperwallet,
+    connectors::Iatapay,
+    connectors::Ilixium,
+    connectors::Imerchantsolutions,
+    connectors::Inespay,
+    connectors::Interpayments,
+    connectors::Ipay,
+    connectors::Itaubank,
+    connectors::Jpmorgan,
+    connectors::JpmorganOrbital,
+    connectors::Juspaythreedsserver,
+    connectors::Katapult,
+    connectors::Klarna,
+    connectors::Loonio,
+    connectors::Merchante,
+    connectors::Mifinity,
+    connectors::Mollie,
+    connectors::Moneris,
+    connectors::Mpgs,
+    connectors::Multisafepay,
+    connectors::Netcetera,
+    connectors::Nexinets,
+    connectors::Nexixpay,
+    connectors::Nmi,
+    connectors::Nomupay,
+    connectors::Noon,
+    connectors::Nordea,
+    connectors::Novalnet,
+    connectors::Nsure,
+    connectors::Nuvei,
+    connectors::Opayo,
+    connectors::Opennode,
+    connectors::Paybox,
+    connectors::Payconex,
+    connectors::Paydotcom,
+    connectors::Payeezy,
+    connectors::Payhound,
+    connectors::Payjustnow,
+    connectors::Payjustnowinstore,
+    connectors::Payload,
+    connectors::Payme,
+    connectors::Paynearme,
+    connectors::Payone,
+    connectors::Paypal,
+    connectors::Paysafe,
+    connectors::Paystack,
+    connectors::Paytm,
+    connectors::Payu,
+    connectors::Peachpayments,
+    connectors::Phonepe,
+    connectors::Placetopay,
+    connectors::Plaid,
+    connectors::Powertranz,
+    connectors::Prophetpay,
+    connectors::Rapidconnect,
+    connectors::Rapyd,
+    connectors::Razorpay,
+    connectors::Redsys,
+    connectors::Revolv3,
+    connectors::Riskified,
+    connectors::Saferpay,
+    connectors::SanlamPayshield,
+    connectors::Shift4,
+    connectors::Sift,
+    connectors::Signifyd,
+    connectors::Silverflow,
+    connectors::Square,
+    connectors::Stax,
+    connectors::Stripe,
+    connectors::Stripebilling,
+    connectors::Taxjar,
+    connectors::Tesouro,
+    connectors::Threedsecureio,
+    connectors::Thunes,
+    connectors::Tokenex,
+    connectors::Tokenio,
+    connectors::Truelayer,
+    connectors::Trustly,
+    connectors::Trustpay,
+    connectors::Trustpayments,
+    connectors::Tsys,
+    connectors::TsysTransit,
+    connectors::UnifiedAuthenticationService,
+    connectors::Vgs,
+    connectors::Volt,
+    connectors::Wellsfargo,
+    connectors::Wellsfargopayout,
+    connectors::Wise,
+    connectors::Worldline,
+    connectors::Worldpay,
+    connectors::Worldpaymodular,
+    connectors::Worldpayraft,
+    connectors::Worldpayvantiv,
+    connectors::Worldpayxml,
+    connectors::Xendit,
+    connectors::Zen,
+    connectors::Zift,
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_extend_authorization {
@@ -13123,6 +13315,22 @@ impl<const T: u8>
         PaymentsResponseData,
     > for connectors::DummyConnector<T>
 {
+}
+
+#[cfg(feature = "dummy_connector")]
+impl<const T: u8> PaymentAuthorizeRetry for connectors::DummyConnector<T> {}
+#[cfg(feature = "dummy_connector")]
+impl<const T: u8>
+    ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
+    for connectors::DummyConnector<T>
+{
+    fn build_request(
+        &self,
+        _req: &RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>,
+        _connectors: &hyperswitch_interfaces::configs::Connectors,
+    ) -> CustomResult<Option<common_utils::request::Request>, ConnectorError> {
+        Err(ConnectorError::NotImplemented("AuthorizeRetry".into()).into())
+    }
 }
 
 #[cfg(feature = "dummy_connector")]

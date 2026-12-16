@@ -1,3 +1,4 @@
+use common_utils::{errors::CustomResult, request::Request};
 use hyperswitch_domain_models::{
     router_data::{AccessToken, AccessTokenAuthenticationResponse},
     router_data_v2::{
@@ -8,7 +9,7 @@ use hyperswitch_domain_models::{
             PaymentFlowData, RefundFlowData, WebhookSourceVerifyData,
         },
         AccessTokenFlowData, AuthenticationTokenFlowData, ExternalAuthenticationFlowData,
-        FilesFlowData, VaultConnectorFlowData,
+        FilesFlowData, RouterDataV2, VaultConnectorFlowData,
     },
     router_flow_types::{
         authentication::{
@@ -21,13 +22,13 @@ use hyperswitch_domain_models::{
             ConnectorWebhookGenerateSecret, ConnectorWebhookRegister,
         },
         payments::{
-            Approve, Authorize, AuthorizeSessionToken, CalculateSurcharge, CalculateTax, Capture,
-            CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge, CreateConnectorCustomer,
-            CreateOrder, ExtendAuthorization, ExternalVaultProxy, GenerateQr, GiftCardBalanceCheck,
-            IncrementalAuthorization, PSync, PaymentMethodToken, PostCaptureVoid,
-            PostCaptureVoidSync, PostProcessing, PostSessionTokens, PreAuthorizeVoid,
-            PushNotification, Reject, SdkSessionUpdate, Session, SettlementSplitCreate,
-            SetupMandate, UpdateMetadata, UpdatePostConfirm, Void,
+            Approve, Authorize, AuthorizeRetry, AuthorizeSessionToken, CalculateSurcharge,
+            CalculateTax, Capture, CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge,
+            CreateConnectorCustomer, CreateOrder, ExtendAuthorization, ExternalVaultProxy,
+            GenerateQr, GiftCardBalanceCheck, IncrementalAuthorization, PSync, PaymentMethodToken,
+            PostCaptureVoid, PostCaptureVoidSync, PostProcessing, PostSessionTokens,
+            PreAuthorizeVoid, PushNotification, Reject, SdkSessionUpdate, Session,
+            SettlementSplitCreate, SetupMandate, UpdateMetadata, UpdatePostConfirm, Void,
         },
         refunds::{Execute, RSync, VoidPostRefund},
         revenue_recovery::{
@@ -53,18 +54,18 @@ use hyperswitch_domain_models::{
         CreateOrderRequestData, DefendDisputeRequestData, DisputeSyncData,
         ExternalVaultProxyPaymentsData, FetchDisputesRequestData, GenerateQrRequestData,
         GiftCardBalanceCheckRequestData, MandateRevokeRequestData, PaymentMethodTokenizationData,
-        PaymentsApproveData, PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCancelData,
-        PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData, PaymentsCaptureData,
-        PaymentsCompleteRefundSurchrgeData, PaymentsCompleteSurchargeData,
-        PaymentsExtendAuthorizationData, PaymentsIncrementalAuthorizationData,
-        PaymentsPostAuthenticateData, PaymentsPostProcessingData, PaymentsPostSessionTokensData,
-        PaymentsPreAuthenticateData, PaymentsPreAuthorizeCancelData, PaymentsRejectData,
-        PaymentsSessionData, PaymentsSurchargeCalculationData, PaymentsSyncData,
-        PaymentsTaxCalculationData, PaymentsUpdateMetadataData, PaymentsUpdatePostConfirmData,
-        PushNotificationRequestData, RefundsData, RetrieveFileRequestData,
-        SdkPaymentsSessionUpdateData, SettlementSplitRequestData, SetupMandateRequestData,
-        SubmitEvidenceRequestData, UploadFileRequestData, VaultRequestData,
-        VerifyWebhookSourceRequestData,
+        PaymentsApproveData, PaymentsAuthenticateData, PaymentsAuthorizeData,
+        PaymentsAuthorizeRetryData, PaymentsCancelData, PaymentsCancelPostCaptureData,
+        PaymentsCancelPostCaptureSyncData, PaymentsCaptureData, PaymentsCompleteRefundSurchrgeData,
+        PaymentsCompleteSurchargeData, PaymentsExtendAuthorizationData,
+        PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
+        PaymentsPostProcessingData, PaymentsPostSessionTokensData, PaymentsPreAuthenticateData,
+        PaymentsPreAuthorizeCancelData, PaymentsRejectData, PaymentsSessionData,
+        PaymentsSurchargeCalculationData, PaymentsSyncData, PaymentsTaxCalculationData,
+        PaymentsUpdateMetadataData, PaymentsUpdatePostConfirmData, PushNotificationRequestData,
+        RefundsData, RetrieveFileRequestData, SdkPaymentsSessionUpdateData,
+        SettlementSplitRequestData, SetupMandateRequestData, SubmitEvidenceRequestData,
+        UploadFileRequestData, VaultRequestData, VerifyWebhookSourceRequestData,
     },
     router_response_types::{
         merchant_connector_webhook_management::{
@@ -129,12 +130,13 @@ use hyperswitch_interfaces::{
         payments_v2::{
             CompleteRefundSurchrgeV2, CompleteSurchargeV2, ConnectorCustomerV2,
             ExternalVaultProxyPaymentsCreate, MandateSetupV2, PaymentApproveV2,
-            PaymentAuthorizeSessionTokenV2, PaymentAuthorizeV2, PaymentCaptureV2,
-            PaymentCreateOrderV2, PaymentExtendAuthorizationV2, PaymentIncrementalAuthorizationV2,
-            PaymentPostCaptureVoidSyncV2, PaymentPostCaptureVoidV2, PaymentPostSessionTokensV2,
-            PaymentPreAuthorizeVoidV2, PaymentRejectV2, PaymentSessionUpdateV2, PaymentSessionV2,
-            PaymentSyncV2, PaymentTokenV2, PaymentUpdateMetadataV2, PaymentUpdatePostConfirmV2,
-            PaymentV2, PaymentVoidV2, PaymentsAuthenticateV2, PaymentsCompleteAuthorizeV2,
+            PaymentAuthorizeRetryV2, PaymentAuthorizeSessionTokenV2, PaymentAuthorizeV2,
+            PaymentCaptureV2, PaymentCreateOrderV2, PaymentExtendAuthorizationV2,
+            PaymentIncrementalAuthorizationV2, PaymentPostCaptureVoidSyncV2,
+            PaymentPostCaptureVoidV2, PaymentPostSessionTokensV2, PaymentPreAuthorizeVoidV2,
+            PaymentRejectV2, PaymentSessionUpdateV2, PaymentSessionV2, PaymentSyncV2,
+            PaymentTokenV2, PaymentUpdateMetadataV2, PaymentUpdatePostConfirmV2, PaymentV2,
+            PaymentVoidV2, PaymentsAuthenticateV2, PaymentsCompleteAuthorizeV2,
             PaymentsGenerateQrV2, PaymentsGiftCardBalanceCheckV2, PaymentsPostAuthenticateV2,
             PaymentsPostProcessingV2, PaymentsPreAuthenticateV2, PaymentsPushNotificationV2,
             PaymentsSettlementSplitCreate, SurchargeCalculationV2, TaxCalculationV2,
@@ -152,6 +154,7 @@ use hyperswitch_interfaces::{
         ConnectorVerifyWebhookSourceV2,
     },
     connector_integration_v2::ConnectorIntegrationV2,
+    errors::ConnectorError,
 };
 
 use crate::connectors;
@@ -161,6 +164,7 @@ macro_rules! default_imp_for_new_connector_integration_payment {
         $(
             impl PaymentV2 for $path::$connector{}
             impl PaymentAuthorizeV2 for $path::$connector{}
+            impl PaymentAuthorizeRetryV2 for $path::$connector{}
             impl PaymentAuthorizeSessionTokenV2 for $path::$connector{}
             impl PaymentSyncV2 for $path::$connector{}
             impl PaymentVoidV2 for $path::$connector{}
@@ -198,6 +202,25 @@ macro_rules! default_imp_for_new_connector_integration_payment {
             impl
             ConnectorIntegrationV2<Authorize,PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData>
             for $path::$connector{}
+            impl ConnectorIntegrationV2<
+                AuthorizeRetry,
+                PaymentFlowData,
+                PaymentsAuthorizeRetryData,
+                PaymentsResponseData,
+            > for $path::$connector
+            {
+                fn build_request_v2(
+                    &self,
+                    _req: &RouterDataV2<
+                        AuthorizeRetry,
+                        PaymentFlowData,
+                        PaymentsAuthorizeRetryData,
+                        PaymentsResponseData,
+                    >,
+                ) -> CustomResult<Option<Request>, ConnectorError> {
+                    Err(ConnectorError::NotImplemented("AuthorizeRetry".into()).into())
+                }
+            }
             impl
             ConnectorIntegrationV2<PSync,PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
             for $path::$connector{}

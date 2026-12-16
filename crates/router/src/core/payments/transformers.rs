@@ -6237,6 +6237,38 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
     }
 }
 
+#[cfg(all(feature = "v1", feature = "retry"))]
+impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
+    for router_request_types::PaymentsAuthorizeRetryData
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
+        let payment_data = additional_data.payment_data;
+        let attempt_count = payment_data
+            .payment_intent
+            .attempt_count
+            .checked_add(1)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Native retry attempt count overflow")?;
+        let connector_transaction_id = payment_data
+            .payment_attempt
+            .get_connector_payment_id()
+            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+            .to_owned();
+        let feature_metadata = payment_data
+            .payment_intent
+            .get_optional_feature_metadata()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse feature metadata")?;
+        Ok(Self {
+            connector_transaction_id,
+            attempt_count,
+            feature_metadata,
+        })
+    }
+}
+
 #[cfg(feature = "v1")]
 impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
     for types::PaymentsIncrementalAuthorizationData

@@ -630,6 +630,7 @@ impl Capturable for PaymentsCancelPostCaptureData {
 impl Capturable for PaymentsApproveData {}
 impl Capturable for PaymentsRejectData {}
 impl Capturable for PaymentsSessionData {}
+impl Capturable for hyperswitch_domain_models::router_request_types::PaymentsAuthorizeRetryData {}
 impl Capturable for PaymentsIncrementalAuthorizationData {
     fn get_amount_capturable<F>(
         &self,

@@ -1169,6 +1169,14 @@ pub enum SyncRequestType {
     SinglePaymentSync,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PaymentsAuthorizeRetryData {
+    pub connector_transaction_id: String,
+    /// The one-based attempt number assigned to the new attempt.
+    pub attempt_count: i16,
+    pub feature_metadata: Option<api_models::payments::FeatureMetadata>,
+}
+
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct PaymentsCancelData {
     pub amount: Option<i64>,
