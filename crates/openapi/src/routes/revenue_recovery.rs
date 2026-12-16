@@ -84,7 +84,7 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
                                 "card_isin": "424242",
                                 "card_extended_bin": "42424242",
                                 "card_exp_month": "01",
-                                "card_exp_year": "2026"
+                                "card_exp_year": "2030"
                             }
                         },
                     })
@@ -139,7 +139,7 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
                                 "card_isin": "424242",
                                 "card_extended_bin": "42424242",
                                 "card_exp_month": "01",
-                                "card_exp_year": "2026"
+                                "card_exp_year": "2030"
                             }
                         },
                     })

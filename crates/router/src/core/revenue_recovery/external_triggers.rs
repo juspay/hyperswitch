@@ -30,7 +30,13 @@ use super::{
     api,
     card_selection::{self, CardAvailability, CardSelection},
     get_recovery_grace_window_end, is_retry_budget_exhausted,
-    schedule::StaticLadderProgress,
+    retry_model::{
+        self,
+        types::{
+            ladder::StaticLadderProgress,
+            timing::{RetryTiming, RetryTimingParams},
+        },
+    },
     tokens::{self, LastTransactionDetails},
 };
 use crate::{
@@ -54,7 +60,7 @@ use crate::{
         api as api_types, domain,
         storage::{self, revenue_recovery as pcr},
     },
-    workflows::revenue_recovery::{self as revenue_recovery_workflow, RetryTiming},
+    workflows::revenue_recovery as revenue_recovery_workflow,
 };
 
 /// What the next retry of an invoice is decided from.
@@ -414,9 +420,9 @@ async fn get_retry_time(
     grace_window_end: PrimitiveDateTime,
     now: PrimitiveDateTime,
 ) -> Result<RetryTimeChoice, RecoveryNoRetryReason> {
-    let retry_timing = Box::pin(revenue_recovery_workflow::get_retry_timing(
+    let retry_timing = Box::pin(retry_model::get_retry_timing(
         state,
-        revenue_recovery_workflow::RetryTimingParams {
+        RetryTimingParams {
             payment_intent: inputs.payment_intent,
             retry_algorithm_type,
             retry_count: u32::from(inputs.retry_count),
@@ -447,21 +453,19 @@ async fn get_retry_time(
             next_ladder_progress: next_static_ladder_progress,
             assigned_ab_algorithm,
         }),
-        Ok(RetryTiming::Decider) => {
-            revenue_recovery_workflow::get_schedule_time_to_retry_mit_payments(
-                state.store.as_ref(),
-                state.superposition_service.as_ref(),
-                inputs.dimensions,
-                u32::from(inputs.retry_count),
-            )
-            .await
-            .map(|retry_time| RetryTimeChoice {
-                retry_time,
-                next_ladder_progress: None,
-                assigned_ab_algorithm: None,
-            })
-            .ok_or(RecoveryNoRetryReason::RetriesExhausted)
-        }
+        Ok(RetryTiming::Decider) => retry_model::get_schedule_time_to_retry_mit_payments(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            inputs.dimensions,
+            u32::from(inputs.retry_count),
+        )
+        .await
+        .map(|retry_time| RetryTimeChoice {
+            retry_time,
+            next_ladder_progress: None,
+            assigned_ab_algorithm: None,
+        })
+        .ok_or(RecoveryNoRetryReason::RetriesExhausted),
         Ok(RetryTiming::NoRetries) => Err(RecoveryNoRetryReason::Monitoring),
         Ok(RetryTiming::LadderExhausted) => Err(RecoveryNoRetryReason::RetriesExhausted),
         Err(error) => {

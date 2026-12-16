@@ -40,6 +40,7 @@ use crate::{
         payments::{self, helpers, operations::Operation, transformers::GenerateResponse},
         revenue_recovery::{
             self as revenue_recovery_core, pcr, perform_calculate_workflow,
+            retry_model::get_schedule_time_to_retry_mit_payments,
             tokens::{self, LastTransactionDetails},
         },
         webhooks::{
@@ -55,10 +56,7 @@ use crate::{
         self, api as api_types, api::payments as payments_types, domain, storage,
         transformers::ForeignInto,
     },
-    workflows::{
-        payment_sync,
-        revenue_recovery::{self, get_schedule_time_to_retry_mit_payments},
-    },
+    workflows::{payment_sync, revenue_recovery},
 };
 
 type RecoveryResult<T> = error_stack::Result<T, errors::RecoveryError>;
