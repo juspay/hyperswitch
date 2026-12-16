@@ -5016,6 +5016,10 @@ pub async fn list_payment_methods_for_session(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("error when fetching merchant connector accounts")?;
 
+    let dimensions = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
+        .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
+
     let customer_payment_methods = match payment_method_session.customer_id {
         Some(ref customer_id) => {
             list_customer_payment_methods_core(
@@ -5023,6 +5027,7 @@ pub async fn list_payment_methods_for_session(
                 platform.get_provider(),
                 customer_id,
                 payment_method_session.keep_alive,
+                &dimensions,
             )
             .await?
         }
@@ -5075,11 +5080,12 @@ pub async fn list_payment_methods_for_session(
 #[instrument(skip_all)]
 pub async fn list_saved_payment_methods_for_customer(
     state: SessionState,
-    provider: domain::Provider,
+    platform: domain::Platform,
     customer_id: id_type::GlobalCustomerId,
     include_new: bool,
     api_key_type: enums::ApiKeyType,
 ) -> RouterResponse<payment_methods::CustomerPaymentMethodsListResponse> {
+    let provider = platform.get_provider();
     let request_customer_id = id_type::CustomerId::try_from(customer_id.clone()).change_context(
         errors::ApiErrorResponse::InvalidRequestData {
             message: "Invalid customer ID supplied in the request path".to_string(),
@@ -5088,7 +5094,7 @@ pub async fn list_saved_payment_methods_for_customer(
     let merchant_customer_reference_id =
         customers::should_use_merchant_reference_id_as_customer_id(
             &state,
-            &provider,
+            provider,
             api_key_type,
             &request_customer_id,
         )
@@ -5111,12 +5117,17 @@ pub async fn list_saved_payment_methods_for_customer(
         customer_id
     };
 
+    let dimensions = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
+        .with_provider_merchant_id(provider.get_provider_merchant_id());
+
     let customer_payment_methods = list_payment_methods_core(
         &state,
-        &provider,
+        provider,
         &customer_id,
         merchant_customer_reference_id,
         include_new,
+        &dimensions,
     )
     .await?;
 
@@ -6573,6 +6584,7 @@ pub async fn list_payment_methods_core(
     customer_id: &id_type::GlobalCustomerId,
     merchant_customer_reference_id: Option<id_type::CustomerId>,
     include_new: bool,
+    dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<payment_methods::CustomerPaymentMethodsListResponse> {
     let db = &*state.store;
 
@@ -6605,6 +6617,15 @@ pub async fn list_payment_methods_core(
         .await
         .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
 
+    // As in the legacy list without a payment, only the merchant config decides whether a CVV is required
+    let requires_cvv = dimensions
+        .get_requires_cvv(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+
     let default_payment_method_id = customer.default_payment_method_id;
 
     let customer_payment_methods = saved_payment_methods
@@ -6614,6 +6635,7 @@ pub async fn list_payment_methods_core(
                 pm,
                 default_payment_method_id.clone(),
                 merchant_customer_reference_id.clone(),
+                requires_cvv,
             ))
         })
         .collect::<Result<Vec<payment_methods::PaymentMethodResponseItem>, _>>()
@@ -6632,6 +6654,7 @@ pub async fn list_customer_payment_methods_core(
     provider: &domain::Provider,
     customer_id: &id_type::GlobalCustomerId,
     include_new: bool,
+    dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<Vec<payment_methods::CustomerPaymentMethodResponseItem>> {
     let db = &*state.store;
     let statuses = if include_new {
@@ -6662,6 +6685,15 @@ pub async fn list_customer_payment_methods_core(
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
+
+    // As in the legacy list without a payment, only the merchant config decides whether a CVV is required
+    let requires_cvv = dimensions
+        .get_requires_cvv(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
 
     let default_payment_method_id = customer.default_payment_method_id;
 
@@ -6701,6 +6733,7 @@ pub async fn list_customer_payment_methods_core(
                             pm,
                             parent_payment_method_token,
                             default_payment_method_id,
+                            requires_cvv,
                         ))
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to convert payment method to response format")?;
