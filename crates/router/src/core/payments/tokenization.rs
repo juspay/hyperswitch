@@ -1255,24 +1255,11 @@ where
     todo!()
 }
 
-/// Provides access to the network-tokenization-related fields of a payments request. Implemented
-/// by the request-data types of the flows that can schedule network tokenization (authorize and
-/// setup mandate), so that `save_payment_method` can read the per-request CAU-skip override
-/// without depending on a concrete request type.
 pub trait NetworkTokenizationRequestExt {
-    /// The per-request override for skipping the card account updater (CAU) call during network
-    /// token generation. `None` means the organization-level configuration applies.
     fn get_skip_call_to_cau(&self) -> Option<bool>;
 }
 
 #[cfg(feature = "v1")]
-/// Resolves whether the card account updater (CAU) call should be skipped during network token
-/// generation: the per-request override takes precedence, falling back to the organization-level
-/// Superposition config (`SKIP_CALL_TO_CAU`), which defaults to `false`.
-///
-/// Returns `Some(true)` when the CAU call should be skipped and `Some(false)` only when the
-/// request explicitly opted out of skipping; `None` is returned when the resolved value is the
-/// default `false`, so the `skipAUP` field is omitted from the tokenization service payload.
 pub async fn resolve_skip_call_to_cau(
     state: &SessionState,
     dimensions: &DimensionsWithProcessorAndProviderMerchantId,
