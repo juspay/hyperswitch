@@ -3777,7 +3777,6 @@ impl
             .transpose()?;
 
         Ok(Self {
-            enable_avs_check: router_data.request.enable_avs_check,
             // Stripe's setup_intents needs this for on_behalf_of on a destination charge,
             // and echoes the charge details back as mandate_reference.mandate_metadata.
             split_payments: router_data
@@ -3963,6 +3962,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
+            enable_avs_check: router_data.request.enable_avs_check,
         })
     }
 }
