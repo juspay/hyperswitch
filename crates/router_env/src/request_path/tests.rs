@@ -95,3 +95,24 @@ async fn callback_paths_with_variable_segments_use_the_route_pattern() {
     let body = test::read_body(response).await;
     assert_eq!(std::str::from_utf8(&body).expect("telemetry path"), pattern);
 }
+
+#[actix_web::test]
+async fn webhook_token_routes_hide_only_the_token() {
+    const TOKEN: &str = "d9dc53cc-d1a1-4f57-9077-d20c2d614daa";
+    let pattern = "/webhooks/token/{webhook_token}/{connector_name}/{merchant_id}/{connector_id}";
+    let expected = "/webhooks/token/{webhook_token}/stripe/merchant_456/mca_123";
+    let app = test::init_service(
+        App::new().service(web::resource(pattern).route(web::get().to(return_telemetry_path))),
+    )
+    .await;
+    let request = test::TestRequest::get()
+        .uri(&expected.replace("{webhook_token}", TOKEN))
+        .to_request();
+    let response = test::call_service(&app, request).await;
+    assert!(response.status().is_success());
+    let body = test::read_body(response).await;
+    assert_eq!(
+        std::str::from_utf8(&body).expect("telemetry path"),
+        expected
+    );
+}

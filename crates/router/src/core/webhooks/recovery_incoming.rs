@@ -11,7 +11,7 @@ use futures::stream::SelectNextSome;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
     payments as domain_payments,
-    revenue_recovery::{self, RecoveryPaymentIntent},
+    revenue_recovery::{self, retry_stats_document::OutcomeKind, RecoveryPaymentIntent},
     router_data_v2::flow_common_types,
     router_flow_types,
     router_request_types::revenue_recovery as revenue_recovery_request,
@@ -1114,30 +1114,24 @@ impl RevenueRecoveryAttempt {
             )
             .await;
 
+        let billing_country = recorded_payment_intent.get_billing_country();
+        let connector_customer_id = recorded_payment_intent
+            .extract_connector_customer_id_from_payment_intent()
+            .ok();
+        let payment_processor_token = self.0.processor_payment_method_token.clone();
+
         // Recorded after the card is stored, as its issuer and funding type are read from there.
         if recovery_attempt.is_terminal() && is_merchant_retry && is_on_invoice_card {
-            let previous_mit_failure = retry_stats::events::mit_failure_before(
+            retry_stats::ObservedOutcome {
+                kind: OutcomeKind::MerchantRetry,
+                made_at: recovery_attempt.created_at,
+                success: recovery_attempt.is_charged(),
                 card_last_mit_failure,
-                recovery_attempt.created_at,
-            );
-            let cluster_key = retry_stats::events::get_cluster_key_for_card(
-                state,
-                previous_mit_failure.and_then(|failure| failure.standardised_error_code),
-                recorded_payment_intent.get_billing_country(),
-                &recorded_payment_intent.merchant_id,
-                recorded_payment_intent
-                    .extract_connector_customer_id_from_payment_intent()
-                    .ok()
-                    .as_deref(),
-                self.0.processor_payment_method_token.as_deref(),
-            )
-            .await;
-            retry_stats::RetryOutcomeEvent::from_retry_outcome(
-                recovery_attempt.created_at,
-                cluster_key,
-                previous_mit_failure,
-                recovery_attempt.is_charged(),
-            )
+                billing_country,
+                merchant_id: recorded_payment_intent.merchant_id.clone(),
+                connector_customer_id: connector_customer_id.clone(),
+                payment_processor_token: payment_processor_token.clone(),
+            }
             .record(state)
             .await;
         }
@@ -1163,29 +1157,18 @@ impl RevenueRecoveryAttempt {
             };
         let is_paid_in_full = recovery_attempt.is_paid_in_full();
         if let Some(previous_mit_failure) = mit_failure_before_customer_payment {
-            let cluster_key = retry_stats::events::get_cluster_key_for_card(
-                state,
-                previous_mit_failure.standardised_error_code,
-                recorded_payment_intent.get_billing_country(),
-                &recorded_payment_intent.merchant_id,
-                recorded_payment_intent
-                    .extract_connector_customer_id_from_payment_intent()
-                    .ok()
-                    .as_deref(),
-                self.0.processor_payment_method_token.as_deref(),
-            )
-            .await;
-            match retry_stats::RetryOutcomeEvent::from_customer_attempt(
-                cluster_key,
-                previous_mit_failure,
-                recovery_attempt.created_at,
-                is_paid_in_full,
-            ) {
-                Some(event) => event.record(state).await,
-                None => logger::info!(
-                    "customer attempt not counted: made 360 hours or more after the failure"
-                ),
+            retry_stats::ObservedOutcome {
+                kind: OutcomeKind::CustomerAttempt,
+                made_at: recovery_attempt.created_at,
+                success: is_paid_in_full,
+                card_last_mit_failure: Some(previous_mit_failure),
+                billing_country,
+                merchant_id: recorded_payment_intent.merchant_id.clone(),
+                connector_customer_id,
+                payment_processor_token,
             }
+            .record(state)
+            .await;
         }
 
         if let Err(error) = stored_in_redis {

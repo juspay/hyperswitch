@@ -315,7 +315,7 @@ impl TryFrom<&NordeaRouterData<&CreateOrderRouterData>> for NordeaPaymentsReques
             | Some(PaymentMethodData::BankTransfer(_))
             | Some(PaymentMethodData::Crypto(_))
             | Some(PaymentMethodData::MandatePayment)
-            | Some(PaymentMethodData::Reward)
+            | Some(PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_))
             | Some(PaymentMethodData::RealTimePayment(_))
             | Some(PaymentMethodData::MobilePayment(_))
             | Some(PaymentMethodData::Upi(_))
