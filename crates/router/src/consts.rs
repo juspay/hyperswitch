@@ -441,7 +441,7 @@ pub const UCS_DDC_METHOD_URL_KEY: &str = "threeDsMethodUrl";
 /// Superposition configuration keys
 pub mod superposition {
     /// Profile payment link configuration. An empty object uses the business profile config.
-    pub const PAYMENT_LINK_CONFIG: &str = "payment_link.config";
+    pub const PAYMENT_LINK_CONFIG: &str = "payment.payment_link_config";
     /// Offer Engine master gate key: boolean, `false` (default) disables all Offer Engine calls.
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
