@@ -742,10 +742,11 @@ pub async fn get_token_pm_type_mandate_details(
                     } else if request
                         .payment_method_type
                         .map(|payment_method_type_value| {
-                            payment_method_type_value
-                                .should_check_for_customer_saved_payment_method_type(
-                                    WalletDecryptedToken::None,
-                                )
+                            payment_method_type_value.is_customer_selectable()
+                                && payment_method_type_value
+                                    .should_check_for_customer_saved_payment_method_type(
+                                        WalletDecryptedToken::None,
+                                    )
                         })
                         .unwrap_or(false)
                     {
@@ -1419,13 +1420,13 @@ pub fn create_webhook_url(
     router_base_url: &str,
     merchant_id: &id_type::MerchantId,
     merchant_connector_id_or_connector_name: &str,
-) -> String {
-    format!(
+) -> hyperswitch_masking::Secret<String> {
+    hyperswitch_masking::Secret::new(format!(
         "{}/webhooks/{}/{}",
         router_base_url,
         merchant_id.get_string_repr(),
         merchant_connector_id_or_connector_name,
-    )
+    ))
 }
 
 fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult<()> {

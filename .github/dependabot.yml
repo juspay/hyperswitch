@@ -2,6 +2,11 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
+    labels:
+      - "dependencies"
+      - "github_actions"
+      - "S-test-ready"
+      - "deja-art"
     schedule:
       interval: weekly
     cooldown:
@@ -15,6 +20,11 @@ updates:
 
   - package-ecosystem: npm
     directory: "/cypress-tests"
+    labels:
+      - "dependencies"
+      - "javascript"
+      - "S-test-ready"
+      - "deja-art"
     schedule:
       interval: weekly
     # Disable routine version updates, but keep security updates enabled.
@@ -29,6 +39,11 @@ updates:
 
   - package-ecosystem: cargo
     directory: "/"
+    labels:
+      - "dependencies"
+      - "Rust"
+      - "S-test-ready"
+      - "deja-art"
     schedule:
       interval: weekly
     # Disable routine version updates, but keep security updates enabled.

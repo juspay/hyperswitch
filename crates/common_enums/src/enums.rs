@@ -109,6 +109,9 @@ pub enum ApiClientError {
     GatewayTimeoutReceived,
     #[error("Server responded with unexpected response")]
     UnexpectedServerResponse,
+
+    #[error("Destination resolves to a non-public address")]
+    DestinationNotAllowed,
 }
 impl ApiClientError {
     pub fn is_upstream_timeout(&self) -> bool {
@@ -2871,6 +2874,11 @@ pub enum WalletDecryptedToken {
 }
 
 impl PaymentMethodType {
+    /// Denotes whether this payment method can be offered to a customer as a reusable payment option.
+    pub fn is_customer_selectable(self) -> bool {
+        !matches!(self, Self::PixAutomaticoPush | Self::PixAutomaticoQr)
+    }
+
     /// - True : then fetch the saved payment method and update the last used, skip locker id creation
     /// - False : For applepay and googlepay decrypted tokens create a new payment method according to locker fingerprint
     pub fn should_check_for_customer_saved_payment_method_type(
