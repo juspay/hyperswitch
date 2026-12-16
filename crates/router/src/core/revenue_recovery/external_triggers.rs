@@ -797,7 +797,7 @@ impl RecoveryRequestOutcome {
             Self::Stale => business_status::RECOVERY_REQUEST_STALE,
             Self::Duplicate => business_status::RECOVERY_REQUEST_DUPLICATE,
             Self::InvoiceClosed => business_status::RECOVERY_REQUEST_INVOICE_CLOSED,
-            Self::CardMissing => business_status::RECOVERY_REQUEST_RECORDING_FAILED,
+            Self::CardMissing => business_status::RECOVERY_REQUEST_CARD_MISSING,
             Self::InvoiceOutOfSync => business_status::RECOVERY_REQUEST_INVOICE_OUT_OF_SYNC,
             Self::GraceWindowUnresolved => {
                 business_status::RECOVERY_REQUEST_GRACE_WINDOW_UNRESOLVED
