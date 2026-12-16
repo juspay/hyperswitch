@@ -338,8 +338,10 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Er
 
 // Refunds are implemented in the unified connector service (`POST /v3/refunds` and
 // `GET /v3/refunds/{refund_id}`), which is where every `eron` call is executed —
-// `eron` is a member of `ucs_only_connectors`. These stubs exist only to satisfy the
-// `ConnectorIntegration` bounds on this side and are never invoked.
+// `eron` is a member of `ucs_only_connectors`. No supported payment method is
+// refundable today (see `ERON_SUPPORTED_PAYMENT_METHODS`), so refunds are rejected
+// before reaching UCS. These stubs exist only to satisfy the `ConnectorIntegration`
+// bounds on this side and are never invoked.
 impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Eron {}
 
 impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Eron {}
@@ -383,11 +385,11 @@ static ERON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyL
         enums::PaymentMethodType::CardRedirect,
         PaymentMethodDetails {
             mandates: enums::FeatureStatus::NotSupported,
-            // Load-bearing, not merely descriptive: `validate_for_valid_refunds`
-            // reads this through `PaymentMethodDetails::supports_refund()`, so with
-            // `NotSupported` every `POST /refunds` is rejected before the connector
-            // is ever called.
-            refunds: enums::FeatureStatus::Supported,
+            // Eron supports no refunds for any Chile payment method, WebPay
+            // included. Load-bearing: `validate_for_valid_refunds` reads this
+            // through `PaymentMethodDetails::supports_refund()`, so every
+            // `POST /refunds` is rejected before the connector is called.
+            refunds: enums::FeatureStatus::NotSupported,
             supported_capture_methods,
             specific_features: None,
         },
