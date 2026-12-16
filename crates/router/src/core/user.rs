@@ -40,8 +40,7 @@ use crate::{
         offer_engine,
     },
     db::{
-        domain::user_authentication_method::AuthMethodExt,
-        user_role::ListUserRolesByUserIdPayload,
+        domain::user_authentication_method::AuthMethodExt, user_role::ListUserRolesByUserIdPayload,
     },
     routes::{app::ReqState, SessionState},
     services::{
