@@ -2565,6 +2565,35 @@ pub async fn send_verification_mail(
     Ok(ApplicationResponse::StatusOk)
 }
 
+pub async fn update_user_details(
+    state: SessionState,
+    user_token: auth::UserFromToken,
+    req: user_api::UpdateUserAccountDetailsRequest,
+    _req_state: ReqState,
+) -> UserResponse<()> {
+    let user: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_id(&user_token.user_id)
+        .await
+        .change_context(UserErrors::InternalServerError)?
+        .into();
+
+    let name = req.name.map(domain::UserName::new).transpose()?;
+
+    let user_update = storage_user::UserUpdate::AccountUpdate {
+        name: name.map(|name| name.get_secret().expose()),
+        is_verified: None,
+    };
+
+    state
+        .global_store
+        .update_active_user_by_user_id(user.get_user_id(), user_update)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
 #[cfg(feature = "email")]
 pub async fn user_from_email(
     state: SessionState,

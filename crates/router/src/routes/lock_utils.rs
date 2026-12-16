@@ -319,6 +319,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::VerifyEmail
             | Flow::AcceptInviteFromEmail
             | Flow::VerifyEmailRequest
+            | Flow::UpdateUserAccountDetails
             | Flow::TotpBegin
             | Flow::TotpReset
             | Flow::TotpVerify
@@ -384,6 +385,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::AcceptInvitationsPreAuth
             | Flow::DeleteUserRole
             | Flow::CreateRoleV2
+            | Flow::UpdateRole
             | Flow::UserFromEmail
             | Flow::ListUsersInLineage
             | Flow::AuthorizeUserToken => Self::UserRole,

@@ -569,6 +569,8 @@ pub enum Flow {
     VerifyEmail,
     /// Send verify email
     VerifyEmailRequest,
+    /// Update user account details
+    UpdateUserAccountDetails,
     /// Accept user invitation using entities
     AcceptInvitationsV2,
     /// Accept user invitation using entities before user login
@@ -579,6 +581,8 @@ pub enum Flow {
     PaymentsAuthorize,
     /// Create Role V2
     CreateRoleV2,
+    /// Update Role
+    UpdateRole,
     /// User email flow start
     UserFromEmail,
     /// Begin TOTP

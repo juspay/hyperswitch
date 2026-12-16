@@ -3,14 +3,14 @@ use std::{cmp, collections::HashSet, ops::Not};
 use api_models::user_role::role as role_api;
 use common_enums::{EntityType, MerchantProductType, ParentGroup};
 use common_utils::generate_id_with_default_len;
-use diesel_models::role::{ListRolesByEntityPayload, RoleNew};
+use diesel_models::role::{ListRolesByEntityPayload, RoleNew, RoleUpdate};
 use error_stack::{report, ResultExt};
 
 use crate::{
     core::errors::{StorageErrorExt, UserErrors, UserResponse},
     routes::{app::ReqState, SessionState},
     services::{
-        authentication::UserFromToken,
+        authentication::{blacklist, UserFromToken},
         authorization::{
             permission_groups::{ParentGroupExt, PermissionGroupExt},
             roles::{self, predefined_roles::PREDEFINED_ROLES},
@@ -247,6 +247,122 @@ pub async fn get_parent_info_for_role(
         role_name: role_info.get_role_name().to_string(),
         role_scope: role_info.get_scope(),
     }))
+}
+
+pub async fn update_role(
+    state: SessionState,
+    user_from_token: UserFromToken,
+    req: role_api::UpdateRoleRequest,
+    role_id: &str,
+) -> UserResponse<role_api::RoleInfoWithGroupsResponse> {
+    let role_name = req.role_name.map(RoleName::new).transpose()?;
+
+    let role_info = roles::RoleInfo::from_role_id_in_lineage(
+        &state,
+        role_id,
+        &user_from_token.merchant_id,
+        &user_from_token.org_id,
+        &user_from_token.profile_id,
+        user_from_token
+            .tenant_id
+            .as_ref()
+            .unwrap_or(&state.tenant.tenant_id),
+    )
+    .await
+    .to_not_found_response(UserErrors::InvalidRoleOperation)?;
+
+    let user_role_info = user_from_token.get_role_info_from_db(&state).await?;
+
+    let requested_entity_from_role_scope = EntityType::from(role_info.get_scope());
+    let requested_role_entity_type = role_info.get_entity_type();
+    let max_from_scope_and_entity =
+        cmp::max(requested_entity_from_role_scope, requested_role_entity_type);
+
+    if user_role_info.get_entity_type() < max_from_scope_and_entity {
+        return Err(report!(UserErrors::InvalidRoleOperation)).attach_printable(format!(
+            "{} is trying to update of scope {} and of type {}",
+            user_role_info.get_entity_type(),
+            requested_entity_from_role_scope,
+            requested_role_entity_type
+        ));
+    }
+
+    if let Some(ref role_name) = role_name {
+        utils::user_role::validate_role_name(
+            &state,
+            role_name,
+            &user_from_token.merchant_id,
+            &user_from_token.org_id,
+            user_from_token
+                .tenant_id
+                .as_ref()
+                .unwrap_or(&state.tenant.tenant_id),
+            &user_from_token.profile_id,
+            &role_info.get_entity_type(),
+        )
+        .await?;
+    }
+
+    if let Some(ref groups) = req.groups {
+        let merchant_product_type = match role_info.get_entity_type() {
+            EntityType::Tenant | EntityType::Organization => None,
+            EntityType::Merchant | EntityType::Profile => {
+                let key_store_master_key = state.store.get_master_key().to_vec().into();
+                let merchant_key_store = state
+                    .accounts_store
+                    .get_merchant_key_store_by_merchant_id(
+                        &user_from_token.merchant_id,
+                        &key_store_master_key,
+                    )
+                    .await
+                    .change_context(UserErrors::InternalServerError)
+                    .attach_printable("Failed to retrieve merchant key store by merchant_id")?;
+
+                let merchant_account = state
+                    .accounts_store
+                    .find_merchant_account_by_merchant_id(
+                        &user_from_token.merchant_id,
+                        &merchant_key_store,
+                    )
+                    .await
+                    .to_not_found_response(UserErrors::MerchantIdNotFound)?;
+
+                Some(
+                    merchant_account
+                        .product_type
+                        .unwrap_or(MerchantProductType::Orchestration),
+                )
+            }
+        };
+
+        utils::user_role::validate_role_groups(groups, merchant_product_type)?;
+    }
+
+    let updated_role = state
+        .global_store
+        .update_role_by_role_id(
+            role_id,
+            RoleUpdate::UpdateDetails {
+                groups: req.groups,
+                role_name: role_name.map(RoleName::get_role_name),
+                last_modified_at: common_utils::date_time::now(),
+                last_modified_by: user_from_token.user_id,
+            },
+        )
+        .await
+        .to_duplicate_response(UserErrors::RoleNameAlreadyExists)?;
+
+    blacklist::insert_role_in_blacklist(&state, role_id).await?;
+
+    Ok(ApplicationResponse::Json(
+        role_api::RoleInfoWithGroupsResponse {
+            groups: updated_role.groups,
+            role_id: updated_role.role_id,
+            role_name: updated_role.role_name,
+            role_scope: updated_role.scope,
+            entity_type: updated_role.entity_type,
+        },
+    ))
 }
 
 pub async fn list_roles_with_info(

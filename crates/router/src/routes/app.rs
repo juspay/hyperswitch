@@ -3043,6 +3043,9 @@ impl User {
                     .route(web::get().to(user_role::get_parent_group_info)),
             )
             .service(
+                web::resource("/update").route(web::post().to(user::update_user_account_details)),
+            )
+            .service(
                 web::resource("/data")
                     .route(web::get().to(user::get_multiple_dashboard_metadata))
                     .route(web::post().to(user::set_dashboard_metadata)),
@@ -3271,6 +3274,9 @@ impl User {
                             .service(web::resource("/update").route(
                                 web::get().to(user_role::list_updatable_roles_at_entity_level),
                             )),
+                    )
+                    .service(
+                        web::resource("/{role_id}").route(web::put().to(user_role::update_role)),
                     )
                     .service(
                         web::resource("/{role_id}/v2")
