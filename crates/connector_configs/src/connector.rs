@@ -250,6 +250,8 @@ pub struct ConfigMetadata {
     pub merchant_street_address: Option<InputData>,
     pub customer_service_phone_number: Option<InputData>,
     pub merchant_url: Option<InputData>,
+    pub stp_bank_id: Option<InputData>,
+    pub stp_terminal_id: Option<InputData>,
 }
 
 #[serde_with::skip_serializing_none]
