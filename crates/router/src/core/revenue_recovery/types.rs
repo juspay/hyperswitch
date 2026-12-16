@@ -38,7 +38,10 @@ use crate::{
     core::{
         errors::{self, RouterResult},
         payments::{self, helpers, operations::Operation, transformers::GenerateResponse},
-        revenue_recovery::{self as revenue_recovery_core, pcr, perform_calculate_workflow},
+        revenue_recovery::{
+            self as revenue_recovery_core, pcr, perform_calculate_workflow,
+            retry_model::get_schedule_time_to_retry_mit_payments,
+        },
         webhooks::{
             create_event_and_trigger_outgoing_webhook, recovery_incoming as recovery_incoming_flow,
             utils,
@@ -55,10 +58,7 @@ use crate::{
         storage::{self, revenue_recovery_redis_operation::LastTransactionDetails},
         transformers::ForeignInto,
     },
-    workflows::{
-        payment_sync,
-        revenue_recovery::{self, get_schedule_time_to_retry_mit_payments},
-    },
+    workflows::{payment_sync, revenue_recovery},
 };
 
 type RecoveryResult<T> = error_stack::Result<T, errors::RecoveryError>;
@@ -172,18 +172,12 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .await;
 
                 // Record the psync-resolved retry outcome into revenue_recovery_retry_stats.
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     &payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
+                    payment_intent,
                     card_last_mit_failure,
                     true,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -355,18 +349,12 @@ impl RevenueRecoveryPaymentIntentStatus {
                     )
                     .await;
 
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     &payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
+                    payment_intent,
                     card_last_mit_failure,
                     false,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -993,18 +981,12 @@ impl Action {
                 Ok(())
             }
             Self::TerminalFailure(payment_attempt, card_last_mit_failure) => {
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
+                    payment_intent,
                     *card_last_mit_failure,
                     false,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -1020,18 +1002,12 @@ impl Action {
                 Ok(())
             }
             Self::SuccessfulPayment(payment_attempt, card_last_mit_failure) => {
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
+                    payment_intent,
                     *card_last_mit_failure,
                     true,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -1353,18 +1329,12 @@ impl Action {
             Self::TerminalFailure(payment_attempt, card_last_mit_failure) => {
                 // TODO: Add support for retrying failed outgoing recordback webhooks
                 // finish the current psync task
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
+                    payment_intent,
                     *card_last_mit_failure,
                     false,
                 )
-                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
@@ -1379,18 +1349,12 @@ impl Action {
             }
             Self::SuccessfulPayment(payment_attempt, card_last_mit_failure) => {
                 // finish the current psync task
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
+                    payment_intent,
                     *card_last_mit_failure,
                     true,
                 )
-                .await
                 .record(state)
                 .await;
                 db.as_scheduler()

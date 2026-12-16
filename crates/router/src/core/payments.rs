@@ -3817,6 +3817,28 @@ where
                 )?,
         ));
 
+    let vault_connector = external_vault_merchant_connector_account
+        .get_connector_name()
+        .and_then(|connector_name| {
+            enums::VaultConnectors::try_from(connector_name)
+                .inspect_err(|err| logger::warn!(?err, "unknown vault connector; omitting it"))
+                .ok()
+        });
+    payment_data
+        .get_external_vault_pmd()
+        .and_then(|external_vault_pmd| {
+            match external_vault_pmd {
+            hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+                wallet,
+            ) => Some(wallet),
+            _ => None,
+        }
+        })
+        .zip(vault_connector)
+        .map(|(wallet, vault_connector)| wallet.validate_vault_tokens(&vault_connector))
+        .transpose()
+        .switch()?;
+
     let router_data = payment_data
         .construct_router_data_with_callbacks(
             state,

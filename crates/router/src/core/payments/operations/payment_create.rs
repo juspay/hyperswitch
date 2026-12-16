@@ -7,6 +7,7 @@ use api_models::{
 use async_trait::async_trait;
 use common_types::payments as common_payments_types;
 use common_utils::{
+    errors::ReportSwitchExt,
     ext_traits::{AsyncExt, Encode, ValueExt},
     type_name,
     types::{
@@ -1277,6 +1278,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentCreateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        request.validate_proxy_wallet_data().switch()?;
         helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {
@@ -1583,42 +1585,9 @@ impl PaymentCreate {
                                 api::CardDetailFromLocker::from(card).into(),
                             )))
                         }
-                        PaymentMethodsData::WalletDetails(wallet) => match payment_method_type {
-                            Some(enums::PaymentMethodType::ApplePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: Box::<api_models::payments::ApplepayPaymentMethod>::try_from(
-                                        wallet,
-                                    )
-                                    .inspect_err(|err| {
-                                        logger::error!(
-                                            "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod: {:?}",
-                                            err
-                                        )
-                                    })
-                                    .ok(),
-                                    google_pay: None,
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::GooglePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: Some(Box::new(wallet.into())),
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::SamsungPay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: None,
-                                    samsung_pay: Some(Box::new(wallet.into())),
-                                    paypal: None,
-                                })
-                            }
-                            _ => None,
-                        },
+                        PaymentMethodsData::WalletDetails(wallet) => {
+                            wallet.get_additional_payment_data(payment_method_type)
+                        }
                         _ => None,
                     })
                     .or_else(|| match payment_method_type {
