@@ -39,6 +39,10 @@ impl<'a> AuthenticationServiceClient<'a> {
 }
 
 impl MicroserviceClient for AuthenticationServiceClient<'_> {
+    fn service_name(&self) -> &'static str {
+        "authentication"
+    }
+
     fn base_url(&self) -> &Url {
         &self.base_url
     }
