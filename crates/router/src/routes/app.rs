@@ -3018,8 +3018,6 @@ impl User {
             .service(web::resource("/signin").route(web::post().to(user::user_signin)))
             .service(web::resource("/launch_sage").route(web::post().to(user::launch_sage)))
             .service(web::resource("/v2/signin").route(web::post().to(user::user_signin)))
-            // signin/signup with sso using openidconnect
-            .service(web::resource("/oidc").route(web::post().to(user::sso_sign)))
             .service(web::resource("/v2/oidc").route(web::post().to(user::sso_signin_v2)))
             .service(web::resource("/signout").route(web::post().to(user::signout)))
             .service(web::resource("/rotate_password").route(web::post().to(user::rotate_password)))
@@ -3142,20 +3140,10 @@ impl User {
             web::scope("/auth")
                 .service(
                     web::resource("")
-                        .route(web::post().to(user::create_user_authentication_method))
-                        .route(web::put().to(user::update_user_authentication_method)),
-                )
-                .service(
-                    web::resource("/list")
-                        .route(web::get().to(user::list_user_authentication_methods)),
-                )
-                .service(web::resource("/url").route(web::get().to(user::get_sso_auth_url)))
-                .service(
-                    web::resource("/select").route(web::post().to(user::terminate_auth_select)),
+                        .route(web::post().to(user::create_user_authentication_method)),
                 )
                 .service(
                     web::resource("/{id}")
-                        .route(web::get().to(user::get_user_authentication_method))
                         .route(web::delete().to(user::delete_user_authentication_method)),
                 )
                 .service(
@@ -3183,10 +3171,6 @@ impl User {
         {
             route = route
                 .service(web::resource("/from_email").route(web::post().to(user::user_from_email)))
-                .service(
-                    web::resource("/connect_account")
-                        .route(web::post().to(user::user_connect_account)),
-                )
                 .service(
                     web::resource("/v2/connect_account")
                         .route(web::post().to(user::user_connect_account_v2)),
