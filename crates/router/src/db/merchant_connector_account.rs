@@ -231,6 +231,7 @@ mod merchant_connector_account_cache_tests {
             created_at: date_time::now(),
             modified_at: date_time::now(),
             connector_webhook_details: None,
+            webhook_token: None,
             profile_id: profile_id.to_owned(),
             applepay_verified_domains: None,
             pm_auth_config: None,
