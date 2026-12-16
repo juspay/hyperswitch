@@ -1,4 +1,4 @@
-use api_models::observability::notifier::AlertNotification;
+use api_models::observability::notifier::{AlertNotification, AlertSeverity};
 use common_types::observability::notify::chat::ChatDestination;
 use external_services::chat_service::{
     ChatAttachment, ChatBlock, ChatClient, ChatContent, ChatError, ChatErrorReason, ChatTarget,
@@ -8,6 +8,7 @@ use hyperswitch_masking::{PeekInterface, Secret};
 
 use super::{AlertNotifier, Notifier, Outcome, Refusal};
 use crate::{
+    domain_models::alert_occurrence::{AlertMessage, AlertSource},
     errors::notifier::{NotifierError, NotifierResult},
     routes::AppState,
     settings::{ChatStyle, SeverityStyle},
@@ -48,6 +49,91 @@ impl Notifier for AlertNotifier<'_, Box<dyn ChatClient>, ChatStyle> {
             Err(report) => outcome_of_failure(report.current_context())
                 .map_err(|error| report.change_context(error)),
         }
+    }
+}
+
+pub fn chat_notification_of(alert: &AlertMessage) -> AlertNotification {
+    let severity = alert.severity.to_string().to_uppercase();
+    let value = alert
+        .value
+        .map_or_else(|| "no data".to_owned(), |value| value.to_string());
+    let body = match &alert.source {
+        AlertSource::Cloudwatch {
+            metric_name,
+            namespace,
+            statistic,
+            points,
+        } => {
+            let points = if points.is_empty() {
+                "none".to_owned()
+            } else {
+                points
+                    .iter()
+                    .map(|point| format!("{} | {}", point.timestamp, point.value))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            format!(
+                include_str!("assets/cloudwatch_alert.txt"),
+                severity = severity,
+                evaluated_at = alert.evaluated_at,
+                description = alert.description,
+                metric_name = metric_name,
+                namespace = namespace,
+                statistic = statistic,
+                region = alert.region,
+                labels = alert
+                    .labels
+                    .iter()
+                    .map(|label| format!("{}: {}", label.key, label.value))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                condition = alert.condition,
+                reason = alert.reason,
+                period = alert.period,
+                value = value,
+                points = points,
+                rule_id = alert.rule_id,
+            )
+        }
+        AlertSource::Loki { error } => {
+            let (error_label, error) = error.as_ref().map_or(
+                ("none", "The rule's query returns no error label"),
+                |label| (label.key.as_str(), label.value.as_str()),
+            );
+            format!(
+                include_str!("assets/loki_alert.txt"),
+                severity = severity,
+                evaluated_at = alert.evaluated_at,
+                description = alert.description,
+                error_label = error_label,
+                error = error,
+                region = alert.region,
+                labels = alert
+                    .labels
+                    .iter()
+                    .filter(|label| label.key != error_label)
+                    .map(|label| format!("{}: `{}`", label.key, label.value))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                condition = alert.condition,
+                reason = alert.reason,
+                period = alert.period,
+                value = value,
+                rule_id = alert.rule_id,
+            )
+        }
+    };
+    AlertNotification {
+        severity: AlertSeverity::foreign_from(alert.severity),
+        headings: vec![
+            format!("[{}] {severity}", alert.region),
+            match &alert.explore_url {
+                Some(url) => format!("<{url}|{}>", alert.rule_name),
+                None => alert.rule_name.clone(),
+            },
+        ],
+        body: Secret::new(body),
     }
 }
 
