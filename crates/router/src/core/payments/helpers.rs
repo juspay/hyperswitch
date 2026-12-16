@@ -4107,92 +4107,6 @@ impl<'a>
     }
 }
 
-/// The saved decrypted Apple Pay or Google Pay token, as payment method data for a merchant
-/// initiated payment sent with the network transaction id of the original payment. `None` unless
-/// routing chose the network transaction id flow for a saved wallet whose token is in the locker.
-#[cfg(feature = "v1")]
-async fn get_saved_wallet_token_for_network_transaction_id_flow(
-    state: &SessionState,
-    platform: &domain::Platform,
-    mandate_id: Option<mandates::MandateIds>,
-    payment_method_info: Option<domain::PaymentMethod>,
-    customer_id: Option<id_type::CustomerId>,
-) -> RouterResult<Option<domain::PaymentMethodData>> {
-    let is_network_transaction_id_flow = mandate_id
-        .as_ref()
-        .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
-        .is_some_and(|mandate_reference_id| {
-            matches!(
-                mandate_reference_id,
-                mandates::MandateReferenceId::NetworkMandateId(_)
-            )
-        });
-    let Some(payment_method_info) = payment_method_info.filter(|payment_method_info| {
-        is_network_transaction_id_flow
-            && payments::is_saved_decrypted_wallet_token(payment_method_info)
-    }) else {
-        return Ok(None);
-    };
-    let locker_id = payment_method_info
-        .locker_id
-        .clone()
-        .get_required_value("locker_id")?;
-    let customer_id = customer_id.get_required_value("customer_id")?;
-
-    let wallet_detail =
-        cards::get_wallet_from_hs_locker(state, platform.get_provider(), &customer_id, &locker_id)
-            .await
-            .attach_printable("failed to fetch the saved wallet token from the locker")?;
-    let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
-        domain::WalletDetail::ApplePayDecryptedData {
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-        } => (
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-            common_types::payments::TokenSource::ApplePay,
-        ),
-        domain::WalletDetail::GooglePayDecryptedData {
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-        } => (
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-            common_types::payments::TokenSource::GooglePay,
-        ),
-    };
-    let card_network = payment_method_info
-        .get_payment_methods_data()
-        .and_then(|payment_methods_data| match payment_methods_data {
-            domain::PaymentMethodsData::WalletDetails(wallet_info) => wallet_info.card_network,
-            _ => None,
-        })
-        .and_then(|card_network| {
-            enums::CardNetwork::from_str(&card_network)
-                .inspect_err(|error| logger::warn!(?error, "Failed to parse saved card network"))
-                .ok()
-        });
-
-    Ok(Some(
-        domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
-            domain::DecryptedWalletTokenDetailsForNetworkTransactionId {
-                decrypted_token: decrypted_token.into(),
-                token_exp_month,
-                token_exp_year,
-                card_holder_name: None,
-                eci: None,
-                token_source: Some(token_source),
-                card_network,
-                device_manufacturer_identifier: None,
-            },
-        ),
-    ))
-}
-
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
 pub async fn make_pm_data<'a, F: Clone, R, D>(
@@ -4249,26 +4163,6 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
                             .or(Some(payment_method_info.get_id().clone())),
                     }));
             }
-        }
-    }
-
-    if payment_data.token_data.is_none() {
-        if let Some(payment_method_data) = get_saved_wallet_token_for_network_transaction_id_flow(
-            state,
-            platform,
-            payment_data.mandate_id.clone(),
-            payment_data.payment_method_info.clone(),
-            payment_data.payment_intent.customer_id.clone(),
-        )
-        .await?
-        {
-            let pm_id = payment_data
-                .payment_method_info
-                .as_ref()
-                .map(|payment_method_info| payment_method_info.get_id().clone());
-            payment_data.payment_attempt.payment_method =
-                Some(storage_enums::PaymentMethod::Wallet);
-            return Ok((operation, Some(payment_method_data), pm_id));
         }
     }
 

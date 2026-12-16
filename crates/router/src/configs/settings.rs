@@ -838,10 +838,6 @@ pub struct AuthenticationServiceEnabledConnectors {
 pub struct NetworkTransactionIdSupportedConnectors {
     #[serde(deserialize_with = "deserialize_hashset")]
     pub connector_list: HashSet<enums::Connector>,
-    /// Connectors that take a saved decrypted Apple Pay or Google Pay token with the network
-    /// transaction id for a merchant initiated payment. Empty when not configured.
-    #[serde(default, deserialize_with = "deserialize_hashset")]
-    pub wallet_connector_list: HashSet<enums::Connector>,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
