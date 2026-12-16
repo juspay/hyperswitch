@@ -195,6 +195,39 @@ mod seam {
     }
 }
 
+/// The crypto seam for text an algorithm outside this module's traits computes from `input`:
+/// a JWS or a JWE, which a library the caller holds makes. `run` is the algorithm. The text
+/// is parts joined by `.`, and code cuts it there and writes the parts as fields of their
+/// own, so each part is remembered as well as the whole.
+pub fn joined_text_out(
+    operation: &str,
+    algorithm: &str,
+    input: &[u8],
+    run: &dyn Fn() -> CustomResult<Vec<u8>, errors::CryptoError>,
+) -> CustomResult<Vec<u8>, errors::CryptoError> {
+    let output = seam::bytes_out(operation, algorithm, input, run);
+    #[cfg(feature = "deja")]
+    if let Ok(output) = &output {
+        router_env::deja_stand_in::computed_parts(output, '.');
+    }
+    output
+}
+
+/// The crypto seam for what such an algorithm computes from `input` when `input` is that kind
+/// of text: a JWE to decrypt, a JWS to check. The text arrived from outside as fields nothing
+/// opens, so it and its parts are remembered here. What comes out is read by the caller, and
+/// is kept readable: the secrets in it are replaced where they are known.
+pub fn joined_text_in(
+    operation: &str,
+    algorithm: &str,
+    input: &[u8],
+    run: &dyn Fn() -> CustomResult<Vec<u8>, errors::CryptoError>,
+) -> CustomResult<Vec<u8>, errors::CryptoError> {
+    #[cfg(feature = "deja")]
+    router_env::deja_stand_in::computed_parts(input, '.');
+    seam::bytes_out(operation, algorithm, input, run)
+}
+
 /// Trait for cryptographically signing messages
 pub trait SignMessage {
     /// The algorithm itself. Called only by [`Self::sign_message`].

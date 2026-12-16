@@ -302,6 +302,13 @@ impl RequestKey {
         if let Some(encoded) = self.base64_text(value) {
             return encoded;
         }
+        self.words(value)
+    }
+
+    /// `value` with each word replaced and everything between the words kept, whatever the
+    /// value looks like as a whole. A text and the parts it is cut into at a character that is
+    /// not of a word get, this way, stand-ins that agree.
+    fn words(&self, value: &str) -> String {
         let mut out = String::with_capacity(value.len());
         let mut word = Vec::new();
         for ch in value.chars() {
@@ -676,6 +683,20 @@ pub fn computed(output: &[u8]) {
     }
     if let Some(key) = request_key() {
         key.learn_computed(output);
+    }
+}
+
+/// Called by the crypto seam with text an algorithm computed, or was given, that code cuts into
+/// parts at `separator` and writes part by part: a JWE or a JWS, whose parts are joined by `.`
+/// and are also sent as fields of their own. Each part is remembered as a secret of its own,
+/// and the whole as those parts joined, so that the whole and its parts are replaced alike
+/// wherever the request recorded them.
+pub fn computed_parts(text: &[u8], separator: char) {
+    if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
+        return;
+    }
+    if let (Some(key), Ok(text)) = (request_key(), std::str::from_utf8(text)) {
+        key.learn_parts(text, separator);
     }
 }
 
@@ -1165,6 +1186,35 @@ impl RequestKey {
                     known.remember_text(&real, &stand_in);
                 }
             }
+        }
+    }
+
+    /// Remembers `real`, text cut into parts at `separator`, and each of its parts.
+    fn learn_parts(&self, real: &str, separator: char) {
+        let Ok(mut known) = self.known.lock() else {
+            return;
+        };
+        // A stand-in handed back (see [`Known::gave`]).
+        if known.gave(real.as_bytes()) {
+            return;
+        }
+        let mut whole = String::with_capacity(real.len());
+        for (at, part) in real.split(separator).enumerate() {
+            if at > 0 {
+                whole.push(separator);
+            }
+            let stand_in = match known.texts.get(part) {
+                Some(stand_in) => stand_in.clone(),
+                None if known.gave(part.as_bytes()) => part.to_owned(),
+                None => self.words(part),
+            };
+            if part.len() >= MIN_KNOWN_INSIDE_LEN && stand_in != part {
+                known.remember_text(part, &stand_in);
+            }
+            whole.push_str(&stand_in);
+        }
+        if real.len() >= MIN_KNOWN_INSIDE_LEN && whole != real {
+            known.remember_text(real, &whole);
         }
     }
 
@@ -2457,5 +2507,155 @@ mod tests {
         assert!(failed(CaptureError::NoRequestKey)
             .get(CAPTURE_FAILED)
             .is_some());
+    }
+
+    /// A card sent to a vault is signed, the signed text is encrypted, and both are cut at `.`
+    /// and written part by part; the reply comes back the same way. What the recording holds
+    /// for each step must be what replay, which is handed the recorded result of the step
+    /// before, passes to it: a lookup that misses runs the algorithm on stand-ins.
+    #[test]
+    fn a_text_cut_into_parts_is_replaced_alike_whole_and_in_parts() {
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let bytes = |text: &str| json!(text.as_bytes());
+        let text_of = |value: &Value| -> String {
+            let bytes = as_bytes(value.as_array().expect("bytes")).expect("bytes");
+            String::from_utf8(bytes).expect("text")
+        };
+        let key = key();
+        // The card, met by type in the request.
+        let number = key.learn_text("4000056655665556");
+        let month = key.learn_text("07");
+        let holder = key.learn_text("Renata Okonkwo");
+        let card = |number: &str, month: &str, holder: &str| {
+            format!(
+                r#"{{"merchant_id":"m_1","card":{{"card_number":"{number}","card_exp_month":"{month}","name_on_card":"{holder}","card_isin":"400005"}}}}"#
+            )
+        };
+        let real_card = card("4000056655665556", "07", "Renata Okonkwo");
+
+        // Signing: the card goes in, a signed text of three parts comes out.
+        let signed = format!(
+            "{}.{}.{}",
+            engine.encode(r#"{"alg":"RS256","kid":"1"}"#),
+            engine.encode(&real_card),
+            engine.encode([7_u8, 200, 13, 91, 255, 0, 64, 129, 33, 250, 17, 99]),
+        );
+        key.learn_computed(signed.as_bytes());
+        key.learn_parts(&signed, '.');
+        let mut sign_input = bytes(&real_card);
+        let mut sign_output = bytes(&signed);
+        key.sweep(&mut sign_input);
+        key.sweep(&mut sign_output);
+        // Replay builds the card from the recorded request, which holds the stand-ins.
+        assert_eq!(text_of(&sign_input), card(&number, &month, &holder));
+        let signed_stand_in = text_of(&sign_output);
+        let signed_parts: Vec<&str> = signed_stand_in.split('.').collect();
+        assert_eq!(signed_parts.len(), 3);
+
+        // Encrypting: the signed text goes in as three fields, five parts come out.
+        let fields = |parts: &[&str]| {
+            format!(
+                r#"{{"header":"{}","payload":"{}","signature":"{}"}}"#,
+                parts.first().expect("header"),
+                parts.get(1).expect("payload"),
+                parts.get(2).expect("signature"),
+            )
+        };
+        let real_signed_parts: Vec<&str> = signed.split('.').collect();
+        let mut encrypt_input = bytes(&fields(&real_signed_parts));
+        key.sweep(&mut encrypt_input);
+        assert_eq!(text_of(&encrypt_input), fields(&signed_parts));
+        let encrypted = format!(
+            "{}.{}.{}.{}.{}",
+            engine.encode(r#"{"enc":"A256GCM","typ":"JWT","alg":"RSA-OAEP-256"}"#),
+            engine.encode([9_u8; 48]),
+            engine.encode([3_u8, 141, 59, 26, 53, 58, 97, 93, 238, 46, 26, 43]),
+            engine.encode([201_u8, 4, 77, 190, 12, 8, 250, 63, 91, 118, 5, 222, 140, 31]),
+            engine.encode([88_u8, 1, 240, 16, 73, 199, 34, 250, 6, 111, 45, 180, 9, 67, 22, 130]),
+        );
+        key.learn_computed(encrypted.as_bytes());
+        key.learn_parts(&encrypted, '.');
+        let mut encrypt_output = bytes(&encrypted);
+        key.sweep(&mut encrypt_output);
+        let encrypted_stand_in = text_of(&encrypt_output);
+        let sent = |whole: &str| {
+            let parts: Vec<&str> = whole.split('.').collect();
+            json!({
+                "header": parts.first(), "encryptedKey": parts.get(1), "iv": parts.get(2),
+                "encryptedPayload": parts.get(3), "tag": parts.get(4),
+            })
+        };
+        // The request the recording holds is the one replay sends.
+        let mut request = sent(&encrypted);
+        key.sweep(&mut request);
+        assert_eq!(request, sent(&encrypted_stand_in));
+
+        // The reply: five fields nothing in the code opens, joined and decrypted.
+        let reply = format!(
+            "{}.{}.{}.{}.{}",
+            engine.encode(r#"{"alg":"RSA-OAEP-256","enc":"A256GCM"}"#),
+            engine.encode([5_u8; 48]),
+            engine.encode([61_u8, 2, 190, 44, 7, 250, 13, 99, 180, 31, 6, 77]),
+            engine.encode([14_u8, 233, 90, 1, 67, 200, 45, 8, 119, 250, 36, 72, 5, 161]),
+            engine.encode([250_u8, 9, 31, 144, 2, 78, 201, 66, 13, 5, 190, 27, 108, 44, 3, 91]),
+        );
+        key.learn_parts(&reply, '.');
+        let mut reply_body = sent(&reply);
+        let mut decrypt_input = bytes(&reply);
+        key.sweep(&mut reply_body);
+        key.sweep(&mut decrypt_input);
+        let joined = |body: &Value| {
+            ["header", "encryptedKey", "iv", "encryptedPayload", "tag"]
+                .map(|field| body[field].as_str().expect("part").to_owned())
+                .join(".")
+        };
+        assert_eq!(text_of(&decrypt_input), joined(&reply_body));
+        assert_ne!(reply_body, sent(&reply));
+
+        // What decrypting gives is a signed text again, as three fields, then checked whole.
+        let reply_signed = format!(
+            "{}.{}.{}",
+            engine.encode(r#"{"alg":"RS256"}"#),
+            engine.encode(&real_card),
+            engine.encode([77_u8, 3, 250, 18, 164, 9, 31, 200, 5, 66, 143, 12]),
+        );
+        key.learn_parts(&reply_signed, '.');
+        let reply_signed_parts: Vec<&str> = reply_signed.split('.').collect();
+        let mut decrypt_output = bytes(&fields(&reply_signed_parts));
+        let mut verify_input = bytes(&reply_signed);
+        let mut verify_output = bytes(&real_card);
+        key.sweep(&mut decrypt_output);
+        key.sweep(&mut verify_input);
+        key.sweep(&mut verify_output);
+        let decrypted: Value = serde_json::from_str(&text_of(&decrypt_output)).expect("fields");
+        let rejoined = ["header", "payload", "signature"]
+            .map(|field| decrypted[field].as_str().expect("part").to_owned())
+            .join(".");
+        assert_eq!(text_of(&verify_input), rejoined);
+        assert_eq!(text_of(&verify_output), card(&number, &month, &holder));
+
+        // The card is in none of it, as it is or under the base64 of a part.
+        for recorded in [
+            &sign_input,
+            &sign_output,
+            &encrypt_input,
+            &encrypt_output,
+            &decrypt_input,
+            &decrypt_output,
+            &verify_input,
+            &verify_output,
+        ] {
+            let text = text_of(recorded);
+            let mut texts = vec![text.clone()];
+            texts.extend(
+                text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .filter_map(|part| String::from_utf8(engine.decode(part).ok()?).ok()),
+            );
+            for text in texts {
+                assert!(!text.contains("4000056655665556"), "{text}");
+                assert!(!text.contains("Renata Okonkwo"), "{text}");
+            }
+        }
     }
 }

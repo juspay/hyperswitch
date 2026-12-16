@@ -1,7 +1,11 @@
 use std::str;
 
+use common_utils::{crypto, errors::CryptoError};
 use error_stack::{report, ResultExt};
-use josekit::{jwe, jws};
+use josekit::{
+    jwe::{self, JweAlgorithm},
+    jws::{self, JwsAlgorithm},
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -32,88 +36,43 @@ pub enum EncryptionAlgorithm {
     A256GCM,
 }
 
-/// deja: josekit generates the CEK and AEAD IV inside `jwe::serialize_compact`
-/// with no hook for the IV, so the whole JWE is the reproducible unit —
-/// recording it keeps every downstream request body byte-identical on replay.
-/// Instrumented here, the one function all call sites share. `public_key` is
-/// deliberately not part of the identity (deployment config would reintroduce
-/// lookup misses on environments whose keys differ from the recorder's).
-#[cfg_attr(
-    feature = "deja",
-    deja::id(
-        component = "router::services::encryption",
-        operation = "encrypt_jwe",
-        // A recorded failure is one the caller degrades on, so it replays as one.
-        codec = deja::codec::ResultCodec::<String, errors::EncryptionError>,
-        // The payload is a digest, never the bytes: the JWS arriving here
-        // carries the cleartext card object base64-encoded, which must not
-        // reach the tape. The digest is all the lookup needs.
-        args = serde_json::json!({
-            "algorithm": algorithm.as_ref(),
-            "key_id": key_id,
-            "payload_blake3": blake3::hash(payload).to_hex().as_str(),
-            "payload_len": payload.len(),
-        }),
-        // Callers index all five JWE segments, so build them in josekit's order:
-        // the real protected header, then opaque bytes at the encrypter's lengths,
-        // carved from one draw so the segments are not prefixes of each other.
-        on_miss = {
-            use base64::Engine as _;
-            use common_utils::synth_shape::Synthesize as _;
-
-            const WRAPPED_KEY_BYTES: usize = 256;
-            const GCM_IV_BYTES: usize = 12;
-            const GCM_TAG_BYTES: usize = 16;
-
-            let drawn = __deja_miss.byte_vec(
-                WRAPPED_KEY_BYTES + GCM_IV_BYTES + payload.len() + GCM_TAG_BYTES,
-            );
-            let (wrapped_key, drawn) = drawn.split_at(WRAPPED_KEY_BYTES);
-            let (iv, drawn) = drawn.split_at(GCM_IV_BYTES);
-            let (ciphertext, tag) = drawn.split_at(payload.len());
-
-            let mut header = serde_json::Map::new();
-            header.insert("alg".to_string(), "RSA-OAEP-256".into());
-            header.insert("enc".to_string(), algorithm.as_ref().into());
-            header.insert("typ".to_string(), "JWT".into());
-            if let Some(key_id) = key_id {
-                header.insert("kid".to_string(), key_id.into());
-            }
-
-            let engine = common_utils::consts::BASE64_ENGINE_URL_SAFE_NO_PAD;
-            Ok(format!(
-                "{}.{}.{}.{}.{}",
-                engine.encode(serde_json::Value::Object(header).to_string()),
-                engine.encode(wrapped_key),
-                engine.encode(iv),
-                engine.encode(ciphertext),
-                engine.encode(tag),
-            ))
-        },
-    )
-)]
+/// Encrypts `payload` for the holder of `public_key`. The JWE that comes out is computed from
+/// the payload, which holds a card when it goes to the vault, so it is made through the
+/// crypto seam: a recording holds a stand-in for it, and replay is handed that.
 pub async fn encrypt_jwe(
     payload: &[u8],
     public_key: impl AsRef<[u8]>,
     algorithm: EncryptionAlgorithm,
     key_id: Option<&str>,
 ) -> CustomResult<String, errors::EncryptionError> {
+    let public_key = public_key.as_ref();
     let alg = jwe::RSA_OAEP_256;
-    let mut src_header = jwe::JweHeader::new();
     let enc_str = algorithm.as_ref();
-    src_header.set_content_encryption(enc_str);
-    src_header.set_token_type("JWT");
-    if let Some(key_id) = key_id {
-        src_header.set_key_id(key_id);
-    }
-    let encrypter = alg
-        .encrypter_from_pem(public_key)
-        .change_context(errors::EncryptionError)
-        .attach_printable("Error getting JweEncryptor")?;
+    let name = match key_id {
+        Some(key_id) => format!("{}/{enc_str}/{key_id}", alg.name()),
+        None => format!("{}/{enc_str}", alg.name()),
+    };
+    let encrypted = crypto::joined_text_out("encrypt_jwe", &name, payload, &|| {
+        let mut src_header = jwe::JweHeader::new();
+        src_header.set_content_encryption(enc_str);
+        src_header.set_token_type("JWT");
+        if let Some(key_id) = key_id {
+            src_header.set_key_id(key_id);
+        }
+        let encrypter = alg
+            .encrypter_from_pem(public_key)
+            .change_context(CryptoError::EncodingFailed)
+            .attach_printable("Error getting JweEncryptor")?;
 
-    jwe::serialize_compact(payload, &src_header, &encrypter)
+        jwe::serialize_compact(payload, &src_header, &encrypter)
+            .map(String::into_bytes)
+            .change_context(CryptoError::EncodingFailed)
+            .attach_printable("Error getting jwt string")
+    })
+    .change_context(errors::EncryptionError)?;
+    String::from_utf8(encrypted)
         .change_context(errors::EncryptionError)
-        .attach_printable("Error getting jwt string")
+        .attach_printable("JWE is not UTF-8")
 }
 
 pub enum KeyIdCheck<'a> {
@@ -121,6 +80,9 @@ pub enum KeyIdCheck<'a> {
     SkipKeyIdCheck,
 }
 
+/// Decrypts `jwt` with `private_key`, through the crypto seam: on replay the recorded payload
+/// is returned and nothing is decrypted, so replay needs no key and the recording does not
+/// hold what the sender encrypted.
 pub async fn decrypt_jwe(
     jwt: &str,
     key_ids: KeyIdCheck<'_>,
@@ -134,55 +96,75 @@ pub async fn decrypt_jwe(
         })?;
     }
 
-    let decrypter = alg
-        .decrypter_from_pem(private_key)
-        .change_context(errors::EncryptionError)
-        .attach_printable("Error getting JweDecryptor")?;
+    let private_key = private_key.as_ref();
+    let decrypted = crypto::joined_text_in("decrypt_jwe", alg.name(), jwt.as_bytes(), &|| {
+        let decrypter = alg
+            .decrypter_from_pem(private_key)
+            .change_context(CryptoError::DecodingFailed)
+            .attach_printable("Error getting JweDecryptor")?;
 
-    let (dst_payload, _dst_header) = jwe::deserialize_compact(jwt, &decrypter)
-        .change_context(errors::EncryptionError)
-        .attach_printable("Error getting Decrypted jwe")?;
+        let (dst_payload, _dst_header) = jwe::deserialize_compact(jwt, &decrypter)
+            .change_context(CryptoError::DecodingFailed)
+            .attach_printable("Error getting Decrypted jwe")?;
+        Ok(dst_payload)
+    })
+    .change_context(errors::EncryptionError)?;
 
-    String::from_utf8(dst_payload)
+    String::from_utf8(decrypted)
         .change_context(errors::EncryptionError)
         .attach_printable("Could not decode JWE payload from UTF-8")
 }
 
+/// Signs `payload` with `private_key`, through the crypto seam (see [`encrypt_jwe`]).
 pub async fn jws_sign_payload(
     payload: &[u8],
     kid: &str,
     private_key: impl AsRef<[u8]>,
 ) -> CustomResult<String, errors::EncryptionError> {
+    let private_key = private_key.as_ref();
     let alg = jws::RS256;
-    let mut src_header = jws::JwsHeader::new();
-    src_header.set_key_id(kid);
-    let signer = alg
-        .signer_from_pem(private_key)
+    let name = format!("{}/{kid}", alg.name());
+    let signed = crypto::joined_text_out("jws_sign", &name, payload, &|| {
+        let mut src_header = jws::JwsHeader::new();
+        src_header.set_key_id(kid);
+        let signer = alg
+            .signer_from_pem(private_key)
+            .change_context(CryptoError::MessageSigningFailed)
+            .attach_printable("Error getting signer")?;
+        jws::serialize_compact(payload, &src_header, &signer)
+            .map(String::into_bytes)
+            .change_context(CryptoError::MessageSigningFailed)
+            .attach_printable("Error getting signed jwt string")
+    })
+    .change_context(errors::EncryptionError)?;
+    String::from_utf8(signed)
         .change_context(errors::EncryptionError)
-        .attach_printable("Error getting signer")?;
-    let jwt = jws::serialize_compact(payload, &src_header, &signer)
-        .change_context(errors::EncryptionError)
-        .attach_printable("Error getting signed jwt string")?;
-    Ok(jwt)
+        .attach_printable("JWS is not UTF-8")
 }
 
+/// Checks the signature of `jws_body` with `key` and returns what was signed, through the
+/// crypto seam (see [`decrypt_jwe`]).
 pub fn verify_sign(
     jws_body: String,
     key: impl AsRef<[u8]>,
 ) -> CustomResult<String, errors::EncryptionError> {
+    let key = key.as_ref();
     let alg = jws::RS256;
     let input = jws_body.as_bytes();
-    let verifier = alg
-        .verifier_from_pem(key)
+    let verified = crypto::joined_text_in("jws_verify", alg.name(), input, &|| {
+        let verifier = alg
+            .verifier_from_pem(key)
+            .change_context(CryptoError::SignatureVerificationFailed)
+            .attach_printable("Error getting verifier")?;
+        let (dst_payload, _dst_header) = jws::deserialize_compact(input, &verifier)
+            .change_context(CryptoError::SignatureVerificationFailed)
+            .attach_printable("Error getting Decrypted jws")?;
+        Ok(dst_payload)
+    })
+    .change_context(errors::EncryptionError)?;
+    String::from_utf8(verified)
         .change_context(errors::EncryptionError)
-        .attach_printable("Error getting verifier")?;
-    let (dst_payload, _dst_header) = jws::deserialize_compact(input, &verifier)
-        .change_context(errors::EncryptionError)
-        .attach_printable("Error getting Decrypted jws")?;
-    let resp = String::from_utf8(dst_payload)
-        .change_context(errors::EncryptionError)
-        .attach_printable("Could not convert to UTF-8")?;
-    Ok(resp)
+        .attach_printable("Could not convert to UTF-8")
 }
 
 #[cfg(test)]
