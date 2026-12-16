@@ -271,9 +271,7 @@ pub async fn register_connector_webhook(
                 "Initiating connector webhook registration"
             );
 
-            let webhook_url = mca
-                .get_webhook_url(webhook_base_url)
-                .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+            let webhook_url = mca.get_webhook_url(webhook_base_url);
             let scoped_request = ConnectorWebhookRegisterRequest {
                 scope: identifier.clone(),
                 base_url: base_url
