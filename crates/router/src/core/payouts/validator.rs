@@ -682,6 +682,7 @@ pub async fn get_payout_method_data_generic(
                             application_primary_account_number,
                             expiry_month,
                             expiry_year,
+                            device_manufacturer_identifier: _,
                         } => Ok(Some(payouts::PayoutMethodData::Wallet(
                             api_models::payouts::Wallet::ApplePayDecrypt(
                                 api_models::payouts::ApplePayDecrypt {

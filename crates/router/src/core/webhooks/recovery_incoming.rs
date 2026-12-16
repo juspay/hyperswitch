@@ -11,7 +11,7 @@ use futures::stream::SelectNextSome;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
     payments as domain_payments,
-    revenue_recovery::{self, RecoveryPaymentIntent},
+    revenue_recovery::{self, retry_stats_document::OutcomeKind, RecoveryPaymentIntent},
     router_data_v2::flow_common_types,
     router_flow_types,
     router_request_types::revenue_recovery as revenue_recovery_request,
@@ -167,6 +167,12 @@ pub async fn recovery_incoming_webhook_flow(
         None
     };
 
+    let grace_period_days = billing_connector_account
+        .get_grace_period_days()
+        .ok_or(report!(
+            errors::RevenueRecoveryError::GracePeriodDaysFetchFailed
+        ))?;
+
     // Fetch the intent using merchant reference id, if not found create new intent.
     let payment_intent = invoice_details
         .get_payment_intent(&state, &req_state, &platform, &business_profile)
@@ -183,6 +189,7 @@ pub async fn recovery_incoming_webhook_flow(
         RevenueRecoveryAttempt::get_recovery_payment_attempt(
             resolved_transaction_details,
             &billing_connector_account,
+            grace_period_days,
             &state,
             &req_state,
             &platform,
@@ -313,9 +320,6 @@ pub struct RecoveryRequestAttempts {
     pub recorded: Option<revenue_recovery::RecoveryPaymentAttempt>,
     /// How many attempts were recorded on the invoice before the transaction's.
     pub earlier: usize,
-    /// The card of the last merchant-initiated attempt recorded before the transaction's: the card
-    /// the invoice's last decision, and its error code, were for.
-    pub previous_retry_card: Option<String>,
     /// How many of the invoice's attempts count as retries.
     pub counted_as_retries: usize,
 }
@@ -324,10 +328,10 @@ pub struct RevenueRecoveryAttempt(revenue_recovery::RevenueRecoveryAttemptData);
 
 /// Whether the merchant initiated an attempt, by what it was recorded with.
 #[cfg(feature = "v2")]
-fn is_merchant_initiated_attempt(attempt: &api_payments::PaymentAttemptResponse) -> bool {
-    attempt
-        .feature_metadata
-        .as_ref()
+fn is_merchant_initiated_attempt(
+    feature_metadata: Option<&api_payments::PaymentAttemptFeatureMetadata>,
+) -> bool {
+    feature_metadata
         .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
         .is_none_or(|recovery_data| {
             revenue_recovery::is_merchant_initiated(
@@ -337,26 +341,72 @@ fn is_merchant_initiated_attempt(attempt: &api_payments::PaymentAttemptResponse)
         })
 }
 
-/// How many of an invoice's attempts count as retries, replayed in the order they were made: every
-/// merchant-initiated one, and a customer-initiated one on the invoice's card at the time. The first
-/// attempt's card is the invoice's until a merchant-initiated attempt brings its own.
+/// Whether a transaction failed with a hard decline, by the GSM row of its error.
+#[cfg(feature = "v2")]
+fn is_hard_declined_transaction(
+    status: common_enums::AttemptStatus,
+    gsm_record: Option<&GatewayStatusMap>,
+) -> bool {
+    !matches!(
+        status,
+        common_enums::AttemptStatus::Charged | common_enums::AttemptStatus::PartialCharged
+    ) && gsm_record
+        .and_then(|record| record.error_category)
+        .is_some_and(|category| category == common_enums::ErrorCategory::HardDecline)
+}
+
+/// How many of an invoice's attempts count as retries: every merchant-initiated one after the
+/// first attempt, which is the original payment.
 #[cfg(feature = "v2")]
 fn count_retries(attempts: &[api_payments::PaymentAttemptResponse]) -> usize {
     let mut attempts: Vec<&api_payments::PaymentAttemptResponse> = attempts.iter().collect();
     attempts.sort_by_key(|attempt| attempt.created_at);
-    let mut invoice_card: Option<&String> = None;
-    let mut retries: usize = 0;
-    for attempt in attempts {
-        let card = attempt.payment_token.as_ref();
-        let is_merchant_initiated = is_merchant_initiated_attempt(attempt);
-        if is_merchant_initiated || invoice_card.is_none() || card == invoice_card {
-            retries += 1;
-        }
-        if card.is_some() && (is_merchant_initiated || invoice_card.is_none()) {
-            invoice_card = card;
+    attempts
+        .into_iter()
+        .skip(1)
+        .filter(|attempt| is_merchant_initiated_attempt(attempt.feature_metadata.as_ref()))
+        .count()
+}
+
+/// Why a customer attempt is not counted
+#[derive(Debug)]
+enum CustomerAttemptNotCounted {
+    /// No card on the attempt
+    NoCard,
+    /// The invoice has no billing start yet
+    NoBillingStart,
+    /// Not the invoice's card
+    OtherCard,
+    /// After the invoice's grace window
+    AfterGraceWindow {
+        billing_started_at: time::PrimitiveDateTime,
+        grace_period_days: u16,
+    },
+    /// No MIT failure on the card before the attempt
+    NoFailureBefore,
+}
+
+impl CustomerAttemptNotCounted {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::NoCard => "no_card",
+            Self::NoBillingStart => "no_billing_start",
+            Self::OtherCard => "other_card",
+            Self::AfterGraceWindow { .. } => "after_grace_window",
+            Self::NoFailureBefore => "no_failure_before",
         }
     }
-    retries.saturating_sub(1)
+}
+
+/// Whether `made_at` is before `billing_started_at` plus `grace_period_days`.
+fn is_within_grace_window(
+    made_at: time::PrimitiveDateTime,
+    billing_started_at: time::PrimitiveDateTime,
+    grace_period_days: u16,
+) -> bool {
+    billing_started_at
+        .checked_add(time::Duration::days(i64::from(grace_period_days)))
+        .is_some_and(|grace_window_end| made_at < grace_window_end)
 }
 
 impl RevenueRecoveryInvoice {
@@ -545,6 +595,7 @@ impl RevenueRecoveryInvoice {
 }
 
 impl RevenueRecoveryAttempt {
+    #[allow(clippy::too_many_arguments)]
     pub async fn load_recovery_attempt_from_api(
         data: &api_models::payments::RecoveryPaymentsCreate,
         state: &SessionState,
@@ -553,6 +604,7 @@ impl RevenueRecoveryAttempt {
         profile: &domain::Profile,
         payment_intent: &revenue_recovery::RecoveryPaymentIntent,
         connector_details: &common_types::payments::RecoveryConnectorDetails,
+        grace_period_days: u16,
     ) -> CustomResult<
         (
             revenue_recovery::RecoveryPaymentAttempt,
@@ -581,6 +633,7 @@ impl RevenueRecoveryAttempt {
                 profile,
                 payment_intent,
                 connector_details,
+                grace_period_days,
                 data.customer_present,
                 data.setup_future_usage,
                 None,
@@ -613,11 +666,6 @@ impl RevenueRecoveryAttempt {
                 recorded_at.is_none_or(|recorded_at| attempt.created_at < recorded_at)
             })
             .collect();
-        let previous_retry_card = earlier
-            .iter()
-            .filter(|attempt| is_merchant_initiated_attempt(attempt))
-            .max_by_key(|attempt| attempt.created_at)
-            .and_then(|attempt| attempt.payment_token.clone());
         let counted_as_retries = count_retries(&attempts.payment_attempt_list);
         let recorded = match listed {
             Some(attempt) => Some(recovery_attempt.to_recovery_attempt(state, attempt).await),
@@ -626,7 +674,6 @@ impl RevenueRecoveryAttempt {
         Ok(RecoveryRequestAttempts {
             recorded,
             earlier: earlier.len(),
-            previous_retry_card,
             counted_as_retries,
         })
     }
@@ -643,6 +690,7 @@ impl RevenueRecoveryAttempt {
         profile: &domain::Profile,
         payment_intent: &revenue_recovery::RecoveryPaymentIntent,
         connector_details: &common_types::payments::RecoveryConnectorDetails,
+        grace_period_days: u16,
         recovery_request_id: String,
     ) -> CustomResult<
         (
@@ -662,6 +710,7 @@ impl RevenueRecoveryAttempt {
                 profile,
                 payment_intent,
                 connector_details,
+                grace_period_days,
                 data.customer_present,
                 data.setup_future_usage,
                 Some(recovery_request_id),
@@ -888,6 +937,7 @@ impl RevenueRecoveryAttempt {
         profile: &domain::Profile,
         payment_intent: &revenue_recovery::RecoveryPaymentIntent,
         connector_details: &common_types::payments::RecoveryConnectorDetails,
+        grace_period_days: u16,
         customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
@@ -905,6 +955,7 @@ impl RevenueRecoveryAttempt {
             profile,
             payment_intent,
             connector_details,
+            grace_period_days,
             customer_present,
             setup_future_usage,
             recovery_request_id,
@@ -924,6 +975,7 @@ impl RevenueRecoveryAttempt {
         profile: &domain::Profile,
         payment_intent: &revenue_recovery::RecoveryPaymentIntent,
         connector_details: &common_types::payments::RecoveryConnectorDetails,
+        grace_period_days: u16,
         customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
@@ -1025,23 +1077,25 @@ impl RevenueRecoveryAttempt {
                 }
             }?;
 
-        // The invoice's last error code is for its card, so a transaction the merchant reported on
-        // another card is not counted against it.
-        let invoice_card = payment_intent
+        // Only merchant retries count: MIT transactions after the invoice's first one (which comes
+        // before its recovery metadata is set). Reported ones must also be on the invoice's card.
+        let invoice_recovery_metadata = payment_intent
             .feature_metadata
             .as_ref()
-            .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
-            .map(|recovery_metadata| {
-                &recovery_metadata
-                    .billing_connector_payment_details
-                    .payment_processor_token
-            });
+            .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref());
+        let is_merchant_initiated =
+            revenue_recovery::is_merchant_initiated(customer_present, setup_future_usage);
+        let is_merchant_retry = invoice_recovery_metadata.is_some() && is_merchant_initiated;
+        let invoice_card = invoice_recovery_metadata.map(|recovery_metadata| {
+            &recovery_metadata
+                .billing_connector_payment_details
+                .payment_processor_token
+        });
         let is_on_invoice_card = !matches!(
             connector_details,
             common_types::payments::RecoveryConnectorDetails::ReportedByMerchant { .. }
         ) || invoice_card
             .is_none_or(|card| self.0.processor_payment_method_token.as_ref() == Some(card));
-        let response = (recovery_attempt, updated_recovery_intent);
 
         let card_last_mit_failure = RedisTokenManager::get_last_mit_failure(
             state,
@@ -1053,39 +1107,63 @@ impl RevenueRecoveryAttempt {
         let stored_in_redis = self
             .store_payment_processor_tokens_in_redis(
                 state,
-                &response.0,
+                &recovery_attempt,
                 gsm_record.as_ref(),
-                revenue_recovery::is_merchant_initiated(customer_present, setup_future_usage),
+                is_merchant_initiated,
             )
             .await;
 
+        let billing_country = recorded_payment_intent.get_billing_country();
+        let connector_customer_id = recorded_payment_intent
+            .extract_connector_customer_id_from_payment_intent()
+            .ok();
+        let payment_processor_token = self.0.processor_payment_method_token.clone();
+
         // Recorded after the card is stored, as its issuer and funding type are read from there.
-        if response.0.attempt_status.is_terminal_status() && is_on_invoice_card {
-            let previous_mit_failure = retry_stats::events::mit_failure_before(
+        if recovery_attempt.is_terminal() && is_merchant_retry && is_on_invoice_card {
+            retry_stats::ObservedOutcome {
+                kind: OutcomeKind::MerchantRetry,
+                made_at: recovery_attempt.created_at,
+                success: recovery_attempt.is_charged(),
                 card_last_mit_failure,
-                response.0.created_at,
-            );
-            let cluster_key = retry_stats::events::get_cluster_key_for_card(
-                state,
-                previous_mit_failure.and_then(|failure| failure.standardised_error_code),
-                recorded_payment_intent.get_billing_country(),
-                recorded_payment_intent
-                    .extract_connector_customer_id_from_payment_intent()
-                    .ok()
-                    .as_deref(),
-                self.0.processor_payment_method_token.as_deref(),
-            )
+                billing_country,
+                connector_customer_id: connector_customer_id.clone(),
+                payment_processor_token: payment_processor_token.clone(),
+            }
+            .record(state)
             .await;
-            retry_stats::RetryOutcomeEvent::from_retry_outcome(
-                response.0.created_at,
-                cluster_key,
-                previous_mit_failure,
-                matches!(
-                    response.0.attempt_status,
-                    common_enums::AttemptStatus::Charged
-                        | common_enums::AttemptStatus::PartialCharged
-                ),
-            )
+        }
+
+        let mit_failure_before_customer_payment =
+            if recovery_attempt.is_terminal() && !is_merchant_initiated {
+                self.validate_customer_attempt(
+                    invoice_recovery_metadata,
+                    grace_period_days,
+                    card_last_mit_failure,
+                    recovery_attempt.created_at,
+                )
+                .inspect_err(|reason| {
+                    logger::info!(?reason, "customer attempt not counted");
+                    crate::routes::metrics::REVENUE_RECOVERY_CUSTOMER_ATTEMPT_NOT_COUNTED.add(
+                        1,
+                        router_env::metric_attributes!(("reason", reason.as_str())),
+                    );
+                })
+                .ok()
+            } else {
+                None
+            };
+        let is_paid_in_full = recovery_attempt.is_paid_in_full();
+        if let Some(previous_mit_failure) = mit_failure_before_customer_payment {
+            retry_stats::ObservedOutcome {
+                kind: OutcomeKind::CustomerAttempt,
+                made_at: recovery_attempt.created_at,
+                success: is_paid_in_full,
+                card_last_mit_failure: Some(previous_mit_failure),
+                billing_country,
+                connector_customer_id,
+                payment_processor_token,
+            }
             .record(state)
             .await;
         }
@@ -1102,7 +1180,10 @@ impl RevenueRecoveryAttempt {
             }
         }
 
-        Ok((response, recorded_payment_intent))
+        Ok((
+            (recovery_attempt, updated_recovery_intent),
+            recorded_payment_intent,
+        ))
     }
 
     /// The revenue recovery GSM row of the transaction's error, which gives both whether the
@@ -1225,6 +1306,10 @@ impl RevenueRecoveryAttempt {
             card_network: revenue_recovery_attempt_data.card_info.card_network.clone(),
             card_issuer,
             standardised_error_code,
+            is_hard_decline: is_hard_declined_transaction(
+                revenue_recovery_attempt_data.status,
+                gsm_record,
+            ),
         })
     }
 
@@ -1277,9 +1362,11 @@ impl RevenueRecoveryAttempt {
             })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn get_recovery_payment_attempt(
         resolved_transaction_details: Option<(Self, domain::MerchantConnectorAccount)>,
         billing_connector_account: &domain::MerchantConnectorAccount,
+        grace_period_days: u16,
         state: &SessionState,
         req_state: &ReqState,
         platform: &domain::Platform,
@@ -1325,6 +1412,7 @@ impl RevenueRecoveryAttempt {
                                             .get_connector_name(),
                                     },
                                 ),
+                                grace_period_days,
                                 None,
                                 None,
                                 None,
@@ -1339,6 +1427,42 @@ impl RevenueRecoveryAttempt {
         };
 
         Ok(payment_attempt_with_recovery_intent)
+    }
+
+    /// The MIT failure this customer attempt came after, when the attempt is counted.
+    fn validate_customer_attempt(
+        &self,
+        invoice_recovery_metadata: Option<&api_payments::PaymentRevenueRecoveryMetadata>,
+        grace_period_days: u16,
+        card_last_mit_failure: Option<LastTransactionDetails>,
+        made_at: time::PrimitiveDateTime,
+    ) -> Result<LastTransactionDetails, CustomerAttemptNotCounted> {
+        let card = self
+            .0
+            .processor_payment_method_token
+            .as_deref()
+            .ok_or(CustomerAttemptNotCounted::NoCard)?;
+        let billing_started_at = invoice_recovery_metadata
+            .and_then(|recovery_metadata| recovery_metadata.invoice_billing_started_at_time)
+            .ok_or(CustomerAttemptNotCounted::NoBillingStart)?;
+        let invoice_card = invoice_recovery_metadata.map(|recovery_metadata| {
+            recovery_metadata
+                .billing_connector_payment_details
+                .payment_processor_token
+                .as_str()
+        });
+        if invoice_card != Some(card) {
+            return Err(CustomerAttemptNotCounted::OtherCard);
+        }
+        if !is_within_grace_window(made_at, billing_started_at, grace_period_days) {
+            return Err(CustomerAttemptNotCounted::AfterGraceWindow {
+                billing_started_at,
+                grace_period_days,
+            });
+        }
+        card_last_mit_failure
+            .filter(|failure| failure.transaction_at < made_at)
+            .ok_or(CustomerAttemptNotCounted::NoFailureBefore)
     }
 
     /// Store payment processor tokens in Redis for retry management
@@ -1359,10 +1483,8 @@ impl RevenueRecoveryAttempt {
 
         let error_code = revenue_recovery_attempt_data.error_code.clone();
 
-        let is_hard_decline = gsm_record
-            .and_then(|record| record.error_category)
-            .map(|category| category == common_enums::ErrorCategory::HardDecline)
-            .unwrap_or(false);
+        let is_hard_decline =
+            is_hard_declined_transaction(recovery_attempt.attempt_status, gsm_record);
 
         let reference_time = time::PrimitiveDateTime::new(
             recovery_attempt.created_at.date(),

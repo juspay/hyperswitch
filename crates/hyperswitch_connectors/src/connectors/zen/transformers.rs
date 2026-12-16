@@ -82,7 +82,7 @@ pub struct ApiRequest {
     currency: enums::Currency,
     payment_specific_data: ZenPaymentSpecificData,
     customer: ZenCustomerDetails,
-    custom_ipn_url: String,
+    custom_ipn_url: Secret<String>,
     items: Vec<ZenItemObject>,
 }
 
@@ -98,7 +98,7 @@ pub enum ZenPaymentsRequest {
 pub struct CheckoutRequest {
     amount: String,
     currency: enums::Currency,
-    custom_ipn_url: String,
+    custom_ipn_url: Secret<String>,
     items: Vec<ZenItemObject>,
     merchant_transaction_id: String,
     signature: Option<Secret<String>>,
@@ -583,7 +583,7 @@ fn get_signature_data(
     let mut signature_data = vec![
         format!("amount={}", checkout_request.amount),
         format!("currency={}", checkout_request.currency),
-        format!("customipnurl={}", checkout_request.custom_ipn_url),
+        format!("customipnurl={}", checkout_request.custom_ipn_url.peek()),
     ];
     for index in 0..checkout_request.items.len() {
         let prefix = format!("items[{index}].");
@@ -718,6 +718,7 @@ impl TryFrom<&ZenRouterData<&types::PaymentsAuthorizeRouterData>> for ZenPayment
             PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)

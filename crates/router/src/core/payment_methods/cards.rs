@@ -6393,6 +6393,26 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
             helpers::verify_payment_intent_time_and_client_secret(&state, &platform, cloned_secret)
                 .await?;
 
+        if let Some(payment_link_id) = payment_intent
+            .as_ref()
+            .and_then(|intent| intent.payment_link_id.as_ref())
+        {
+            let payment_link = state
+                .store
+                .find_payment_link_by_payment_link_id(payment_link_id)
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentLinkNotFound)?;
+
+            // Require a configured secure link before exposing saved payment methods.
+            // Public and secure URLs still share the same payment client secret.
+            utils::when(payment_link.secure_link.is_none(), || {
+                Err(errors::ApiErrorResponse::AccessForbidden {
+                    resource: router_env::Flow::CustomerPaymentMethodsList.to_string(),
+                })
+            })
+            .attach_printable("Saved payment methods are unavailable for open payment links")?;
+        }
+
         let payment_attempt = payment_intent
             .as_ref()
             .async_map(|payment_intent| async {
@@ -6438,57 +6458,6 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
             }
         }
     }
-}
-
-/// Filters customer payment methods to keep only the latest Apple Pay and Google Pay method
-/// when multiple DPANs exist. All other payment methods are returned unchanged.
-#[cfg(feature = "v1")]
-pub(super) fn filter_latest_wallet_methods<T: Clone>(
-    payment_methods: Vec<T>,
-    wallet_details: impl Fn(
-        &T,
-    ) -> (
-        api_enums::PaymentMethod,
-        Option<api_enums::PaymentMethodType>,
-        Option<time::PrimitiveDateTime>,
-    ),
-) -> Vec<T> {
-    let (wallet_methods, other_methods): (Vec<_>, Vec<_>) =
-        payment_methods.into_iter().partition(|pm| {
-            let (payment_method, payment_method_type, _) = wallet_details(pm);
-            payment_method == api_enums::PaymentMethod::Wallet
-                && (payment_method_type == Some(api_enums::PaymentMethodType::ApplePay)
-                    || payment_method_type == Some(api_enums::PaymentMethodType::GooglePay))
-        });
-
-    if wallet_methods.is_empty() {
-        return other_methods;
-    }
-
-    let mut result = other_methods;
-
-    for wallet_type in [
-        api_enums::PaymentMethodType::ApplePay,
-        api_enums::PaymentMethodType::GooglePay,
-    ] {
-        let type_methods: Vec<_> = wallet_methods
-            .iter()
-            .filter(|pm| wallet_details(pm).1 == Some(wallet_type))
-            .cloned()
-            .collect();
-
-        if type_methods.len() > 1 {
-            let mut sorted = type_methods;
-            sorted.sort_by_key(|pm| std::cmp::Reverse(wallet_details(pm).2));
-            if let Some(latest) = sorted.into_iter().next() {
-                result.push(latest);
-            }
-        } else {
-            result.extend(type_methods);
-        }
-    }
-
-    result
 }
 
 /// Returns saved wallet display details for PayPal, the currently supported wallet subtype.
@@ -6645,6 +6614,13 @@ pub async fn list_customer_payment_method(
         .and_then(|routing_info| routing_info.pre_routing_results);
 
     for pm in resp.into_iter() {
+        if pm
+            .get_payment_method_subtype()
+            .is_some_and(|payment_method_type| !payment_method_type.is_customer_selectable())
+        {
+            continue;
+        }
+
         let parent_payment_method_token = generate_id(consts::ID_LENGTH, "token");
 
         let payment_method = pm
@@ -6792,9 +6768,10 @@ pub async fn list_customer_payment_method(
     }
 
     // // Filter to keep only the latest Apple Pay method if duplicates exist
-    let filtered_customer_pms = filter_latest_wallet_methods(customer_pms, |pm| {
-        (pm.payment_method, pm.payment_method_type, pm.last_used_at)
-    });
+    let filtered_customer_pms =
+        domain::PaymentMethod::filter_latest_wallet_methods(customer_pms, |pm| {
+            (pm.payment_method, pm.payment_method_type, pm.last_used_at)
+        });
 
     let mut response = api::CustomerPaymentMethodsListResponse {
         customer_payment_methods: filtered_customer_pms,
