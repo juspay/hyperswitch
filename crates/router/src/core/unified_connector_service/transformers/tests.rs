@@ -204,7 +204,7 @@ fn explicit_pending_submission_errors_remain_pending_until_get() {
             PayoutStatus::RequiresFulfillment,
         ))
         .expect("response conversion");
-        assert_eq!(result.status_code, http_code as u16);
+        assert_eq!(u32::from(result.status_code), http_code);
         let payout = result
             .router_data_response
             .expect("preserve explicit pending outcome");
