@@ -2565,35 +2565,6 @@ pub async fn send_verification_mail(
     Ok(ApplicationResponse::StatusOk)
 }
 
-pub async fn update_user_details(
-    state: SessionState,
-    user_token: auth::UserFromToken,
-    req: user_api::UpdateUserAccountDetailsRequest,
-    _req_state: ReqState,
-) -> UserResponse<()> {
-    let user: domain::UserFromStorage = state
-        .global_store
-        .find_active_user_by_user_id(&user_token.user_id)
-        .await
-        .change_context(UserErrors::InternalServerError)?
-        .into();
-
-    let name = req.name.map(domain::UserName::new).transpose()?;
-
-    let user_update = storage_user::UserUpdate::AccountUpdate {
-        name: name.map(|name| name.get_secret().expose()),
-        is_verified: None,
-    };
-
-    state
-        .global_store
-        .update_active_user_by_user_id(user.get_user_id(), user_update)
-        .await
-        .change_context(UserErrors::InternalServerError)?;
-
-    Ok(ApplicationResponse::StatusOk)
-}
-
 #[cfg(feature = "email")]
 pub async fn user_from_email(
     state: SessionState,
@@ -2999,19 +2970,6 @@ pub async fn terminate_two_factor_auth(
         },
         token,
     )
-}
-
-pub async fn check_two_factor_auth_status(
-    state: SessionState,
-    user_token: auth::UserFromToken,
-) -> UserResponse<user_api::TwoFactorAuthStatusResponse> {
-    Ok(ApplicationResponse::Json(
-        user_api::TwoFactorAuthStatusResponse {
-            totp: tfa_utils::check_totp_in_redis(&state, &user_token.user_id).await?,
-            recovery_code: tfa_utils::check_recovery_code_in_redis(&state, &user_token.user_id)
-                .await?,
-        },
-    ))
 }
 
 pub async fn check_two_factor_auth_status_with_attempts(

@@ -246,11 +246,6 @@ pub struct SendVerifyEmailRequest {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct UpdateUserAccountDetailsRequest {
-    pub name: Option<Secret<String>>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct SkipTwoFactorAuthQueryParam {
     pub skip_two_factor_auth: Option<bool>,
 }
@@ -259,12 +254,6 @@ pub struct SkipTwoFactorAuthQueryParam {
 pub struct TokenResponse {
     pub token: Secret<String>,
     pub token_type: TokenPurpose,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct TwoFactorAuthStatusResponse {
-    pub totp: bool,
-    pub recovery_code: bool,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]

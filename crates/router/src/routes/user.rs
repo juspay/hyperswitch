@@ -695,27 +695,6 @@ pub async fn verify_email_request(
     .await
 }
 
-pub async fn update_user_account_details(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    json_payload: web::Json<user_api::UpdateUserAccountDetailsRequest>,
-) -> HttpResponse {
-    let flow = Flow::UpdateUserAccountDetails;
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        json_payload.into_inner(),
-        user_core::update_user_details,
-        &auth::DashboardNoPermissionAuth {
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
 #[cfg(feature = "email")]
 pub async fn user_from_email(
     state: web::Data<AppState>,
@@ -855,26 +834,6 @@ pub async fn terminate_two_factor_auth(
         (),
         |state, user, _, _| user_core::terminate_two_factor_auth(state, user, skip_two_factor_auth),
         &auth::SinglePurposeJWTAuth(TokenPurpose::TOTP),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-pub async fn check_two_factor_auth_status(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-) -> HttpResponse {
-    let flow = Flow::TwoFactorAuthStatus;
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        (),
-        |state, user, _, _| user_core::check_two_factor_auth_status(state, user),
-        &auth::DashboardNoPermissionAuth {
-            allow_connected: true,
-            allow_platform: true,
-        },
         api_locking::LockAction::NotApplicable,
     ))
     .await

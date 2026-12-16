@@ -2,13 +2,12 @@ use common_utils::events::{ApiEventMetric, ApiEventsType};
 
 use crate::user_role::{
     role::{
-        CreateRoleRequest, CreateRoleV2Request, GetParentGroupsInfoQueryParams, GetRoleRequest,
-        GroupsAndResources, ListRolesAtEntityLevelRequest, ListRolesQueryParams, ListRolesResponse,
+        CreateRoleV2Request, GetParentGroupsInfoQueryParams, GetRoleRequest, GroupsAndResources,
+        ListRolesAtEntityLevelRequest, ListRolesQueryParams, ListRolesResponse,
         ParentGroupInfoRequest, RoleInfoResponseNew, RoleInfoResponseWithParentsGroup,
-        RoleInfoWithGroupsResponse, RoleInfoWithParents, UpdateRoleRequest,
+        RoleInfoWithParents,
     },
-    AuthorizationInfoResponse, DeleteUserRoleRequest, DeleteUserRoleResponse,
-    ListUsersInEntityRequest, UpdateUserRoleRequest,
+    DeleteUserRoleRequest, DeleteUserRoleResponse, ListUsersInEntityRequest, UpdateUserRoleRequest,
 };
 
 common_utils::impl_api_event_type!(
@@ -16,16 +15,12 @@ common_utils::impl_api_event_type!(
     (
         GetRoleRequest,
         GetParentGroupsInfoQueryParams,
-        AuthorizationInfoResponse,
         UpdateUserRoleRequest,
         DeleteUserRoleRequest,
         DeleteUserRoleResponse,
-        CreateRoleRequest,
         CreateRoleV2Request,
-        UpdateRoleRequest,
         ListRolesAtEntityLevelRequest,
         RoleInfoResponseNew,
-        RoleInfoWithGroupsResponse,
         ListUsersInEntityRequest,
         ListRolesQueryParams,
         GroupsAndResources,
