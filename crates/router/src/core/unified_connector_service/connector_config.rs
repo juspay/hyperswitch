@@ -45,6 +45,12 @@ impl UcsConnectorConfig {
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct WorldpayraftMetadata {
+    stp_bank_id: Secret<String>,
+    stp_terminal_id: Secret<String>,
+}
+
 /// Metadata structures for parsing connector metadata
 #[derive(Debug, serde::Deserialize)]
 pub struct CybersourceMetadata {
@@ -371,6 +377,8 @@ pub enum ConnectorSpecificConfig {
         license: Secret<String>,
         merchant_id: Secret<String>,
         base_url: Option<String>,
+        stp_bank_id: Secret<String>,
+        stp_terminal_id: Secret<String>,
     },
     /// PayNearMe connector configuration
     Paynearme {
@@ -2327,11 +2335,19 @@ impl
                 _ => Err(err("D24 requires SignatureKey auth type")),
             },
             Connector::Worldpayraft => match auth {
-                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Worldpayraft {
-                    license: api_key.clone(),
-                    merchant_id: key1.clone(),
-                    base_url: None,
-                }),
+                ConnectorAuthType::BodyKey { api_key, key1 } => {
+                    let metadata = metadata
+                        .ok_or_else(|| err("Worldpayraft requires MCA metadata with stp_bank_id and stp_terminal_id"))?;
+                    let stp = serde_json::from_value::<WorldpayraftMetadata>(metadata.clone())
+                        .map_err(|_| err("Worldpayraft MCA metadata must contain string stp_bank_id and stp_terminal_id fields"))?;
+                    Ok(Self::Worldpayraft {
+                        license: api_key.clone(),
+                        merchant_id: key1.clone(),
+                        base_url: None,
+                        stp_bank_id: stp.stp_bank_id,
+                        stp_terminal_id: stp.stp_terminal_id,
+                    })
+                },
                 _ => Err(err("Worldpayraft requires BodyKey auth type")),
             },
             Connector::Paynearme => match auth {

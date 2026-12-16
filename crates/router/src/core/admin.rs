@@ -2316,6 +2316,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        webhook_token: None,
                     },
                 ),
             ),
@@ -2665,6 +2666,10 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                             .await?,
                         additional_merchant_data: merchant_recipient_data.map(Secret::new),
                         apple_pay_certificates_encrypted: None,
+                        // The webhook token set is minted through the closed
+                        // loop token framework right after the account is
+                        // inserted; a TokenSet cannot be built here.
+                        webhook_token: None,
                     },
                 ),
             ),
@@ -2705,6 +2710,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 }
                 None => None,
             },
+            webhook_token: None,
             profile_id: business_profile.get_id().to_owned(),
             applepay_verified_domains: None,
             pm_auth_config: self.pm_auth_config.clone(),
