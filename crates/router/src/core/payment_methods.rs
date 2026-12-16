@@ -1603,6 +1603,7 @@ pub(crate) async fn get_payment_method_create_request(
     let customer_id = payment_method_session.customer_id.clone();
     match &request.payment_method_data.payment_method_data {
         payment_methods::PaymentMethodSessionData::Card(card) => {
+            payments_core::helpers::validate_card_cvc(&card.card_cvc)?;
             payments_core::helpers::validate_card_expiry(
                 &card.card_exp_month,
                 &card.card_exp_year,
@@ -3747,6 +3748,11 @@ async fn execute_payment_method_create(
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     match resolved_payment_method_data {
         api::PaymentMethodCreateData::Card(card_data) => {
+            card_data
+                .card_cvc
+                .as_ref()
+                .map(payments_core::helpers::validate_card_cvc)
+                .transpose()?;
             payments_core::helpers::validate_card_expiry(
                 &card_data.card_exp_month,
                 &card_data.card_exp_year,
