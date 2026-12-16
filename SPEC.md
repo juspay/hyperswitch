@@ -159,16 +159,19 @@ no two rules with exactly the same match fields for one connector.
    - store failed → **Unavailable** for everyone (cost-only ranking)
 3. **Floor.** Known(rate) < `min_success_rate` → **BelowFloor**. Everything else → **Eligible**.
 4. **Order.**
-   - Eligible sorted by: priced before unpriced → cost ascending → Known rate descending
-     → original index (stable, deterministic tie-break).
-   - Then BelowFloor candidates, in original order, as last-resort retries.
+   - If **at least one** candidate is priced: Eligible sorted by priced before unpriced → cost
+     ascending → Known rate descending → original index (stable, deterministic tie-break).
+   - If **no** candidate is priced: Eligible candidates **keep their original order**. Cost is the
+     primary signal, so success rate alone never re-sorts them.
+   - In both cases, BelowFloor candidates come last, in original order, as last-resort retries.
+     **The floor applies whether or not any fee rule matched.**
 5. **Never drop a connector.** The output is always a permutation of the input.
    This is a tested invariant.
 
 ### Decision boundary (one sentence)
 > The first connector is the cheapest one whose success rate is either unknown (fewer than
 > `min_samples` attempts) or at least `min_success_rate`. Connectors below the floor are tried
-> only after all others.
+> only after all others, including when no fee rule matched any connector.
 
 ### Outcomes (recorded in the trace and in metrics)
 
@@ -179,8 +182,9 @@ no two rules with exactly the same match fields for one connector.
 | `skipped_disabled` | `enabled = false` | same order |
 | `skipped_explicit_connector` | Straight-through / pre-determined connector requested by the merchant | same order (respect explicit choice) |
 | `skipped_single_candidate` | Fewer than 2 candidates | same order |
-| `skipped_no_pricing` | No candidate has a fee rule | same order |
-| `all_below_floor` | Every candidate is BelowFloor | **same order** (do not block the payment) |
+| `floor_only` | No candidate has a fee rule, and the floor moved at least one BelowFloor candidate | BelowFloor moved to the end; **all others keep original order** |
+| `skipped_no_pricing` | No candidate has a fee rule, and the floor changed nothing | same order |
+| `all_below_floor` | Every candidate is BelowFloor (with or without pricing) | **same order** (do not block the payment) |
 | `stats_unavailable` | Stats store failed | **cost-only** ranking |
 | `skipped_missing_input` | No currency / not a card payment | same order |
 
@@ -224,6 +228,7 @@ per connector, not per payment.
 | Redis down / slow when reading stats | `stats_unavailable` → cost-only ranking | No |
 | Redis down when writing stats or trace | Log a warning, count a metric | No |
 | No fee rule for a connector | Unpriced → placed after priced connectors | No |
+| No fee rule for **any** connector | Floor still applies: BelowFloor candidates moved to the end (`floor_only`); everything else keeps its original order. If nothing is below the floor: `skipped_no_pricing` | No |
 | All connectors below floor | Keep original order (`all_below_floor`) | No; still routed |
 | Missing BIN / card network | Fall back to currency or default rules | No |
 | Amount × bps overflow | Checked math; on overflow treat as Unpriced and log | No |
