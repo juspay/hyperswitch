@@ -320,6 +320,7 @@ impl EuclidValue {
         match self {
             Self::PaymentAmount(val) => Some(val.clone()),
             Self::SurchargeAmount(val) => Some(val.clone()),
+            Self::AcquirerFraudRate(val) => Some(val.clone()),
             _ => None,
         }
     }
