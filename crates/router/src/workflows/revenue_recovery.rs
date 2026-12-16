@@ -73,9 +73,7 @@ use crate::{
         },
     },
     errors::StorageError,
-    types::{
-        api as api_types, domain, storage::revenue_recovery as pcr_storage_types,
-    },
+    types::{api as api_types, domain, storage::revenue_recovery as pcr_storage_types},
 };
 use crate::{routes::SessionState, types::storage};
 pub struct ExecutePcrWorkflow;
