@@ -409,6 +409,70 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
+/// Connector required amount in minor units, written with the decimal digits of an ISO 4217
+/// version (`Currency::number_of_digits_after_decimal_point_in`)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MinorUnitInIso4217Version(Option<enums::Iso4217Version>);
+
+impl MinorUnitInIso4217Version {
+    /// Convertor writing amounts with the decimal digits of `version`
+    pub const fn new(version: Option<enums::Iso4217Version>) -> Self {
+        Self(version)
+    }
+
+    /// Rewrites `amount` from `from_digits` to `to_digits` digits after the decimal point
+    fn rescale(
+        amount: MinorUnit,
+        from_digits: u8,
+        to_digits: u8,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let factor = 10_i64
+            .checked_pow(u32::from(from_digits.abs_diff(to_digits)))
+            .ok_or(ParsingError::IntegerOverflow)?;
+        if to_digits >= from_digits {
+            amount
+                .0
+                .checked_mul(factor)
+                .map(MinorUnit)
+                .ok_or_else(|| report!(ParsingError::IntegerOverflow))
+        } else if amount.0.checked_rem(factor) == Some(0) {
+            amount
+                .0
+                .checked_div(factor)
+                .map(MinorUnit)
+                .ok_or_else(|| report!(ParsingError::IntegerOverflow))
+        } else {
+            Err(report!(ParsingError::FractionalAmountNotSupported))
+        }
+    }
+}
+
+impl AmountConvertor for MinorUnitInIso4217Version {
+    type Output = MinorUnit;
+    fn convert(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<Self::Output, error_stack::Report<ParsingError>> {
+        Self::rescale(
+            amount,
+            currency.number_of_digits_after_decimal_point(),
+            currency.number_of_digits_after_decimal_point_in(self.0),
+        )
+    }
+    fn convert_back(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        Self::rescale(
+            amount,
+            currency.number_of_digits_after_decimal_point_in(self.0),
+            currency.number_of_digits_after_decimal_point(),
+        )
+    }
+}
+
 /// This Unit struct represents MinorUnit in which core amount works
 #[derive(
     Default,
@@ -926,6 +990,44 @@ mod amount_conversion_tests {
             .convert_back(converted_amount, currency)
             .unwrap();
         assert_eq!(converted_back_amount, request_amount);
+    }
+
+    #[test]
+    fn amount_conversion_in_iso_4217_version() {
+        let before_amendment_155 =
+            MinorUnitInIso4217Version::new(Some(enums::Iso4217Version::BeforeAmendment155));
+
+        // UGX had two decimals before Amendment 155
+        let ugx = before_amendment_155
+            .convert(MinorUnit::new(5), enums::Currency::UGX)
+            .unwrap();
+        assert_eq!(ugx, MinorUnit::new(500));
+        assert_eq!(
+            before_amendment_155
+                .convert_back(ugx, enums::Currency::UGX)
+                .unwrap(),
+            MinorUnit::new(5)
+        );
+        assert!(before_amendment_155
+            .convert_back(MinorUnit::new(550), enums::Currency::UGX)
+            .is_err());
+
+        // Other currencies are unchanged, and without a version every amount is unchanged
+        let current = MinorUnitInIso4217Version::new(None);
+        for (convertor, amount, currency) in [
+            (before_amendment_155, 1045, TWO_DECIMAL_CURRENCY),
+            (before_amendment_155, 5, ZERO_DECIMAL_CURRENCY),
+            (before_amendment_155, 1045, enums::Currency::ISK),
+            (current, 1045, TWO_DECIMAL_CURRENCY),
+            (current, 5, enums::Currency::UGX),
+        ] {
+            let converted = convertor.convert(MinorUnit::new(amount), currency).unwrap();
+            assert_eq!(converted, MinorUnit::new(amount));
+            assert_eq!(
+                convertor.convert_back(converted, currency).unwrap(),
+                MinorUnit::new(amount)
+            );
+        }
     }
 }
 
