@@ -417,7 +417,7 @@ impl TryFrom<&Option<PaymentMethodData>> for RedsysCardData {
             | Some(PaymentMethodData::GiftCard(..))
             | Some(PaymentMethodData::Voucher(..))
             | Some(PaymentMethodData::CardRedirect(..))
-            | Some(PaymentMethodData::Reward)
+            | Some(PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_))
             | Some(PaymentMethodData::RealTimePayment(..))
             | Some(PaymentMethodData::MobilePayment(..))
             | Some(PaymentMethodData::Upi(..))
