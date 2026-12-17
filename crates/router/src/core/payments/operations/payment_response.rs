@@ -336,7 +336,20 @@ where
                             .transpose()
                             .change_context(
                                 ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed,
-                            )?,
+                            )?
+                            .or_else(|| {
+                                payment_data
+                                    .setup_mandate
+                                    .as_ref()
+                                    .and_then(|mandate_data| {
+                                        mandate_data.customer_acceptance.clone()
+                                    })
+                            }),
+                        billing: payment_data
+                            .address
+                            .get_payment_method_billing()
+                            .cloned()
+                            .map(From::from),
                     };
 
                     // #3 - Execute the modular payment-method update call if there is something to be updated
@@ -3524,6 +3537,14 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
             .map(|info| info.status = status)
     });
 
+    if let Some(payment_method) = payment_data.payment_method_info.as_mut().filter(|pm| {
+        pm.version == common_enums::ApiVersion::V2
+            && pm.status != common_enums::PaymentMethodStatus::Active
+    }) {
+        payment_method.status =
+            common_enums::PaymentMethodStatus::from(payment_data.payment_attempt.status);
+    }
+
     if payment_data.payment_attempt.status == enums::AttemptStatus::Failure {
         card_testing_guard_utils::increment_blocked_count_in_cache(
             state,
@@ -5087,6 +5108,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRe
                             .status
                             .should_update_payment_method()
                             .then_some(common_enums::AcknowledgementStatus::Authenticated),
+                        billing: None,
                     };
 
                 let payment_method_update_request =

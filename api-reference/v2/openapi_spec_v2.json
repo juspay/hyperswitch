@@ -26424,7 +26424,8 @@
         "required": [
           "id",
           "merchant_id",
-          "storage_type"
+          "storage_type",
+          "status"
         ],
         "properties": {
           "id": {
@@ -26513,6 +26514,9 @@
           },
           "storage_type": {
             "$ref": "#/components/schemas/StorageType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentMethodStatus"
           },
           "card_cvc_token_storage": {
             "allOf": [
@@ -26847,6 +26851,17 @@
             "properties": {
               "card": {
                 "$ref": "#/components/schemas/Card"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "card_with_no_cvc"
+            ],
+            "properties": {
+              "card_with_no_cvc": {
+                "$ref": "#/components/schemas/payments.CardWithNoCVC"
               }
             }
           },
@@ -27409,6 +27424,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/CustomerAcceptance"
+              }
+            ],
+            "nullable": true
+          },
+          "billing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Address"
               }
             ],
             "nullable": true

@@ -662,6 +662,21 @@ pub async fn get_token_pm_type_mandate_details(
                         let customer_id = request
                             .get_customer_id()
                             .get_required_value("customer_id")?;
+                        // A payment method saved through the PM Modular Service holds the global
+                        // id of the customer record.
+                        let resolved_customer_id;
+                        let customer_id =
+                            if payment_method_info.customer_id.as_ref() == Some(customer_id) {
+                                customer_id
+                            } else {
+                                resolved_customer_id = resolve_request_customer_id(
+                                    state,
+                                    platform.get_provider(),
+                                    customer_id,
+                                )
+                                .await;
+                                &resolved_customer_id
+                            };
 
                         verify_mandate_details_for_recurring_payments(
                             &payment_method_info.merchant_id,
@@ -1194,7 +1209,7 @@ pub fn validate_card_data(
 }
 
 #[instrument(skip_all)]
-fn validate_card_cvc(
+pub fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let cvc = card_cvc.peek().to_string();
@@ -2186,10 +2201,9 @@ pub async fn resolve_request_customer_id(
     )
     .await;
 
-    // Skip the customer-table lookup entirely for the (overwhelming) majority of merchants who
-    // don't have this config enabled: the request's `customer_id` is already correct for them, and
-    // this function sits on the hot path of every payment create/confirm.
-    if use_merchant_reference_id {
+    // A payment method holds the global id of the customer record. A `customer_id` that is already
+    // a global id needs no lookup.
+    if !customers::is_customer_id_in_global_format(customer_id) {
         state
             .store
             .find_customer_optional_by_customer_id_merchant_id(
@@ -2208,7 +2222,9 @@ pub async fn resolve_request_customer_id(
             })
             .ok()
             .flatten()
-            .map_or_else(|| customer_id.clone(), |customer| customer.get_id().clone())
+            .and_then(|customer| customer.get_global_id().cloned())
+            .and_then(|global_customer_id| id_type::CustomerId::try_from(global_customer_id).ok())
+            .unwrap_or_else(|| customer_id.clone())
     } else {
         customer_id.clone()
     }

@@ -123,6 +123,7 @@ pub struct ModularPaymentMethodResponse {
     pub network_token: Option<api_models::payment_methods::NetworkTokenResponse>,
     pub storage_type: Option<common_enums::StorageType>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +142,7 @@ pub struct CreatePaymentMethodResponse {
     pub network_token: Option<api_models::payment_methods::NetworkTokenResponse>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub storage_type: Option<common_enums::StorageType>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +181,21 @@ impl TryFrom<PaymentMethodData> for PaymentMethodCreateData {
                 };
                 Ok(Self::Card(card_detail))
             }
+            PaymentMethodData::CardWithOptionalCVC(card) => Ok(Self::Card(CardDetail {
+                card_number: card.card_number,
+                card_exp_month: card.card_exp_month,
+                card_exp_year: card.card_exp_year,
+                card_holder_name: card.card_holder_name,
+                nick_name: card.nick_name,
+                card_issuing_country: card.card_issuing_country,
+                card_network: card.card_network,
+                card_issuer: card.card_issuer,
+                card_type: None,
+                card_subtype: card.card_subtype,
+                card_segment_type: card.card_segment_type,
+                funding_source: card.funding_source,
+                card_cvc: card.card_cvc,
+            })),
             PaymentMethodData::BankDebit(bank_debit) => match bank_debit {
                 BankDebitData::AchBankDebit {
                     account_number,
@@ -390,6 +407,7 @@ impl TryFrom<ModularPaymentMethodResponse> for CreatePaymentMethodResponse {
             network_token: response.network_token,
             billing: response.billing,
             storage_type: response.storage_type,
+            status: response.status,
         })
     }
 }
