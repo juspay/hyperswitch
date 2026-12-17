@@ -1420,12 +1420,6 @@ soft_kill = false
 [frm]
 enabled = true
 
-[connector_onboarding.paypal]
-client_id = ""
-client_secret = ""
-partner_id = ""
-enabled = true
-
 [events]
 source = "logs"
 emit_external_service_call_events = false

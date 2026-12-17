@@ -12,8 +12,6 @@ pub mod cards_info;
 #[cfg(feature = "v2")]
 pub mod client_secret;
 pub mod configs;
-#[cfg(feature = "olap")]
-pub mod connector_onboarding;
 #[cfg(any(feature = "olap", feature = "oltp"))]
 pub mod currency;
 pub mod customers;
@@ -73,8 +71,6 @@ pub mod user;
 pub mod user_role;
 #[cfg(feature = "olap")]
 pub mod verification;
-#[cfg(feature = "olap")]
-pub mod verify_connector;
 #[cfg(all(feature = "olap", feature = "v1"))]
 pub mod webhook_events;
 pub mod webhooks;
@@ -99,12 +95,11 @@ pub use self::app::DummyConnector;
 pub use self::app::Proxy;
 pub use self::app::{
     ApiKeys, AppState, ApplePayCertificatesMigration, Authentication, Cache, CardIssuers, Cards,
-    Configs, ConnectorOnboarding, Customers, Disputes, Embedded, ExternalService, FeatureMatrix,
-    Files, Forex, Gsm, Health, Hypersense, Mandates, MerchantAccount, MerchantConnectorAccount,
-    OfferEngine, Oidc, PaymentLink, PaymentMethods, Payments, Poll, ProcessTracker,
-    ProcessTrackerDeprecated, Profile, ProfileAcquirer, ProfileNew, Refunds, Relay, RelayWebhooks,
-    SdkConfig, SessionState, SuperpositionProxy, TelephoneOrder, ThreeDsDecisionRule, User,
-    UserDeprecated, Webhooks,
+    Configs, Customers, Disputes, Embedded, ExternalService, FeatureMatrix, Files, Forex, Gsm,
+    Health, Hypersense, Mandates, MerchantAccount, MerchantConnectorAccount, OfferEngine, Oidc,
+    PaymentLink, PaymentMethods, Payments, Poll, ProcessTracker, ProcessTrackerDeprecated, Profile,
+    ProfileAcquirer, ProfileNew, Refunds, Relay, RelayWebhooks, SdkConfig, SessionState,
+    SuperpositionProxy, TelephoneOrder, ThreeDsDecisionRule, User, UserDeprecated, Webhooks,
 };
 #[cfg(feature = "olap")]
 pub use self::app::{

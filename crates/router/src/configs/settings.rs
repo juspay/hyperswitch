@@ -175,8 +175,6 @@ pub struct Settings<S: SecretState> {
     #[cfg(feature = "olap")]
     pub opensearch: OpenSearchConfig,
     pub events: EventsConfig,
-    #[cfg(feature = "olap")]
-    pub connector_onboarding: SecretStateContainer<ConnectorOnboarding, S>,
     pub unmasked_headers: UnmaskedHeaders,
     pub multitenancy: Multitenancy,
     pub saved_payment_methods: EligiblePaymentMethods,
@@ -1845,21 +1843,6 @@ impl<'de> Deserialize<'de> for LockSettings {
             lock_retries: redis_lock_expiry_milliseconds / delay_between_retries_in_milliseconds,
         })
     }
-}
-
-#[cfg(feature = "olap")]
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct ConnectorOnboarding {
-    pub paypal: PayPalOnboarding,
-}
-
-#[cfg(feature = "olap")]
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct PayPalOnboarding {
-    pub client_id: Secret<String>,
-    pub client_secret: Secret<String>,
-    pub partner_id: Secret<String>,
-    pub enabled: bool,
 }
 
 #[cfg(feature = "tls")]

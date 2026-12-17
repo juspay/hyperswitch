@@ -4030,7 +4030,6 @@ payment_experience = "invoke_sdk_client"
 [[paypal.wallet]]
 payment_method_type = "paypal"
 payment_experience = "redirect_to_url"
-is_verifiable = true
 [[paypal.wallet]]
   payment_method_type = "google_pay"
 [[paypal.wallet]]
@@ -4728,7 +4727,6 @@ payment_method_type = "apple_pay"
 payment_method_type = "google_pay"
 [[stripe.wallet]]
 payment_method_type = "revolut_pay"
-is_verifiable = true
 [stripe.pay_via_single_use_token.apple_pay]
 flows=["decrypt"]
 name="pay_via_single_use_token"

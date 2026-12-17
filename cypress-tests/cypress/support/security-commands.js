@@ -468,9 +468,6 @@ Cypress.Commands.add(
   }
 );
 
-// --- OMP scoping: Connector Onboarding + MCA retrieve
-// (cypress/e2e/spec/Security/OMPScoping/06-ConnectorOnboarding.cy.js) ---
-
 Cypress.Commands.add("ompRetrieveMca", (merchantId, mcaId, auth, globalState) =>
   ompCall(
     "GET",
@@ -479,28 +476,6 @@ Cypress.Commands.add("ompRetrieveMca", (merchantId, mcaId, auth, globalState) =>
     undefined,
     globalState
   )
-);
-
-Cypress.Commands.add("ompConnectorOnboardingSync", (auth, body, globalState) =>
-  ompCall("POST", "/connector_onboarding/sync", auth, body, globalState)
-);
-
-Cypress.Commands.add(
-  "ompConnectorOnboardingActionUrl",
-  (auth, body, globalState) =>
-    ompCall("POST", "/connector_onboarding/action_url", auth, body, globalState)
-);
-
-Cypress.Commands.add(
-  "ompConnectorOnboardingResetTrackingId",
-  (auth, body, globalState) =>
-    ompCall(
-      "POST",
-      "/connector_onboarding/reset_tracking_id",
-      auth,
-      body,
-      globalState
-    )
 );
 
 // --- OMP scoping: Apple Pay (cypress/e2e/spec/Security/OMPScoping/07-ApplePay.cy.js) ---
@@ -1116,8 +1091,6 @@ Cypress.Commands.add(
 );
 
 // --- OMP scoping: MCA update/delete/list
-// (cypress/e2e/spec/Security/OMPScoping/22-MCA.cy.js) - ompRetrieveMca
-// already exists above, added for 06-ConnectorOnboarding.cy.js. ---
 
 Cypress.Commands.add(
   "ompUpdateMca",

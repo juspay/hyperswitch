@@ -10,7 +10,6 @@ pub mod cards_info;
 pub mod client_secret;
 pub mod conditional_configs;
 pub mod connector_enums;
-pub mod connector_onboarding;
 pub mod consts;
 pub mod currency;
 pub mod customers;
@@ -61,7 +60,6 @@ pub mod unreferenced_refund;
 pub mod user;
 pub mod user_role;
 pub mod verifications;
-pub mod verify_connector;
 pub mod webhook_events;
 pub mod webhooks;
 

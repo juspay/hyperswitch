@@ -182,10 +182,7 @@ describe("OMP Scoping - shared fixtures", () => {
     // repo's creds file, and OMP scoping is about merchant/profile
     // ownership, not connector behavior, so there's no reason to let an
     // unrelated env var make this suite flaky. Restored to the original
-    // CYPRESS_CONNECTOR afterward in case any later step in this file
-    // depends on it. Payouts use "adyenplatform" and Connector Onboarding
-    // uses "paypal" for the same reliability reason, each is its own
-    // dedicated MCA, not a change to this one.
+    // CYPRESS_CONNECTOR afterward for later steps in this file.
     it("creates MCA_PA and MCA_PB", () => {
       const originalConnectorId = globalState.get("connectorId");
 
@@ -221,51 +218,6 @@ describe("OMP Scoping - shared fixtures", () => {
 
       cy.then(() => {
         globalState.set("connectorId", originalConnectorId);
-      });
-    });
-
-    it("creates MCA_PAYPAL_PA and MCA_PAYPAL_PB, so connector onboarding sync has real PayPal MCAs to test against", () => {
-      // POST /connector_onboarding/sync returns 400 IR_20 "Connector
-      // onboarding flow not supported" for any non-PayPal connector,
-      // confirmed live - the feature is PayPal-only. MCA_PA (whatever
-      // CYPRESS_CONNECTOR is) can't be used for 06-ConnectorOnboarding.cy.js's
-      // checks, so this creates PayPal-specific MCAs under BOTH profiles -
-      // same connectorId-override pattern as the Adyenplatform payout
-      // connector step above.
-      //
-      // Both profiles, not just PA: the actual ownership check compares
-      // the target MCA's real profile against the authenticated profile,
-      // not an arbitrary profile_id field in the request body - confirmed
-      // live when a single PA-owned MCA plus a spoofed body.profile_id
-      // returned 200 instead of denial (PA's own MCA + PA's own auth is
-      // never a real mismatch, no matter what the body claims). A genuine
-      // cross-profile test needs an MCA that actually belongs to PB.
-      const paymentsConnectorId = globalState.get("connectorId");
-
-      cy.then(() => {
-        globalState.set("connectorId", "paypal");
-      });
-
-      cy.createConnectorCallTest(
-        "payment_processor",
-        structuredClone(fixtures.createConnectorBody),
-        payment_methods_enabled,
-        globalState,
-        "pa",
-        "mcaPaypalPa"
-      );
-
-      cy.createConnectorCallTest(
-        "payment_processor",
-        structuredClone(fixtures.createConnectorBody),
-        payment_methods_enabled,
-        globalState,
-        "pb",
-        "mcaPaypalPb"
-      );
-
-      cy.then(() => {
-        globalState.set("connectorId", paymentsConnectorId);
       });
     });
 
