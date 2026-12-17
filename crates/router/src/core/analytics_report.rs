@@ -595,8 +595,14 @@ mod tests {
         let email = |value: &str| Email::try_from(value.to_owned()).unwrap();
         // Tracking data queued before additional recipients were removed still names them.
         let mut queued = serde_json::to_value(tracking_data(profile_auth())).unwrap();
-        queued["request"]["request"]["emails"] =
-            serde_json::json!(["Owner@example.com", "ops@example.com"]);
+        queued
+            .pointer_mut("/request/request")
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap()
+            .insert(
+                "emails".to_owned(),
+                serde_json::json!(["Owner@example.com", "ops@example.com"]),
+            );
         let data: AnalyticsReportTrackingData = serde_json::from_value(queued).unwrap();
         let recipients = email_recipients(
             &data.request,
