@@ -1,4 +1,5 @@
 use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
+use common_utils::id_type;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
     payments::{payment_attempt::PaymentAttempt, PaymentIntent},
@@ -14,12 +15,12 @@ use crate::{
     consts,
     core::{
         payments::helpers,
-        revenue_recovery::types::{
-            get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
+        revenue_recovery::{
+            tokens::{self, LastTransactionDetails},
+            types::{get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY},
         },
     },
     routes::SessionState,
-    types::storage::revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
 };
 
 pub struct RetryOutcomeEvent {
@@ -37,6 +38,7 @@ pub struct ObservedOutcome {
     pub success: bool,
     pub card_last_mit_failure: Option<LastTransactionDetails>,
     pub billing_country: Option<CountryAlpha2>,
+    pub merchant_id: id_type::MerchantId,
     pub connector_customer_id: Option<String>,
     pub payment_processor_token: Option<String>,
 }
@@ -62,6 +64,7 @@ impl ObservedOutcome {
             success,
             card_last_mit_failure,
             billing_country,
+            merchant_id: payment_intent.merchant_id.clone(),
             connector_customer_id,
             payment_processor_token,
         }
@@ -101,6 +104,7 @@ impl RetryOutcomeEvent {
             state,
             standardised_error_code,
             outcome.billing_country,
+            &outcome.merchant_id,
             outcome.connector_customer_id.as_deref(),
             outcome.payment_processor_token.as_deref(),
         )
@@ -139,26 +143,27 @@ pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
     billing_country: Option<CountryAlpha2>,
+    merchant_id: &id_type::MerchantId,
     connector_customer_id: Option<&str>,
     payment_processor_token: Option<&str>,
 ) -> RetryStatsClusterKey {
     let card = match (connector_customer_id, payment_processor_token) {
         (Some(connector_customer_id), Some(payment_processor_token)) => {
-            RedisTokenManager::get_payment_processor_token_using_token_id(
-                state,
+            let token_owner = tokens::TokenOwner {
+                merchant_id,
                 connector_customer_id,
-                payment_processor_token,
-            )
-            .await
-            .map_err(|error| {
-                logger::warn!(
-                    ?error,
-                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+            };
+            tokens::find_token(state, &token_owner, payment_processor_token)
+                .await
+                .map_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        "revenue_recovery_retry_stats: failed to read the card from redis; \
                      recording issuer and card type as Unknown"
-                );
-            })
-            .ok()
-            .flatten()
+                    );
+                })
+                .ok()
+                .flatten()
         }
         _ => None,
     };

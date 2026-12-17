@@ -1953,7 +1953,13 @@ impl Conversion for domain::MerchantConnectorAccount {
                                 .to_string(),
                         }
                     })?;
-                Ok::<_, ValidationError>(token.map(|_| Secret::new(token_set)))
+                Ok::<_, ValidationError>(token.map(|_| {
+                    Secret::new(
+                        hyperswitch_domain_models::type_encryption::EncryptedJsonType::from(
+                            token_set,
+                        ),
+                    )
+                }))
             })
             .transpose()?;
 
