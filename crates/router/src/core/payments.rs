@@ -3817,6 +3817,28 @@ where
                 )?,
         ));
 
+    let vault_connector = external_vault_merchant_connector_account
+        .get_connector_name()
+        .and_then(|connector_name| {
+            enums::VaultConnectors::try_from(connector_name)
+                .inspect_err(|err| logger::warn!(?err, "unknown vault connector; omitting it"))
+                .ok()
+        });
+    payment_data
+        .get_external_vault_pmd()
+        .and_then(|external_vault_pmd| {
+            match external_vault_pmd {
+            hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+                wallet,
+            ) => Some(wallet),
+            _ => None,
+        }
+        })
+        .zip(vault_connector)
+        .map(|(wallet, vault_connector)| wallet.validate_vault_tokens(&vault_connector))
+        .transpose()
+        .switch()?;
+
     let router_data = payment_data
         .construct_router_data_with_callbacks(
             state,
@@ -4729,10 +4751,7 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::{
-        core::revenue_recovery::{get_workflow_entries, map_recovery_status},
-        types::storage::revenue_recovery_redis_operation::RedisTokenManager,
-    };
+    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status, tokens};
 
     // Get payment intent using the existing operation
     let (payment_data, _req, customer) = Box::pin(payments_intent_operation_core::<
@@ -4801,14 +4820,15 @@ pub async fn revenue_recovery_get_intent_core(
     let card_attached = if let Some(connector_customer_id) =
         payment_intent.get_connector_customer_id_from_feature_metadata()
     {
-        RedisTokenManager::get_connector_customer_payment_processor_tokens(
-            &state,
-            &connector_customer_id,
-        )
-        .await
-        .ok()
-        .and_then(|tokens| tokens.len().try_into().ok())
-        .unwrap_or(0)
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
+        tokens::load(&state, &token_owner)
+            .await
+            .ok()
+            .and_then(|customer_tokens| customer_tokens.count().try_into().ok())
+            .unwrap_or(0)
     } else {
         0
     };

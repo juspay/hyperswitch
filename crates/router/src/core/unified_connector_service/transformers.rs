@@ -251,6 +251,72 @@ impl ForeignFrom<api_models::sender::SourceOfFunds> for payments_grpc::PayoutSou
     }
 }
 
+impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay>
+    for payments_grpc::WalletProxyApplePayDetails
+{
+    fn foreign_from(
+        apple_pay: hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay,
+    ) -> Self {
+        let card_network = apple_pay
+            .card_network()
+            .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+        let last4 = apple_pay.wallet_info().last4;
+        Self {
+            application_primary_account_number: Some(
+                apple_pay.application_primary_account_number.expose().into(),
+            ),
+            application_expiration_month: Some(
+                apple_pay.application_expiration_month.expose().into(),
+            ),
+            application_expiration_year: Some(
+                apple_pay.application_expiration_year.expose().into(),
+            ),
+            online_payment_cryptogram: Some(apple_pay.online_payment_cryptogram.expose().into()),
+            eci_indicator: apple_pay
+                .eci_indicator
+                .map(|eci_indicator| eci_indicator.expose().into()),
+            device_manufacturer_identifier: apple_pay.device_manufacturer_identifier.map(
+                |device_manufacturer_identifier| device_manufacturer_identifier.expose().into(),
+            ),
+            transaction_identifier: apple_pay.transaction_identifier,
+            card_network,
+            last4,
+        }
+    }
+}
+
+impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay>
+    for payments_grpc::WalletProxyGooglePayDetails
+{
+    fn foreign_from(
+        google_pay: hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay,
+    ) -> Self {
+        let card_network = google_pay
+            .card_network()
+            .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+        let last4 = google_pay.wallet_info().last4;
+        Self {
+            application_primary_account_number: Some(
+                google_pay
+                    .application_primary_account_number
+                    .expose()
+                    .into(),
+            ),
+            card_exp_month: Some(google_pay.card_exp_month.expose().into()),
+            card_exp_year: Some(google_pay.card_exp_year.expose().into()),
+            cryptogram: Some(google_pay.cryptogram.expose().into()),
+            eci_indicator: google_pay
+                .eci_indicator
+                .map(|eci_indicator| eci_indicator.expose().into()),
+            auth_method: google_pay
+                .auth_method
+                .map(|auth_method| auth_method.expose().into()),
+            card_network,
+            last4,
+        }
+    }
+}
+
 impl ForeignFrom<common_enums::PayoutFundsTransferType> for payments_grpc::PayoutFundsTransferType {
     fn foreign_from(funds_transfer_type: common_enums::PayoutFundsTransferType) -> Self {
         use common_enums::PayoutFundsTransferType as FundsTransferType;
@@ -4045,6 +4111,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
+            enable_avs_check: router_data.request.enable_avs_check,
         })
     }
 }
@@ -8053,7 +8120,8 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
         Ok(Self {
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
-            cb_score: value.cb_score,
+            cb_score: Some(value.cb_score),
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }
