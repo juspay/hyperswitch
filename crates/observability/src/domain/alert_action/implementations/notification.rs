@@ -17,9 +17,7 @@ use crate::{
     db::alert_action::AlertActionInterface,
     domain::{
         alert_action::ActionContext,
-        notifier::{
-            chat::chat_notification_of, email::EmailNotifier, AlertNotifier, Notifier, Outcome,
-        },
+        notifier::{email::EmailNotifier, AlertNotifier, Notifier, Outcome},
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
     errors::{
@@ -108,7 +106,7 @@ impl AlertActionConfigExt for NotificationConfig {
                 },
             ));
         }
-        let alert = context.occurrence.construct_message(
+        let alert = context.occurrence.construct_notification(
             context.rule,
             context.labels,
             context.points,
@@ -127,7 +125,7 @@ impl AlertActionConfigExt for NotificationConfig {
                     },
                 };
                 let delivery = match AlertNotifier::for_chat_destination(context.state, chat) {
-                    Ok(notifier) => notifier.notify(&to, &chat_notification_of(&alert)).await,
+                    Ok(notifier) => notifier.notify(&to, &alert).await,
                     Err(not_usable) => Err(not_usable),
                 };
                 (delivery, thread_root)
@@ -140,7 +138,7 @@ impl AlertActionConfigExt for NotificationConfig {
                     bcc: Vec::new(),
                 };
                 let delivery = match EmailNotifier::for_state(context.state) {
-                    Ok(notifier) => notifier.notify(&to, &chat_notification_of(&alert)).await,
+                    Ok(notifier) => notifier.notify(&to, &alert).await,
                     Err(not_usable) => Err(not_usable),
                 };
                 (delivery, None)
