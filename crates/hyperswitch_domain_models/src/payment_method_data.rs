@@ -1155,6 +1155,48 @@ impl NetworkTokenDetailsForNetworkTransactionId {
     }
 }
 
+/// A decrypted Apple Pay or Google Pay token saved in the locker, with the card network saved on
+/// the payment method, for a merchant initiated payment sent with the network transaction id.
+impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
+    for DecryptedWalletTokenDetailsForNetworkTransactionId
+{
+    fn from((wallet_detail, card_network): (WalletDetail, Option<common_enums::CardNetwork>)) -> Self {
+        let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
+            WalletDetail::ApplePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+            } => (
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                common_types::payments::TokenSource::ApplePay,
+            ),
+            WalletDetail::GooglePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                auth_method: _,
+            } => (
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                common_types::payments::TokenSource::GooglePay,
+            ),
+        };
+        Self {
+            decrypted_token: decrypted_token.into(),
+            token_exp_month,
+            token_exp_year,
+            card_holder_name: None,
+            eci: None,
+            token_source: Some(token_source),
+            card_network,
+            device_manufacturer_identifier: None,
+        }
+    }
+}
+
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {
     pub fn get_nti_and_decrypted_wallet_token_details_for_mit_flow(
         network_transaction_id_and_decrypted_wallet_token_details: common_types::payments::NetworkTransactionIdAndDecryptedWalletTokenDetails,

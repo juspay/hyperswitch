@@ -4128,8 +4128,7 @@ async fn get_saved_wallet_token_for_network_transaction_id_flow(
             )
         });
     let Some(payment_method_info) = payment_method_info.filter(|payment_method_info| {
-        is_network_transaction_id_flow
-            && payments::is_saved_decrypted_wallet_token(payment_method_info)
+        is_network_transaction_id_flow && payment_method_info.has_saved_decrypted_wallet_token()
     }) else {
         return Ok(None);
     };
@@ -4143,53 +4142,13 @@ async fn get_saved_wallet_token_for_network_transaction_id_flow(
         cards::get_wallet_from_hs_locker(state, platform.get_provider(), &customer_id, &locker_id)
             .await
             .attach_printable("failed to fetch the saved wallet token from the locker")?;
-    let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
-        domain::WalletDetail::ApplePayDecryptedData {
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-        } => (
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-            common_types::payments::TokenSource::ApplePay,
-        ),
-        domain::WalletDetail::GooglePayDecryptedData {
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-            auth_method: _,
-        } => (
-            application_primary_account_number,
-            expiry_month,
-            expiry_year,
-            common_types::payments::TokenSource::GooglePay,
-        ),
-    };
-    let card_network = payment_method_info
-        .get_payment_methods_data()
-        .and_then(|payment_methods_data| match payment_methods_data {
-            domain::PaymentMethodsData::WalletDetails(wallet_info) => wallet_info.card_network,
-            _ => None,
-        })
-        .and_then(|card_network| {
-            enums::CardNetwork::from_str(&card_network)
-                .inspect_err(|error| logger::warn!(?error, "Failed to parse saved card network"))
-                .ok()
-        });
 
     Ok(Some(
         domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
-            domain::DecryptedWalletTokenDetailsForNetworkTransactionId {
-                decrypted_token: decrypted_token.into(),
-                token_exp_month,
-                token_exp_year,
-                card_holder_name: None,
-                eci: None,
-                token_source: Some(token_source),
-                card_network,
-                device_manufacturer_identifier: None,
-            },
+            domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from((
+                wallet_detail,
+                payment_method_info.get_wallet_card_network(),
+            )),
         ),
     ))
 }

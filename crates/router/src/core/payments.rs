@@ -13748,7 +13748,7 @@ pub fn is_network_transaction_id_flow(
         Some(storage_enums::PaymentMethod::Card) => ntid_supported_connectors.contains(&connector),
         Some(storage_enums::PaymentMethod::Wallet) => {
             ntid_wallet_supported_connectors.contains(&connector)
-                && is_saved_decrypted_wallet_token(payment_method_info)
+                && payment_method_info.has_saved_decrypted_wallet_token()
         }
         _ => false,
     };
@@ -13756,19 +13756,6 @@ pub fn is_network_transaction_id_flow(
     is_connector_agnostic_mit_enabled == Some(true)
         && is_supported_connector
         && payment_method_info.network_transaction_id.is_some()
-}
-
-/// Whether the payment method is an Apple Pay or Google Pay wallet whose decrypted token (DPAN and
-/// expiry) was saved in the locker, so a merchant initiated payment can be sent with it and the
-/// network transaction id of the original payment.
-pub fn is_saved_decrypted_wallet_token(payment_method_info: &domain::PaymentMethod) -> bool {
-    payment_method_info.get_payment_method_type() == Some(storage_enums::PaymentMethod::Wallet)
-        && matches!(
-            payment_method_info.get_payment_method_subtype(),
-            Some(storage_enums::PaymentMethodType::ApplePay)
-                | Some(storage_enums::PaymentMethodType::GooglePay)
-        )
-        && payment_method_info.locker_id.is_some()
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, Eq, PartialEq)]
