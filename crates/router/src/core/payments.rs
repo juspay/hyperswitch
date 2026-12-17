@@ -13240,7 +13240,9 @@ where
             ))
         }
         Some(ActionType::WalletWithNetworkTransactionId(wallet_with_nti_ref)) => {
-            logger::info!("using saved decrypted wallet token with network_transaction_id for MIT flow");
+            logger::info!(
+                "using saved decrypted wallet token with network_transaction_id for MIT flow"
+            );
 
             Some(mandates::MandateReferenceId::NetworkMandateId(
                 wallet_with_nti_ref.into(),
@@ -13645,19 +13647,20 @@ impl ActionTypesBuilder {
         payment_method_info: &domain::PaymentMethod,
     ) -> Self {
         if is_wallet_with_ntid_flow {
-            self.action_types.extend(
-                payment_method_info
-                    .network_transaction_id
-                    .as_ref()
-                    .map(|ntid| {
-                        ActionType::WalletWithNetworkTransactionId(CardWithNTIRef {
-                            network_transaction_id: ntid.clone(),
-                            transaction_link_id: payment_method_info
-                                .network_transaction_link_id
-                                .clone(),
-                        })
-                    }),
-            );
+            self.action_types
+                .extend(
+                    payment_method_info
+                        .network_transaction_id
+                        .as_ref()
+                        .map(|ntid| {
+                            ActionType::WalletWithNetworkTransactionId(CardWithNTIRef {
+                                network_transaction_id: ntid.clone(),
+                                transaction_link_id: payment_method_info
+                                    .network_transaction_link_id
+                                    .clone(),
+                            })
+                        }),
+                );
         }
         self
     }

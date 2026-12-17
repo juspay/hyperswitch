@@ -4258,13 +4258,11 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
         payment_data.token_data,
         None | Some(storage::PaymentTokenData::WalletToken(_))
     ) {
-        if let Some(payment_method_info) =
-            get_saved_wallet_eligible_for_network_transaction_id_flow(
-                state,
-                business_profile,
-                payment_data,
-            )
-        {
+        if let Some(payment_method_info) = get_saved_wallet_eligible_for_network_transaction_id_flow(
+            state,
+            business_profile,
+            payment_data,
+        ) {
             let payment_method_data = get_saved_wallet_token_for_network_transaction_id_flow(
                 state,
                 platform,
