@@ -215,6 +215,7 @@ components:
       required:
         - key
     DeleteDataRequest:
+      title: Unencrypted request
       type: object
       properties:
         entity_id:
@@ -224,6 +225,7 @@ components:
           type: string
           description: Unique identifier for the vault
     DeleteDataResponse:
+      title: Unencrypted response
       type: object
       properties:
         entity_id:
@@ -233,6 +235,7 @@ components:
           type: string
           description: Unique identifier for the vault
     RetrieveDataRequest:
+      title: Unencrypted request
       type: object
       properties:
         entity_id:
@@ -242,11 +245,13 @@ components:
           type: string
           description: Unique identifier for the vault
     RetrieveDataResponse:
+      title: Unencrypted response
       type: object
       properties:
         data:
           $ref: "#/components/schemas/Secret"
     StoreDataRequest:
+      title: Unencrypted request
       type: object
       properties:
         entity_id:
@@ -260,6 +265,7 @@ components:
         ttl:
           $ref: "#/components/schemas/Ttl"
     StoreDataResponse:
+      title: Unencrypted response
       type: object
       properties:
         entity_id:
@@ -269,7 +275,7 @@ components:
           type: string
           description: Unique identifier for the vault
     JWEReq:
-      title: JWEReq
+      title: Encrypted request (JWE)
       type: object
       properties:
         header:
@@ -283,7 +289,7 @@ components:
         encrypted_key:
           type: string
     JWERes:
-      title: JWERes
+      title: Encrypted response (JWE)
       type: object
       description: JWE encrypted response equivalent
       properties:

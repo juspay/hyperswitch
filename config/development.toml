@@ -337,6 +337,9 @@ max_age = 365
 outgoing_enabled = true
 redis_lock_expiry_seconds = 180             # 3 * 60 seconds
 
+[webhook_token]
+max_candidate_tokens = 100 # Max unverified candidate webhook tokens kept per merchant connector account during rotation
+
 [merchant_id_auth]
 merchant_id_auth_enabled = false
 

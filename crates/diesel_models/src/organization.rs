@@ -1,3 +1,4 @@
+use common_types::ip_restriction;
 use common_utils::{custom_serde, id_type, pii};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
@@ -35,6 +36,7 @@ pub struct Organization {
     pub version: common_enums::ApiVersion,
     pub organization_type: Option<common_enums::OrganizationType>,
     pub platform_merchant_id: Option<id_type::MerchantId>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v2")]
@@ -58,6 +60,7 @@ pub struct Organization {
     pub version: common_enums::ApiVersion,
     pub organization_type: Option<common_enums::OrganizationType>,
     pub platform_merchant_id: Option<id_type::MerchantId>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -88,6 +91,7 @@ impl Organization {
             version,
             organization_type: Some(organization_type),
             platform_merchant_id,
+            ip_restriction: None,
         }
     }
 
@@ -120,6 +124,7 @@ impl Organization {
             version,
             organization_type: Some(organization_type),
             platform_merchant_id,
+            ip_restriction: None,
         }
     }
 
