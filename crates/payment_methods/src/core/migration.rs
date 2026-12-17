@@ -1,6 +1,8 @@
+use std::collections;
+
 use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
-use common_utils::id_type;
+use common_utils::{events, fp_utils, id_type};
 use csv::Reader;
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
@@ -75,6 +77,127 @@ pub struct PaymentMethodsMigrateForm {
     pub merchant_connector_id: Option<text::Text<id_type::MerchantConnectorAccountId>>,
 
     pub merchant_connector_ids: Option<text::Text<String>>,
+
+    /// Omitted/false selects the existing migration handler and response contract.
+    pub use_modular_customer_creation: Option<text::Text<bool>>,
+}
+
+pub const MAX_MODULAR_MIGRATION_ROWS: usize = 500;
+
+/// Records of a migration request. Legacy records are parsed up front; modular rows are parsed
+/// after authentication, so that a bad row fails alone.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum MigrationBatch {
+    Legacy(Vec<pm_api::PaymentMethodRecord>),
+    Modular(ModularMigrationBatch),
+}
+
+impl events::ApiEventMetric for MigrationBatch {
+    fn get_api_event_type(&self) -> Option<events::ApiEventsType> {
+        Some(events::ApiEventsType::Miscellaneous)
+    }
+}
+
+/// Holds raw cards and a merchant key, so nothing in it is logged or serialized.
+#[derive(Debug, serde::Serialize)]
+pub struct ModularMigrationBatch {
+    #[serde(skip)]
+    csv: hyperswitch_masking::StrongSecret<Vec<u8>>,
+    /// MCA column that a row must leave empty, because the form used the other variant.
+    #[serde(skip)]
+    conflicting_column: &'static str,
+    /// Temporary merchant credential for customer calls; the batch itself uses admin auth.
+    #[serde(skip)]
+    pub customer_api_key: hyperswitch_masking::StrongSecret<String>,
+}
+
+#[derive(Debug)]
+pub struct ModularMigrationRow {
+    pub line_number: i64,
+    /// Built from the valid columns; absent when the row has no usable `customer_id`.
+    pub record: Option<pm_api::PaymentMethodRecord>,
+    /// `None` when the row does not have the same number of columns as the header.
+    pub invalid_columns: Option<Vec<String>>,
+}
+
+impl ModularMigrationBatch {
+    /// Bad headers or too many rows fail the request; an unreadable row is returned as invalid.
+    pub fn parse_rows(&self) -> Result<Vec<ModularMigrationRow>, errors::ApiErrorResponse> {
+        let invalid_headers = || errors::ApiErrorResponse::InvalidRequestData {
+            message: "migration_csv_headers_invalid: unknown, duplicate or missing columns"
+                .to_string(),
+        };
+        // Derive the allow-list from the existing record, without modifying legacy CSV parsing.
+        let allowed = serde_json::from_value::<pm_api::PaymentMethodRecord>(serde_json::json!({
+            "customer_id": "migration_header_check"
+        }))
+        .and_then(serde_json::to_value)
+        .map_err(|_| invalid_headers())?;
+        let mut reader = Reader::from_reader(self.csv.peek().as_slice());
+        let headers = reader.headers().map_err(|_| invalid_headers())?.clone();
+        let unique = headers.iter().collect::<collections::HashSet<_>>();
+        fp_utils::when(
+            unique.len() != headers.len()
+                || !unique.contains("customer_id")
+                || unique.iter().any(|header| allowed.get(header).is_none()),
+            || Err(invalid_headers()),
+        )?;
+        let rows = reader
+            .records()
+            // One extra row is enough to know that the limit is exceeded.
+            .take(MAX_MODULAR_MIGRATION_ROWS + 1)
+            .zip(1..)
+            .map(|(values, line_number)| self.parse_row(line_number, &headers, values.ok()))
+            .collect::<Vec<_>>();
+        fp_utils::when(rows.len() > MAX_MODULAR_MIGRATION_ROWS, || {
+            Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: format!(
+                    "migration_csv_rows_exceeded: at most {MAX_MODULAR_MIGRATION_ROWS} rows are allowed"
+                ),
+            })
+        })?;
+        Ok(rows)
+    }
+
+    // Check every column on its own: CSV errors can echo values and stop at the first bad column.
+    fn parse_row(
+        &self,
+        line_number: i64,
+        headers: &csv::StringRecord,
+        values: Option<csv::StringRecord>,
+    ) -> ModularMigrationRow {
+        let (valid, invalid): (Vec<_>, Vec<_>) = values
+            .iter()
+            .flat_map(|values| headers.iter().zip(values.iter()))
+            .partition(|(header, value)| self.is_valid_column(header, value));
+        let (valid_headers, valid_values): (csv::StringRecord, csv::StringRecord) =
+            valid.into_iter().unzip();
+        ModularMigrationRow {
+            line_number,
+            record: valid_values.deserialize(Some(&valid_headers)).ok(),
+            invalid_columns: values.as_ref().map(|_| {
+                invalid
+                    .into_iter()
+                    .map(|(header, _)| header.to_string())
+                    .collect()
+            }),
+        }
+    }
+
+    fn is_valid_column(&self, header: &str, value: &str) -> bool {
+        let (headers, values) = match header {
+            "customer_id" => (vec![header], vec![value]),
+            _ => (
+                vec!["customer_id", header],
+                vec!["migration_column_check", value],
+            ),
+        };
+        (header != self.conflicting_column || value.is_empty())
+            && csv::StringRecord::from(values)
+                .deserialize::<pm_api::PaymentMethodRecord>(Some(&csv::StringRecord::from(headers)))
+                .is_ok()
+    }
 }
 
 pub struct MerchantConnectorValidator;
@@ -141,14 +264,17 @@ impl MerchantConnectorValidator {
 type MigrationValidationResult = Result<
     (
         id_type::MerchantId,
-        Vec<pm_api::PaymentMethodRecord>,
+        MigrationBatch,
         Option<Vec<id_type::MerchantConnectorAccountId>>,
     ),
     errors::ApiErrorResponse,
 >;
 
 impl PaymentMethodsMigrateForm {
-    pub fn validate_and_get_payment_method_records(self) -> MigrationValidationResult {
+    pub fn validate_and_get_payment_method_records(
+        self,
+        customer_api_key: Option<hyperswitch_masking::StrongSecret<String>>,
+    ) -> MigrationValidationResult {
         // Step 1: Validate form-level conflicts
         let form_has_single_id = self.merchant_connector_id.is_some();
         let form_has_multiple_ids = self.merchant_connector_ids.is_some();
@@ -168,19 +294,42 @@ impl PaymentMethodsMigrateForm {
             });
         }
 
-        // Step 2: Parse CSV
-        let records = parse_csv(self.file.data.to_bytes()).map_err(|e| {
-            errors::ApiErrorResponse::PreconditionFailed {
-                message: e.to_string(),
-            }
-        })?;
+        let batch = if self
+            .use_modular_customer_creation
+            .as_ref()
+            .is_some_and(|value| **value)
+        {
+            MigrationBatch::Modular(ModularMigrationBatch {
+                csv: self.file.data.to_vec().into(),
+                conflicting_column: if form_has_single_id {
+                    "merchant_connector_ids"
+                } else {
+                    "merchant_connector_id"
+                },
+                customer_api_key: customer_api_key
+                    .filter(|key| !key.peek().trim().is_empty())
+                    .ok_or_else(|| errors::ApiErrorResponse::InvalidRequestData {
+                        message:
+                            "X-Customer-Api-Key header is required for modular customer migration"
+                                .to_string(),
+                    })?,
+            })
+        } else {
+            // Step 2: Parse CSV
+            let records = parse_csv(self.file.data.to_bytes()).map_err(|e| {
+                errors::ApiErrorResponse::PreconditionFailed {
+                    message: e.to_string(),
+                }
+            })?;
 
-        // Step 3: Validate CSV vs Form conflicts
-        MerchantConnectorValidator::validate_form_csv_conflicts(
-            &records,
-            form_has_single_id,
-            form_has_multiple_ids,
-        )?;
+            // Step 3: Validate CSV vs Form conflicts
+            MerchantConnectorValidator::validate_form_csv_conflicts(
+                &records,
+                form_has_single_id,
+                form_has_multiple_ids,
+            )?;
+            MigrationBatch::Legacy(records)
+        };
 
         // Step 4: Prepare the merchant connector account IDs for return
         let mca_ids = if let Some(ref single_id) = self.merchant_connector_id {
@@ -197,7 +346,7 @@ impl PaymentMethodsMigrateForm {
         };
 
         // Step 5: Return the updated structure
-        Ok((self.merchant_id.clone(), records, mca_ids))
+        Ok((self.merchant_id.clone(), batch, mca_ids))
     }
 }
 

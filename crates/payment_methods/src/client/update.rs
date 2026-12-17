@@ -156,6 +156,7 @@ pub struct UpdatePaymentMethodResponse {
     pub storage_type: Option<StorageType>,
     /// Stored card CVC token details.
     pub card_cvc_token_storage: Option<CardCVCTokenStorageDetails>,
+    pub network_transaction_id: Option<String>,
 }
 
 impl TryFrom<&UpdatePaymentMethodV1Request> for ModularPMUpdateRequest {
@@ -191,6 +192,7 @@ impl TryFrom<ModularPMRetrieveResponse> for UpdatePaymentMethodResponse {
             network_token: value.network_token,
             storage_type: value.storage_type,
             card_cvc_token_storage: value.card_cvc_token_storage,
+            network_transaction_id: value.network_transaction_id,
         })
     }
 }

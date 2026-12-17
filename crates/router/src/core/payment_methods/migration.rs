@@ -1,3 +1,6 @@
+#[cfg(feature = "v1")]
+use std::collections;
+
 use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
 use common_utils::{errors::CustomResult, id_type};
@@ -7,16 +10,128 @@ use hyperswitch_domain_models::{
     api::ApplicationResponse, errors::api_error_response as errors,
     payment_methods::StoragePaymentMethodUpdate as PaymentMethodUpdate, platform,
 };
+#[cfg(feature = "v1")]
+use hyperswitch_domain_models::{
+    payment_methods as domain_payment_methods, transformers::ForeignTryFrom,
+};
 use hyperswitch_masking::{ExposeInterface, PeekInterface};
+#[cfg(feature = "v1")]
+use payment_methods::core::migration;
 use payment_methods::core::migration::MerchantConnectorValidator;
 use rdkafka::message::ToBytes;
 use router_env::logger;
 
+#[cfg(feature = "v1")]
+use crate::core::{
+    customers,
+    payment_methods::{cards, modular_customers},
+};
 use crate::{
     core::{errors::StorageErrorExt, utils::create_encrypted_data},
     routes::SessionState,
 };
 type PmMigrationResult<T> = CustomResult<ApplicationResponse<T>, errors::ApiErrorResponse>;
+
+#[cfg(feature = "v1")]
+pub async fn migrate_payment_methods(
+    state: &SessionState,
+    batch: migration::MigrationBatch,
+    merchant_id: &id_type::MerchantId,
+    platform: &platform::Platform,
+    merchant_connector_ids: Option<Vec<id_type::MerchantConnectorAccountId>>,
+) -> PmMigrationResult<pm_api::PaymentMethodsMigrateResponse> {
+    match batch {
+        migration::MigrationBatch::Legacy(records) => Box::pin(migrate_legacy_records(
+            state,
+            records,
+            merchant_id,
+            platform,
+            merchant_connector_ids,
+        ))
+        .await
+        .map(pm_api::PaymentMethodsMigrateResponse::Legacy),
+        migration::MigrationBatch::Modular(batch) => Box::pin(modular_customers::migrate_batch(
+            state,
+            platform,
+            batch,
+            merchant_connector_ids,
+        ))
+        .await
+        .map(pm_api::PaymentMethodsMigrateResponse::Modular),
+    }
+    .map(ApplicationResponse::Json)
+}
+
+#[cfg(feature = "v1")]
+async fn migrate_legacy_records(
+    state: &SessionState,
+    records: Vec<pm_api::PaymentMethodRecord>,
+    merchant_id: &id_type::MerchantId,
+    platform: &platform::Platform,
+    merchant_connector_ids: Option<Vec<id_type::MerchantConnectorAccountId>>,
+) -> CustomResult<Vec<pm_api::PaymentMethodMigrationResponse>, errors::ApiErrorResponse> {
+    let mut mca_cache = collections::HashMap::new();
+    // pass form-level mca id(s) so connector_customer_id is stored even when the
+    // CSV has no merchant_connector_id(s) column
+    let customers =
+        Vec::<domain_payment_methods::PaymentMethodCustomerMigrate>::foreign_try_from((
+            &records,
+            merchant_id.clone(),
+            merchant_connector_ids.as_ref(),
+        ))
+        .map_err(|e| errors::ApiErrorResponse::InvalidRequestData {
+            message: e.to_string(),
+        })?;
+
+    for record in &customers {
+        if let Some(connector_customer_details) = &record.connector_customer_details {
+            for connector_customer in connector_customer_details {
+                if !mca_cache.contains_key(&connector_customer.merchant_connector_id) {
+                    let mca = state
+                        .accounts_store
+                        .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
+                            merchant_id,
+                            &connector_customer.merchant_connector_id,
+                            platform.get_processor().get_key_store(),
+                        )
+                        .await
+                        .to_not_found_response(
+                            errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
+                                id: connector_customer
+                                    .merchant_connector_id
+                                    .get_string_repr()
+                                    .to_string(),
+                            },
+                        )?;
+                    mca_cache.insert(connector_customer.merchant_connector_id.clone(), mca);
+                }
+            }
+        }
+    }
+
+    // Create customers if they are not already present
+    customers::migrate_customers(state.clone(), customers, platform.clone())
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)?;
+    let controller = cards::PmCards {
+        state,
+        provider: platform.get_provider(),
+    };
+    let response = Box::pin(migration::migrate_payment_methods(
+        &state.into(),
+        records,
+        merchant_id,
+        platform,
+        merchant_connector_ids,
+        &controller,
+    ))
+    .await?;
+    match response {
+        ApplicationResponse::Json(results) => Ok(results),
+        _ => Err(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unexpected response from payment methods migration"),
+    }
+}
 
 #[cfg(feature = "v1")]
 pub async fn update_payment_methods(
