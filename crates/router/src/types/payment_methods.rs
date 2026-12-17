@@ -380,6 +380,7 @@ pub struct CardNetworkTokenResponsePayload {
     pub token_isin: String,
     pub token_last_four: String,
     pub token_status: String,
+    pub account_updater_status: Option<CardAccountUpdaterStatus>,
 }
 
 #[cfg(feature = "v2")]
@@ -398,6 +399,16 @@ pub struct GenerateNetworkTokenResponsePayload {
     pub token_isin: String,
     pub token_last_four: String,
     pub token_status: String,
+    pub account_updater_status: Option<CardAccountUpdaterStatus>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CardAccountUpdaterStatus {
+    NotAttempted,
+    NoUpdate,
+    Failed,
+    Updated,
 }
 
 #[cfg(feature = "v1")]
