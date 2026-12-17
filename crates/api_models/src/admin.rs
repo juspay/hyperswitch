@@ -374,11 +374,7 @@ pub struct CardBlockingConfig {
 /// Wallet-specific blocking configuration for Apple Pay and Google Pay
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct WalletBlockingConfig {
-    /// Set of card types to block for all wallet payments (e.g., ["Credit", "Debit"]).
-    ///
-    /// Deprecated: this applies one rule to every wallet, so a card type cannot be blocked on
-    /// Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and
-    /// `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.
+    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated: this applies one rule to every wallet, so a card type can't be blocked on Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.
     #[schema(value_type = Option<Vec<CardType>>, deprecated)]
     pub card_types: Option<HashSet<common_enums::CardType>>,
     /// Apple Pay-specific blocking configuration
@@ -1422,15 +1418,15 @@ pub struct MerchantConnectorCreate {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -1567,6 +1563,7 @@ pub struct RevenueRecoveryConfig {
 #[serde(rename_all = "snake_case")]
 pub enum MerchantAccountData {
     /// IBAN-based account for international transfers
+    #[schema(title = "IBAN")]
     Iban {
         /// International Bank Account Number (up to 34 characters)
         #[schema(value_type = String)]
@@ -1579,6 +1576,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK BACS payment system
+    #[schema(title = "Bacs")]
     Bacs {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -1596,6 +1594,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK Faster Payments (instant transfers)
+    #[schema(title = "Faster payments")]
     FasterPayments {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -1613,6 +1612,7 @@ pub enum MerchantAccountData {
     },
 
     /// SEPA payments (Euro zone)
+    #[schema(title = "SEPA")]
     Sepa {
         /// IBAN for SEPA transfers
         #[schema(value_type = String, example = "FR1420041010050500013M02606")]
@@ -1625,6 +1625,7 @@ pub enum MerchantAccountData {
     },
 
     /// SEPA Instant payments (10-second transfers)
+    #[schema(title = "SEPA instant")]
     SepaInstant {
         /// IBAN for instant SEPA transfers
         #[schema(value_type = String, example = "DE89370400440532013000")]
@@ -1639,6 +1640,7 @@ pub enum MerchantAccountData {
     },
 
     /// Polish Elixir payment system
+    #[schema(title = "Elixir")]
     Elixir {
         /// Polish account number (26 digits)
         #[schema(value_type = String, example = "12345678901234567890123456")]
@@ -1657,6 +1659,7 @@ pub enum MerchantAccountData {
     },
 
     /// Swedish Bankgiro system
+    #[schema(title = "Bankgiro")]
     Bankgiro {
         /// Bankgiro number (7-8 digits)
         #[schema(value_type = String, example = "5402-9656")]
@@ -1672,6 +1675,7 @@ pub enum MerchantAccountData {
     },
 
     /// Swedish Plusgiro system
+    #[schema(title = "Plusgiro")]
     Plusgiro {
         /// Plusgiro number (2-8 digits)
         #[schema(value_type = String, example = "4789-2")]
@@ -1691,9 +1695,12 @@ pub enum MerchantAccountData {
 #[serde(rename_all = "snake_case")]
 pub enum MerchantRecipientData {
     #[schema(value_type= Option<String>)]
+    #[schema(title = "Connector recipient ID")]
     ConnectorRecipientId(Secret<String>),
     #[schema(value_type= Option<String>)]
+    #[schema(title = "Wallet ID")]
     WalletId(Secret<String>),
+    #[schema(title = "Account data")]
     AccountData(MerchantAccountData),
 }
 
@@ -1960,15 +1967,15 @@ pub struct MerchantConnectorResponse {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    ///The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "travel", deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -2085,15 +2092,15 @@ pub struct MerchantConnectorListResponse {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    ///The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "travel", deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -2328,7 +2335,7 @@ pub struct MerchantConnectorUpdate {
     }))]
     pub connector_webhook_details: Option<MerchantConnectorWebhookDetails>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,max_length = 255,example = json!({ "city": "NY", "unit": "245" }))]
     pub metadata: Option<pii::SecretSerdeValue>,
 
@@ -2398,7 +2405,7 @@ pub struct FrmPaymentMethod {
     ///payment methods(card, wallet, etc) that can be used in the payment
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: Option<common_enums::PaymentMethod>,
-    ///payment method types(credit, debit) that can be used in the payment. This field is deprecated. It has not been removed to provide backward compatibility.
+    /// Payment method types (for example credit or debit) that can be used in the payment. Deprecated. It has not been removed, for backward compatibility.
     #[schema(deprecated)]
     pub payment_method_types: Option<Vec<FrmPaymentMethodType>>,
     ///frm flow type to be used, can be pre/post
@@ -2459,9 +2466,12 @@ impl PaymentMethodsEnabled {
 )]
 pub enum AcceptedCurrencies {
     #[schema(value_type = Vec<Currency>)]
+    #[schema(title = "Enable only")]
     EnableOnly(Vec<api_enums::Currency>),
     #[schema(value_type = Vec<Currency>)]
+    #[schema(title = "Disable only")]
     DisableOnly(Vec<api_enums::Currency>),
+    #[schema(title = "All accepted")]
     AllAccepted,
 }
 
@@ -2475,9 +2485,12 @@ pub enum AcceptedCurrencies {
 /// Object to filter the customer countries for which the payment method is displayed
 pub enum AcceptedCountries {
     #[schema(value_type = Vec<CountryAlpha2>)]
+    #[schema(title = "Enable only")]
     EnableOnly(Vec<api_enums::CountryAlpha2>),
     #[schema(value_type = Vec<CountryAlpha2>)]
+    #[schema(title = "Disable only")]
     DisableOnly(Vec<api_enums::CountryAlpha2>),
+    #[schema(title = "All accepted")]
     AllAccepted,
 }
 
@@ -2594,10 +2607,11 @@ pub struct MerchantConnectorDetailsWrap {
     pub encoded_data: Option<Secret<String>>,
 }
 
+/// The processor account credentials and metadata to use for this payment.
 #[derive(Debug, Clone, Deserialize, Serialize, SmithyModel, ToSchema)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct MerchantConnectorDetails {
-    /// Account details of the Connector. You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Useful for storing additional, structured information on an object.
+    /// The processor account credentials, for example the auth type and API key.
     #[schema(value_type = Option<Object>,example = json!({ "auth_type": "HeaderKey","api_key": "Basic MyVerySecretApiKey" }))]
     #[smithy(value_type = "Option<Object>")]
     pub connector_account_details: pii::SecretSerdeValue,
@@ -3157,7 +3171,7 @@ pub struct ProfileResponse {
     #[schema(default = false, example = false)]
     pub is_pre_network_tokenization_enabled: bool,
 
-    /// Acquirer configs (Deprecated - use `acquirer_config_bucket` instead)
+    /// Acquirer configs. Use `acquirer_config_bucket` instead.
     #[schema(value_type = Option<Vec<ProfileAcquirerResponse>>, deprecated)]
     pub acquirer_configs: Option<Vec<profile_acquirer::ProfileAcquirerResponse>>,
 
@@ -3972,16 +3986,16 @@ impl BusinessPaymentLinkConfig {
     router_derive::ValidateXSSOrSQLi,
 )]
 pub struct PaymentLinkConfigRequest {
-    /// custom theme for the payment link
+    /// The theme color for the payment link, for example `#4E6ADD`.
     #[schema(value_type = Option<String>, max_length = 255, example = "#4E6ADD")]
     pub theme: Option<String>,
-    /// merchant display logo
+    /// The URL of the logo shown on the payment link.
     #[schema(value_type = Option<String>, max_length = 255, example = "https://i.pinimg.com/736x/4d/83/5c/4d835ca8aafbbb15f84d07d926fda473.jpg")]
     pub logo: Option<String>,
     /// Custom merchant name for payment link
     #[schema(value_type = Option<String>, max_length = 255, example = "hyperswitch")]
     pub seller_name: Option<String>,
-    /// Custom layout for sdk
+    /// The layout of the payment form, for example `accordion`.
     #[schema(value_type = Option<String>, max_length = 255, example = "accordion")]
     pub sdk_layout: Option<String>,
     /// Display only the sdk for payment link
@@ -4020,7 +4034,7 @@ pub struct PaymentLinkConfigRequest {
     pub payment_button_text_colour: Option<String>,
     /// Custom background colour for the payment link
     pub background_colour: Option<String>,
-    /// SDK configuration rules
+    /// Custom style rules for the payment form.
     pub sdk_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
     /// Payment link configuration rules
     pub payment_link_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
@@ -4090,6 +4104,7 @@ pub struct PaymentLinkTransactionDetails {
     pub ui_configuration: Option<TransactionDetailsUiConfiguration>,
 }
 
+/// How a transaction detail is shown on the payment link page.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, ToSchema)]
 pub struct TransactionDetailsUiConfiguration {
     /// Position of the key-value pair in the UI
@@ -4103,9 +4118,10 @@ pub struct TransactionDetailsUiConfiguration {
     pub is_value_bold: Option<bool>,
 }
 
+/// A background image for the payment link page.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, ToSchema)]
 pub struct PaymentLinkBackgroundImageConfig {
-    /// URL of the image
+    /// The image URL.
     #[schema(value_type = String, example = "https://hyperswitch.io/favicon.ico")]
     pub url: common_utils::types::Url,
     /// Position of the image in the UI
@@ -4126,13 +4142,13 @@ pub struct PaymentLinkBackgroundImageConfig {
     router_derive::ValidateXSSOrSQLi,
 )]
 pub struct PaymentLinkConfig {
-    /// custom theme for the payment link
+    /// The theme color for the payment link, for example `#4E6ADD`.
     pub theme: String,
-    /// merchant display logo
+    /// The URL of the logo shown on the payment link.
     pub logo: String,
     /// Custom merchant name for payment link
     pub seller_name: String,
-    /// Custom layout for sdk
+    /// The layout of the payment form, for example `accordion`.
     pub sdk_layout: String,
     /// Display only the sdk for payment link
     pub display_sdk_only: bool,
@@ -4170,7 +4186,7 @@ pub struct PaymentLinkConfig {
     pub payment_button_text_colour: Option<String>,
     /// Custom background colour for the payment link
     pub background_colour: Option<String>,
-    /// SDK configuration rules
+    /// Custom style rules for the payment form.
     pub sdk_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
     /// Payment link configuration rules
     pub payment_link_ui_rules: Option<HashMap<String, HashMap<String, String>>>,

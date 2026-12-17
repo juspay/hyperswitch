@@ -31,7 +31,9 @@ const MAX_NAME_LENGTH: usize = 64;
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum ConnectorSelection {
+    #[schema(title = "Priority")]
     Priority(Vec<RoutableConnectorChoice>),
+    #[schema(title = "Volume split")]
     VolumeSplit(Vec<ConnectorVolumeSplit>),
 }
 
@@ -285,6 +287,7 @@ pub struct RoutingRetrieveLinkQueryWrapper {
 /// Response returned when retrieving routing configuration
 /// for a merchant account.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[schema(title = "Merchant account based")]
 pub struct RoutingRetrieveResponse {
     /// Merchant routing algorithm configuration.
     ///
@@ -463,16 +466,18 @@ impl EuclidAnalysable for ConnectorSelection {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq)]
 pub struct ConnectorVolumeSplit {
     pub connector: RoutableConnectorChoice,
+    /// This processor's relative weight in the split. For example, weights of `70` and `30` send about 70% and 30% of payments to each processor.
     pub split: u8,
 }
 
-/// Routable Connector chosen for a payment
+/// The processor to route the payment to, and optionally which of your accounts with it to use (`merchant_connector_id`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(from = "RoutableChoiceSerde", into = "RoutableChoiceSerde")]
 pub struct RoutableConnectorChoice {
     #[serde(skip)]
     pub choice_kind: RoutableChoiceKind,
     pub connector: RoutableConnectors,
+    /// The ID of the processor account (merchant connector account) to use, when you have more than one account for this processor.
     #[schema(value_type = Option<String>)]
     pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
 }
@@ -627,12 +632,17 @@ pub enum DynamicRoutingAlgorithm {
     try_from = "RoutingAlgorithmSerde"
 )]
 pub enum StaticRoutingAlgorithm {
+    #[schema(title = "Single")]
     Single(Box<RoutableConnectorChoice>),
+    #[schema(title = "Priority")]
     Priority(Vec<RoutableConnectorChoice>),
+    #[schema(title = "Volume split")]
     VolumeSplit(Vec<ConnectorVolumeSplit>),
     #[schema(value_type=ProgramConnectorSelection)]
+    #[schema(title = "Advanced")]
     Advanced(Program<ConnectorSelection>),
     #[schema(value_type=ProgramThreeDsDecisionRule)]
+    #[schema(title = "3DS decision rule")]
     ThreeDsDecisionRule(Program<ThreeDSDecisionRule>),
 }
 
@@ -701,6 +711,7 @@ impl TryFrom<RoutingAlgorithmSerde> for StaticRoutingAlgorithm {
     }
 }
 
+/// Chooses the processor for this payment directly, in place of the routing rules configured on the profile: one processor (`single`), processors in order of preference (`priority`), or a percentage split between processors (`volume_split`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq)]
 #[serde(
     tag = "type",
@@ -714,7 +725,7 @@ pub enum StraightThroughAlgorithm {
     Single(Box<RoutableConnectorChoice>),
     #[schema(title = "Priority")]
     Priority(Vec<RoutableConnectorChoice>),
-    #[schema(title = "VolumeSplit")]
+    #[schema(title = "Volume split")]
     VolumeSplit(Vec<ConnectorVolumeSplit>),
 }
 
@@ -923,6 +934,7 @@ pub struct RoutingDictionaryRecord {
 /// Contains all routing configurations created by the merchant,
 /// along with the currently active routing configuration.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[schema(title = "Routing dictionary")]
 pub struct RoutingDictionary {
     /// Unique merchant identifier.
     ///
@@ -1351,6 +1363,7 @@ pub struct RoutingVolumeSplitResponse {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(title = "Elimination")]
 pub struct EliminationRoutingConfig {
     #[schema(deprecated)]
     pub params: Option<Vec<DynamicRoutingConfigParams>>,
@@ -1448,6 +1461,7 @@ impl EliminationRoutingConfig {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(title = "Success based")]
 pub struct SuccessBasedRoutingConfig {
     #[schema(deprecated)]
     pub params: Option<Vec<DynamicRoutingConfigParams>>,
@@ -1661,6 +1675,7 @@ impl CurrentBlockThreshold {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[schema(title = "Contract based")]
 pub struct ContractBasedRoutingConfig {
     pub config: Option<ContractBasedRoutingConfigBody>,
     pub label_info: Option<Vec<LabelInformation>>,
@@ -2275,27 +2290,36 @@ pub struct DeRoutableConnectorChoice {
 /// Represents a value in the DSL
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[schema(as = RoutingEvaluateValueType)]
 pub enum ValueType {
     /// Represents a number literal
+    #[schema(title = "Number")]
     Number(u64),
     /// Represents an enum variant
+    #[schema(title = "Enum variant")]
     EnumVariant(String),
     /// Represents a Metadata variant
+    #[schema(title = "Metadata variant")]
     MetadataVariant(MetadataValue),
     /// Represents a arbitrary String value
+    #[schema(title = "String value")]
     StrValue(String),
     /// Represents a global reference, which is a reference to a global variable
+    #[schema(title = "Global ref")]
     GlobalRef(String),
     /// Represents an array of numbers. This is basically used for
     /// "one of the given numbers" operations
     /// eg: payment.method.amount = (1, 2, 3)
+    #[schema(title = "Number array")]
     NumberArray(Vec<u64>),
     /// Similar to NumberArray but for enum variants
     /// eg: payment.method.cardtype = (debit, credit)
+    #[schema(title = "Enum variant array")]
     EnumVariantArray(Vec<String>),
     /// Like a number array but can include comparisons. Useful for
     /// conditions like "500 < amount < 1000"
     /// eg: payment.amount = (> 500, < 1000)
+    #[schema(title = "Number comparison array")]
     NumberComparisonArray(Vec<NumberComparison>),
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]

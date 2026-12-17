@@ -1446,6 +1446,8 @@ async fn call_ucs_authenticate_proxy(
             let card_network = match &external_vault_pmd {
                 domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
                 domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
+                // A wallet carries its own cryptogram and never uses an acquirer lookup.
+                domain::ExternalVaultPaymentMethodData::Wallet(_) => None,
             }?;
             let acquirer_config = payment_intent
                 .profile_acquirer_id

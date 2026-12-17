@@ -18,6 +18,7 @@ pub mod ext_traits;
 pub mod gsm;
 pub mod hierarchical_resource;
 pub mod invoice;
+pub mod ip_range;
 pub mod mandates;
 pub mod master_key;
 pub mod merchant_account;
@@ -49,7 +50,6 @@ pub mod type_encryption;
 pub mod types;
 pub mod user;
 pub mod vault;
-pub mod webhooks;
 
 #[cfg(not(feature = "payouts"))]
 pub trait PayoutAttemptInterface {}

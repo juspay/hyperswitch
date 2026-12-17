@@ -2357,7 +2357,7 @@ async fn update_authentication_and_resume_payment(
                 // temp-generic vault alias minted during pre-authentication, which
                 // `PaymentExternalVaultProxyConfirm::get_trackers` resolves the same way the
                 // AReq step already did (`read_external_vault_alias_from_temp_locker`) — this
-                // payment used the inline `vault_data_card` shape at the original confirm,
+                // payment used the inline `vault_card` shape at the original confirm,
                 // not a saved `VaultCardTokenData` card, so there is nothing to fetch from
                 // the modular PM service here.
                 let external_vault_req = api::PaymentsRequest {
