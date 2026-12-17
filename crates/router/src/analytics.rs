@@ -1953,46 +1953,27 @@ pub mod routes {
         generate_profile_authentication_report => profile_report(Authentications);
     }
 
-    /// Who receives the report: a dashboard user receives it themselves; an API key request names
-    /// its primary recipient as the first email.
-    async fn report_recipients(
+    /// Who receives the report: the dashboard user requesting it.
+    async fn report_recipient(
         state: &SessionState,
         user_id: Option<String>,
-        payload: ReportRequest,
-    ) -> Result<(Email, ReportRequest), error_stack::Report<AnalyticsError>> {
-        let email = match user_id {
-            Some(user_id) => {
-                let user = state
-                    .global_store
-                    .find_active_user_by_user_id(&user_id)
-                    .await
-                    .change_context(AnalyticsError::UnknownError)?;
-                Email::try_from(
-                    UserEmail::from_pii_email(user.email)
-                        .change_context(AnalyticsError::UnknownError)?
-                        .get_secret()
-                        .expose()
-                        .to_string(),
-                )
-                .change_context(AnalyticsError::MissingEmail)?
-            }
-            None => {
-                validate_report_request(&payload)?;
-                payload
-                    .emails
-                    .as_ref()
-                    .and_then(|emails| emails.first())
-                    .cloned()
-                    .ok_or(AnalyticsError::MissingEmail)?
-            }
-        };
-        Ok((
-            email,
-            ReportRequest {
-                emails: None,
-                ..payload
-            },
-        ))
+        payload: &ReportRequest,
+    ) -> Result<Email, error_stack::Report<AnalyticsError>> {
+        validate_report_request(payload)?;
+        let user_id = user_id.ok_or(AnalyticsError::AccessForbiddenError)?;
+        let user = state
+            .global_store
+            .find_active_user_by_user_id(&user_id)
+            .await
+            .change_context(AnalyticsError::UnknownError)?;
+        Email::try_from(
+            UserEmail::from_pii_email(user.email)
+                .change_context(AnalyticsError::UnknownError)?
+                .get_secret()
+                .expose()
+                .to_string(),
+        )
+        .change_context(AnalyticsError::MissingEmail)
     }
 
     /// The key signing the report webhook; only fetched when the request names a `return_url`.
@@ -2022,7 +2003,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let (email, payload) = report_recipients(&state, user_id, payload).await?;
+                let email = report_recipient(&state, user_id, &payload).await?;
                 let processor = auth.platform.get_processor();
                 let auth_info = auth.platform.to_merchant_level_auth_info();
                 let payment_response_hash_key =
@@ -2037,18 +2018,11 @@ pub mod routes {
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
             },
-            auth::auth_type::<auth::AuthenticationDataWithUserId, _>(
-                &auth::ApiKeyAuth {
-                    allow_connected_scope_operation: true,
-                    allow_platform_self_operation: platform,
-                },
-                &auth::JWTAuth {
-                    permission: Permission::MerchantReportRead,
-                    allow_connected: true,
-                    allow_platform: platform,
-                },
-                req.headers(),
-            ),
+            &auth::JWTAuth {
+                permission: Permission::MerchantReportRead,
+                allow_connected: true,
+                allow_platform: platform,
+            },
             api_locking::LockAction::NotApplicable,
         ))
         .await
@@ -2066,7 +2040,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let (email, payload) = report_recipients(&state, user_id, payload).await?;
+                let email = report_recipient(&state, user_id, &payload).await?;
                 let request = GenerateReportRequest {
                     request: payload,
                     merchant_id: None,
@@ -2098,7 +2072,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let (email, payload) = report_recipients(&state, user_id, payload).await?;
+                let email = report_recipient(&state, user_id, &payload).await?;
                 #[cfg(feature = "v1")]
                 let profile_id = auth
                     .profile
@@ -2123,18 +2097,11 @@ pub mod routes {
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
             },
-            auth::auth_type::<auth::AuthenticationDataWithUserId, _>(
-                &auth::ApiKeyAuth {
-                    allow_connected_scope_operation: true,
-                    allow_platform_self_operation: false,
-                },
-                &auth::JWTAuth {
-                    permission: Permission::ProfileReportRead,
-                    allow_connected: true,
-                    allow_platform: false,
-                },
-                req.headers(),
-            ),
+            &auth::JWTAuth {
+                permission: Permission::ProfileReportRead,
+                allow_connected: true,
+                allow_platform: false,
+            },
             api_locking::LockAction::NotApplicable,
         ))
         .await

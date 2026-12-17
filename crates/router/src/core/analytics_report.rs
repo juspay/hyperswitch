@@ -498,7 +498,7 @@ mod tests {
 
     use super::*;
 
-    fn tracking_data(auth: AuthInfo, emails: Option<Vec<Email>>) -> AnalyticsReportTrackingData {
+    fn tracking_data(auth: AuthInfo) -> AnalyticsReportTrackingData {
         AnalyticsReportTrackingData {
             job_id: "report_abc".to_owned(),
             report: ReportKind::V1Payments,
@@ -508,7 +508,6 @@ mod tests {
                         start_time: time::macros::datetime!(2026-10-01 00:00:00),
                         end_time: Some(time::macros::datetime!(2026-10-07 23:59:59.999)),
                     },
-                    emails,
                     return_url: None,
                     #[cfg(feature = "v2")]
                     report_type: Default::default(),
@@ -539,7 +538,7 @@ mod tests {
     #[test]
     fn file_key_follows_lambda_layout() {
         assert_eq!(
-            tracking_data(profile_auth(), None).file_key("analytics_reports"),
+            tracking_data(profile_auth()).file_key("analytics_reports"),
             "analytics_reports/org_1/merchant_1/pro_1/v1_payments/report_abc/\
              v1_payments_report_20261001000000_20261007235959.csv"
         );
@@ -547,7 +546,7 @@ mod tests {
 
     #[test]
     fn webhook_body_carries_lambda_fields() {
-        let data = tracking_data(profile_auth(), None);
+        let data = tracking_data(profile_auth());
         let body = webhook_body(
             &data,
             "report_generation.completed",
@@ -578,7 +577,7 @@ mod tests {
             org_id: id_type::OrganizationId::try_from(std::borrow::Cow::from("org_1")).unwrap(),
         };
         let body = webhook_body(
-            &tracking_data(auth, None),
+            &tracking_data(auth),
             "report_generation.failed",
             serde_json::json!({
                 "code": "internal_server_error",
@@ -594,10 +593,11 @@ mod tests {
     #[test]
     fn additional_email_recipients_are_ignored() {
         let email = |value: &str| Email::try_from(value.to_owned()).unwrap();
-        let data = tracking_data(
-            profile_auth(),
-            Some(vec![email("Owner@example.com"), email("ops@example.com")]),
-        );
+        // Tracking data queued before additional recipients were removed still names them.
+        let mut queued = serde_json::to_value(tracking_data(profile_auth())).unwrap();
+        queued["request"]["request"]["emails"] =
+            serde_json::json!(["Owner@example.com", "ops@example.com"]);
+        let data: AnalyticsReportTrackingData = serde_json::from_value(queued).unwrap();
         let recipients = email_recipients(
             &data.request,
             &[email("audit@example.com"), email("OWNER@example.com")],
