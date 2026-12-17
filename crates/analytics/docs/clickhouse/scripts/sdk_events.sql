@@ -1,4 +1,4 @@
-CREATE TABLE sdk_events_queue ( 
+CREATE TABLE sdk_events_queue (
     `payment_id` Nullable(String),
     `merchant_id` String,
     `remote_ip` Nullable(String),
@@ -18,13 +18,13 @@ CREATE TABLE sdk_events_queue (
     `payment_method` LowCardinality(Nullable(String)),
     `payment_experience` LowCardinality(Nullable(String))
 ) ENGINE = Kafka SETTINGS
-    kafka_broker_list = 'kafka0:29092', 
-    kafka_topic_list = 'hyper-sdk-logs', 
-    kafka_group_name = 'hyper-ckh', 
-    kafka_format = 'JSONEachRow', 
+    kafka_broker_list = 'kafka0:29092',
+    kafka_topic_list = 'hyper-sdk-logs',
+    kafka_group_name = 'hyper-ckh',
+    kafka_format = 'JSONEachRow',
     kafka_handle_error_mode = 'stream';
 
-CREATE TABLE sdk_events ( 
+CREATE TABLE sdk_events (
     `payment_id` Nullable(String),
     `merchant_id` String,
     `remote_ip` Nullable(String),
@@ -54,17 +54,17 @@ CREATE TABLE sdk_events (
     INDEX componentIndex component TYPE bloom_filter GRANULARITY 1,
     INDEX firstEventIndex first_event TYPE bloom_filter GRANULARITY 1
 ) ENGINE = MergeTree
-PARTITION BY 
-    toStartOfDay(created_at) 
-ORDER BY 
-    (created_at, merchant_id) 
-TTL 
-    toDateTime(created_at) + toIntervalMonth(6) 
-SETTINGS 
+PARTITION BY
+    toStartOfDay(created_at)
+ORDER BY
+    (created_at, merchant_id)
+TTL
+    toDateTime(created_at) + toIntervalMonth(6)
+SETTINGS
     index_granularity = 8192
 ;
 
-CREATE MATERIALIZED VIEW sdk_events_mv TO sdk_events ( 
+CREATE MATERIALIZED VIEW sdk_events_mv TO sdk_events (
     `payment_id` Nullable(String),
     `merchant_id` String,
     `remote_ip` Nullable(String),
@@ -84,7 +84,7 @@ CREATE MATERIALIZED VIEW sdk_events_mv TO sdk_events (
     `payment_experience` LowCardinality(Nullable(String)),
     `created_at` DateTime64(3),
     `created_at_precise` DateTime64(3)
-) AS 
+) AS
 SELECT
     payment_id,
     merchant_id,
@@ -104,8 +104,8 @@ SELECT
     payment_method,
     payment_experience,
     toDateTime64(timestamp, 3) AS created_at,
-    toDateTime64(timestamp, 3) AS created_at_precise 
-FROM 
+    toDateTime64(timestamp, 3) AS created_at_precise
+FROM
     sdk_events_queue
 WHERE length(_error) = 0;
 
@@ -205,7 +205,7 @@ WHERE
     (length(_error) = 0)
     AND (payment_id IS NOT NULL);
 
-CREATE TABLE active_payments ( 
+CREATE TABLE active_payments (
     `payment_id` Nullable(String),
     `merchant_id` String,
     `created_at` DateTime64,
@@ -214,39 +214,39 @@ CREATE TABLE active_payments (
     INDEX flowTypeIndex flow_type TYPE bloom_filter GRANULARITY 1
 ) ENGINE = MergeTree
 PARTITION BY toStartOfSecond(created_at)
-ORDER BY 
+ORDER BY
     merchant_id
-TTL 
+TTL
     toDateTime(created_at) + INTERVAL 60 SECOND
-SETTINGS 
+SETTINGS
     index_granularity = 8192;
 
-CREATE MATERIALIZED VIEW sdk_active_payments_mv TO active_payments ( 
+CREATE MATERIALIZED VIEW sdk_active_payments_mv TO active_payments (
     `payment_id` Nullable(String),
     `merchant_id` String,
     `created_at` DateTime64,
     `flow_type` LowCardinality(Nullable(String))
-) AS 
+) AS
 SELECT
     payment_id,
     merchant_id,
     toDateTime64(timestamp, 3) AS created_at,
     'sdk' AS flow_type
-FROM 
+FROM
     sdk_events_queue
 WHERE length(_error) = 0;
 
-CREATE MATERIALIZED VIEW api_active_payments_mv TO active_payments ( 
+CREATE MATERIALIZED VIEW api_active_payments_mv TO active_payments (
     `payment_id` Nullable(String),
     `merchant_id` String,
     `created_at` DateTime64,
     `flow_type` LowCardinality(Nullable(String))
-) AS 
+) AS
 SELECT
     payment_id,
     merchant_id,
     created_at_timestamp AS created_at,
     flow_type
-FROM 
+FROM
     api_events_queue
 WHERE length(_error) = 0;

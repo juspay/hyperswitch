@@ -573,7 +573,7 @@ impl Proxy {
 pub struct ProxyOverride {
     /// Override HTTP proxy URL
     pub http_url: Option<String>,
-    /// Override HTTPS proxy URL  
+    /// Override HTTPS proxy URL
     pub https_url: Option<String>,
 }
 

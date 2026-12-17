@@ -129,7 +129,7 @@ When you run the script, you should see that some files were created
 > ```
 > You can also ignore GRPC errors too.
 
-## Test the connection 
+## Test the connection
 Once you've successfully created your connector using the `add_connector.sh` script, you can verify the integration by starting the Hyperswitch Router Service:
 
 ```bash
@@ -172,7 +172,7 @@ crates/hyperswitch_connectors/src/connectors/
 The script also generates test files in the router crate:
 
 crates/router/tests/connectors/  
-└── <connector_name>.rs 
+└── <connector_name>.rs
 
 **What Each File Contains**
 
@@ -254,7 +254,7 @@ All implement the same `ConnectorIntegration<Authorize, PaymentsAuthorizeData, P
 
 Integrating a connector is mainly an API integration task. You'll define request and response types and implement required traits.
 
-This section covers card payments via Billwerk. Review the API reference and test APIs before starting. You can leverage these examples for your connector of choice. 
+This section covers card payments via Billwerk. Review the API reference and test APIs before starting. You can leverage these examples for your connector of choice.
 
 ### 1. Build Payment Request and Response from JSON Schema
 
@@ -303,7 +303,7 @@ The generated `temp.rs` file typically contains:
 - **Nested objects**: Complex data structures used within requests/responses
 - **Serde annotations**: Serialization/deserialization attributes.
 
-Otherwise, you can manually define it and create the `crates/hyperswitch_connectors/src/connectors/{CONNECTOR_NAME}/temp.rs ` file. We highly recommend using the `openapi-generator` for ease. 
+Otherwise, you can manually define it and create the `crates/hyperswitch_connectors/src/connectors/{CONNECTOR_NAME}/temp.rs ` file. We highly recommend using the `openapi-generator` for ease.
 
 #### Usage in Connector Development
 
@@ -313,11 +313,11 @@ You can then copy and adapt these generated structs into your connector's `trans
 
 Set up the necessary environment variables for the OpenAPI generation process:
 
-#### Connector name (must match the name used in add_connector.sh script) 
+#### Connector name (must match the name used in add_connector.sh script)
 
 ```bash
 export CONNECTOR_NAME="ConnectorName"  
-``` 
+```
 
 #### Path to the downloaded OpenAPI specification  
 ```bash
@@ -329,7 +329,7 @@ export SCHEMA_PATH="/absolute/path/to/your/connector-openapi.json"
 We'll walk through the `transformer.rs` file, and what needs to be implemented.
 
 ### 1. **Converts Hyperswitch's internal payment data into your connector's API request format**
- This part of the code takes your internal representation of a payment request, pulls out the token, gathers all the customer and payment fields, and packages them into a clean, JSON-serializable struct ready to send to your connector of choice (in this case Billwerk). You'll have to implement the customer and payment fields, as necessary. 
+ This part of the code takes your internal representation of a payment request, pulls out the token, gathers all the customer and payment fields, and packages them into a clean, JSON-serializable struct ready to send to your connector of choice (in this case Billwerk). You'll have to implement the customer and payment fields, as necessary.
 
  The code below extracts customer data and constructs a payment request:
 
@@ -492,7 +492,7 @@ pub struct BillwerkPaymentsResponse {
 - **error & error_state**: Optional error information for failure scenarios
 
 
-The `try_from` function converts connector-specific, like Billwerk, response data into Hyperswitch's standardized format: 
+The `try_from` function converts connector-specific, like Billwerk, response data into Hyperswitch's standardized format:
 
 ```rs
 impl<F, T> TryFrom<ResponseRouterData<F, BillwerkPaymentsResponse, T, PaymentsResponseData>>
@@ -560,7 +560,7 @@ The transformation populates these essential Hyperswitch fields:
 
 ### Field Mapping Patterns:
 
-Each critical response field requires specific implementation patterns to ensure consistent behavior across all Hyperswitch connectors. 
+Each critical response field requires specific implementation patterns to ensure consistent behavior across all Hyperswitch connectors.
 
 - **connector_request_reference_id**: This field carries the merchant’s reference ID and is populated during request construction. It is sent to the PSP to support end-to-end transaction traceability.
 
@@ -623,7 +623,7 @@ message: Optional additional error message
 Hyperswitch uses separate methods for different HTTP error types:
 
 - **4xx Client Errors**: [`get_error_response`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L692) handles authentication failures, validation errors, and malformed requests.
-- **5xx Server Errors**: 
+- **5xx Server Errors**:
 [`get_5xx_error_response`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L700) handles internal server errors with potential retry logic.
 
 Both methods delegate to [`build_error_response`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L136) for consistent processing.
@@ -688,7 +688,7 @@ Hyperswitch's core API automatically routes errors based on HTTP status codes. Y
 
 ### Integration Pattern
 
-The `BillwerkErrorResponse` struct serves as the intermediate data structure that bridges Billwerk's API error format and Hyperswitch's internal error representation. The method essentially consumes the struct and produces Hyperswitch's standardized error format. All connectors implement a similar pattern to ensure uniform error handling. 
+The `BillwerkErrorResponse` struct serves as the intermediate data structure that bridges Billwerk's API error format and Hyperswitch's internal error representation. The method essentially consumes the struct and produces Hyperswitch's standardized error format. All connectors implement a similar pattern to ensure uniform error handling.
 
 ## Implementing the Connector Interface
 The connector interface implementation follows an architectural pattern that separates concerns between data transformation and interface compliance.
@@ -785,7 +785,7 @@ The `ConnectorCommon` trait defines the standardized interface required by Hyper
 ### Core Methods You'll Implement
 
 - `id()` - Your connector's unique identifier
-```rs 
+```rs
 fn id(&self) -> &'static str {
       "Billwerk"
   }
@@ -879,17 +879,17 @@ Here are more examples around these methods in the Billwerk connector:
   Constructs API endpoints by combining base URLs (from `ConnectorCommon`) with specific paths. In the Billwerk connector, it reads the connector’s base URL from config and appends the tokenization path. [Here's 1 example](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L193-L204).
 
 - **`get_headers()`**  
-  Here's an example of [get_headers](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L618). It delegates to [`build_headers()`](https://github.com/juspay/hyperswitch/blob/06dc66c62e33c1c56c42aab18a7959e1648d6fae/crates/hyperswitch_interfaces/src/api.rs#L422-L430) across all connector implementations. 
+  Here's an example of [get_headers](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L618). It delegates to [`build_headers()`](https://github.com/juspay/hyperswitch/blob/06dc66c62e33c1c56c42aab18a7959e1648d6fae/crates/hyperswitch_interfaces/src/api.rs#L422-L430) across all connector implementations.
 
 - **`get_request_body()`**  
-  Uses the `TryFrom` implementations in [billwerk.rs](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L206-L213). It creates the connector request via  `BillwerkTokenRequest::try_from(req)?` to transform the tokenization router data and it 
+  Uses the `TryFrom` implementations in [billwerk.rs](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L206-L213). It creates the connector request via  `BillwerkTokenRequest::try_from(req)?` to transform the tokenization router data and it
 returns as `RequestContent:` by wrapping it in a JSON via `RequestContent::Json(Box::new(connector_req))`  
 
 - **`build_request()`**  
-  Orchestrates `get_url()`, `get_headers()`, and `get_request_body()` to assemble the complete HTTP request via a `RequestBuilder`. For example, you can review the Billwerk connector's [`build_request()`](https://github.com/juspay/hyperswitch/blob/b133c534fb1ce40bd6cca27fac4f2d58b0863e30/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L215-L231) implementation. 
+  Orchestrates `get_url()`, `get_headers()`, and `get_request_body()` to assemble the complete HTTP request via a `RequestBuilder`. For example, you can review the Billwerk connector's [`build_request()`](https://github.com/juspay/hyperswitch/blob/b133c534fb1ce40bd6cca27fac4f2d58b0863e30/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L215-L231) implementation.
 
 - **`handle_response()`**  
-  You can see an example of this here: [`billwerk.rs`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L332). In this example, it parses the raw response into `BillwerkTokenResponse` using `res.response.parse_struct()`, logs the response with an `event_builder.map(|i| i.set_response_body(&response))`, finally it 
+  You can see an example of this here: [`billwerk.rs`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/billwerk.rs#L332). In this example, it parses the raw response into `BillwerkTokenResponse` using `res.response.parse_struct()`, logs the response with an `event_builder.map(|i| i.set_response_body(&response))`, finally it
 transforms back to `RouterData` using `RouterData::try_from(ResponseRouterData {...}) `.
 
 - **`get_error_response()`**
@@ -934,7 +934,7 @@ Extends the `api::ConnectorIntegration` trait with types for creating a refund.
 ### `RefundSync`  
 Extends the `api::ConnectorIntegration` trait with types for retrieving or synchronizing a refund.  
 - **Flow type defined in:** [`crates/router/src/types.rs:44`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/router/src/types.rs#L44)  
-- **Example implementation:** [`crates/hyperswitch_connectors/src/connectors/novalnet.rs:80`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/novalnet.rs#L80) 
+- **Example implementation:** [`crates/hyperswitch_connectors/src/connectors/novalnet.rs:80`](https://github.com/juspay/hyperswitch/blob/2309c5311cb9a01ef371f3a3ef7c62c88a043696/crates/hyperswitch_connectors/src/connectors/novalnet.rs#L80)
 
 ## Connector Required Fields Configuration
 
@@ -1006,7 +1006,7 @@ Handles card-specific formatting and parsing:
 Utility for processing digital wallet tokens:
 
 ```rs
-let json_wallet_data: CheckoutGooglePayData = wallet_data.get_wallet_token_as_json()?; 
+let json_wallet_data: CheckoutGooglePayData = wallet_data.get_wallet_token_as_json()?;
 ```
 ### Real-World Usage Examples
 - PayPal Connector: `get_expiry_date_as_yyyymm()` is used for tokenization and authorization
@@ -1106,38 +1106,38 @@ Update the connector enum in the [Control Center's type definitions](https://git
 ```rs
 type processorTypes =  
   | BREADPAY
-  | BLUECODE 
+  | BLUECODE
   | YourNewConnector  // Add your connector here at the bottom
 ```
 ### Update Connector Utilities
 Modify the [connector utilities](https://github.com/juspay/hyperswitch-control-center/blob/e984254b68511728b6b37890fd0c7c7e90c22f57/src/screens/Connectors/ConnectorUtils.res#L46) to include your new connector.
 
 ```js
-// Add to connector list at the bottom 
+// Add to connector list at the bottom
 let connectorList: array<connectorTypes> = [
 ....
   Processors(BREADPAY),
   Processors(BLUECODE),
   Processors(YourNewConnector)
 ]  
-  
-// Add display name mapping at the bottom 
+
+// Add display name mapping at the bottom
 let getConnectorNameString = (connectorName: connectorName) =>  
   switch connectorName {  
   | BREADPAY => "breadpay"
-  | BLUECODE => "bluecode" 
+  | BLUECODE => "bluecode"
   | YourNewConnector => "Your New Connector"  
   }  
-  
-// Add connector description at the bottom 
-let getProcessorInfo = (connector: ConnectorTypes.processorTypes) => { 
+
+// Add connector description at the bottom
+let getProcessorInfo = (connector: ConnectorTypes.processorTypes) => {
   switch connectorName {  
   | BREADPAY => breadpayInfo
   | BLUECODE => bluecodeInfo
   | YourNewConnector => YourNewConnectorInfo  
   }
 ```
-After [`bluecodeinfo`](https://github.com/juspay/hyperswitch-control-center/blob/e984254b68511728b6b37890fd0c7c7e90c22f57/src/screens/Connectors/ConnectorUtils.res#L693) definition, add the definition of your connector in a similar format: 
+After [`bluecodeinfo`](https://github.com/juspay/hyperswitch-control-center/blob/e984254b68511728b6b37890fd0c7c7e90c22f57/src/screens/Connectors/ConnectorUtils.res#L693) definition, add the definition of your connector in a similar format:
 
 ```js
 let YourNewConnectorInfo = {
@@ -1174,7 +1174,7 @@ First, obtain sandbox/UAT API credentials from your payment service provider. Th
 
 Copy the sample authentication template and create your credentials file:
 
-```bash 
+```bash
 cp crates/router/tests/connectors/sample_auth.toml auth.toml
 ```
 
@@ -1214,7 +1214,7 @@ export CYPRESS_ADMINAPIKEY="test_admin"
 export DEBUG=cypress:cli
 ```
 
-6. **Allow `direnv` to load the variables inside the `cypress-tests` directory**: 
+6. **Allow `direnv` to load the variables inside the `cypress-tests` directory**:
 
 ``` bash
 direnv allow
@@ -1230,10 +1230,10 @@ cargo r
 
 2. **Verify Server Health**
 
-```bash 
+```bash
 curl --head --request GET 'http://localhost:8080/health'
 ```
-  
+
 **Detailed health check**
 
 ```bash
@@ -1252,5 +1252,5 @@ The authentication system will load your credentials from the specified path and
 >
 > * **Never commit `auth.toml`** – It contains sensitive credentials and should never be added to version control
 > * **Use absolute paths** – This avoids issues when running tests from different directories
-> * **Populate with real test credentials** – Replace the placeholder values from the sample file with actual sandbox/UAT credentials from your payment processors. Please don't use production credentials. 
+> * **Populate with real test credentials** – Replace the placeholder values from the sample file with actual sandbox/UAT credentials from your payment processors. Please don't use production credentials.
 > * **Rotate credentials regularly** – Update test keys periodically for security.

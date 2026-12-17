@@ -79,7 +79,7 @@ Each module is independent and purpose-built to optimize different aspects of pa
   _[Read more](https://docs.hyperswitch.io/about-hyperswitch/payments-modules/vault)_
 
 - **Intelligent Routing**  
-  Route each transaction across Stripe, Adyen, Braintree, Worldpay, Checkout.com, and 120+ others to the PSP with the highest predicted auth rate. Reduce retries, avoid downtime, and minimize latency while maximizing first attempt success. 
+  Route each transaction across Stripe, Adyen, Braintree, Worldpay, Checkout.com, and 120+ others to the PSP with the highest predicted auth rate. Reduce retries, avoid downtime, and minimize latency while maximizing first attempt success.
   _[Read more](https://docs.hyperswitch.io/about-hyperswitch/payments-modules/intelligent-routing)_
 
 - **Reconciliation**  
@@ -92,7 +92,7 @@ Each module is independent and purpose-built to optimize different aspects of pa
 
 </details>
 
-## Quickstart 
+## Quickstart
 
 <h3> Local Setup via Docker </h3>
 
@@ -169,7 +169,7 @@ We believe in:
 
 - <strong> Open Source by Default:</strong> Transparency drives trust and builds better, reusable software.
 
-- <strong> Community-Driven Development:</strong> Our roadmap is shaped by real-world use cases and contributors. 
+- <strong> Community-Driven Development:</strong> Our roadmap is shaped by real-world use cases and contributors.
 
 - <strong> Systems-Level Engineering:</strong> We hold ourselves to a high bar for reliability, security, and performance.
 

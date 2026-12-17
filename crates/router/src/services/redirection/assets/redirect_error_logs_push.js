@@ -73,8 +73,8 @@ async function postLog(log, urlToPost) {
         console.error(`Error in logging: ${err}`);
 }
 }
-  
-  
+
+
 window.addEventListener("error", (event) => {
     let url = window.location.href;
     let { paymentId, merchantId, attemptId, connector } = parseRoute(url);
@@ -89,7 +89,7 @@ window.addEventListener("error", (event) => {
     };
     postLog(log, urlToPost);
 });
-  
+
 window.addEventListener("message", (event) => {
     if (shouldLogMessage(event)) {
         let url = window.location.href;
@@ -106,5 +106,3 @@ window.addEventListener("message", (event) => {
         postLog(log, urlToPost);
     }
 });
-    
-    
