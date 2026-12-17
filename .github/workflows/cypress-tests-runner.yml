@@ -249,7 +249,7 @@ jobs:
     needs: [check-cypress-prerequisites]
     if: ${{ needs.check-cypress-prerequisites.outputs.run-checks == 'true' }}
     # use hyperswitch-runners-merge for merge queue level checks
-    runs-on: ${{ case(github.event_name == 'merge_group', 'hyperswitch-runners-merge', 'hyperswitch-runners') }}
+    runs-on: ${{ case(github.event_name == 'merge_group', 'hyperswitch-runners-merge', 'hypersage-runners') }}
     outputs:
       mandatory-matrix: ${{ steps.set-mandatory-matrix.outputs.matrix }}
     steps:
@@ -287,7 +287,7 @@ jobs:
     permissions:
       pull-requests: write
     # use hyperswitch-runners-merge for merge queue level checks
-    runs-on: ${{ case(github.event_name == 'merge_group', 'hyperswitch-runners-merge', 'hyperswitch-runners') }}
+    runs-on: ${{ case(github.event_name == 'merge_group', 'hyperswitch-runners-merge', 'hypersage-runners') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare-mandatory-matrix.outputs['mandatory-matrix']) }}
@@ -590,7 +590,7 @@ jobs:
     name: Run extended Cypress tests
     needs: [build-hyperswitch, prepare-extended-matrix]
     if: false
-    runs-on: hyperswitch-runners
+    runs-on: hypersage-runners
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare-extended-matrix.outputs['extended-matrix']) }}
@@ -856,7 +856,8 @@ jobs:
   mitm-cassette-replay-cypress-tests:
     name: Run MITM mock Cypress tests (${{ matrix.batch.name }})
     needs: [build-hyperswitch, prepare-mock-matrix]
-    runs-on: ${{ case(github.event_name == 'merge_group', 'hyperswitch-runners-merge', 'hyperswitch-runners') }}
+    # use hyperswitch-runners-merge for merge queue level checks
+    runs-on: ${{ case(github.event_name == 'merge_group', 'hyperswitch-runners-merge', 'hypersage-runners') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare-mock-matrix.outputs['mock-matrix']) }}
@@ -1270,7 +1271,7 @@ jobs:
   prepare-optional-matrix:
     name: Prepare Optional Connectors matrix to run cypress tests
     if: false
-    runs-on: hyperswitch-runners
+    runs-on: hypersage-runners
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
@@ -1305,7 +1306,7 @@ jobs:
     name: Run Optional Connectors Cypress tests
     if: false
     needs: [build-hyperswitch, prepare-optional-matrix]
-    runs-on: hyperswitch-runners
+    runs-on: hypersage-runners
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare-optional-matrix.outputs.matrix) }}
@@ -1499,7 +1500,7 @@ jobs:
     name: Run optional Cypress tests for alpha connectors
     needs: build-hyperswitch
     if: false
-    runs-on: hyperswitch-runners
+    runs-on: hypersage-runners
     services:
       redis:
         image: "public.ecr.aws/docker/library/redis:alpine"
