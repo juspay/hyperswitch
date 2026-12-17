@@ -1,0 +1,46 @@
+default_install_hook_types = ["pre-commit", "commit-msg"]
+default_stages = ["pre-commit"]
+fail_fast = false
+
+[[repos]]
+repo = "local"
+hooks = [
+    # commit-msg
+    { id = "cog-verify", name = "Verify commit message", entry = "cog verify --file", language = "system", stages = ["commit-msg"] },
+
+    # pre-commit
+    { id = "cargo-fmt", name = "Format Rust", entry = "cargo +nightly fmt --all", language = "system", types = ["rust"], pass_filenames = false },
+    { id = "cypress-format", name = "Format Cypress tests and fix lint errors", entry = "sh -c 'npm run format --prefix cypress-tests && npm run lint --prefix cypress-tests -- --fix'", language = "system", files = '^cypress-tests/', pass_filenames = false },
+    { id = "cypress-v2-format", name = "Format Cypress v2 tests", entry = "sh -c 'PATH=cypress-tests-v2/node_modules/.bin:$PATH exec prettier --write \"$@\"' --", language = "system", files = '^cypress-tests-v2/.*\.[cm]?[jt]sx?$' },
+
+    # Check the staged lockfile without changing dependency versions.
+    { id = "cargo-lock", name = "Check staged Cargo.lock", entry = "cargo update --workspace --locked", language = "system", files = '^(Cargo\.lock|(.*/)?Cargo\.toml)$', pass_filenames = false },
+    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run --locked -p openapi --features v1 && cargo run --locked -p openapi --features v2'", language = "system", pass_filenames = false, files = '''(?x)^(
+        crates/(openapi|api_models|common_enums|common_types|common_utils|cards|euclid|router_derive|router_env|smithy|smithy-core)/.*
+        | Cargo\.lock
+        | (.*/)?Cargo\.toml
+        | api-reference/v1/openapi_spec_v1\.json
+        | api-reference/v2/openapi_spec_v2\.json
+    )$''' },
+]
+
+[[repos]]
+repo = "builtin"
+hooks = [
+    # Do not rewrite database migrations. Keep read-only checks enabled.
+    # Preserve Markdown line breaks and the context markers in Diesel patches.
+    { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md,mdx"], exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/|\.patch$' },
+    # The OpenAPI generator writes JSON without a final newline.
+    { id = "end-of-file-fixer", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/|^api-reference/(v1/openapi_spec_v1|v2/openapi_spec_v2)\.json$' },
+    { id = "mixed-line-ending", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/' },
+    { id = "fix-byte-order-marker", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/' },
+    { id = "check-merge-conflict", args = ["--assume-in-merge"] },
+    { id = "detect-private-key" },
+    { id = "check-case-conflict" },
+    { id = "check-added-large-files", args = ["--maxkb=1024"] },
+    { id = "check-yaml" },
+    { id = "check-toml" },
+    { id = "check-json", exclude = '^\.devcontainer/devcontainer\.json$' },
+    { id = "check-jsonc", types = ["json"], files = '^\.devcontainer/devcontainer\.json$', args = ["--allow-trailing-commas"] },
+    { id = "no-commit-to-branch", args = ["--branch", "main"] },
+]
