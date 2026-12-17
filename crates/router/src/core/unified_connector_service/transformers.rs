@@ -81,7 +81,7 @@ use crate::{
 
 const UPI_WAIT_SCREEN_DISPLAY_DURATION_MINUTES: i64 = 5;
 const UPI_POLL_DELAY_IN_SECS: u16 = 5;
-const UPI_POLL_FREQUENCY: u16 = 60;
+const UPI_POLL_FREQUENCY: u64 = 60;
 const REDIRECT_COMPLETION_PAYMENT_METHOD_TOKEN_KEYS: [&str; 2] =
     ["payment_method_token", "payment_handle_token"];
 
