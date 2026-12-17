@@ -5,7 +5,7 @@ use api_models::merchant_connector_webhook_management::{
     ConnectorWebhookRegisterRequest as ApiConnectorWebhookRegisterRequest, ScopeIdentifier,
     WebhookRegistrationResult,
 };
-use common_utils::id_type;
+use common_utils::{ext_traits::SecretTryMapExt, id_type};
 use error_stack::{Report, ResultExt};
 use futures::future::join_all;
 use hyperswitch_domain_models::{
@@ -235,8 +235,8 @@ pub async fn register_connector_webhook(
             None,
         )
         .await;
-    let webhook_base_url = state
-        .get_webhook_registration_base_url(connector_requires_mtls, mtls_verification_enabled)?;
+    let webhook_base_url =
+        state.get_webhook_base_url(connector_requires_mtls, mtls_verification_enabled)?;
 
     let scope_type = configure_connector_webhook_flow::determine_scope_type(scope);
     let requested = configure_connector_webhook_flow::extract_requested_identifiers(scope);
@@ -282,8 +282,7 @@ pub async fn register_connector_webhook(
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Invalid base_url in webhook registration plan")?,
                 webhook_url: webhook_url
-                    .parse::<url::Url>()
-                    .map(hyperswitch_masking::Secret::new)
+                    .try_map(|url| url.parse::<url::Url>())
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Invalid webhook_url for connector registration")?,
             };

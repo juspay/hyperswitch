@@ -753,6 +753,7 @@ pub(crate) async fn fetch_raw_secrets(
         jwekey,
         webhooks: conf.webhooks,
         incoming_webhooks: conf.incoming_webhooks,
+        webhook_token: conf.webhook_token,
         pm_filters: conf.pm_filters,
         customer_acceptance_support: conf.customer_acceptance_support,
         payout_method_filters: conf.payout_method_filters,
