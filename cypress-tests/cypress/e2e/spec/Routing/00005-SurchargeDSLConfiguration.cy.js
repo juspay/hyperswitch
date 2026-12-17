@@ -1,3 +1,4 @@
+import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import * as utils from "../../configs/Routing/Utils";
 
@@ -6,29 +7,19 @@ let globalState;
 describe("Surcharge DSL Configuration Test", () => {
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
-      globalState = new State(state);
-
-      // Create a fresh user + merchant so we get an active AuthToken.
-      // Env-based credentials don't reliably yield an AuthToken because the
-      // env user may not have an active role on the test merchant.
-      cy.signupUserWithMerchant("CypressSurchargeDSL", globalState);
-
-      // Login sequence used elsewhere in the suite: userLogin sets
-      // totpToken, terminate2Fa exchanges it for userInfoToken, and
-      // userInfo reads merchantId/organizationId/profileId off /user —
-      // retargeting the spec at the merchant we just created.
-      cy.userLogin(globalState);
-      cy.terminate2Fa(globalState);
-      cy.userInfo(globalState);
+      // Use the non-release API-key path and keep the throwaway merchant local.
+      globalState = new State({
+        ...state,
+        merchantId: null,
+        userInfoToken: null,
+      });
+      cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
+      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
     });
   });
 
-  afterEach("flush global state", () => {
-    cy.task("setGlobalState", globalState.data);
-  });
-
   after("cleanup throwaway merchant", () => {
-    if (globalState.get("merchantId")) {
+    if (globalState?.get("merchantId")) {
       cy.merchantDeleteCall(globalState);
     }
   });
