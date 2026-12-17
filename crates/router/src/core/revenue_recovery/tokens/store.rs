@@ -16,17 +16,30 @@ pub struct TokenOwner<'a> {
     pub connector_customer_id: &'a str,
 }
 
-/// Whether the owner's merchant keeps its tokens in the token table rather than in redis. The
-/// token-table flag is read here and nowhere else.
-async fn is_token_table_enabled(state: &SessionState, owner: &TokenOwner<'_>) -> bool {
-    Dimensions::new()
-        .with_processor_merchant_id(owner.merchant_id.clone().into())
-        .get_revrec_token_table_enabled(
-            state.store.as_ref(),
-            state.superposition_service.as_ref(),
-            None,
-        )
-        .await
+/// Where a merchant's tokens are stored. The token-table flag is read here and nowhere else.
+enum TokenBackend {
+    /// Today's store: every token in the customer's redis hash
+    Redis,
+    /// Each token in the token table, its retry history in a redis key of its own
+    TokenTable,
+}
+
+impl TokenBackend {
+    async fn for_merchant(state: &SessionState, merchant_id: &id_type::MerchantId) -> Self {
+        let is_token_table_enabled = Dimensions::new()
+            .with_processor_merchant_id(merchant_id.clone().into())
+            .get_revrec_token_table_enabled(
+                state.store.as_ref(),
+                state.superposition_service.as_ref(),
+                None,
+            )
+            .await;
+        if is_token_table_enabled {
+            Self::TokenTable
+        } else {
+            Self::Redis
+        }
+    }
 }
 
 /// All of the customer's tokens
@@ -34,15 +47,17 @@ pub async fn load(
     state: &SessionState,
     owner: &TokenOwner<'_>,
 ) -> CustomResult<CustomerTokens, errors::StorageError> {
-    let is_token_table_enabled = is_token_table_enabled(state, owner).await;
-    let tokens = if is_token_table_enabled {
-        table_store::load(state, owner).await?
-    } else {
-        redis_store::get_connector_customer_payment_processor_tokens(
-            state,
-            owner.connector_customer_id,
-        )
-        .await?
+    let tokens = match TokenBackend::for_merchant(state, owner.merchant_id).await {
+        TokenBackend::Redis => {
+            redis_store::get_connector_customer_payment_processor_tokens(
+                state,
+                owner.connector_customer_id,
+            )
+            .await?
+        }
+        TokenBackend::TokenTable => {
+            table_store::get_connector_customer_payment_processor_tokens(state, owner).await?
+        }
     };
     Ok(CustomerTokens::new(tokens))
 }
@@ -53,11 +68,9 @@ pub async fn record(
     owner: &TokenOwner<'_>,
     event: TokenEvent,
 ) -> CustomResult<(), errors::StorageError> {
-    let is_token_table_enabled = is_token_table_enabled(state, owner).await;
-    if is_token_table_enabled {
-        table_store::record(state, owner, event).await
-    } else {
-        redis_store::record(state, owner.connector_customer_id, event).await
+    match TokenBackend::for_merchant(state, owner.merchant_id).await {
+        TokenBackend::Redis => redis_store::record(state, owner.connector_customer_id, event).await,
+        TokenBackend::TokenTable => table_store::record(state, owner, event).await,
     }
 }
 

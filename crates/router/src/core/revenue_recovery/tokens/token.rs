@@ -6,6 +6,9 @@ use api_models::revenue_recovery_data_backfill::AccountUpdateHistoryRecord;
 use common_enums::enums::CardNetwork;
 use common_utils::{date_time, id_type};
 pub use hyperswitch_domain_models::revenue_recovery::payment_processor_token::LastTransactionDetails;
+use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
+    CardMetadata, PaymentInstrumentMetadata,
+};
 use hyperswitch_masking::Secret;
 use router_env::logger;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -94,6 +97,44 @@ where
         })
         .ok()
         .flatten())
+}
+
+impl PaymentProcessorTokenDetails {
+    /// The token's details from the instrument metadata the token table stores; no metadata gives
+    /// no card details
+    pub fn from_instrument_metadata(
+        payment_processor_token: String,
+        payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
+    ) -> Self {
+        let card = payment_instrument_metadata.map(|metadata| match metadata {
+            PaymentInstrumentMetadata::Card(card) => card,
+        });
+        Self {
+            payment_processor_token,
+            expiry_month: card.as_ref().and_then(|card| card.expiry_month.clone()),
+            expiry_year: card.as_ref().and_then(|card| card.expiry_year.clone()),
+            card_issuer: card.as_ref().and_then(|card| card.card_issuer.clone()),
+            last_four_digits: card.as_ref().and_then(|card| card.last_four_digits.clone()),
+            card_network: card.as_ref().and_then(|card| card.card_network.clone()),
+            card_type: card.as_ref().and_then(|card| card.card_type.clone()),
+            card_isin: card.and_then(|card| card.card_isin),
+        }
+    }
+}
+
+/// The token's card details as the token table stores them
+impl From<&PaymentProcessorTokenDetails> for CardMetadata {
+    fn from(details: &PaymentProcessorTokenDetails) -> Self {
+        Self {
+            expiry_month: details.expiry_month.clone(),
+            expiry_year: details.expiry_year.clone(),
+            card_issuer: details.card_issuer.clone(),
+            last_four_digits: details.last_four_digits.clone(),
+            card_network: details.card_network.clone(),
+            card_type: details.card_type.clone(),
+            card_isin: details.card_isin.clone(),
+        }
+    }
 }
 
 impl From<&PaymentProcessorTokenDetails> for api_models::payments::AdditionalCardInfo {

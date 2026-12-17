@@ -27,7 +27,7 @@ type RetryHistory = HashMap<PrimitiveDateTime, i32>;
 
 /// The redis key that holds the token's retry history, such as
 /// `customer:{merchant_id}:{connector_customer_id}:{payment_processor_token}:retry_history`
-fn retry_history_key(owner: &TokenOwner<'_>, payment_processor_token: &str) -> String {
+fn get_retry_history_key(owner: &TokenOwner<'_>, payment_processor_token: &str) -> String {
     format!(
         "customer:{}:{}:{}:retry_history",
         owner.merchant_id.get_string_repr(),
@@ -38,7 +38,7 @@ fn retry_history_key(owner: &TokenOwner<'_>, payment_processor_token: &str) -> S
 
 /// All of the customer's tokens, by payment processor token
 #[instrument(skip_all)]
-pub(super) async fn load(
+pub(super) async fn get_connector_customer_payment_processor_tokens(
     state: &SessionState,
     owner: &TokenOwner<'_>,
 ) -> CustomResult<HashMap<String, PaymentProcessorTokenStatus>, errors::StorageError> {
@@ -78,7 +78,7 @@ pub(super) async fn record(
     match event {
         TokenEvent::TransactionReported(reported_transaction) => {
             let reported_token = reported_transaction.to_token();
-            upsert_token(
+            upsert_payment_processor_token(
                 state,
                 owner,
                 reported_token,
@@ -90,7 +90,7 @@ pub(super) async fn record(
             payment_processor_token,
             merchant_transaction,
         } => {
-            update_token_after_transaction(
+            update_payment_processor_token_after_transaction(
                 state,
                 owner,
                 payment_processor_token.as_deref(),
@@ -106,7 +106,7 @@ pub(super) async fn record(
             is_hard_decline,
             transaction,
         } => {
-            update_token_after_transaction(
+            update_payment_processor_token_after_transaction(
                 state,
                 owner,
                 payment_processor_token.as_deref(),
@@ -131,7 +131,7 @@ pub(super) async fn record(
 
 /// Adds the reported token to the customer's tokens, or merges it into the stored one as
 /// `token_event::upsert_token` does
-async fn upsert_token(
+async fn upsert_payment_processor_token(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     reported_token: PaymentProcessorTokenStatus,
@@ -142,7 +142,7 @@ async fn upsert_token(
         .payment_processor_token
         .clone();
     let mut tokens: HashMap<String, PaymentProcessorTokenStatus> =
-        find_token(state, owner, &payment_processor_token)
+        get_payment_processor_token_using_token_id(state, owner, &payment_processor_token)
             .await?
             .map(|stored_token| (payment_processor_token.clone(), stored_token))
             .into_iter()
@@ -151,14 +151,14 @@ async fn upsert_token(
     token_event::upsert_token(&mut tokens, reported_token, merchant_transaction);
 
     match tokens.remove(&payment_processor_token) {
-        Some(upserted_token) => save_token(state, owner, &upserted_token).await,
+        Some(upserted_token) => save_payment_processor_token(state, owner, &upserted_token).await,
         None => Ok(()),
     }
 }
 
 /// Counts a transaction on the token as `token_event::token_after_transaction` does. A token that
 /// is not known, or not stored, changes nothing.
-async fn update_token_after_transaction(
+async fn update_payment_processor_token_after_transaction(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     payment_processor_token: Option<&str>,
@@ -167,7 +167,10 @@ async fn update_token_after_transaction(
     transaction: Option<LastTransactionDetails>,
 ) -> CustomResult<(), errors::StorageError> {
     let stored_token = match payment_processor_token {
-        Some(payment_processor_token) => find_token(state, owner, payment_processor_token).await?,
+        Some(payment_processor_token) => {
+            get_payment_processor_token_using_token_id(state, owner, payment_processor_token)
+                .await?
+        }
         None => None,
     };
     let Some(stored_token) = stored_token else {
@@ -184,11 +187,11 @@ async fn update_token_after_transaction(
         is_hard_decline,
         transaction,
     );
-    save_token(state, owner, &updated_token).await
+    save_payment_processor_token(state, owner, &updated_token).await
 }
 
 /// The customer's token with this payment processor token, if the table holds it
-async fn find_token(
+async fn get_payment_processor_token_using_token_id(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     payment_processor_token: &str,
@@ -211,7 +214,7 @@ async fn find_token(
 }
 
 /// Writes the token's row, then its retry history
-async fn save_token(
+async fn save_payment_processor_token(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     token: &PaymentProcessorTokenStatus,
@@ -240,7 +243,7 @@ fn token_from_row(
     retry_history: RetryHistory,
 ) -> PaymentProcessorTokenStatus {
     PaymentProcessorTokenStatus {
-        payment_processor_token_details: token_details(
+        payment_processor_token_details: PaymentProcessorTokenDetails::from_instrument_metadata(
             row.payment_processor_token,
             row.payment_instrument_metadata,
         ),
@@ -264,52 +267,21 @@ fn row_from_token(
 ) -> RevenueRecoveryPaymentProcessorTokenNew {
     let now = date_time::now();
     let details = &token.payment_processor_token_details;
+    let payment_instrument_metadata = PaymentInstrumentMetadata::Card(CardMetadata::from(details));
+    let modified_at = token.modified_at.unwrap_or(now);
     RevenueRecoveryPaymentProcessorTokenNew {
         merchant_id: owner.merchant_id.clone(),
         payment_processor_customer_id: owner.connector_customer_id.to_owned(),
         payment_processor_token: details.payment_processor_token.clone(),
-        payment_instrument_metadata: Some(PaymentInstrumentMetadata::Card(card_metadata(details))),
+        payment_instrument_metadata: Some(payment_instrument_metadata),
         last_transaction_details: token.last_transaction_details,
         created_at: now,
-        modified_at: token.modified_at.unwrap_or(now),
-    }
-}
-
-/// The token's card details as the table stores them
-fn card_metadata(details: &PaymentProcessorTokenDetails) -> CardMetadata {
-    CardMetadata {
-        expiry_month: details.expiry_month.clone(),
-        expiry_year: details.expiry_year.clone(),
-        card_issuer: details.card_issuer.clone(),
-        last_four_digits: details.last_four_digits.clone(),
-        card_network: details.card_network.clone(),
-        card_type: details.card_type.clone(),
-        card_isin: details.card_isin.clone(),
-    }
-}
-
-/// The token's details from its row; a row without card details gives none
-fn token_details(
-    payment_processor_token: String,
-    payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
-) -> PaymentProcessorTokenDetails {
-    let card = payment_instrument_metadata.map(|metadata| match metadata {
-        PaymentInstrumentMetadata::Card(card) => card,
-    });
-    PaymentProcessorTokenDetails {
-        payment_processor_token,
-        expiry_month: card.as_ref().and_then(|card| card.expiry_month.clone()),
-        expiry_year: card.as_ref().and_then(|card| card.expiry_year.clone()),
-        card_issuer: card.as_ref().and_then(|card| card.card_issuer.clone()),
-        last_four_digits: card.as_ref().and_then(|card| card.last_four_digits.clone()),
-        card_network: card.as_ref().and_then(|card| card.card_network.clone()),
-        card_type: card.as_ref().and_then(|card| card.card_type.clone()),
-        card_isin: card.and_then(|card| card.card_isin),
+        modified_at,
     }
 }
 
 /// The redis connection the retry histories are kept on
-fn redis_connection(
+fn get_redis_connection(
     state: &SessionState,
 ) -> CustomResult<RedisConnectionWithContext, errors::StorageError> {
     state
@@ -329,9 +301,9 @@ async fn read_retry_histories(
 ) -> CustomResult<Vec<RetryHistory>, errors::StorageError> {
     let keys: Vec<_> = payment_processor_tokens
         .iter()
-        .map(|payment_processor_token| retry_history_key(owner, payment_processor_token).into())
+        .map(|payment_processor_token| get_retry_history_key(owner, payment_processor_token).into())
         .collect();
-    let stored_histories: Vec<Option<String>> = redis_connection(state)?
+    let stored_histories: Vec<Option<String>> = get_redis_connection(state)?
         .get_multiple_keys(&keys)
         .await
         .change_context(errors::StorageError::RedisError(
@@ -355,8 +327,8 @@ async fn read_retry_history(
     owner: &TokenOwner<'_>,
     payment_processor_token: &str,
 ) -> CustomResult<RetryHistory, errors::StorageError> {
-    let stored_history: Option<String> = redis_connection(state)?
-        .get_key(&retry_history_key(owner, payment_processor_token).into())
+    let stored_history: Option<String> = get_redis_connection(state)?
+        .get_key(&get_retry_history_key(owner, payment_processor_token).into())
         .await
         .change_context(errors::StorageError::RedisError(
             errors::RedisError::GetFailed.into(),
@@ -392,9 +364,9 @@ async fn write_retry_history(
         .attach_printable("Failed to serialize token retry history")?;
     let ttl_in_seconds = state.conf.revenue_recovery.redis_ttl_in_seconds;
 
-    redis_connection(state)?
+    get_redis_connection(state)?
         .set_key_with_expiry(
-            &retry_history_key(owner, payment_processor_token).into(),
+            &get_retry_history_key(owner, payment_processor_token).into(),
             serialized_history,
             ttl_in_seconds,
         )

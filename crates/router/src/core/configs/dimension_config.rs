@@ -932,7 +932,7 @@ config! {
 }
 
 impl DatabaseBackedConfig for RevrecTokenTableEnabled {
-    const KEY: &'static str = "revenue_recovery_token_table_enabled";
+    const KEY: &'static str = "revrec_token_table_enabled";
 
     fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
         dimensions
