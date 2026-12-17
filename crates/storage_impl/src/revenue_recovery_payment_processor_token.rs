@@ -4,6 +4,7 @@ pub use diesel_models::revenue_recovery_payment_processor_token::{
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
+    LastTransactionDetails as DomainLastTransactionDetails,
     RevenueRecoveryPaymentProcessorToken as DomainRevenueRecoveryPaymentProcessorToken,
     RevenueRecoveryPaymentProcessorTokenNew as DomainRevenueRecoveryPaymentProcessorTokenNew,
 };
@@ -87,6 +88,17 @@ pub trait RevenueRecoveryPaymentProcessorTokenInterface: Send + Sync {
         &self,
         tokens: Vec<DomainRevenueRecoveryPaymentProcessorTokenNew>,
     ) -> CustomResult<(), Self::Error>;
+
+    /// Sets the card's `modified_at` to now, and its last transaction to `last_transaction` unless the
+    /// stored one is later, without reading the card first. `None` when no card is stored under
+    /// the key.
+    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+        &self,
+        merchant_id: &id_type::MerchantId,
+        payment_processor_customer_id: &str,
+        payment_processor_token: &str,
+        last_transaction: Option<DomainLastTransactionDetails>,
+    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, Self::Error>;
 }
 
 #[async_trait::async_trait]
@@ -147,6 +159,28 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterS
             .await
             .map_err(|error| report!(StorageError::from(error)))
     }
+
+    #[instrument(skip_all)]
+    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+        &self,
+        merchant_id: &id_type::MerchantId,
+        payment_processor_customer_id: &str,
+        payment_processor_token: &str,
+        last_transaction: Option<DomainLastTransactionDetails>,
+    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
+        let conn = connection::pg_connection_write(self).await?;
+        let updated_row = RevenueRecoveryPaymentProcessorToken::update_last_transaction_details_by_merchant_id_payment_processor_customer_id_payment_processor_token(
+            &conn,
+            merchant_id,
+            payment_processor_customer_id,
+            payment_processor_token,
+            last_transaction.map(Into::into),
+        )
+        .await
+        .map_err(|error| report!(StorageError::from(error)))?;
+
+        updated_row.map(token_from_row).transpose()
+    }
 }
 
 #[async_trait::async_trait]
@@ -192,6 +226,24 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for KVRoute
             .upsert_revenue_recovery_payment_processor_tokens(tokens)
             .await
     }
+
+    #[instrument(skip_all)]
+    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+        &self,
+        merchant_id: &id_type::MerchantId,
+        payment_processor_customer_id: &str,
+        payment_processor_token: &str,
+        last_transaction: Option<DomainLastTransactionDetails>,
+    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
+        self.router_store
+            .update_revenue_recovery_payment_processor_token_last_transaction(
+                merchant_id,
+                payment_processor_customer_id,
+                payment_processor_token,
+                last_transaction,
+            )
+            .await
+    }
 }
 
 #[async_trait::async_trait]
@@ -219,6 +271,16 @@ impl RevenueRecoveryPaymentProcessorTokenInterface for MockDb {
         &self,
         _tokens: Vec<DomainRevenueRecoveryPaymentProcessorTokenNew>,
     ) -> CustomResult<(), StorageError> {
+        Err(StorageError::MockDbError)?
+    }
+
+    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+        &self,
+        _merchant_id: &id_type::MerchantId,
+        _payment_processor_customer_id: &str,
+        _payment_processor_token: &str,
+        _last_transaction: Option<DomainLastTransactionDetails>,
+    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
         Err(StorageError::MockDbError)?
     }
 }

@@ -94,8 +94,7 @@ pub(super) async fn record(
                 state,
                 owner,
                 payment_processor_token.as_deref(),
-                None,
-                None,
+                false,
                 merchant_transaction,
             )
             .await
@@ -103,15 +102,15 @@ pub(super) async fn record(
         TokenEvent::Declined {
             payment_processor_token,
             error_code,
-            is_hard_decline,
             transaction,
+            ..
         } => {
+            let has_error_code = error_code.is_some();
             update_payment_processor_token_after_transaction(
                 state,
                 owner,
                 payment_processor_token.as_deref(),
-                error_code,
-                is_hard_decline,
+                has_error_code,
                 Some(transaction),
             )
             .await
@@ -156,42 +155,58 @@ async fn upsert_payment_processor_token(
     }
 }
 
-/// Counts a transaction on the token as `token_event::token_after_transaction` does. A token that
-/// is not known, or not stored, changes nothing.
+/// Counts a transaction on the token as `token_event::token_after_transaction` does, without
+/// reading its row first: one update sets the row's last transaction, and its retry history is
+/// counted only when the row exists. A token that is not known, or not stored, changes nothing.
 async fn update_payment_processor_token_after_transaction(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     payment_processor_token: Option<&str>,
-    error_code: Option<String>,
-    is_hard_decline: Option<bool>,
+    has_error_code: bool,
     transaction: Option<LastTransactionDetails>,
 ) -> CustomResult<(), errors::StorageError> {
-    let stored_token = match payment_processor_token {
-        Some(payment_processor_token) => {
-            get_payment_processor_token_using_token_id(state, owner, payment_processor_token)
-                .await?
-        }
-        None => None,
+    let Some(payment_processor_token) = payment_processor_token else {
+        logger::debug!(
+            connector_customer_id = owner.connector_customer_id,
+            "No token to count the transaction on",
+        );
+        return Ok(());
     };
-    let Some(stored_token) = stored_token else {
+
+    let transaction = transaction.map(token::made_no_later_than_now);
+    let updated_row = state
+        .store
+        .get_revenue_recovery_payment_processor_token_store()
+        .update_revenue_recovery_payment_processor_token_last_transaction(
+            owner.merchant_id,
+            owner.connector_customer_id,
+            payment_processor_token,
+            transaction,
+        )
+        .await?;
+    let is_stored_token = updated_row.is_some();
+    if !is_stored_token {
         logger::debug!(
             connector_customer_id = owner.connector_customer_id,
             "No stored token to count the transaction on",
         );
         return Ok(());
-    };
+    }
 
-    let updated_token = token_event::token_after_transaction(
-        &stored_token,
-        error_code,
-        is_hard_decline,
-        transaction,
-    );
-    save_payment_processor_token(state, owner, &updated_token).await
+    let retry_history = read_retry_history(state, owner, payment_processor_token).await?;
+    let updated_retry_history =
+        token_event::retry_history_after_transaction(&retry_history, has_error_code);
+    write_retry_history(
+        state,
+        owner,
+        payment_processor_token,
+        &updated_retry_history,
+    )
+    .await
 }
 
 /// The customer's token with this payment processor token, if the table holds it
-async fn get_payment_processor_token_using_token_id(
+pub(super) async fn get_payment_processor_token_using_token_id(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     payment_processor_token: &str,

@@ -56,6 +56,16 @@ pub struct PaymentProcessorTokenStatus {
     pub last_transaction_details: Option<LastTransactionDetails>,
 }
 
+/// The transaction with a time later than now recorded as now
+pub(super) fn made_no_later_than_now(
+    transaction: LastTransactionDetails,
+) -> LastTransactionDetails {
+    LastTransactionDetails {
+        transaction_at: transaction.transaction_at.min(date_time::now()),
+        ..transaction
+    }
+}
+
 impl PaymentProcessorTokenStatus {
     /// Writes a merchant-initiated transaction, if any, to the token as its last one, unless the token
     /// holds a later one. A time later than now is recorded as now.
@@ -63,12 +73,8 @@ impl PaymentProcessorTokenStatus {
         &mut self,
         transaction: Option<LastTransactionDetails>,
     ) {
-        let Some(transaction) = transaction else {
+        let Some(transaction) = transaction.map(made_no_later_than_now) else {
             return;
-        };
-        let transaction = LastTransactionDetails {
-            transaction_at: transaction.transaction_at.min(date_time::now()),
-            ..transaction
         };
         if self
             .last_transaction_details

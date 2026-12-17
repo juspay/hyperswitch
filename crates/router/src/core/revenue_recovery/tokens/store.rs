@@ -85,10 +85,26 @@ pub async fn find_token(
     owner: &TokenOwner<'_>,
     payment_processor_token: &str,
 ) -> CustomResult<Option<PaymentProcessorTokenStatus>, errors::StorageError> {
-    let card = load(state, owner)
-        .await?
-        .find(payment_processor_token)
-        .cloned();
+    let card = match TokenBackend::for_merchant(state, owner.merchant_id).await {
+        TokenBackend::Redis => {
+            let tokens = redis_store::get_connector_customer_payment_processor_tokens(
+                state,
+                owner.connector_customer_id,
+            )
+            .await?;
+            CustomerTokens::new(tokens)
+                .find(payment_processor_token)
+                .cloned()
+        }
+        TokenBackend::TokenTable => {
+            revenue_recovery_token_table_store::get_payment_processor_token_using_token_id(
+                state,
+                owner,
+                payment_processor_token,
+            )
+            .await?
+        }
+    };
 
     tracing::debug!(
         token_found = card.is_some(),
