@@ -612,7 +612,7 @@ export const CONNECTOR_LISTS = {
     // Tracking extension to other connectors: #13520
     SPLIT_PAYMENTS: ["stripeconnect", "payloadconnect"],
     PROCESSING_METHOD_ID: ["payload"],
-    MANDATES_USING_NTID_PROXY: ["stripe","cybersource", "checkout"],
+    MANDATES_USING_NTID_PROXY: ["stripe", "cybersource", "checkout"],
     // Card and mandate flows of 54-TsysTransitMandates. The mandates need a
     // profile with connector agnostic MIT enabled, which keeps them out of the
     // shared mandate specs, so the whole spec is scoped to this connector
@@ -628,7 +628,13 @@ export const CONNECTOR_LISTS = {
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
     VOID_PAYMENT_SYNC: ["zift"],
     POST_CAPTURE_VOID: ["authorizedotnet"],
-    CONNECTOR_TESTING_DATA: ["adyen", "airwallex", "braintree", "noon","stripe"],
+    CONNECTOR_TESTING_DATA: [
+      "adyen",
+      "airwallex",
+      "braintree",
+      "noon",
+      "stripe",
+    ],
     // ucs connectors
     UCS_CONNECTORS: [
       "authorizedotnet",
@@ -766,7 +772,7 @@ export const CONNECTOR_LISTS = {
       "worldpayvantiv",
     ],
     EXTERNAL_THREE_DS: ["stripe", "finix"],
-    PARTNER_MERCHANT_IDENTIFIER: ["adyen", "checkout","stripe"],
+    PARTNER_MERCHANT_IDENTIFIER: ["adyen", "checkout", "stripe"],
     AFFIRM_PAY_LATER: ["affirm"],
     AFTERPAY_CLEARPAY: ["adyen", "stripe"],
     ALMA: ["adyen"],
@@ -848,7 +854,7 @@ export const CONNECTOR_LISTS = {
     OPEN_BANKING_PIS: ["plaid"],
     CLIENT_SESSION_VALIDATION: ["stripe"],
     WEBHOOK_CONFIG: ["stripe"],
-    REQUIRES_CVV: ["bankofamerica","stripe"],
+    REQUIRES_CVV: ["bankofamerica", "stripe"],
     PAYMENT_ACCOUNT_REFERENCE: ["stripe", "checkout"],
     CARD_WITH_NO_CVC: ["stripe"],
     AUTH_CODE: ["checkout", "worldpayxml"],
