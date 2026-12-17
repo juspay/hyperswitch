@@ -461,6 +461,8 @@ impl MinorUnit {
             amount_f64.0.to_string()
         } else if currency.is_three_decimal_currency() {
             format!("{:.3}", amount_f64.0)
+        } else if currency.is_four_decimal_currency() {
+            format!("{:.4}", amount_f64.0)
         } else {
             format!("{:.2}", amount_f64.0)
         };
@@ -479,6 +481,8 @@ impl MinorUnit {
             amount_decimal
         } else if currency.is_three_decimal_currency() {
             amount_decimal / Decimal::from(1000)
+        } else if currency.is_four_decimal_currency() {
+            amount_decimal / Decimal::from(10000)
         } else {
             amount_decimal / Decimal::from(100)
         };
@@ -690,6 +694,8 @@ impl FloatMajorUnit {
             amount_decimal
         } else if currency.is_three_decimal_currency() {
             amount_decimal * Decimal::from(1000)
+        } else if currency.is_four_decimal_currency() {
+            amount_decimal * Decimal::from(10000)
         } else {
             amount_decimal * Decimal::from(100)
         };
@@ -726,6 +732,8 @@ impl StringMajorUnit {
             amount_decimal
         } else if currency.is_three_decimal_currency() {
             amount_decimal * Decimal::from(1000)
+        } else if currency.is_four_decimal_currency() {
+            amount_decimal * Decimal::from(10000)
         } else {
             amount_decimal * Decimal::from(100)
         };
@@ -829,6 +837,7 @@ mod amount_conversion_tests {
     use super::*;
     const TWO_DECIMAL_CURRENCY: enums::Currency = enums::Currency::USD;
     const THREE_DECIMAL_CURRENCY: enums::Currency = enums::Currency::BHD;
+    const FOUR_DECIMAL_CURRENCY: enums::Currency = enums::Currency::CLF;
     const ZERO_DECIMAL_CURRENCY: enums::Currency = enums::Currency::JPY;
     #[test]
     fn amount_conversion_to_float_major_unit() {
@@ -863,6 +872,17 @@ mod amount_conversion_tests {
 
         let converted_back_amount = required_conversion
             .convert_back(converted_amount, ZERO_DECIMAL_CURRENCY)
+            .unwrap();
+        assert_eq!(converted_back_amount, request_amount);
+
+        // Four decimal currency conversions
+        let converted_amount = required_conversion
+            .convert(request_amount, FOUR_DECIMAL_CURRENCY)
+            .unwrap();
+        assert_eq!(converted_amount.0, 99999.9999);
+
+        let converted_back_amount = required_conversion
+            .convert_back(converted_amount, FOUR_DECIMAL_CURRENCY)
             .unwrap();
         assert_eq!(converted_back_amount, request_amount);
     }
@@ -909,6 +929,17 @@ mod amount_conversion_tests {
 
         let converted_back_amount = required_conversion
             .convert_back(converted_amount, ZERO_DECIMAL_CURRENCY)
+            .unwrap();
+        assert_eq!(converted_back_amount, request_amount);
+
+        // Four decimal currency conversions
+        let converted_amount = required_conversion
+            .convert(request_amount, FOUR_DECIMAL_CURRENCY)
+            .unwrap();
+        assert_eq!(converted_amount.0, "99999.9999".to_string());
+
+        let converted_back_amount = required_conversion
+            .convert_back(converted_amount, FOUR_DECIMAL_CURRENCY)
             .unwrap();
         assert_eq!(converted_back_amount, request_amount);
     }
