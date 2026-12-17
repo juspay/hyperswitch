@@ -339,6 +339,13 @@ export const should_continue_further = (data) => {
 };
 
 export function defaultErrorHandler(response, response_data) {
+  if (typeof response.body === "string") {
+    // Auth-layer rejections (e.g. invalid publishable key) return a plain-text
+    // body instead of a JSON error object
+    expect(response.status, "status_code").to.equal(response_data.status);
+    return;
+  }
+
   if (
     response.status === 400 &&
     response.body.error.message === "Payment method type not supported"
@@ -615,6 +622,7 @@ export const CONNECTOR_LISTS = {
       // "cybersource",    // issues with MULTIPLE_CONNECTORS handling
       "paypal",
       // "stripe",
+      "tesouro",
     ],
     DDC_RACE_CONDITION: ["worldpay"],
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
@@ -630,6 +638,7 @@ export const CONNECTOR_LISTS = {
       "stripe",
       "truelayer",
       "trustly",
+      "tesouro",
     ],
     OVERCAPTURE: ["adyen"],
     IFRAME_REDIRECTION: [

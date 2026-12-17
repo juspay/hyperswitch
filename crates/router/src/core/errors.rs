@@ -472,6 +472,8 @@ pub enum RevenueRecoveryError {
     CustomerIdNotFound,
     #[error("Failed to get the billing threshold retry count")]
     BillingThresholdRetryCountFetchFailed,
+    #[error("Failed to get the grace period days")]
+    GracePeriodDaysFetchFailed,
     #[error("Failed to get the retry algorithm type")]
     RetryAlgorithmTypeNotFound,
     #[error("Failed to update the retry algorithm type")]
@@ -513,6 +515,9 @@ impl common_utils::errors::ErrorSwitch<ApiErrorResponse> for RevenueRecoveryErro
                     config: "revenue_recovery.billing_connector_retry_threshold".to_string(),
                 }
             }
+            Self::GracePeriodDaysFetchFailed => ApiErrorResponse::InvalidConnectorConfiguration {
+                config: "revenue_recovery.grace_period_days".to_string(),
+            },
 
             Self::PaymentAttemptIdNotFound | Self::RetryAlgorithmTypeNotFound => {
                 ApiErrorResponse::WebhookResourceNotFound
