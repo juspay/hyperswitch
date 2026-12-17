@@ -13744,8 +13744,8 @@ pub fn is_network_transaction_id_flow(
         .network_transaction_id_supported_connectors
         .wallet_connector_list;
 
-    let is_supported_payment_method = match payment_method_info.get_payment_method_type() {
-        Some(storage_enums::PaymentMethod::Card) => true,
+    let is_supported_connector = match payment_method_info.get_payment_method_type() {
+        Some(storage_enums::PaymentMethod::Card) => ntid_supported_connectors.contains(&connector),
         Some(storage_enums::PaymentMethod::Wallet) => {
             ntid_wallet_supported_connectors.contains(&connector)
                 && is_saved_decrypted_wallet_token(payment_method_info)
@@ -13754,8 +13754,7 @@ pub fn is_network_transaction_id_flow(
     };
 
     is_connector_agnostic_mit_enabled == Some(true)
-        && is_supported_payment_method
-        && ntid_supported_connectors.contains(&connector)
+        && is_supported_connector
         && payment_method_info.network_transaction_id.is_some()
 }
 
