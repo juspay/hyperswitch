@@ -1160,7 +1160,9 @@ impl NetworkTokenDetailsForNetworkTransactionId {
 impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
     for DecryptedWalletTokenDetailsForNetworkTransactionId
 {
-    fn from((wallet_detail, card_network): (WalletDetail, Option<common_enums::CardNetwork>)) -> Self {
+    fn from(
+        (wallet_detail, card_network): (WalletDetail, Option<common_enums::CardNetwork>),
+    ) -> Self {
         let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
             WalletDetail::ApplePayDecryptedData {
                 application_primary_account_number,
