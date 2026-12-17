@@ -1850,6 +1850,7 @@ impl TryFrom<&AdyenRouterData<&PaymentsAuthorizeRouterData>> for AdyenPaymentReq
                 PaymentMethodData::Crypto(_)
                 | PaymentMethodData::MandatePayment
                 | PaymentMethodData::Reward
+                | PaymentMethodData::ExternalVaultProxy(_)
                 | PaymentMethodData::RealTimePayment(_)
                 | PaymentMethodData::MobilePayment(_)
                 | PaymentMethodData::Upi(_)
@@ -3105,6 +3106,7 @@ impl
                     | PaymentMethodData::Crypto(_)
                     | PaymentMethodData::MandatePayment
                     | PaymentMethodData::Reward
+                    | PaymentMethodData::ExternalVaultProxy(_)
                     | PaymentMethodData::RealTimePayment(_)
                     | PaymentMethodData::MobilePayment(_)
                     | PaymentMethodData::Upi(_)
@@ -3159,6 +3161,7 @@ impl
                     | PaymentMethodData::Crypto(_)
                     | PaymentMethodData::MandatePayment
                     | PaymentMethodData::Reward
+                    | PaymentMethodData::ExternalVaultProxy(_)
                     | PaymentMethodData::RealTimePayment(_)
                     | PaymentMethodData::Upi(_)
                     | PaymentMethodData::Voucher(_)
@@ -5565,6 +5568,7 @@ pub enum WebhookEventCode {
     Refund,
     CancelOrRefund,
     Cancellation,
+    Expire,
     Capture,
     CaptureFailed,
     RefundFailed,
@@ -5607,6 +5611,7 @@ pub fn is_transaction_event(event_code: &WebhookEventCode) -> bool {
         event_code,
         WebhookEventCode::Authorisation
             | WebhookEventCode::OfferClosed
+            | WebhookEventCode::Expire
             | WebhookEventCode::RecurringContract
     )
 }
@@ -5808,7 +5813,7 @@ pub(crate) fn get_adyen_webhook_event(
         WebhookEventCode::CaptureFailed => {
             api_models::webhooks::IncomingWebhookEvent::PaymentIntentCaptureFailure
         }
-        WebhookEventCode::OfferClosed => {
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
             api_models::webhooks::IncomingWebhookEvent::PaymentIntentExpired
         }
         WebhookEventCode::RecurringContract => {
@@ -5934,7 +5939,9 @@ impl From<AdyenNotificationRequestItemWH> for AdyenWebhookResponse {
                         AdyenWebhookStatus::AdjustAuthorizationFailed
                     }
                 }
-                WebhookEventCode::OfferClosed => AdyenWebhookStatus::Expired,
+                WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
+                    AdyenWebhookStatus::Expired
+                }
                 WebhookEventCode::Capture => {
                     if is_success_scenario(notif.success) {
                         AdyenWebhookStatus::Captured

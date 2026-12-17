@@ -2521,7 +2521,8 @@ pub fn build_unified_connector_service_payment_method(
                     source_bank_account_id: source_bank_account_id.map(|v| v.expose_inner()),
                     destination_bank_account_id: destination_bank_account_id.map(|v| v.expose_inner()),
                     expiry_date: expiry_date.map(|dt| {
-                        dt.format(&time::format_description::well_known::Iso8601::DEFAULT)
+                        dt.assume_utc()
+                            .format(&time::format_description::well_known::Iso8601::DEFAULT)
                             .unwrap_or_default()
                     }),
                 })),
@@ -3156,7 +3157,8 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy_mit(
                 ),
             )),
         }),
-        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::VaultToken(_) => {
+        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::VaultToken(_)
+        | hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(_) => {
             Err(UnifiedConnectorServiceError::NotImplemented(format!(
                 "Unimplemented payment method subtype: {payment_method_type:?}"
             ))
@@ -3199,6 +3201,27 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                         "Unimplemented payment method subtype: {payment_method_type:?}"
             ))
             .into())
+        }
+        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+            wallet,
+        ) => {
+            let wallet_proxy = match *wallet {
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
+                    apple_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::ApplePay(
+                    payments_grpc::WalletProxyApplePayDetails::foreign_from(*apple_pay),
+                ),
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
+                    google_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::GooglePay(
+                    payments_grpc::WalletProxyGooglePayDetails::foreign_from(*google_pay),
+                ),
+            };
+            Ok(payments_grpc::PaymentMethod {
+                payment_method: Some(PaymentMethod::WalletProxy(payments_grpc::WalletProxyDetails {
+                    wallet: Some(wallet_proxy),
+                })),
+            })
         }
     }
 }
@@ -3248,7 +3271,7 @@ pub fn build_unified_connector_service_auth_metadata_without_mca(
 pub fn build_connector_feature_data_from_auth_mca(
     merchant_connector_account: &MerchantConnectorAccountType,
     force_3ds_challenge: Option<bool>,
-    results_response_notification_url: Option<String>,
+    results_response_notification_url: Option<Secret<String>>,
     notification_url: Option<Secret<common_utils::types::Url>>,
     acquirer_metadata: Option<serde_json::Value>,
 ) -> CustomResult<Option<Secret<String>>, UnifiedConnectorServiceError> {
@@ -3266,7 +3289,7 @@ pub fn build_connector_feature_data_from_auth_mca(
                 if let Some(url) = results_response_notification_url {
                     obj.insert(
                         "results_response_notification_url".to_string(),
-                        serde_json::Value::String(url),
+                        serde_json::Value::String(url.expose()),
                     );
                 }
                 if let Some(url) = notification_url {

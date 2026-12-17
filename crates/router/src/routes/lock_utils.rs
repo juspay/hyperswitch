@@ -120,6 +120,9 @@ impl From<Flow> for ApiIdentifier {
             Flow::MerchantConnectorsCreate
             | Flow::MerchantConnectorsRetrieve
             | Flow::MerchantConnectorsUpdate
+            | Flow::ConnectorWebhookTokenGenerate
+            | Flow::ConnectorWebhookTokenRotate
+            | Flow::ConnectorWebhookTokenRevoke
             | Flow::MerchantConnectorsDelete
             | Flow::MerchantConnectorsList => Self::MerchantConnector,
             Flow::ConfigKeyCreate
