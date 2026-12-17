@@ -1338,6 +1338,24 @@ impl DatabaseBackedConfig for OfferEngineEnabled {
 }
 
 config! {
+    superposition_key = AGENTIC_PAYMENTS_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for AgenticPaymentsEnabled {
+    const KEY: &'static str = "agentic_payments_enabled";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_processor_merchant_id()
+            .map(|id| format!("{}_{}", id.get_string_repr(), Self::KEY))
+    }
+}
+
+config! {
     superposition_key = REVREC_RETRY_STATS_ENABLED,
     output = bool,
     default = true,
@@ -1551,6 +1569,19 @@ config! {
 
 impl DatabaseBackedConfig for PayoutBlocklistGuard {
     const KEY: &'static str = "payout_blocklist_guard";
+}
+
+config! {
+    superposition_key = PAYOUT_GUARD_CONFIG,
+    output = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig,
+    default = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig::default(),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for PayoutGuardConfig {
+    const KEY: &'static str = "payout_guard_config";
 }
 
 config! {

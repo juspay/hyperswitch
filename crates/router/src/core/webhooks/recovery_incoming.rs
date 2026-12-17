@@ -1,4 +1,4 @@
-use std::{collections::HashMap, marker::PhantomData, str::FromStr};
+use std::{marker::PhantomData, str::FromStr};
 
 use api_models::{enums as api_enums, payments as api_payments, webhooks};
 use common_utils::{
@@ -30,7 +30,10 @@ use crate::{
         self, admin,
         errors::{self, CustomResult},
         payments::{self, helpers},
-        revenue_recovery::retry_stats,
+        revenue_recovery::{
+            retry_stats,
+            tokens::{self, LastTransactionDetails, PaymentProcessorTokenDetails},
+        },
     },
     db::errors::RevenueRecoveryError,
     routes::{app::ReqState, metrics, SessionState},
@@ -39,14 +42,7 @@ use crate::{
         connector_integration_interface::{self, RouterDataConversion},
     },
     types::{
-        self, api, domain,
-        storage::{
-            revenue_recovery as storage_revenue_recovery,
-            revenue_recovery_redis_operation::{
-                LastTransactionDetails, PaymentProcessorTokenDetails, PaymentProcessorTokenStatus,
-                RedisTokenManager,
-            },
-        },
+        self, api, domain, storage::revenue_recovery as storage_revenue_recovery,
         transformers::ForeignFrom,
     },
     workflows::revenue_recovery as revenue_recovery_flow,
@@ -1097,9 +1093,13 @@ impl RevenueRecoveryAttempt {
         ) || invoice_card
             .is_none_or(|card| self.0.processor_payment_method_token.as_ref() == Some(card));
 
-        let card_last_mit_failure = RedisTokenManager::get_last_mit_failure(
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &recorded_payment_intent.merchant_id,
+            connector_customer_id: &self.0.connector_customer_id,
+        };
+        let card_last_mit_failure = tokens::find_last_mit_failure(
             state,
-            &self.0.connector_customer_id,
+            &token_owner,
             self.0.processor_payment_method_token.as_deref(),
         )
         .await;
@@ -1107,6 +1107,7 @@ impl RevenueRecoveryAttempt {
         let stored_in_redis = self
             .store_payment_processor_tokens_in_redis(
                 state,
+                &token_owner,
                 &recovery_attempt,
                 gsm_record.as_ref(),
                 is_merchant_initiated,
@@ -1127,6 +1128,7 @@ impl RevenueRecoveryAttempt {
                 success: recovery_attempt.is_charged(),
                 card_last_mit_failure,
                 billing_country,
+                merchant_id: recorded_payment_intent.merchant_id.clone(),
                 connector_customer_id: connector_customer_id.clone(),
                 payment_processor_token: payment_processor_token.clone(),
             }
@@ -1161,6 +1163,7 @@ impl RevenueRecoveryAttempt {
                 success: is_paid_in_full,
                 card_last_mit_failure: Some(previous_mit_failure),
                 billing_country,
+                merchant_id: recorded_payment_intent.merchant_id.clone(),
                 connector_customer_id,
                 payment_processor_token,
             }
@@ -1469,6 +1472,7 @@ impl RevenueRecoveryAttempt {
     async fn store_payment_processor_tokens_in_redis(
         &self,
         state: &SessionState,
+        token_owner: &tokens::TokenOwner<'_>,
         recovery_attempt: &revenue_recovery::RecoveryPaymentAttempt,
         gsm_record: Option<&GatewayStatusMap>,
         is_merchant_initiated: bool,
@@ -1486,15 +1490,6 @@ impl RevenueRecoveryAttempt {
         let is_hard_decline =
             is_hard_declined_transaction(recovery_attempt.attempt_status, gsm_record);
 
-        let reference_time = time::PrimitiveDateTime::new(
-            recovery_attempt.created_at.date(),
-            time::Time::from_hms(recovery_attempt.created_at.hour(), 0, 0)
-                .unwrap_or(time::Time::MIDNIGHT),
-        );
-
-        // Extract required fields from the revenue recovery attempt data
-        let connector_customer_id = revenue_recovery_attempt_data.connector_customer_id.clone();
-
         // The card's issuer and funding type are taken from the card info table where the bin has
         // a row, over what the transaction carried.
         let card_bin_info = get_card_bin_info(
@@ -1503,56 +1498,48 @@ impl RevenueRecoveryAttempt {
         )
         .await;
 
-        let last_transaction = LastTransactionDetails::for_recorded_attempt(
-            recovery_attempt.attempt_status,
-            recovery_attempt.created_at,
-            recovery_attempt.standardised_error_code,
-            error_code.is_some(),
-        )
-        .filter(|_| is_merchant_initiated);
+        let last_transaction = if is_merchant_initiated {
+            get_last_transaction_of_recorded_attempt(recovery_attempt)
+        } else {
+            None
+        };
 
-        let attempt_id = recovery_attempt.attempt_id.clone();
-        let token_unit = PaymentProcessorTokenStatus {
+        let card_details = PaymentProcessorTokenDetails {
+            payment_processor_token,
+            expiry_month: revenue_recovery_attempt_data
+                .card_info
+                .card_exp_month
+                .clone(),
+            expiry_year: revenue_recovery_attempt_data
+                .card_info
+                .card_exp_year
+                .clone(),
+            card_issuer: card_bin_info
+                .as_ref()
+                .and_then(|card_bin_info| card_bin_info.card_issuer.clone())
+                .or_else(|| revenue_recovery_attempt_data.card_info.card_issuer.clone()),
+            last_four_digits: revenue_recovery_attempt_data.card_info.last4.clone(),
+            card_network: revenue_recovery_attempt_data.card_info.card_network.clone(),
+            card_type: card_bin_info
+                .as_ref()
+                .and_then(|card_bin_info| card_bin_info.card_type.clone())
+                .or_else(|| revenue_recovery_attempt_data.card_info.card_type.clone()),
+            card_isin: revenue_recovery_attempt_data.card_info.card_isin.clone(),
+        };
+        let reported_transaction = tokens::ReportedTransaction {
+            card_details,
+            attempt_id: recovery_attempt.attempt_id.clone(),
+            attempted_at: recovery_attempt.created_at,
             error_code,
-            inserted_by_attempt_id: attempt_id.clone(),
-            daily_retry_history: HashMap::from([(reference_time, 1)]),
-            scheduled_at: None,
-            is_hard_decline: Some(is_hard_decline),
-            modified_at: Some(recovery_attempt.created_at),
-            payment_processor_token_details: PaymentProcessorTokenDetails {
-                payment_processor_token,
-                expiry_month: revenue_recovery_attempt_data
-                    .card_info
-                    .card_exp_month
-                    .clone(),
-                expiry_year: revenue_recovery_attempt_data
-                    .card_info
-                    .card_exp_year
-                    .clone(),
-                card_issuer: card_bin_info
-                    .as_ref()
-                    .and_then(|card_bin_info| card_bin_info.card_issuer.clone())
-                    .or_else(|| revenue_recovery_attempt_data.card_info.card_issuer.clone()),
-                last_four_digits: revenue_recovery_attempt_data.card_info.last4.clone(),
-                card_network: revenue_recovery_attempt_data.card_info.card_network.clone(),
-                card_type: card_bin_info
-                    .as_ref()
-                    .and_then(|card_bin_info| card_bin_info.card_type.clone())
-                    .or_else(|| revenue_recovery_attempt_data.card_info.card_type.clone()),
-                card_isin: revenue_recovery_attempt_data.card_info.card_isin.clone(),
-            },
-            is_active: Some(true), // Tokens created from recovery attempts are active by default
-            account_update_history: None, // No prior account update history exists for freshly ingested tokens
-            decision_threshold: None,
-            last_transaction_details: None,
+            is_hard_decline,
+            merchant_transaction: last_transaction,
         };
 
         // Make the Redis call to store tokens
-        RedisTokenManager::upsert_payment_processor_token(
+        tokens::record(
             state,
-            &connector_customer_id,
-            token_unit,
-            last_transaction,
+            token_owner,
+            tokens::TokenEvent::TransactionReported(reported_transaction),
         )
         .await
         .change_context(errors::RevenueRecoveryError::RevenueRecoveryRedisInsertFailed)
@@ -1560,6 +1547,20 @@ impl RevenueRecoveryAttempt {
 
         Ok(())
     }
+}
+
+/// The transaction a recorded attempt leaves on its card. An attempt still in progress leaves none
+/// and is logged, so its card is stored all the same.
+fn get_last_transaction_of_recorded_attempt(
+    recovery_attempt: &revenue_recovery::RecoveryPaymentAttempt,
+) -> Option<LastTransactionDetails> {
+    LastTransactionDetails::for_recorded_attempt(
+        recovery_attempt.attempt_status,
+        recovery_attempt.created_at,
+        recovery_attempt.standardised_error_code,
+    )
+    .map_err(|error| logger::error!(?error, "recorded attempt leaves no last transaction"))
+    .ok()
 }
 
 pub struct BillingConnectorPaymentsSyncResponseData(
@@ -2050,6 +2051,7 @@ impl RecoveryAction {
             | webhooks::IncomingWebhookEvent::PayoutCreated
             | webhooks::IncomingWebhookEvent::PayoutExpired
             | webhooks::IncomingWebhookEvent::PayoutReversed
+            | webhooks::IncomingWebhookEvent::PayoutReviewRequired
             | webhooks::IncomingWebhookEvent::InvoiceGenerated
             | webhooks::IncomingWebhookEvent::SetupWebhook
             | webhooks::IncomingWebhookEvent::PaymentAssociatedDataUpdate => {
