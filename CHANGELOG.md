@@ -4,6 +4,36 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.17.0
+
+### Features
+
+- **webhooks:** Add webhook token lifecycle admin APIs ([#15663](https://github.com/juspay/hyperswitch/pull/15663)) ([`45af9ba`](https://github.com/juspay/hyperswitch/commit/45af9ba06d13ff23c3e59130f0608cd62202568f))
+
+### Bug Fixes
+
+- **cypress:** Fix invalid-publishable-key and manual-update auth/base-url handling ([#15668](https://github.com/juspay/hyperswitch/pull/15668)) ([`94ea8b4`](https://github.com/juspay/hyperswitch/commit/94ea8b43b889500311c048448e4c2d5a1afc40a2))
+- **users:** Secure list user by lineage endpoint with permission ([#15696](https://github.com/juspay/hyperswitch/pull/15696)) ([`3198834`](https://github.com/juspay/hyperswitch/commit/31988341a07e15a506b54bd9c8696cc48d45d94e))
+
+### Refactors
+
+- **revenue_recovery:** Run the retry models through a model framework ([#15658](https://github.com/juspay/hyperswitch/pull/15658)) ([`dfcc039`](https://github.com/juspay/hyperswitch/commit/dfcc039c59e87f70a0c88228ff880ca5c9f6869d))
+
+### Documentation
+
+- **openapi:** Improve API reference labels, examples and descriptions ([#15536](https://github.com/juspay/hyperswitch/pull/15536)) ([`9183fdd`](https://github.com/juspay/hyperswitch/commit/9183fdd9a5330df36a282735db799c2d418a1599))
+
+### Build System / Dependencies
+
+- **deps:**
+  - Bump tracing-subscriber from 0.3.19 to 0.3.20 ([#15575](https://github.com/juspay/hyperswitch/pull/15575)) ([`1629f37`](https://github.com/juspay/hyperswitch/commit/1629f3710f5e10fe9cd214b965e710db94a315bd))
+  - Bump xxhash-rust from 0.8.15 to 0.8.21 ([#15552](https://github.com/juspay/hyperswitch/pull/15552)) ([`ad46312`](https://github.com/juspay/hyperswitch/commit/ad463122dfaa0dfbfd4cb3e259ff4b575cbcbb2b))
+  - Bump rsa from 0.9.8 to 0.9.10 ([#15653](https://github.com/juspay/hyperswitch/pull/15653)) ([`7d05390`](https://github.com/juspay/hyperswitch/commit/7d0539041d0550daf4ed3203cd0d9deec30e8532))
+
+**Full Changelog:** [`2026.12.16.1...2026.12.17.0`](https://github.com/juspay/hyperswitch/compare/2026.12.16.1...2026.12.17.0)
+
+- - -
+
 ## 2026.12.16.1
 
 ### Features
