@@ -81,7 +81,7 @@ use crate::{
 
 const UPI_WAIT_SCREEN_DISPLAY_DURATION_MINUTES: i64 = 5;
 const UPI_POLL_DELAY_IN_SECS: u16 = 5;
-const UPI_POLL_FREQUENCY: u16 = 60;
+const UPI_POLL_FREQUENCY: u64 = 60;
 const REDIRECT_COMPLETION_PAYMENT_METHOD_TOKEN_KEYS: [&str; 2] =
     ["payment_method_token", "payment_handle_token"];
 
@@ -7967,7 +7967,7 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
             cb_score: Some(value.cb_score),
-            transaction_status_reason: None,
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }
@@ -10314,9 +10314,9 @@ impl transformers::ForeignTryFrom<payments_grpc::payout_enums::PayoutStatus>
             payments_grpc::payout_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Ok(Self::RequiresVendorAccountCreation)
             }
-            payments_grpc::payout_enums::PayoutStatus::ManualReview => {
-                Ok(Self::RequiresReview)
-            }
+            // Prism uses the Refunds-style ManualReview name; HyperSwitch's
+            // existing non-terminal payout review state is RequiresReview.
+            payments_grpc::payout_enums::PayoutStatus::ManualReview => Ok(Self::RequiresReview),
             payments_grpc::payout_enums::PayoutStatus::Unspecified => {
                 Err(error_stack::Report::new(
                     UnifiedConnectorServiceError::ResponseDeserializationFailed,

@@ -850,6 +850,169 @@ pub async fn connector_list_profile(
     .await
 }
 
+/// Builds the lock taken by the webhook token generate/rotate/revoke handlers:
+/// all are read-modify-write operations on the account's token set, so
+/// concurrent calls must serialize to avoid clobbering a freshly minted token.
+#[cfg(feature = "v1")]
+fn webhook_token_lock_action(
+    merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+) -> api_locking::LockAction {
+    api_locking::LockAction::Hold {
+        input: api_locking::LockingInput {
+            unique_locking_key: format!(
+                "webhook_token_{}",
+                merchant_connector_id.get_string_repr()
+            ),
+            api_identifier: super::lock_utils::ApiIdentifier::MerchantConnector,
+            override_lock_retries: None,
+        },
+    }
+}
+
+/// Generate the first webhook token for a merchant connector account that has
+/// none: the returned URL is immediately the active one. Rejected when a token
+/// is already configured — rotating must be an explicit choice.
+#[cfg(feature = "v1")]
+#[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenGenerate))]
+pub async fn connector_webhook_token_generate(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(
+        common_utils::id_type::MerchantId,
+        common_utils::id_type::MerchantConnectorAccountId,
+    )>,
+) -> HttpResponse {
+    let (merchant_id, merchant_connector_id) = path.into_inner();
+    let lock_action = webhook_token_lock_action(&merchant_connector_id);
+    let payload = admin::MerchantConnectorId {
+        merchant_id: merchant_id.clone(),
+        merchant_connector_id,
+    };
+
+    Box::pin(api::server_wrap(
+        Flow::ConnectorWebhookTokenGenerate,
+        state,
+        &req,
+        payload,
+        |state, auth, req, _| {
+            generate_connector_webhook_token(
+                state,
+                auth.platform.get_processor().clone(),
+                auth.profile.map(|profile| profile.get_id().clone()),
+                req.merchant_connector_id,
+            )
+        },
+        auth::auth_type(
+            &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
+            &auth::JWTAndEmbeddedAuth {
+                merchant_id_from_route: Some(merchant_id.clone()),
+                permission: Some(Permission::ProfileConnectorWrite),
+                allow_connected: true,
+                allow_platform: true,
+            },
+            req.headers(),
+        ),
+        lock_action,
+    ))
+    .await
+}
+
+/// Rotate the webhook token for a merchant connector account: mints a
+/// candidate token — the current token keeps authenticating, and the candidate
+/// becomes the active token once the connector is seen calling the new URL.
+/// Rejected when the account has no token yet (use generate).
+#[cfg(feature = "v1")]
+#[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenRotate))]
+pub async fn connector_webhook_token_rotate(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(
+        common_utils::id_type::MerchantId,
+        common_utils::id_type::MerchantConnectorAccountId,
+    )>,
+) -> HttpResponse {
+    let (merchant_id, merchant_connector_id) = path.into_inner();
+    let lock_action = webhook_token_lock_action(&merchant_connector_id);
+    let payload = admin::MerchantConnectorId {
+        merchant_id: merchant_id.clone(),
+        merchant_connector_id,
+    };
+
+    Box::pin(api::server_wrap(
+        Flow::ConnectorWebhookTokenRotate,
+        state,
+        &req,
+        payload,
+        |state, auth, req, _| {
+            rotate_connector_webhook_token(
+                state,
+                auth.platform.get_processor().clone(),
+                auth.profile.map(|profile| profile.get_id().clone()),
+                req.merchant_connector_id,
+            )
+        },
+        auth::auth_type(
+            &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
+            &auth::JWTAndEmbeddedAuth {
+                merchant_id_from_route: Some(merchant_id.clone()),
+                permission: Some(Permission::ProfileConnectorWrite),
+                allow_connected: true,
+                allow_platform: true,
+            },
+            req.headers(),
+        ),
+        lock_action,
+    ))
+    .await
+}
+
+/// Revoke the retiring webhook token of a merchant connector account, ending
+/// the rotation grace period. The active token is never touched.
+#[cfg(feature = "v1")]
+#[instrument(skip_all, fields(flow = ?Flow::ConnectorWebhookTokenRevoke))]
+pub async fn connector_webhook_token_revoke(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(
+        common_utils::id_type::MerchantId,
+        common_utils::id_type::MerchantConnectorAccountId,
+    )>,
+) -> HttpResponse {
+    let (merchant_id, merchant_connector_id) = path.into_inner();
+    let lock_action = webhook_token_lock_action(&merchant_connector_id);
+    let payload = admin::MerchantConnectorId {
+        merchant_id: merchant_id.clone(),
+        merchant_connector_id,
+    };
+
+    Box::pin(api::server_wrap(
+        Flow::ConnectorWebhookTokenRevoke,
+        state,
+        &req,
+        payload,
+        |state, auth, req, _| {
+            revoke_connector_webhook_token(
+                state,
+                auth.platform.get_processor().clone(),
+                auth.profile.map(|profile| profile.get_id().clone()),
+                req.merchant_connector_id,
+            )
+        },
+        auth::auth_type(
+            &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
+            &auth::JWTAndEmbeddedAuth {
+                merchant_id_from_route: Some(merchant_id.clone()),
+                permission: Some(Permission::ProfileConnectorWrite),
+                allow_connected: true,
+                allow_platform: true,
+            },
+            req.headers(),
+        ),
+        lock_action,
+    ))
+    .await
+}
+
 /// Merchant Connector - Update
 ///
 /// To update an existing Merchant Connector. Helpful in enabling / disabling different payment methods and other settings for the connector etc.

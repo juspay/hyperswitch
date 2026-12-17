@@ -71,7 +71,7 @@ coingate.base_url = "https://api.coingate.com"
 cryptopay.base_url = "https://business.cryptopay.me"
 cybersource.base_url = "https://api.cybersource.com/"
 cybersourcedecisionmanager.base_url = "https://api.cybersource.com/"
-d24.base_url = "https://api.directa24.com"
+eron.base_url = "https://api.eroninternational.com"
 datatrans.base_url = "https://api.datatrans.com/"
 datatrans.secondary_base_url = "https://pay.datatrans.com/"
 deutschebank.base_url = "https://merch.directpos.de/rest-api"
@@ -231,7 +231,6 @@ zen.secondary_base_url = "https://secure.zen.com/"
 zsl.base_url = "https://apirh.prodoffalb.net/"
 threedsecureio.base_url = "https://service.3dsecure.io"
 netcetera.base_url = "https://api.prod.euc1.acquiring.cloud.netcetera.com/3ds-server"
-eron.base_url = "https://api.eroninternational.com"
 
 [delayed_session_response]
 connectors_with_delayed_session_response = "trustpay,payme"       # List of connectors which have delayed session response
@@ -1091,6 +1090,9 @@ elavon_pg = { long_lived_token = false, payment_method = "card", flow = "mandate
 outgoing_enabled = true
 redis_lock_expiry_seconds = 180
 
+[webhook_token]
+max_candidate_tokens = 100 # Max unverified candidate webhook tokens kept per merchant connector account during rotation
+
 [l2_l3_data_config]
 enabled = "true"
 
@@ -1135,7 +1137,7 @@ click_to_pay = {connector_list = "adyen, cybersource, trustpay"}
 connector_list = "juspaythreedsserver, ctp_mastercard, ctp_visa"
 
 [grpc_client.unified_connector_service]
-ucs_only_connectors = "imerchantsolutions, paytm, phonepe, hyperpg, revolv3, fiservcommercehub, absa_sanlam, interpayments, payconex, dlocal, barclaycard, jpmorgan, datatrans, tsys_transit, givepayments, citigate, ilixium, moneris, elavon, worldpayraft, globalpay, rapyd, paynearme, jpmorgan_orbital, saferpay, d24, etisalat, globalpayments_heartland, paydotcom, merchante, nsure, elavon_pg, trustly, shift4, truelayer, gotyme_sanlam, paysafe, razorpay, globalpayments_realex, ecommpay, betterpayment, payhound, paysafe, ipay, bankofamerica, eron"    # Comma-separated list of connectors that use UCS only
+ucs_only_connectors = "imerchantsolutions, paytm, phonepe, hyperpg, revolv3, fiservcommercehub, absa_sanlam, interpayments, payconex, dlocal, barclaycard, jpmorgan, datatrans, tsys_transit, givepayments, citigate, ilixium, moneris, elavon, worldpayraft, globalpay, rapyd, paynearme, jpmorgan_orbital, saferpay, eron, etisalat, globalpayments_heartland, paydotcom, merchante, nsure, elavon_pg, trustly, shift4, truelayer, gotyme_sanlam, paysafe, razorpay, globalpayments_realex, ecommpay, betterpayment, payhound, paysafe, ipay, bankofamerica"    # Comma-separated list of connectors that use UCS only
 ucs_psync_disabled_connectors = "cashtocode, trustly"    # Comma-separated list of connectors to disable UCS PSync call
 
 # Merchant Advice Code Configuration

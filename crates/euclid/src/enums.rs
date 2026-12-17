@@ -260,7 +260,7 @@ pub enum RoutableConnectors {
     Cryptopay,
     Cybersource,
     Cybersourcedecisionmanager,
-    D24,
+    Eron,
     Datatrans,
     Deutschebank,
     Digitalvirgo,
@@ -391,7 +391,6 @@ pub enum RoutableConnectors {
     Vgs,
     Cardinal,
     Threedsecureio,
-    Eron,
 }
 
 impl TryFrom<Connector> for RoutableConnectors {
@@ -450,7 +449,7 @@ impl TryFrom<Connector> for RoutableConnectors {
             Connector::Custombilling => Ok(Self::Custombilling),
             Connector::Cybersource => Ok(Self::Cybersource),
             Connector::Cybersourcedecisionmanager => Ok(Self::Cybersourcedecisionmanager),
-            Connector::D24 => Ok(Self::D24),
+            Connector::Eron => Ok(Self::Eron),
             Connector::Datatrans => Ok(Self::Datatrans),
             Connector::Deutschebank => Ok(Self::Deutschebank),
             Connector::Digitalvirgo => Ok(Self::Digitalvirgo),
@@ -566,7 +565,6 @@ impl TryFrom<Connector> for RoutableConnectors {
             Connector::Phonepe => Ok(Self::Phonepe),
             Connector::Payjustnow => Ok(Self::Payjustnow),
             Connector::Payjustnowinstore => Ok(Self::Payjustnowinstore),
-            Connector::Eron => Ok(Self::Eron),
             Connector::CtpMastercard
             | Connector::Gpayments
             | Connector::HyperswitchVault
@@ -637,7 +635,7 @@ impl From<RoutableConnectors> for Connector {
             RoutableConnectors::Cryptopay => Self::Cryptopay,
             RoutableConnectors::Cybersource => Self::Cybersource,
             RoutableConnectors::Cybersourcedecisionmanager => Self::Cybersourcedecisionmanager,
-            RoutableConnectors::D24 => Self::D24,
+            RoutableConnectors::Eron => Self::Eron,
             RoutableConnectors::Datatrans => Self::Datatrans,
             RoutableConnectors::Deutschebank => Self::Deutschebank,
             RoutableConnectors::Digitalvirgo => Self::Digitalvirgo,
@@ -762,7 +760,6 @@ impl From<RoutableConnectors> for Connector {
             RoutableConnectors::Cardinal => Self::Cardinal,
             RoutableConnectors::Threedsecureio => Self::Threedsecureio,
             RoutableConnectors::SanlamPayshield => Self::SanlamPayshield,
-            RoutableConnectors::Eron => Self::Eron,
         }
     }
 }

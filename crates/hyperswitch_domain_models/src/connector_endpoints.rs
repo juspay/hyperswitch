@@ -109,7 +109,7 @@ pub struct Connectors {
     pub payconex: ConnectorParams,
     pub paydotcom: ConnectorParams,
     pub citigate: ConnectorParams,
-    pub d24: ConnectorParams,
+    pub eron: ConnectorParams,
     pub nmi: ConnectorParams,
     pub nomupay: ConnectorParams,
     pub noon: ConnectorParamsWithModeType,
@@ -185,7 +185,6 @@ pub struct Connectors {
     pub zift: ConnectorParams,
     pub zen: ConnectorParams,
     pub zsl: ConnectorParams,
-    pub eron: ConnectorParams,
 }
 
 impl Connectors {

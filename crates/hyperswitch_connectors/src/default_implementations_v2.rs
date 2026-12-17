@@ -411,7 +411,7 @@ default_imp_for_new_connector_integration_payment!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -543,8 +543,7 @@ default_imp_for_new_connector_integration_payment!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_refund {
@@ -607,7 +606,7 @@ default_imp_for_new_connector_integration_refund!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -738,8 +737,7 @@ default_imp_for_new_connector_integration_refund!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_connector_authentication_token {
@@ -787,7 +785,7 @@ default_imp_for_new_connector_integration_connector_authentication_token!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -913,8 +911,7 @@ default_imp_for_new_connector_integration_connector_authentication_token!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_connector_access_token {
@@ -963,7 +960,7 @@ default_imp_for_new_connector_integration_connector_access_token!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -1095,8 +1092,7 @@ default_imp_for_new_connector_integration_connector_access_token!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_accept_dispute {
@@ -1150,7 +1146,7 @@ default_imp_for_new_connector_integration_accept_dispute!(
     connectors::CtpMastercard,
     connectors::Custombilling,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -1282,8 +1278,7 @@ default_imp_for_new_connector_integration_accept_dispute!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_fetch_disputes {
@@ -1337,7 +1332,7 @@ default_imp_for_new_connector_integration_fetch_disputes!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -1470,8 +1465,7 @@ default_imp_for_new_connector_integration_fetch_disputes!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_dispute_sync {
@@ -1525,7 +1519,7 @@ default_imp_for_new_connector_integration_dispute_sync!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -1658,8 +1652,7 @@ default_imp_for_new_connector_integration_dispute_sync!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_defend_dispute {
@@ -1713,7 +1706,7 @@ default_imp_for_new_connector_integration_defend_dispute!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -1845,8 +1838,7 @@ default_imp_for_new_connector_integration_defend_dispute!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_submit_evidence {
@@ -1899,7 +1891,7 @@ default_imp_for_new_connector_integration_submit_evidence!(
     connectors::CtpMastercard,
     connectors::Custombilling,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -2031,8 +2023,7 @@ default_imp_for_new_connector_integration_submit_evidence!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_file_upload {
@@ -2096,7 +2087,7 @@ default_imp_for_new_connector_integration_file_upload!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -2228,8 +2219,7 @@ default_imp_for_new_connector_integration_file_upload!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -2285,7 +2275,7 @@ default_imp_for_new_connector_integration_payouts_create!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -2417,8 +2407,7 @@ default_imp_for_new_connector_integration_payouts_create!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -2474,7 +2463,7 @@ default_imp_for_new_connector_integration_payouts_eligibility!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -2606,8 +2595,7 @@ default_imp_for_new_connector_integration_payouts_eligibility!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -2663,7 +2651,7 @@ default_imp_for_new_connector_integration_payouts_fulfill!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -2795,8 +2783,7 @@ default_imp_for_new_connector_integration_payouts_fulfill!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -2852,7 +2839,7 @@ default_imp_for_new_connector_integration_payouts_cancel!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -2984,8 +2971,7 @@ default_imp_for_new_connector_integration_payouts_cancel!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -3041,7 +3027,7 @@ default_imp_for_new_connector_integration_payouts_quote!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -3173,8 +3159,7 @@ default_imp_for_new_connector_integration_payouts_quote!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -3230,7 +3215,7 @@ default_imp_for_new_connector_integration_payouts_recipient!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -3362,8 +3347,7 @@ default_imp_for_new_connector_integration_payouts_recipient!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -3419,7 +3403,7 @@ default_imp_for_new_connector_integration_payouts_sync!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -3551,8 +3535,7 @@ default_imp_for_new_connector_integration_payouts_sync!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "payouts")]
@@ -3608,7 +3591,7 @@ default_imp_for_new_connector_integration_payouts_recipient_account!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -3740,8 +3723,7 @@ default_imp_for_new_connector_integration_payouts_recipient_account!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_webhook_source_verification {
@@ -3795,7 +3777,7 @@ default_imp_for_new_connector_integration_webhook_source_verification!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -3927,8 +3909,7 @@ default_imp_for_new_connector_integration_webhook_source_verification!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -3984,7 +3965,7 @@ default_imp_for_new_connector_integration_frm_sale!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -4116,8 +4097,7 @@ default_imp_for_new_connector_integration_frm_sale!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -4173,7 +4153,7 @@ default_imp_for_new_connector_integration_frm_checkout!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -4305,8 +4285,7 @@ default_imp_for_new_connector_integration_frm_checkout!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -4362,7 +4341,7 @@ default_imp_for_new_connector_integration_frm_transaction!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -4494,8 +4473,7 @@ default_imp_for_new_connector_integration_frm_transaction!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -4551,7 +4529,7 @@ default_imp_for_new_connector_integration_frm_fulfillment!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -4683,8 +4661,7 @@ default_imp_for_new_connector_integration_frm_fulfillment!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -4740,7 +4717,7 @@ default_imp_for_new_connector_integration_frm_record_return!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -4872,8 +4849,7 @@ default_imp_for_new_connector_integration_frm_record_return!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_revoking_mandates {
@@ -4927,7 +4903,7 @@ default_imp_for_new_connector_integration_revoking_mandates!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -5057,8 +5033,7 @@ default_imp_for_new_connector_integration_revoking_mandates!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -5112,7 +5087,7 @@ default_imp_for_new_connector_integration_frm_payout!(
     connectors::CtpMastercard,
     connectors::Custombilling,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -5218,8 +5193,7 @@ default_imp_for_new_connector_integration_frm_payout!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 #[cfg(feature = "frm")]
@@ -5264,7 +5238,7 @@ default_imp_for_new_connector_integration_frm!(
     connectors::CtpMastercard,
     connectors::Custombilling,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -5371,8 +5345,7 @@ default_imp_for_new_connector_integration_frm!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_connector_authentication {
@@ -5450,7 +5423,7 @@ default_imp_for_new_connector_integration_connector_authentication!(
     connectors::CtpMastercard,
     connectors::Custombilling,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -5555,8 +5528,7 @@ default_imp_for_new_connector_integration_connector_authentication!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_revenue_recovery {
@@ -5634,7 +5606,7 @@ default_imp_for_new_connector_integration_revenue_recovery!(
     connectors::CtpMastercard,
     connectors::Custombilling,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -5740,8 +5712,7 @@ default_imp_for_new_connector_integration_revenue_recovery!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_external_vault {
@@ -5822,7 +5793,7 @@ default_imp_for_new_connector_integration_external_vault!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -5955,8 +5926,7 @@ default_imp_for_new_connector_integration_external_vault!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );
 
 macro_rules! default_imp_for_new_connector_integration_external_vault_proxy {
@@ -6008,7 +5978,7 @@ default_imp_for_new_connector_integration_external_vault_proxy!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -6142,8 +6112,7 @@ default_imp_for_new_connector_integration_external_vault_proxy!(
     connectors::Zift,
     connectors::Zen,
     connectors::Zsl,
-    connectors::CtpMastercard,
-    connectors::Eron
+    connectors::CtpMastercard
 );
 
 macro_rules! default_imp_for_new_connector_integration_webhook_register {
@@ -6207,7 +6176,7 @@ default_imp_for_new_connector_integration_webhook_register!(
     connectors::Custombilling,
     connectors::Cybersource,
     connectors::Cybersourcedecisionmanager,
-    connectors::D24,
+    connectors::Eron,
     connectors::Datatrans,
     connectors::Deutschebank,
     connectors::Digitalvirgo,
@@ -6337,6 +6306,5 @@ default_imp_for_new_connector_integration_webhook_register!(
     connectors::Xendit,
     connectors::Zift,
     connectors::Zen,
-    connectors::Zsl,
-    connectors::Eron
+    connectors::Zsl
 );

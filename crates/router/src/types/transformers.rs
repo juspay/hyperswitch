@@ -22,10 +22,10 @@ use hyperswitch_domain_models::{mandates, payments::payment_intent::CustomerData
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
 use super::domain;
+#[cfg(feature = "v2")]
+use crate::core::revenue_recovery::tokens;
 #[cfg(feature = "olap")]
 use crate::core::webhooks::utils::redact_header_values;
-#[cfg(feature = "v2")]
-use crate::db::storage::revenue_recovery_redis_operation;
 use crate::{
     core::{errors, offer_engine},
     headers::{
@@ -536,6 +536,9 @@ impl ForeignTryFrom<api_models::webhooks::IncomingWebhookEvent> for storage_enum
             api_models::webhooks::IncomingWebhookEvent::PayoutCreated => Ok(Self::Initiated),
             api_models::webhooks::IncomingWebhookEvent::PayoutExpired => Ok(Self::Expired),
             api_models::webhooks::IncomingWebhookEvent::PayoutReversed => Ok(Self::Reversed),
+            api_models::webhooks::IncomingWebhookEvent::PayoutReviewRequired => {
+                Ok(Self::RequiresReview)
+            }
             _ => Err(errors::ValidationError::IncorrectValueProvided {
                 field_name: "incoming_webhook_event_type".into(),
             }),
@@ -1176,11 +1179,23 @@ impl ForeignTryFrom<domain::MerchantConnectorAccountWithoutEncrypted>
 }
 
 #[cfg(feature = "v1")]
-impl ForeignTryFrom<domain::MerchantConnectorAccount>
+impl<'a> ForeignTryFrom<(domain::MerchantConnectorAccount, &'a str)>
     for api_models::admin::MerchantConnectorResponse
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
-    fn foreign_try_from(item: domain::MerchantConnectorAccount) -> Result<Self, Self::Error> {
+    fn foreign_try_from(
+        (item, webhook_base_url): (domain::MerchantConnectorAccount, &'a str),
+    ) -> Result<Self, Self::Error> {
+        let secure_webhook_url = crate::routes::webhooks::webhook_routes::get_masked_webhook_url(
+            &item,
+            webhook_base_url,
+        )
+        .map(api_models::admin::SecureWebhookUrl::Masked);
+        let retiring_webhook_url =
+            crate::routes::webhooks::webhook_routes::get_masked_retiring_webhook_url(
+                &item,
+                webhook_base_url,
+            );
         let payment_methods_enabled = match item.payment_methods_enabled.clone() {
             Some(secret_val) => {
                 let val = secret_val
@@ -1337,6 +1352,8 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 })
                 .transpose()?,
             webhook_setup_capabilities: None,
+            secure_webhook_url,
+            retiring_webhook_url,
         };
         Ok(response)
     }
@@ -2998,10 +3015,8 @@ impl ForeignFrom<card_info_types::CardInfoUpdateRequest> for storage::CardInfo {
 }
 
 #[cfg(feature = "v2")]
-impl ForeignFrom<&revenue_recovery_redis_operation::PaymentProcessorTokenStatus>
-    for payments::AdditionalCardInfo
-{
-    fn foreign_from(value: &revenue_recovery_redis_operation::PaymentProcessorTokenStatus) -> Self {
+impl ForeignFrom<&tokens::PaymentProcessorTokenStatus> for payments::AdditionalCardInfo {
+    fn foreign_from(value: &tokens::PaymentProcessorTokenStatus) -> Self {
         let card_info = &value.payment_processor_token_details;
         // TODO! All other card info fields needs to be populated in redis.
         Self {

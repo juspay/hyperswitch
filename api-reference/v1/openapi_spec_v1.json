@@ -3539,6 +3539,174 @@
         ]
       }
     },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Generate the merchant connector webhook token.",
+        "description": "Mints the first webhook token for a connector account that has none; the\nreturned URL is immediately the active one. Rejected when a token is\nalready configured — starting a rotation must be an explicit choice (the\nrotate endpoint), never the accident of a retried generate. Connector\ncreate mints a token automatically, so this endpoint is for accounts\ncreated before webhook tokens existed.",
+        "operationId": "Generate Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is already configured"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Rotate the merchant connector webhook token.",
+        "description": "Mints a candidate token into the account's existing token set: the current\ntoken keeps authenticating untouched, and the returned URL carries the\ncandidate. Update the connector's configured webhook URL with the returned\nURL; once the connector is seen calling it — a source-verified webhook, or\na webhook whose triggered payment sync succeeds — the candidate becomes the\nactive token and the previous token keeps authenticating as the retiring\ntoken until revoked. Candidates beyond the retention bound (2) are dropped\noldest-first and stop authenticating immediately. Rejected when the account\nhas no token yet (use the generate endpoint).",
+        "operationId": "Rotate Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is not configured"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/revoke": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Revoke the retiring merchant connector webhook token.",
+        "description": "Ends the rotation grace period: the retiring token stops authenticating.\nThe active token and any candidate tokens are never touched. Call this once\nthe connector has fully switched to the rotated URL (the retiring-token\nusage metric has gone quiet). The connector account response's\n`retiring_webhook_url` field shows whether there is anything to revoke.",
+        "operationId": "Revoke Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retiring token revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenRevokeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is not configured"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/account/{account_id}/webhooks/{merchant_connector_id}": {
       "post": {
         "tags": [
@@ -20009,6 +20177,19 @@
             "type": "integer",
             "format": "int32",
             "description": "Cartes Bancaires risk score assigned during 3DS authentication."
+          },
+          "authentication_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DecoupledAuthenticationType"
+              }
+            ],
+            "nullable": true
+          },
+          "transaction_status_reason": {
+            "type": "string",
+            "description": "EMV 3DS transaction status reason.",
+            "nullable": true
           }
         }
       },
@@ -20576,7 +20757,7 @@
           "ctp_visa",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -20700,8 +20881,7 @@
           "xendit",
           "zen",
           "zift",
-          "zsl",
-          "eron"
+          "zsl"
         ]
       },
       "ConnectorChargeResponseData": {
@@ -30693,6 +30873,16 @@
               }
             ],
             "nullable": true
+          },
+          "secure_webhook_url": {
+            "type": "string",
+            "description": "Tokenized webhook URL, returned only when the connector account has a webhook token. The\ntoken is shown in full only when the account is created, and is partially masked otherwise.",
+            "nullable": true
+          },
+          "retiring_webhook_url": {
+            "type": "string",
+            "description": "The previous webhook URL (masked), still authenticating during the rotation grace period.\nPresent until the retiring token is revoked; its presence means there is something for the\nrevoke endpoint to drop.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -30850,6 +31040,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "MerchantConnectorWebhookTokenResponse": {
+        "type": "object",
+        "required": [
+          "webhook_url"
+        ],
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "description": "The new webhook URL. Treat it as a secret. From the generate endpoint\nit is immediately the active URL; from the rotate endpoint it carries a\ncandidate token, and the previous URL stays active until the connector\nis seen calling this one."
+          }
+        }
+      },
+      "MerchantConnectorWebhookTokenRevokeResponse": {
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "description": "Whether a retiring webhook token was revoked. `false` means no rotation\ngrace period was in progress, so there was nothing to revoke."
+          }
+        }
       },
       "MerchantCountryCode": {
         "type": "string",
@@ -44704,7 +44918,7 @@
           },
           "frequency": {
             "type": "integer",
-            "format": "int32",
+            "format": "int64",
             "description": "The frequency of the poll.",
             "minimum": 0
           }
@@ -48419,7 +48633,7 @@
           "cryptopay",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -48541,8 +48755,7 @@
           "netcetera",
           "vgs",
           "cardinal",
-          "threedsecureio",
-          "eron"
+          "threedsecureio"
         ]
       },
       "RoutingAlgorithmKind": {

@@ -101,7 +101,7 @@ pub enum Connector {
     CtpVisa,
     Cybersource,
     Cybersourcedecisionmanager,
-    D24,
+    Eron,
     Datatrans,
     Deutschebank,
     Digitalvirgo,
@@ -233,7 +233,6 @@ pub enum Connector {
     Zen,
     Zift,
     Zsl,
-    Eron,
 }
 
 impl Connector {
@@ -524,7 +523,7 @@ impl Connector {
             | Self::Paytm
             | Self::Payconex
             | Self::Citigate
-            | Self::D24
+            | Self::Eron
             | Self::Worldpayraft
             | Self::Payjustnow
             | Self::Payjustnowinstore
@@ -535,8 +534,7 @@ impl Connector {
             | Self::JpmorganOrbital
             | Self::Payhound
             | Self::Ipay
-            | Self::Givepayments
-            | Self::Eron => false,
+            | Self::Givepayments => false,
             Self::Stripe | Self::Checkout | Self::Zift | Self::Nmi | Self::Braintree|
             Self::Cybersource | Self::Archipel | Self::Nuvei | Self::Adyen | Self::Fiservcommercehub | Self::Worldpayxml
             | Self::Peachpayments

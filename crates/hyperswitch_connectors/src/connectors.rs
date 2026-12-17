@@ -34,7 +34,6 @@ pub mod ctp_mastercard;
 pub mod custombilling;
 pub mod cybersource;
 pub mod cybersourcedecisionmanager;
-pub mod d24;
 pub mod datatrans;
 pub mod deutschebank;
 pub mod digitalvirgo;
@@ -183,7 +182,7 @@ pub use self::{
     celero::Celero, chargebee::Chargebee, checkbook::Checkbook, checkout::Checkout,
     citigate::Citigate, coinbase::Coinbase, coingate::Coingate, cryptopay::Cryptopay,
     ctp_mastercard::CtpMastercard, custombilling::Custombilling, cybersource::Cybersource,
-    cybersourcedecisionmanager::Cybersourcedecisionmanager, d24::D24, datatrans::Datatrans,
+    cybersourcedecisionmanager::Cybersourcedecisionmanager, datatrans::Datatrans,
     deutschebank::Deutschebank, digitalvirgo::Digitalvirgo, dlocal::Dlocal, dwolla::Dwolla,
     ebanx::Ebanx, ecommpay::Ecommpay, elavon::Elavon, elavon_pg::ElavonPg, envoy::Envoy,
     eron::Eron, etisalat::Etisalat, facilitapay::Facilitapay, finix::Finix, fiserv::Fiserv,

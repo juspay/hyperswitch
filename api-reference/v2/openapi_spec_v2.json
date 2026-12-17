@@ -13053,6 +13053,19 @@
             "type": "integer",
             "format": "int32",
             "description": "Cartes Bancaires risk score assigned during 3DS authentication."
+          },
+          "authentication_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DecoupledAuthenticationType"
+              }
+            ],
+            "nullable": true
+          },
+          "transaction_status_reason": {
+            "type": "string",
+            "description": "EMV 3DS transaction status reason.",
+            "nullable": true
           }
         }
       },
@@ -13381,7 +13394,7 @@
           "ctp_visa",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -13505,8 +13518,7 @@
           "xendit",
           "zen",
           "zift",
-          "zsl",
-          "eron"
+          "zsl"
         ]
       },
       "ConnectorChargeResponseData": {
@@ -32153,7 +32165,7 @@
           },
           "frequency": {
             "type": "integer",
-            "format": "int32",
+            "format": "int64",
             "description": "The frequency of the poll.",
             "minimum": 0
           }
@@ -35955,7 +35967,7 @@
           "cryptopay",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -36077,8 +36089,7 @@
           "netcetera",
           "vgs",
           "cardinal",
-          "threedsecureio",
-          "eron"
+          "threedsecureio"
         ]
       },
       "RoutingAlgorithmId": {

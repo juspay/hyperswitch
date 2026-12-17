@@ -3,6 +3,7 @@ pub mod card_selection;
 pub(crate) mod external_triggers;
 pub mod retry_model;
 pub mod retry_stats;
+pub mod tokens;
 pub mod transformers;
 mod trigger_model;
 pub mod types;
@@ -332,7 +333,7 @@ pub async fn record_internal_attempt_and_execute_payment(
     tracking_data: &pcr::RevenueRecoveryWorkflowTrackingData,
     revenue_recovery_payment_data: &pcr::RevenueRecoveryPaymentData,
     payment_intent: &PaymentIntent,
-    payment_processor_token: &storage::revenue_recovery_redis_operation::PaymentProcessorTokenStatus,
+    payment_processor_token: &tokens::PaymentProcessorTokenStatus,
     revenue_recovery_metadata: &mut api_models::payments::PaymentRevenueRecoveryMetadata,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     let db = &*state.store;
@@ -428,15 +429,21 @@ pub async fn perform_execute_payment(
     match decision {
         types::Decision::Execute => {
             let connector_customer_id = revenue_recovery_metadata.get_connector_customer_id();
+            let token_owner = tokens::TokenOwner {
+                merchant_id: &payment_intent.merchant_id,
+                connector_customer_id: &connector_customer_id,
+            };
 
             let processor_token = match tracking_data.payment_processor_token.as_ref() {
                 // Calculate records the card it picked on the task, so the payment is made with
                 // exactly that card
                 Some(payment_processor_token) => {
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::get_retryable_token_using_token_id(
+                    tokens::resolve_token_for_execute(
                         state,
-                        &connector_customer_id,
-                        payment_processor_token.peek(),
+                        &token_owner,
+                        tokens::ExecuteTokenPick::PickedByCalculate {
+                            payment_processor_token: payment_processor_token.peek(),
+                        },
                     )
                     .await
                 }
@@ -453,7 +460,9 @@ pub async fn perform_execute_payment(
                     let adaptive_retry_enabled =
                         crate::core::configs::dimension_state::Dimensions::new()
                             .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                            .with_connector(revenue_recovery_payment_data.billing_mca.connector_name)
+                            .with_connector(
+                                revenue_recovery_payment_data.billing_mca.connector_name,
+                            )
                             .get_adaptive_retry_enabled(
                                 state.store.as_ref(),
                                 state.superposition_service.as_ref(),
@@ -480,12 +489,14 @@ pub async fn perform_execute_payment(
                     // paths, and hands the invoice to the decider only when neither is on.
                     let smart_retry_uses_invoice_token = ab_enabled || adaptive_retry_enabled;
 
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::get_token_based_on_retry_type(
+                    tokens::resolve_token_for_execute(
                         state,
-                        &connector_customer_id,
-                        tracking_data.revenue_recovery_retry,
-                        last_token_used.as_deref(),
-                        smart_retry_uses_invoice_token,
+                        &token_owner,
+                        tokens::ExecuteTokenPick::ByRetryType {
+                            retry_algorithm_type: tracking_data.revenue_recovery_retry,
+                            invoice_token: last_token_used.as_deref(),
+                            smart_retry_uses_invoice_token,
+                        },
                     )
                     .await
                 }
@@ -522,7 +533,7 @@ pub async fn perform_execute_payment(
                     // Unlock the customer status only if all tokens are hard declined and payment intent is in Failed status
                     let _unlocked = match payment_intent.status {
                         IntentStatus::Failed => {
-                            storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
+                            tokens::customer_lock::unlock_customer(
                                 state,
                                 &connector_customer_id,
                                 &payment_intent.id,
