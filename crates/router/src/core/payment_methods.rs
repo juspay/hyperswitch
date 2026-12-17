@@ -81,8 +81,6 @@ use super::{
     pm_auth,
 };
 #[cfg(feature = "v2")]
-use crate::routes::metrics;
-#[cfg(feature = "v2")]
 use crate::{
     configs::settings,
     core::{
@@ -111,7 +109,7 @@ use crate::{
     },
     db::errors::ConnectorErrorExt,
     errors, logger,
-    routes::{app::StorageInterface, SessionState},
+    routes::{app::StorageInterface, metrics, SessionState},
     services,
     types::{
         self, api, domain, payment_methods as pm_types,
@@ -6062,7 +6060,7 @@ pub async fn vault_payment_method_external(
 
     let connector_data = api::ConnectorData::get_external_vault_connector_by_name(
         &state.conf.connectors,
-        connector_name,
+        connector_name.clone(),
         api::GetToken::Connector,
         Some(merchant_connector_account.get_id()),
     )
@@ -6077,32 +6075,32 @@ pub async fn vault_payment_method_external(
     )
     .await?;
 
-    if old_router_data.response.is_ok() {
-        let connector_integration: services::BoxedVaultConnectorIntegrationInterface<
-            ExternalVaultInsertFlow,
-            types::VaultRequestData,
-            types::VaultResponseData,
-        > = connector_data.connector.get_connector_integration();
+    match &old_router_data.response {
+        Ok(_) => {
+            let connector_integration: services::BoxedVaultConnectorIntegrationInterface<
+                ExternalVaultInsertFlow,
+                types::VaultRequestData,
+                types::VaultResponseData,
+            > = connector_data.connector.get_connector_integration();
 
-        let router_data_resp = services::execute_connector_processing_step(
-            state,
-            connector_integration,
-            &old_router_data,
-            payments_core::CallConnectorAction::Trigger,
-            None,
-            None,
-        )
-        .await
-        .to_vault_failed_response()?;
+            let router_data_resp = services::execute_connector_processing_step(
+                state,
+                connector_integration,
+                &old_router_data,
+                payments_core::CallConnectorAction::Trigger,
+                None,
+                None,
+            )
+            .await
+            .to_vault_failed_response()?;
 
-        get_vault_response_for_insert_payment_method_data(router_data_resp)
-    } else {
-        logger::error!(
-            "Error vaulting payment method: {:?}",
-            old_router_data.response
-        );
-        Err(report!(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to create access token for external vault"))
+            get_vault_response_for_insert_payment_method_data(router_data_resp, &connector_name)
+        }
+        Err(err) => Err(external_vault_error_response_to_api_error(
+            &connector_name,
+            "AccessTokenAuth",
+            err,
+        )),
     }
 }
 
@@ -6221,7 +6219,7 @@ pub async fn vault_payment_method_external_v1(
 
     let connector_data = api::ConnectorData::get_external_vault_connector_by_name(
         &state.conf.connectors,
-        connector_name,
+        connector_name.clone(),
         api::GetToken::Connector,
         Some(merchant_connector_account.get_id()),
     )
@@ -6236,37 +6234,38 @@ pub async fn vault_payment_method_external_v1(
     )
     .await?;
 
-    if old_router_data.response.is_ok() {
-        let connector_integration: services::BoxedVaultConnectorIntegrationInterface<
-            ExternalVaultInsertFlow,
-            types::VaultRequestData,
-            types::VaultResponseData,
-        > = connector_data.connector.get_connector_integration();
+    match &old_router_data.response {
+        Ok(_) => {
+            let connector_integration: services::BoxedVaultConnectorIntegrationInterface<
+                ExternalVaultInsertFlow,
+                types::VaultRequestData,
+                types::VaultResponseData,
+            > = connector_data.connector.get_connector_integration();
 
-        let router_data_resp = services::execute_connector_processing_step(
-            state,
-            connector_integration,
-            &old_router_data,
-            payments_core::CallConnectorAction::Trigger,
-            None,
-            None,
-        )
-        .await
-        .to_vault_failed_response()?;
+            let router_data_resp = services::execute_connector_processing_step(
+                state,
+                connector_integration,
+                &old_router_data,
+                payments_core::CallConnectorAction::Trigger,
+                None,
+                None,
+            )
+            .await
+            .to_vault_failed_response()?;
 
-        get_vault_response_for_insert_payment_method_data(router_data_resp)
-    } else {
-        logger::error!(
-            "Error vaulting payment method: {:?}",
-            old_router_data.response
-        );
-        Err(report!(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to create access token for external vault"))
+            get_vault_response_for_insert_payment_method_data(router_data_resp, &connector_name)
+        }
+        Err(err) => Err(external_vault_error_response_to_api_error(
+            &connector_name,
+            "AccessTokenAuth",
+            err,
+        )),
     }
 }
 
 pub fn get_vault_response_for_insert_payment_method_data<F>(
     router_data: VaultRouterData<F>,
+    connector_name: &str,
 ) -> RouterResult<pm_types::AddVaultResponse> {
     match router_data.response {
         Ok(response) => match response {
@@ -6292,12 +6291,63 @@ pub fn get_vault_response_for_insert_payment_method_data<F>(
                     .attach_printable("Invalid Vault Response"))
             }
         },
-        Err(err) => {
-            logger::error!("Error vaulting payment method: {:?}", err);
-            Err(report!(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Failed to vault payment method"))
-        }
+        Err(err) => Err(external_vault_error_response_to_api_error(
+            connector_name,
+            "ExternalVaultInsertFlow",
+            &err,
+        )),
     }
+}
+
+/// Maps a vault error response to an API error: 5xx/timeouts become a 502, anything else a 500.
+fn external_vault_error_response_to_api_error(
+    connector_name: &str,
+    vault_flow: &'static str,
+    err: &hyperswitch_domain_models::router_data::ErrorResponse,
+) -> error_stack::Report<errors::ApiErrorResponse> {
+    let api_error = match err.status_code {
+        500..=599 => errors::ApiErrorResponse::ExternalVaultUnavailable {
+            connector: connector_name.to_owned(),
+            status_code: err.status_code,
+        },
+        _ => errors::ApiErrorResponse::InternalServerError,
+    };
+    let is_vault_unavailable = matches!(
+        api_error,
+        errors::ApiErrorResponse::ExternalVaultUnavailable { .. }
+    );
+
+    logger::error!(
+        vault_connector = %connector_name,
+        vault_flow,
+        vault_status_code = err.status_code,
+        vault_error_code = %err.code,
+        vault_error_message = %err.message,
+        vault_error_reason = ?err.reason,
+        is_vault_unavailable,
+        "External vault returned an error response"
+    );
+
+    metrics::EXTERNAL_VAULT_ERROR_RESPONSE.add(
+        1,
+        router_env::metric_attributes!(
+            ("connector", connector_name.to_owned()),
+            ("flow", vault_flow),
+            (
+                "status_class",
+                if is_vault_unavailable {
+                    "5xx"
+                } else {
+                    "non_5xx"
+                }
+            ),
+        ),
+    );
+
+    report!(api_error).attach_printable(format!(
+        "External vault ({connector_name}) {vault_flow} failed: status_code={}, code={}, message={}, reason={:?}",
+        err.status_code, err.code, err.message, err.reason
+    ))
 }
 
 #[cfg(feature = "v2")]
