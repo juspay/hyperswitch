@@ -286,6 +286,18 @@ impl Caches {
         }
     }
 
+    /// Drops every entry in every cache.
+    ///
+    /// The recovery path for known-but-unidentifiable missed invalidations: pub/sub has no
+    /// replay, so once messages are known to have been dropped the keys they named are
+    /// unknowable, and flushing everything so reads repopulate is the only way back to
+    /// correctness.
+    pub fn invalidate_all(&self) {
+        for cache in self.all() {
+            cache.invalidate_all();
+        }
+    }
+
     /// Every cache in the set, so that callers iterating over all of them — metrics
     /// collection, say — cannot silently fall behind a newly added cache.
     pub fn all(&self) -> [&Cache; 12] {
@@ -820,6 +832,11 @@ impl Cache {
             .await;
     }
 
+    /// Drops every entry in this cache. See [`Caches::invalidate_all`].
+    pub fn invalidate_all(&self) {
+        self.inner.invalidate_all();
+    }
+
     /// Performs any pending maintenance operations needed by the cache.
     async fn run_pending_tasks(&self) {
         self.inner.run_pending_tasks().await;
@@ -1021,10 +1038,17 @@ where
 
     let redis_conn = &redis_conn;
     let futures = keys.into_iter().map(move |key| async move {
-        redis_conn
+        let result = redis_conn
             .publish(&store.caches().invalidation_channel, key)
-            .await
-            .change_context(StorageError::KVError)
+            .await;
+        metrics::IMC_INVALIDATION_PUBLISHED.add(
+            1,
+            router_env::metric_attributes!((
+                "outcome",
+                if result.is_ok() { "success" } else { "error" }
+            )),
+        );
+        result.change_context(StorageError::KVError)
     });
 
     Ok(futures::future::try_join_all(futures)

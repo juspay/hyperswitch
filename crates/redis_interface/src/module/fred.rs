@@ -77,6 +77,10 @@ pub struct PubSubMessage {
 pub struct SubscriberClient {
     inner: fred::clients::SubscriberClient,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
+    /// Guards the keepalive task the application spawns on this subscriber, the same
+    /// way `is_subscriber_handler_spawned` guards the message handler. Never reset:
+    /// the keepalive loop never exits.
+    pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
 }
 
@@ -111,6 +115,7 @@ impl SubscriberClient {
         Ok(Self {
             inner: client,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
+            is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
             broadcast_sender,
         })
     }
@@ -158,6 +163,17 @@ impl SubscriberClient {
             .unsubscribe(channel)
             .await
             .change_context(crate::errors::RedisError::SubscribeError)
+    }
+
+    /// Sends a `PING` over the subscriber's own connection, keeping it warm through
+    /// intermediaries that close idle TCP connections and surfacing a dead connection
+    /// as a failed command.
+    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
+        self.inner
+            .ping::<()>()
+            .await
+            .change_context(crate::errors::RedisError::RedisConnectionError)
+            .attach_printable("Subscriber connection ping failed")
     }
 }
 

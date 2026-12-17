@@ -70,6 +70,10 @@ pub struct SubscriberClient {
     connection: SubscriberBackend,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
+    /// Guards the keepalive task the application spawns on this subscriber, the same
+    /// way `is_subscriber_handler_spawned` guards the message handler. Never reset:
+    /// the keepalive loop never exits.
+    pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
 }
 
 enum SubscriberBackend {
@@ -183,6 +187,7 @@ impl SubscriberClient {
             connection,
             broadcast_sender,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
+            is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
     }
 
@@ -269,6 +274,40 @@ impl SubscriberClient {
         }
     }
 
+    /// Sends a `PING` over the subscriber's own connection.
+    ///
+    /// The command pool's health check exercises a different set of sockets, so this is
+    /// the only traffic the subscriber connection ever carries after the boot-time
+    /// `SUBSCRIBE`s. Pinging it periodically serves two purposes:
+    ///
+    /// - **Prevention**: intermediaries (e.g. an Envoy sidecar) close idle TCP
+    ///   connections; PING/PONG resets their idle timers. On cluster, redis-rs routes
+    ///   `PING` to all primaries, keeping every physical node connection warm —
+    ///   including the one holding the subscription.
+    /// - **Recovery**: cluster connection recovery in redis-rs is triggered only by a
+    ///   failing request on that connection, so a failed PING is exactly what makes it
+    ///   refresh connections and replay the tracked `SUBSCRIBE`s. (Standalone:
+    ///   `ConnectionManager` reconnects and resubscribes on the failed command too.)
+    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
+        match &self.connection {
+            SubscriberBackend::Standalone { connection } => connection
+                .clone()
+                .ping::<String>()
+                .await
+                .map(|_| ())
+                .change_context(crate::errors::RedisError::RedisConnectionError)
+                .attach_printable("Subscriber connection ping failed"),
+            SubscriberBackend::Cluster { connection } => connection
+                .lock()
+                .await
+                .ping::<String>()
+                .await
+                .map(|_| ())
+                .change_context(crate::errors::RedisError::RedisConnectionError)
+                .attach_printable("Subscriber connection ping failed"),
+        }
+    }
+
     pub fn message_rx(&self) -> tokio::sync::broadcast::Receiver<PubSubMessage> {
         self.broadcast_sender.subscribe()
     }
@@ -288,7 +327,13 @@ impl SubscriberClient {
             match push_receiver.recv().await {
                 Ok(info) => Self::handle_push_info(&info, &broadcast_sender),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
-                    tracing::warn!(count, "Push receiver lagged — dropped messages");
+                    // The dropped messages are unrecoverable — pub/sub has no replay —
+                    // so affected consumers serve stale data until their own TTLs
+                    // expire. Alertable: error level plus a lag metric.
+                    #[cfg(feature = "metrics")]
+                    crate::metrics::IMC_PUBSUB_LAG_EVENTS
+                        .add(1, router_env::metric_attributes!(("hop", "push")));
+                    tracing::error!(count, "Push receiver lagged — dropped messages");
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                     tracing::error!("Push channel closed — connection dropped permanently");
@@ -314,6 +359,16 @@ impl SubscriberClient {
                         "Failed to broadcast pub/sub message — no active receivers"
                     );
                 }
+            }
+            None if push_info.kind == redis::PushKind::Disconnection => {
+                // The subscriber's TCP connection just died. On cluster, redis-rs
+                // does nothing with this on its own — recovery happens only when a
+                // later request on this connection fails (e.g. the keepalive ping) —
+                // so this marks the start of an invalidation delivery gap. Alertable.
+                tracing::error!(
+                    "Subscriber connection dropped (RESP3 Disconnection push) — \
+                     pub/sub delivery interrupted until the connection recovers"
+                );
             }
             None => {
                 tracing::warn!(

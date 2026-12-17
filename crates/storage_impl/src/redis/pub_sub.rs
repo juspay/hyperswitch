@@ -4,7 +4,18 @@ use error_stack::ResultExt;
 use redis_interface::{errors as redis_errors, RedisValue};
 use router_env::{logger, tracing::Instrument};
 
-use crate::redis::cache::{CacheKey, CacheKind, CacheRedact, Caches};
+use crate::{
+    metrics,
+    redis::cache::{CacheKey, CacheKind, CacheRedact, Caches},
+};
+
+/// How often the keepalive task pings the subscriber connection. Must stay well under
+/// intermediary TCP idle timeouts (an Istio/Envoy sidecar defaults to 1 hour) so the
+/// otherwise-idle subscriber connection is never torn down under us.
+const SUBSCRIBER_KEEPALIVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a keepalive ping may run before it is counted as failed.
+const SUBSCRIBER_KEEPALIVE_PING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[async_trait::async_trait]
 pub trait PubSubInterface {
@@ -55,14 +66,46 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
             .is_ok()
         {
             let redis_clone = self.clone();
+            let handler_caches = Arc::clone(&caches);
             let _task_handle = tokio::spawn(
                 async move {
-                    if let Err(pubsub_error) = redis_clone.on_message(caches).await {
-                        logger::error!(?pubsub_error);
-                    }
+                    // The handler loops forever in normal operation, so reaching this
+                    // point at all means invalidations are no longer being applied:
+                    // log it loudly whatever the return value, and release the guard
+                    // so a later `subscribe` call can respawn the handler.
+                    let result = redis_clone.on_message(handler_caches).await;
+                    logger::error!(
+                        ?result,
+                        "IMC invalidation handler exited — in-memory cache invalidation \
+                         is dead until the handler is respawned"
+                    );
+                    redis_clone
+                        .subscriber
+                        .is_subscriber_handler_spawned
+                        .store(false, atomic::Ordering::SeqCst);
                 }
                 .in_current_span(),
             );
+        }
+
+        // Keepalive for the subscriber connection: without it the connection carries no
+        // traffic after the boot-time SUBSCRIBEs, so an intermediary's idle timeout can
+        // silently kill it — and on cluster, redis-rs only recovers a connection when a
+        // request on it fails, which a starved subscriber never issues.
+        if self
+            .subscriber
+            .is_keepalive_spawned
+            .compare_exchange(
+                false,
+                true,
+                atomic::Ordering::SeqCst,
+                atomic::Ordering::SeqCst,
+            )
+            .is_ok()
+        {
+            let subscriber = Arc::clone(&self.subscriber);
+            let _task_handle =
+                tokio::spawn(subscriber_keepalive(subscriber, caches).in_current_span());
         }
 
         Ok(())
@@ -95,7 +138,35 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
     ) -> error_stack::Result<(), redis_errors::RedisError> {
         logger::debug!("Started on message");
         let mut rx = self.subscriber.message_rx();
-        while let Ok(message) = rx.recv().await {
+        loop {
+            let message = match rx.recv().await {
+                Ok(message) => message,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                    // `missed` invalidations were overwritten before we read them.
+                    // Which keys they named is unknowable and pub/sub has no replay,
+                    // so the only safe action is to drop everything and let reads
+                    // repopulate. The stream has skipped ahead; the next `recv`
+                    // resumes from what is still buffered.
+                    metrics::IMC_PUBSUB_LAG_EVENTS
+                        .add(1, router_env::metric_attributes!(("hop", "message")));
+                    metrics::IMC_PUBSUB_FULL_FLUSHES
+                        .add(1, router_env::metric_attributes!(("reason", "handler_lag")));
+                    logger::error!(
+                        missed,
+                        "Invalidation handler lagged; clearing all in-memory caches"
+                    );
+                    caches.invalidate_all();
+                    continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    logger::error!("Invalidation message channel closed; handler exiting");
+                    return Err(error_stack::report!(
+                        redis_errors::RedisError::OnMessageError
+                    ))
+                    .attach_printable("pub/sub message channel closed");
+                }
+            };
+
             let channel_name = message.channel.to_string();
             logger::debug!("Received message on channel: {channel_name}");
 
@@ -103,6 +174,8 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
                 logger::debug!("Received message from unknown channel: {channel_name}");
                 continue;
             }
+
+            metrics::IMC_INVALIDATION_RECEIVED.add(1, &[]);
 
             let message = match CacheRedact::try_from(message.value)
                 .change_context(redis_errors::RedisError::OnMessageError)
@@ -122,6 +195,8 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
                 cache.remove(key.clone()).await;
             }
 
+            metrics::IMC_INVALIDATION_APPLIED.add(1, &[]);
+
             logger::debug!(
                 key_prefix=?message.tenant,
                 channel_name=?channel_name,
@@ -129,7 +204,68 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
                 key.key
             );
         }
-        Ok(())
+    }
+}
+
+/// Periodically pings the subscriber connection, and flushes the in-memory caches once
+/// delivery recovers after a failure.
+///
+/// The ping serves double duty. It keeps the otherwise-idle subscriber connection warm
+/// through intermediaries that close idle TCP connections, and — because connection
+/// recovery is triggered by a failing request — a ping that fails is itself what makes
+/// the client reconnect and replay the tracked `SUBSCRIBE`s. Pinging continues through
+/// failures, each tick a fresh recovery attempt.
+///
+/// On the first successful ping after one or more failures, every message published
+/// during the outage is gone (pub/sub has no replay), so the whole in-memory cache set
+/// is flushed and reads repopulate it.
+async fn subscriber_keepalive(
+    subscriber: Arc<redis_interface::SubscriberClient>,
+    caches: Arc<Caches>,
+) {
+    let mut last_ping_failed = false;
+    loop {
+        tokio::time::sleep(SUBSCRIBER_KEEPALIVE_INTERVAL).await;
+
+        let ping_result = match tokio::time::timeout(
+            SUBSCRIBER_KEEPALIVE_PING_TIMEOUT,
+            subscriber.ping(),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_elapsed) => Err(error_stack::report!(
+                redis_errors::RedisError::RedisConnectionError
+            ))
+            .attach_printable("subscriber keepalive ping timed out"),
+        };
+
+        match ping_result {
+            Ok(()) => {
+                if last_ping_failed {
+                    metrics::IMC_PUBSUB_FULL_FLUSHES.add(
+                        1,
+                        router_env::metric_attributes!(("reason", "ping_recovery")),
+                    );
+                    logger::error!(
+                        "Subscriber connection recovered after failed keepalive pings; \
+                         clearing all in-memory caches to cover invalidations missed \
+                         during the outage"
+                    );
+                    caches.invalidate_all();
+                    last_ping_failed = false;
+                }
+            }
+            Err(error) => {
+                last_ping_failed = true;
+                metrics::IMC_SUBSCRIBER_PING_FAILURES.add(1, &[]);
+                logger::error!(
+                    ?error,
+                    "Subscriber keepalive ping failed — invalidation delivery at risk \
+                     on this pod until the connection recovers"
+                );
+            }
+        }
     }
 }
 

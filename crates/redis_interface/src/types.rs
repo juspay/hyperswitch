@@ -85,6 +85,11 @@ pub struct RedisSettings {
     pub unresponsive_timeout: u64,
     pub unresponsive_check_interval: u64,
     /// Capacity of the broadcast channel used for pub/sub message distribution.
+    ///
+    /// This bounds how far a receiver may fall behind before messages are
+    /// overwritten (`RecvError::Lagged`); it adds no latency. Every instance
+    /// receives the full fleet-wide invalidation stream, so this must absorb
+    /// bursts (bulk updates, migrations) — size it generously.
     pub broadcast_channel_capacity: usize,
     /// Maximum duration (in seconds) that Redis can be unreachable before the server shuts down.
     pub max_failure_threshold_seconds: u32,
@@ -245,7 +250,7 @@ impl Default for RedisSettings {
             max_feed_count: 200,
             unresponsive_timeout: 10,
             unresponsive_check_interval: 2,
-            broadcast_channel_capacity: 32,
+            broadcast_channel_capacity: 2048,
             max_failure_threshold_seconds: 5,
         }
     }
@@ -584,7 +589,7 @@ mod tests {
         assert_eq!(settings.reconnect_delay, 5);
         assert_eq!(settings.default_ttl, 300);
         assert_eq!(settings.default_hash_ttl, 900);
-        assert_eq!(settings.broadcast_channel_capacity, 32);
+        assert_eq!(settings.broadcast_channel_capacity, 2048);
         assert_eq!(settings.max_failure_threshold_seconds, 5);
     }
 

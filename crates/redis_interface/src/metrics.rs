@@ -13,13 +13,18 @@
 
 use common_utils::external_service::{ExternalServiceCall, ExternalServiceEventEmitter};
 #[cfg(feature = "metrics")]
-use router_env::{global_meter, histogram_metric_f64};
+use router_env::{counter_metric, global_meter, histogram_metric_f64};
 
 #[cfg(feature = "metrics")]
 global_meter!(GLOBAL_METER, "REDIS");
 
 #[cfg(feature = "metrics")]
 histogram_metric_f64!(REDIS_CALL_TIME, GLOBAL_METER);
+
+// Pub/sub push receiver lagged and messages were dropped (hop=push). The
+// matching hop=message counter lives in storage_impl, next to the handler.
+#[cfg(feature = "metrics")]
+counter_metric!(IMC_PUBSUB_LAG_EVENTS, GLOBAL_METER);
 
 /// The Redis operation being performed. Used both as the `operation` metric
 /// label and as the `endpoint` field on the emitted `ExternalServiceCall`.
