@@ -16,6 +16,8 @@
     "cypress:platform": "cypress run --headless --spec 'cypress/e2e/spec/Platform/**/*'",
     "cypress:sandbox-certification:canary": "cypress run --headless --spec 'cypress/e2e/spec/SandboxCertification/Canary/*.cy.js'",
     "cypress:sandbox-certification:create-canary": "cypress run --headless --spec 'cypress/e2e/spec/SandboxCertification/CanaryBootstrap/*.cy.js'",
+    "cypress:sandbox-certification:create-flagged-canary": "cypress run --headless --spec 'cypress/e2e/spec/SandboxCertification/FlaggedCanaryBootstrap/*.cy.js'",
+    "cypress:sandbox-certification:flagged-canary": "cypress run --headless --spec 'cypress/e2e/spec/SandboxCertification/FlaggedCanary/*.cy.js'",
     "cypress:sandbox-certification:fresh": "cypress run --headless --spec 'cypress/e2e/spec/SandboxCertification/Fresh/*.cy.js'",
     "cypress:routing": "cypress run --headless --spec 'cypress/e2e/spec/Routing/**/*'",
     "cypress:security": "cypress run --headless --spec 'cypress/e2e/spec/Security/**/*'",
