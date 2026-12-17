@@ -17,6 +17,12 @@ describe("Write canary merchant", () => {
     const outputFile = Cypress.env("CANARY_OUTPUT_FILE");
     expect(outputFile, "CANARY_OUTPUT_FILE").to.be.a("string").and.not.be.empty;
 
+    // Same auth as apiKeyCreateTest (getManagementAuthHeaders in support/commands.js).
+    const managementApiKey = globalState.get("managementApiKey");
+    const authHeaders = managementApiKey
+      ? { "api-key": managementApiKey }
+      : { Authorization: `admin-api-key=${globalState.get("adminApiKey")}` };
+
     cy.request({
       method: "POST",
       url: `${globalState.get("baseUrl")}/api_keys/${globalState.get(
@@ -24,7 +30,7 @@ describe("Write canary merchant", () => {
       )}`,
       headers: {
         "Content-Type": "application/json",
-        "api-key": globalState.get("adminApiKey"),
+        ...authHeaders,
       },
       body: { name: "Sandbox certification canary", expiration: "never" },
       failOnStatusCode: false,
