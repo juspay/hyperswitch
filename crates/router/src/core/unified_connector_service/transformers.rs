@@ -7966,7 +7966,7 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
             cb_score: Some(value.cb_score),
-            transaction_status_reason: None,
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }

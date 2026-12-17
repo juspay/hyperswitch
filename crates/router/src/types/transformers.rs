@@ -22,10 +22,10 @@ use hyperswitch_domain_models::{mandates, payments::payment_intent::CustomerData
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
 use super::domain;
+#[cfg(feature = "v2")]
+use crate::core::revenue_recovery::tokens;
 #[cfg(feature = "olap")]
 use crate::core::webhooks::utils::redact_header_values;
-#[cfg(feature = "v2")]
-use crate::db::storage::revenue_recovery_redis_operation;
 use crate::{
     core::{errors, offer_engine},
     headers::{
@@ -3009,10 +3009,8 @@ impl ForeignFrom<card_info_types::CardInfoUpdateRequest> for storage::CardInfo {
 }
 
 #[cfg(feature = "v2")]
-impl ForeignFrom<&revenue_recovery_redis_operation::PaymentProcessorTokenStatus>
-    for payments::AdditionalCardInfo
-{
-    fn foreign_from(value: &revenue_recovery_redis_operation::PaymentProcessorTokenStatus) -> Self {
+impl ForeignFrom<&tokens::PaymentProcessorTokenStatus> for payments::AdditionalCardInfo {
+    fn foreign_from(value: &tokens::PaymentProcessorTokenStatus) -> Self {
         let card_info = &value.payment_processor_token_details;
         // TODO! All other card info fields needs to be populated in redis.
         Self {
