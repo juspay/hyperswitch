@@ -1,8 +1,6 @@
 pub mod theme;
 
 use actix_web::{web, HttpRequest, HttpResponse};
-#[cfg(feature = "dummy_connector")]
-use api_models::user::sample_data::SampleDataRequest;
 use api_models::{errors::types::ApiErrorResponse, user as user_api};
 use common_enums::TokenPurpose;
 use common_utils::errors::ReportSwitchExt;
@@ -391,56 +389,6 @@ pub async fn user_merchant_account_create(
         },
         &auth::JWTAuth {
             permission: Permission::OrganizationAccountWrite,
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "dummy_connector", feature = "v1"))]
-pub async fn generate_sample_data(
-    state: web::Data<AppState>,
-    http_req: HttpRequest,
-    payload: web::Json<SampleDataRequest>,
-) -> impl actix_web::Responder {
-    use crate::core::user::sample_data;
-
-    let flow = Flow::GenerateSampleData;
-    Box::pin(api::server_wrap(
-        flow,
-        state,
-        &http_req,
-        payload.into_inner(),
-        sample_data::generate_sample_data_for_user,
-        &auth::JWTAuth {
-            permission: Permission::MerchantPaymentWrite,
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(all(feature = "dummy_connector", feature = "v1"))]
-pub async fn delete_sample_data(
-    state: web::Data<AppState>,
-    http_req: HttpRequest,
-    payload: web::Json<SampleDataRequest>,
-) -> impl actix_web::Responder {
-    use crate::core::user::sample_data;
-
-    let flow = Flow::DeleteSampleData;
-    Box::pin(api::server_wrap(
-        flow,
-        state,
-        &http_req,
-        payload.into_inner(),
-        sample_data::delete_sample_data_for_user,
-        &auth::JWTAuth {
-            permission: Permission::MerchantAccountWrite,
             allow_connected: true,
             allow_platform: true,
         },

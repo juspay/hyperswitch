@@ -1439,12 +1439,6 @@ ttl = 900
 [frm]
 enabled = true
 
-[paypal_onboarding]
-client_id = "paypal_client_id"      # Client ID for PayPal onboarding
-client_secret = "paypal_secret_key" # Secret key for PayPal onboarding
-partner_id = "paypal_partner_id"    # Partner ID for PayPal onboarding
-enabled = true                      # Switch to enable or disable PayPal onboarding
-
 [events]
 source = "logs" # The event sink to push events supports kafka or logs (stdout)
 emit_external_service_call_events = false # Enable external service call event emission

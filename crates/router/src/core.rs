@@ -18,8 +18,6 @@ pub mod card_testing_guard;
 pub mod cards_info;
 pub mod conditional_config;
 pub mod configs;
-#[cfg(feature = "olap")]
-pub mod connector_onboarding;
 pub mod connector_validation;
 #[cfg(any(feature = "olap", feature = "oltp"))]
 pub mod currency;
@@ -85,6 +83,4 @@ pub mod user_role;
 pub mod utils;
 #[cfg(feature = "olap")]
 pub mod verification;
-#[cfg(feature = "olap")]
-pub mod verify_connector;
 pub mod webhooks;
