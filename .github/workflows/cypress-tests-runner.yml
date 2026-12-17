@@ -41,7 +41,6 @@ env:
 jobs:
   formatter:
     name: Run formatter on Cypress tests and address lints
-    if: ${{ github.event_name == 'pull_request' }}
     runs-on: hypersage-runners
     steps:
       - name: Checkout repository
@@ -61,8 +60,12 @@ jobs:
       - name: Check formatting and lint
         shell: bash
         run: |
-          npm run format:check --prefix cypress-tests
-          npm run lint --prefix cypress-tests
+          npm run format --prefix cypress-tests
+          npm run lint --prefix cypress-tests -- --fix
+          if ! git diff --exit-code --stat HEAD -- cypress-tests; then
+            echo "::error::Run 'npm run format --prefix cypress-tests' and 'npm run lint --prefix cypress-tests -- --fix' and commit the changes."
+            exit 1
+          fi
 
   check-cypress-prerequisites:
     name: Check Cypress prerequisites
@@ -463,13 +466,20 @@ jobs:
 
   mandatory-cypress-tests-consolidated-result:
     name: Mandatory Cypress Tests — Consolidated Result
-    needs: [mandatory-cypress-tests]
+    needs: [formatter, mandatory-cypress-tests]
     if: ${{ !cancelled() }}
     runs-on: hypersage-runners
     permissions:
       pull-requests: write
     steps:
+      - name: Require Cypress formatting and lint checks
+        if: ${{ needs.formatter.result != 'success' }}
+        run: |
+          echo "::error::Cypress formatting and lint checks must pass, including on fork PRs."
+          exit 1
+
       - name: Evaluate Matrix Results
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
