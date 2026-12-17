@@ -197,6 +197,9 @@ merchant_cert = "MERCHANT CERTIFICATE"
 common_merchant_identifier = "COMMON MERCHANT IDENTIFIER"
 applepay_endpoint = "DOMAIN SPECIFIC ENDPOINT"
 
+[proxy]
+bypass_proxy_hosts = "localhost, 127.0.0.1"
+
 [locker]
 host = "http://127.0.0.1:3000"
 mock_locker = true
@@ -333,6 +336,9 @@ max_age = 365
 [webhooks]
 outgoing_enabled = true
 redis_lock_expiry_seconds = 180             # 3 * 60 seconds
+
+[webhook_token]
+max_candidate_tokens = 100 # Max unverified candidate webhook tokens kept per merchant connector account during rotation
 
 [merchant_id_auth]
 merchant_id_auth_enabled = false
