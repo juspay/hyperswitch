@@ -310,7 +310,7 @@ boot();
 
 /**
  * Use - checks if a given value is an object
- * @param {any} val
+ * @param {any} val 
  * @returns {boolean}
  */
 function isObject(val) {
@@ -827,7 +827,7 @@ function appendMerchantDetails(paymentDetails, merchantDynamicDetails) {
 /**
  * Uses
  *    - Creates and appends description below the cart section (LAYOUT 1 / DEFAULT LAYOUT specification)
- * @param {String} merchantDescription
+ * @param {String} merchantDescription 
  */
 function renderDefaultLayout(merchantDescription) {
   var cartItemNode = document.getElementById("hyper-checkout-cart");
@@ -843,7 +843,7 @@ function renderDefaultLayout(merchantDescription) {
 /**
  * Uses
  *    - Renders description in the appropriate section based on the specified layout
- * @param {PaymentDetails} paymentDetails
+ * @param {PaymentDetails} paymentDetails 
  */
 function renderDescription(paymentDetails) {
   var detailsLayout = paymentDetails.details_layout;
@@ -877,7 +877,7 @@ function renderDescription(paymentDetails) {
 /**
  * Uses
  *    - Creates and returns a div element with the HyperSwitch branding SVG
- * @param {String} wrapperId
+ * @param {String} wrapperId 
  * @returns {HTMLDivElement} brandingWrapperNode
  */
 function createHyperSwitchBrandingSVGElement(wrapperId) {
@@ -913,7 +913,7 @@ function renderBranding(paymentDetails) {
 /**
  * Uses
  *    - Renders background image in the payment details section
- * @param {PaymentDetails} paymentDetails
+ * @param {PaymentDetails} paymentDetails 
  */
 function renderBackgroundImage(paymentDetails) {
   var backgroundImage = paymentDetails.background_image;

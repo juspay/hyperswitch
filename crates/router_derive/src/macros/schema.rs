@@ -42,7 +42,7 @@ pub fn validate_schema_derive(input: syn::DeriveInput) -> syn::Result<proc_macro
         let min_check = min_length.map(|min_val| {
             quote! {
                 if value_len < #min_val {
-                    return Err(format!("{} must be at least {} characters long. Received {} characters",
+                    return Err(format!("{} must be at least {} characters long. Received {} characters", 
                         stringify!(#field_name), #min_val, value_len));
                 }
             }
@@ -51,7 +51,7 @@ pub fn validate_schema_derive(input: syn::DeriveInput) -> syn::Result<proc_macro
         let max_check = max_length.map(|max_val| {
             quote! {
                 if value_len > #max_val {
-                    return Err(format!("{} must be at most {} characters long. Received {} characters",
+                    return Err(format!("{} must be at most {} characters long. Received {} characters", 
                         stringify!(#field_name), #max_val, value_len));
                 }
             }

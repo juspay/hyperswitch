@@ -48,7 +48,7 @@ pub struct GsmCreateRequest {
     /// Code that identifies the specific cause for a failure within a broader error category such as `INVALID_EXPIRY_DATE`, `INVALID_CARD_NUMBER`, or `INSUFFICIENT_FUNDS`.
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
-    /// A detailed description of the error intended for debugging, analytics, and support teams.
+    /// A detailed description of the error intended for debugging, analytics, and support teams.  
     pub description: Option<String>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to
@@ -116,7 +116,7 @@ pub struct GsmUpdateRequest {
     /// Code that identifies the specific cause for a failure within a broader error category such as `INVALID_EXPIRY_DATE`, `INVALID_CARD_NUMBER`, or `INSUFFICIENT_FUNDS`.
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
-    /// A detailed description of the error intended for debugging, analytics, and support teams.
+    /// A detailed description of the error intended for debugging, analytics, and support teams.  
     pub description: Option<String>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to
@@ -196,7 +196,7 @@ pub struct GsmResponse {
     /// Code that identifies the specific cause for a failure within a broader error category such as `INVALID_EXPIRY_DATE`, `INVALID_CARD_NUMBER`, or `INSUFFICIENT_FUNDS`.
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
-    /// A detailed description of the error intended for debugging, analytics, and support teams.
+    /// A detailed description of the error intended for debugging, analytics, and support teams.  
     pub description: Option<String>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to

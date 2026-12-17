@@ -1,5 +1,5 @@
-/*
-The languages supported by locale.js are:
+/*    
+The languages supported by locale.js are: 
  1) English (en)
  2) Hebrew (he)
  3) French (fr)
@@ -619,7 +619,7 @@ const locales = {
 function getLanguage(localeStr) {
   var fallback_locale = 'en';
   var primaryLocale = (localeStr.toLowerCase() || fallback_locale).split(',')[0].trim();
-
+  
   // Split into language and country parts
   var parts = primaryLocale.split('-');
   var language = parts[0];

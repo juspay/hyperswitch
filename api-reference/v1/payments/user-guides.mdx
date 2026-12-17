@@ -104,7 +104,7 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true}
     Hyperswitch->>Processor: Authorize + Capture
     Processor-->>Hyperswitch: Payment Complete
@@ -170,10 +170,10 @@ sequenceDiagram
     participant Hyperswitch
     participant Customer
     participant Bank
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true, authentication_type: "three_ds"}
     Hyperswitch-->>Server: Status: requires_customer_action<br/>+ next_action.redirect_to_url
-
+    
     Server->>Customer: Redirect to 3DS page
     Customer->>Bank: Complete 3DS Challenge
     Bank-->>Hyperswitch: Authentication Result
@@ -214,14 +214,14 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual"}
     Hyperswitch->>Processor: Authorize Only
     Processor-->>Hyperswitch: Authorization Hold
     Hyperswitch-->>Server: Status: requires_capture
-
+    
     Note over Server: Ship goods, then capture
-
+    
     Server->>Hyperswitch: POST /payments/{id}/capture
     Hyperswitch->>Processor: Capture Funds
     Processor-->>Hyperswitch: Capture Complete
@@ -270,10 +270,10 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual"}
     Hyperswitch-->>Server: Status: requires_capture
-
+    
     Server->>Hyperswitch: POST /payments/{id}/cancel
     Hyperswitch->>Processor: Void Authorization
     Processor-->>Hyperswitch: Void Complete
@@ -317,18 +317,18 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual_multiple", amount: 10000}
     Hyperswitch-->>Server: Status: requires_capture
-
+    
     Server->>Hyperswitch: POST /payments/{id}/capture<br/>{amount_to_capture: 2500}
     Hyperswitch-->>Server: Status: processing
     Server->>Hyperswitch: GET /payments/{id}
     Hyperswitch-->>Server: Status: partially_captured_and_capturable
-
+    
     Server->>Hyperswitch: POST /payments/{id}/capture<br/>{amount_to_capture: 2500}
     Hyperswitch-->>Server: amount_received: 5000
-
+    
     Server->>Hyperswitch: POST /payments/{id}/cancel
     Hyperswitch->>Processor: Void the remaining 5000
     Hyperswitch-->>Server: Status: processing<br/>amount_capturable: 0
@@ -380,13 +380,13 @@ Release the rest only when you've finished capturing. After the release, retriev
 sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
-
+    
     Server->>Hyperswitch: POST /payments<br/>(Create Intent)
     Hyperswitch-->>Server: payment_id + client_secret
-
+    
     Server->>Hyperswitch: POST /payments/{id}<br/>(Update: customer, amount, etc.)
     Hyperswitch-->>Server: Updated Intent
-
+    
     Server->>Hyperswitch: POST /payments/{id}/confirm<br/>(Final Confirmation)
     Hyperswitch-->>Server: Status: succeeded/requires_capture
 ```
@@ -417,7 +417,7 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true}
     Hyperswitch->>Processor: Authorize
     Processor-->>Hyperswitch: Declined
@@ -448,12 +448,12 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual"}
     Hyperswitch-->>Server: Status: failed
     Server->>Hyperswitch: GET /payments/{id}
     Hyperswitch-->>Server: manual_retry_allowed: true
-
+    
     Server->>Hyperswitch: POST /payments/{id}/confirm<br/>{payment_method_data}
     Hyperswitch->>Processor: New attempt
     Processor-->>Hyperswitch: Payment Result
@@ -497,15 +497,15 @@ Hyperswitch doesn't use an `Idempotency-Key` header to deduplicate payments, so 
 sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
-
+    
     Server->>Hyperswitch: POST /payments<br/>{payment_id: "order_1234"}
     Hyperswitch-->>Server: payment_id: order_1234
-
+    
     Note over Server: Timeout, so your server sends the request again
-
+    
     Server->>Hyperswitch: POST /payments<br/>{payment_id: "order_1234"}
     Hyperswitch-->>Server: 400 HE_01
-
+    
     Server->>Hyperswitch: GET /payments/order_1234
     Hyperswitch-->>Server: Status
 ```
@@ -534,11 +534,11 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Server->>Hyperswitch: POST /refunds<br/>{payment_id, amount: 4000}
     Hyperswitch->>Processor: Refund 4000
     Hyperswitch-->>Server: refund_id + status
-
+    
     Server->>Hyperswitch: POST /refunds<br/>{payment_id, amount: 6000}
     Hyperswitch->>Processor: Refund 6000
     Hyperswitch-->>Server: refund_id + status
@@ -633,14 +633,14 @@ sequenceDiagram
     participant Server as Your server
     participant App as Your client
     participant Hyperswitch
-
+    
     Server->>Hyperswitch: POST /payments<br/>{customer: {id}}
     Hyperswitch-->>Server: client_secret
     Server-->>App: client_secret
-
+    
     App->>Hyperswitch: GET /customers/payment_methods<br/>{client_secret}
     Hyperswitch-->>App: payment_tokens
-
+    
     App->>Hyperswitch: POST /payments/{id}/confirm<br/>{payment_token, card_token.card_cvc}
     Hyperswitch-->>App: Payment Result
 ```
@@ -735,9 +735,9 @@ sequenceDiagram
     participant Server as Your server
     participant Hyperswitch
     participant Processor
-
+    
     Note over Server: Subscription billing trigger
-
+    
     Server->>Hyperswitch: POST /payments<br/>{off_session: true, recurring_details}
     Hyperswitch->>Processor: Process with saved payment_method_id
     Processor-->>Hyperswitch: Payment Result
@@ -799,11 +799,11 @@ sequenceDiagram
     participant Hyperswitch
     participant ProcessorA as Processor A
     participant ProcessorB as Processor B
-
+    
     Server->>Hyperswitch: POST /payments<br/>{setup_future_usage: off_session}
     Hyperswitch->>ProcessorA: First payment
     Hyperswitch-->>Server: payment_method_id
-
+    
     Server->>Hyperswitch: POST /payments<br/>{off_session: true, recurring_details}
     Hyperswitch->>ProcessorB: Charge, chosen by your routing rules
     Hyperswitch-->>Server: Status + connector

@@ -104,9 +104,9 @@ body {
 
 .hyper-checkout-payment-horizontal-line {
   margin: 0px 20px;
-  height: 2px;
-  background-color: #e5e5e5;
-  border: none;
+  height: 2px;  
+  background-color: #e5e5e5;  
+  border: none; 
 }
 
 .hyper-checkout-payment-price {
@@ -733,11 +733,11 @@ body {
     overflow-y: scroll;
     max-height: 10vh;
   }
-
+  
   .hyper-checkout-payment-horizontal-line {
     margin: 10px 0px;
-    height: 2px;
-    border: none;
+    height: 2px;  
+    border: none; 
   }
 
   #hyper-checkout-merchant-image {

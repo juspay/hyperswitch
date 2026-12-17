@@ -95,7 +95,7 @@ After making this change, save the file and restart your application for the cha
 
 To use Forex services, you need to sign up and get your API keys from the following providers:
 
-1. Primary Service
+1. Primary Service 
    - Sign up for a free account and get your Primary API key [here](https://openexchangerates.org/).
    - It will be in dashboard, labeled as `app_id`.
 
@@ -108,7 +108,7 @@ To enable Forex functionality, update the `config/development.toml` or `config/d
 
 ```toml
 [analytics]
-forex_enabled = true # default set to false
+forex_enabled = true # default set to false 
 ```
 
 To configure the Forex APIs, update the `config/development.toml` or `config/docker_compose.toml` file with your API keys:

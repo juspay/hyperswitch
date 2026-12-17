@@ -19,7 +19,7 @@ impl utils::Connector for {{project-name | downcase | pascal_case}}Test {
             api::GetToken::Connector,
             None,
         )
-    }
+    }    
 
     fn get_auth_token(&self) -> types::ConnectorAuthType {
         utils::to_connector_auth_type(

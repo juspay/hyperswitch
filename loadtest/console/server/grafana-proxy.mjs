@@ -39,3 +39,4 @@ export async function proxyGrafana(request,url,{connection=undefined,routePrefix
     return new Response(upstream.body,{status:upstream.status,headers:outgoing});
   }catch{return json({error:'Grafana is unavailable'},{status:502});}
 }
+

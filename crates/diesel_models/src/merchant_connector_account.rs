@@ -354,7 +354,7 @@ pub struct RevenueRecoveryMetadata {
     #[serde(default)]
     pub max_hard_decline_retries: u16,
     /// Billing account reference id is payment gateway id at billing connector end.
-    /// Merchants need to provide a mapping between these merchant connector account and the corresponding
+    /// Merchants need to provide a mapping between these merchant connector account and the corresponding  
     /// account reference IDs for each `billing connector`.
     pub billing_account_reference: BillingAccountReference,
 }

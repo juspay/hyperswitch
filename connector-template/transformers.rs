@@ -64,7 +64,7 @@ impl TryFrom<&{{project-name | downcase | pascal_case}}RouterData<&PaymentsAutho
             },
             _ => Err(errors::ConnectorError::NotImplemented("Payment method".to_string()).into()),
         }
-
+        
     }
 }
 

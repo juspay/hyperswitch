@@ -105,3 +105,4 @@ folder_rules:
       - drop_index
       - drop_constraint
       - alter_default
+

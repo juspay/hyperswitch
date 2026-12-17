@@ -19,7 +19,7 @@ sources:
       - hyperswitch-payout-events
     decoding:
       codec: json
-
+  
   revenue_events:
     type: kafka
     bootstrap_servers: kafka0:29092
@@ -99,7 +99,7 @@ transforms:
     threshold: 1000
     window_secs: 60
 
-
+  
 
 sinks:
   opensearch_events_1:

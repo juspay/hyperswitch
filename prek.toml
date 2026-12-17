@@ -28,10 +28,23 @@ hooks = [
 repo = "builtin"
 hooks = [
     # Do not rewrite database migrations. Keep read-only checks enabled.
+    # Skip generated OpenAPI specs and Mintlify routes, but keep guides and webhook docs.
     # Preserve Markdown line breaks and the context markers in Diesel patches.
-    { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md,mdx"], exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/|\.patch$' },
-    # The OpenAPI generator writes JSON without a final newline.
-    { id = "end-of-file-fixer", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/|^api-reference/(v1/openapi_spec_v1|v2/openapi_spec_v2)\.json$' },
+    { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md,mdx"], exclude = '''(?x)
+        ^(migrations|v2_migrations|v2_compatible_migrations)/
+        | \.patch$
+        | ^api-reference/v[12]/openapi_spec_v[12]\.json$
+        | ^api-reference/(v[12]|locker-api-reference|decision-engine-api-reference/api-reference/endpoint)/
+          [^/]+/(?!(user-guides|payment--flows|.*--webhook)\.mdx$)[^/]+\.mdx$
+    ''' },
+    # rustfmt keeps one newline in empty Rust modules.
+    { id = "end-of-file-fixer", exclude = '''(?x)
+        ^(migrations|v2_migrations|v2_compatible_migrations)/
+        | ^api-reference/v[12]/openapi_spec_v[12]\.json$
+        | ^api-reference/(v[12]|locker-api-reference|decision-engine-api-reference/api-reference/endpoint)/
+          [^/]+/(?!(user-guides|payment--flows|.*--webhook)\.mdx$)[^/]+\.mdx$
+        | ^crates/(euclid/src/types/transformers|router/tests/connectors/adyenplatform)\.rs$
+    ''' },
     { id = "mixed-line-ending", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/' },
     { id = "fix-byte-order-marker", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/' },
     { id = "check-merge-conflict", args = ["--assume-in-merge"] },

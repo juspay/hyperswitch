@@ -2500,7 +2500,7 @@ pub fn get_html_redirect_response_after_ddc(
                     }} catch (err) {{
                         // Fallback: attempt postMessage again
                         window.parent.postMessage(message, '*');
-
+                        
                         // Force redirect after timeout as safety net
                         setTimeout(function() {{
                             window.location.href = return_url;
