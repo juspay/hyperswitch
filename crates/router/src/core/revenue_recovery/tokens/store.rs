@@ -5,8 +5,8 @@ use common_utils::{errors::CustomResult, id_type};
 use router_env::{logger, tracing};
 
 use super::{
-    customer_tokens::TokenToFind, redis_store, table_store, CustomerTokens, ExecuteTokenPick,
-    LastTransactionDetails, PaymentProcessorTokenStatus, TokenEvent,
+    customer_tokens::TokenToFind, redis_store, revenue_recovery_token_table_store, CustomerTokens,
+    ExecuteTokenPick, LastTransactionDetails, PaymentProcessorTokenStatus, TokenEvent,
 };
 use crate::{core::configs::dimension_state::Dimensions, db::errors, SessionState};
 
@@ -56,7 +56,10 @@ pub async fn load(
             .await?
         }
         TokenBackend::TokenTable => {
-            table_store::get_connector_customer_payment_processor_tokens(state, owner).await?
+            revenue_recovery_token_table_store::get_connector_customer_payment_processor_tokens(
+                state, owner,
+            )
+            .await?
         }
     };
     Ok(CustomerTokens::new(tokens))
@@ -70,7 +73,9 @@ pub async fn record(
 ) -> CustomResult<(), errors::StorageError> {
     match TokenBackend::for_merchant(state, owner.merchant_id).await {
         TokenBackend::Redis => redis_store::record(state, owner.connector_customer_id, event).await,
-        TokenBackend::TokenTable => table_store::record(state, owner, event).await,
+        TokenBackend::TokenTable => {
+            revenue_recovery_token_table_store::record(state, owner, event).await
+        }
     }
 }
 

@@ -7,8 +7,8 @@ pub mod customer_lock;
 mod customer_tokens;
 mod redis_store;
 pub mod retry_window;
+mod revenue_recovery_token_table_store;
 mod store;
-mod table_store;
 mod token;
 mod token_event;
 
