@@ -4476,7 +4476,8 @@ pub enum ModularMigrationErrorCode {
     /// Rows with a connector token need exactly one connector in the request.
     #[strum(serialize = "migration_card_token_connector_invalid")]
     CardTokenConnectorInvalid,
-    /// The card is stored, but its network transaction ID or connector token is not.
+    /// The card is stored, but its network transaction ID or connector token is not, or the
+    /// customer's connector customer ID could not be saved.
     #[strum(serialize = "migration_card_connector_details_failed")]
     CardConnectorDetailsFailed,
 }
@@ -4562,6 +4563,9 @@ pub struct ModularMigrationResult {
     pub network_transaction_id_migrated: bool,
     /// True only when the service confirmed it stored the row's connector token.
     pub connector_mandate_details_migrated: bool,
+    /// True only when the customer's `connector_customer` now holds the row's connector customer
+    /// ID for the token's connector, so payments reuse it instead of creating a new one.
+    pub connector_customer_migrated: bool,
 }
 
 impl ModularMigrationResult {
@@ -4587,6 +4591,7 @@ impl ModularMigrationResult {
             payment_method_migrated: false,
             network_transaction_id_migrated: false,
             connector_mandate_details_migrated: false,
+            connector_customer_migrated: false,
         }
     }
 

@@ -1739,7 +1739,7 @@ pub async fn migrate_customers(
 /// the CSV. If the CSV row had no connector customer id (or nothing to attach it to), we do
 /// nothing.
 #[cfg(feature = "v1")]
-async fn sync_connector_customer_for_migrated_customer(
+pub(crate) async fn sync_connector_customer_for_migrated_customer(
     state: &SessionState,
     platform: &domain::Platform,
     customer_id: Option<id_type::CustomerId>,

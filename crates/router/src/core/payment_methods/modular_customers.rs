@@ -8,6 +8,7 @@ use api_models::{payment_methods as pm_api, payments};
 use common_utils::{consts, date_time, events, fp_utils, id_type, pii, request};
 use error_stack::ResultExt;
 use futures::{stream, StreamExt};
+use hyperswitch_domain_models::payment_methods as domain_payment_methods;
 use hyperswitch_interfaces::micro_service;
 use hyperswitch_masking::PeekInterface;
 use payment_methods::{
@@ -20,7 +21,7 @@ use tokio::time as tokio_time;
 mod cards;
 
 use crate::{
-    core::{api_keys, api_locking, errors},
+    core::{api_keys, api_locking, customers as customers_core, errors},
     headers,
     routes::{self, lock_utils},
     types::{domain, transformers::ForeignFrom},
@@ -68,7 +69,7 @@ pub async fn migrate_batch(
     fallback_mcas: Option<Vec<id_type::MerchantConnectorAccountId>>,
 ) -> errors::RouterResult<Vec<pm_api::ModularMigrationResult>> {
     let merchant_id = platform.get_provider().get_account().get_id();
-    let (customers, budget, rows) = init(state, merchant_id, &batch).await?;
+    let (customers, budget, rows) = init(state, platform, &batch).await?;
     let validated = validate(rows, merchant_id, fallback_mcas.as_deref());
     let token_connector = token_connector(&validated)?;
     let prepared = prepare(state, platform, validated).await;
@@ -86,13 +87,14 @@ pub async fn migrate_batch(
 // Step 0: check the request itself: the customer key, the lock configuration and the CSV shape.
 async fn init<'a>(
     state: &'a routes::SessionState,
-    merchant_id: &'a id_type::MerchantId,
+    platform: &'a domain::Platform,
     batch: &'a migration::ModularMigrationBatch,
 ) -> errors::RouterResult<(
     ServiceBackend<'a>,
     tokio_time::Duration,
     Vec<migration::ModularMigrationRow>,
 )> {
+    let merchant_id = platform.get_provider().get_account().get_id();
     // Verify the supplied key locally before sending customer requests to another service.
     let hash_key = state.conf.api_keys.get_inner().get_hash_key()?.peek();
     let hashed_key = api_keys::PlaintextApiKey::from(batch.customer_api_key.peek().as_str())
@@ -117,6 +119,7 @@ async fn init<'a>(
     Ok((
         ServiceBackend {
             state,
+            platform,
             merchant_id,
             api_key: &batch.customer_api_key,
             expires_at: stored_key.expires_at,
@@ -623,17 +626,55 @@ impl<B: CustomerBackend, C: cards::CardBackend> Migrator<'_, B, C> {
             payment_method_migrated: true,
             ..result
         };
-        match stored {
-            Ok(stored) => pm_api::ModularMigrationResult {
-                migration_status: pm_api::MigrationStatus::Success,
-                network_transaction_id_migrated: stored.network_transaction_id,
-                connector_mandate_details_migrated: stored.connector_token,
-                ..result
-            },
-            Err(code) => result.with_errors(vec![pm_api::ModularMigrationError::new(
-                pm_api::ModularMigrationStage::Card,
-                code,
-            )]),
+        let stored = match stored {
+            Ok(stored) => stored,
+            Err(code) => {
+                return result.with_errors(vec![pm_api::ModularMigrationError::new(
+                    pm_api::ModularMigrationStage::Card,
+                    code,
+                )])
+            }
+        };
+        let result = pm_api::ModularMigrationResult {
+            network_transaction_id_migrated: stored.network_transaction_id,
+            connector_mandate_details_migrated: stored.connector_token,
+            ..result
+        };
+        // A stored connector token is only reused by payments when the customer is known at the
+        // connector as the token's customer. Each row with a token sets that entry, so for a
+        // customer with several connector customers the last row sent wins.
+        let connector_customer = details
+            .token
+            .as_ref()
+            .zip(self.token_connector.as_ref())
+            .zip(result.customer_id.as_ref())
+            .filter(|_| stored.connector_token);
+        let connector_customer_migrated = match connector_customer {
+            None => false,
+            Some(((token, connector), customer_id)) => {
+                match self
+                    .customers
+                    .set_connector_customer(
+                        customer_id,
+                        connector,
+                        token.connector_customer_id.peek(),
+                    )
+                    .await
+                {
+                    Ok(()) => true,
+                    Err(code) => {
+                        return result.with_errors(vec![pm_api::ModularMigrationError::new(
+                            pm_api::ModularMigrationStage::Customer,
+                            code,
+                        )])
+                    }
+                }
+            }
+        };
+        pm_api::ModularMigrationResult {
+            migration_status: pm_api::MigrationStatus::Success,
+            connector_customer_migrated,
+            ..result
         }
     }
 }
@@ -663,6 +704,14 @@ trait CustomerBackend: Sync {
     async fn remember(&self, input: &PreparedInput, attempt: CustomerAttempt)
         -> CustomerResult<()>;
     async fn forget(&self, input: &PreparedInput) -> CustomerResult<()>;
+    /// Points the customer's `connector_customer` entry for `connector` at the row's connector
+    /// customer, so payments reuse it instead of creating a new one at the connector.
+    async fn set_connector_customer(
+        &self,
+        customer_id: &id_type::GlobalCustomerId,
+        connector: &id_type::MerchantConnectorAccountId,
+        connector_customer_id: &str,
+    ) -> CustomerResult<()>;
 }
 
 /// Marker written before a customer is created. The ID is added once it is known.
@@ -926,6 +975,7 @@ fn lock_action(
 
 struct ServiceBackend<'a> {
     state: &'a routes::SessionState,
+    platform: &'a domain::Platform,
     merchant_id: &'a id_type::MerchantId,
     api_key: &'a hyperswitch_masking::StrongSecret<String>,
     expires_at: Option<time::PrimitiveDateTime>,
@@ -1081,6 +1131,28 @@ impl CustomerBackend for ServiceBackend<'_> {
             .await
             .map(|_| ())
             .map_err(|_| ErrorCode::CustomerJournalUnavailable)
+    }
+
+    async fn set_connector_customer(
+        &self,
+        customer_id: &id_type::GlobalCustomerId,
+        connector: &id_type::MerchantConnectorAccountId,
+        connector_customer_id: &str,
+    ) -> CustomerResult<()> {
+        // Modular customers share the customers table, keyed by their generated ID.
+        let customer_id = id_type::CustomerId::try_from(customer_id.clone())
+            .map_err(|_| ErrorCode::CustomerResponseInvalid)?;
+        customers_core::sync_connector_customer_for_migrated_customer(
+            self.state,
+            self.platform,
+            Some(customer_id),
+            Some(vec![domain_payment_methods::ConnectorCustomerDetails {
+                connector_customer_id: connector_customer_id.to_owned(),
+                merchant_connector_id: connector.clone(),
+            }]),
+        )
+        .await
+        .map_err(|_| ErrorCode::CardConnectorDetailsFailed)
     }
 
     async fn lock(&self, reference: &id_type::CustomerId) -> CustomerResult<()> {
