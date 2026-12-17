@@ -65,4 +65,8 @@ jobs:
 
       - name: Check both OpenAPI specifications
         shell: bash
-        run: git diff --exit-code -- api-reference/v1/openapi_spec_v1.json api-reference/v2/openapi_spec_v2.json
+        run: |
+          if ! git diff --exit-code -- api-reference/v1/openapi_spec_v1.json api-reference/v2/openapi_spec_v2.json; then
+            echo '::error::Regenerate the OpenAPI specifications and commit the changes. Run: cargo run -p openapi --features v1 && cargo run -p openapi --features v2'
+            exit 1
+          fi

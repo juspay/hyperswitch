@@ -11,17 +11,17 @@ hooks = [
     # pre-commit
     { id = "cargo-fmt", name = "Format Rust", entry = "cargo +nightly fmt --all", language = "system", types = ["rust"], pass_filenames = false },
     { id = "cypress-format", name = "Format Cypress tests and fix lint errors", entry = "sh -c 'npm run format --prefix cypress-tests && npm run lint --prefix cypress-tests -- --fix'", language = "system", files = '^cypress-tests/', pass_filenames = false },
-    { id = "cypress-v2-format", name = "Format Cypress v2 tests", entry = "sh -c 'PATH=cypress-tests-v2/node_modules/.bin:$PATH exec prettier --write \"$@\"' --", language = "system", files = '^cypress-tests-v2/.*\.[cm]?[jt]sx?$' },
+    { id = "cypress-v2-format", name = "Format Cypress v2 tests", entry = "npm run format --prefix cypress-tests-v2", language = "system", files = '^cypress-tests-v2/', pass_filenames = false },
 
     # Check the staged lockfile without changing dependency versions.
     { id = "cargo-lock", name = "Check staged Cargo.lock", entry = "sh -c 'cargo metadata --locked --format-version 1 > /dev/null'", language = "system", files = '(^|/)Cargo\.(toml|lock)$', pass_filenames = false, include_deleted = true, fail_fast = true },
-    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run -p openapi --features v1 && cargo run -p openapi --features v2'", language = "system", files = '\.rs$|(^|/)Cargo\.(toml|lock)$|^api-reference/v[12]/openapi_spec_v[12]\.json$', pass_filenames = false, include_deleted = true },
+    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run -p openapi --features v1 && cargo run -p openapi --features v2'", language = "system", always_run = true, pass_filenames = false },
 ]
 
 [[repos]]
 repo = "builtin"
 hooks = [
-    # Do not rewrite database migrations. Keep read-only checks enabled.
+    # Preserve whitespace and final newlines in database migrations.
     # Skip generated OpenAPI specs and Mintlify routes, but keep guides and webhook docs.
     # Preserve Markdown line breaks and the context markers in Diesel patches.
     { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md,mdx"], exclude = '''(?x)
@@ -31,16 +31,14 @@ hooks = [
         | ^api-reference/(v[12]|locker-api-reference|decision-engine-api-reference/api-reference/endpoint)/
           [^/]+/(?!(user-guides|payment--flows|.*--webhook)\.mdx$)[^/]+\.mdx$
     ''' },
-    # rustfmt keeps one newline in empty Rust modules.
     { id = "end-of-file-fixer", exclude = '''(?x)
         ^(migrations|v2_migrations|v2_compatible_migrations)/
         | ^api-reference/v[12]/openapi_spec_v[12]\.json$
         | ^api-reference/(v[12]|locker-api-reference|decision-engine-api-reference/api-reference/endpoint)/
           [^/]+/(?!(user-guides|payment--flows|.*--webhook)\.mdx$)[^/]+\.mdx$
-        | ^crates/(euclid/src/types/transformers|router/tests/connectors/adyenplatform)\.rs$
     ''' },
-    { id = "mixed-line-ending", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/' },
-    { id = "fix-byte-order-marker", exclude = '^(migrations|v2_migrations|v2_compatible_migrations)/' },
+    { id = "mixed-line-ending" },
+    { id = "fix-byte-order-marker" },
     { id = "check-merge-conflict", args = ["--assume-in-merge"] },
     { id = "detect-private-key" },
     { id = "check-case-conflict" },
