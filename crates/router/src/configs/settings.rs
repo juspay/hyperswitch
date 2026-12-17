@@ -1028,7 +1028,6 @@ pub struct UserSettings {
     pub base_url: String,
     pub force_two_factor_auth: bool,
     pub force_cookies: bool,
-    pub idle_session_timeout_in_secs: Option<u32>,
     #[serde(default)]
     pub accept_password_on_signup_with_merchant_id: bool,
     pub internal_merchant_id: id_type::MerchantId,
