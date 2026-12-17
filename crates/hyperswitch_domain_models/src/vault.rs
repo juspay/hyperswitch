@@ -260,6 +260,7 @@ impl PaymentMethodVaultingData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        device_manufacturer_identifier: _,
                     }
                     | payment_method_data::WalletDetail::GooglePayDecryptedData {
                         application_primary_account_number,
@@ -334,6 +335,7 @@ impl PaymentMethodVaultingData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        device_manufacturer_identifier: _,
                     }
                     | payment_method_data::WalletDetail::GooglePayDecryptedData {
                         application_primary_account_number,

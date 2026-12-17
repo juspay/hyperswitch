@@ -18,6 +18,8 @@ use super::{
     errors::{self, ConnectorErrorExt, RouterResponse, StorageErrorExt},
     metrics,
 };
+#[cfg(feature = "v1")]
+use crate::consts::TIME_FORMAT_DESCRIPTION_VERSION;
 use crate::{
     core::{files, payments, unified_connector_service, utils as core_utils, webhooks},
     routes::{app::StorageInterface, metrics::TASKS_ADDED_COUNT, SessionState},
@@ -971,9 +973,11 @@ pub async fn connector_sync_disputes(
         common_utils::id_type::MerchantConnectorAccountId::wrap(merchant_connector_id)
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse merchant connector account id format")?;
-    let format = time::format_description::parse("[year]-[month]-[day]T[hour]:[minute]:[second]")
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to parse the date-time format")?;
+    let format = time::format_description::parse_borrowed::<TIME_FORMAT_DESCRIPTION_VERSION>(
+        "[year]-[month]-[day]T[hour]:[minute]:[second]",
+    )
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to parse the date-time format")?;
     let created_from = time::PrimitiveDateTime::parse(&payload.fetch_from, &format)
         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
             field_name: "fetch_from".into(),

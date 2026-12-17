@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::{self, connector_enums};
 use external_services::superposition;
-use hyperswitch_domain_models::webhooks::IncomingWebhookIpRange;
+use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use scheduler::consumer::types::process_data::RetryMapping;
 
 use super::{dimension_state, fetch_db_config_for_dimensions, ConfigContext, DatabaseBackedConfig};
@@ -394,6 +394,21 @@ config! {
 
 impl DatabaseBackedConfig for CardTestingGuardConfig {
     const KEY: &'static str = "card_testing_guard_config";
+}
+
+// An empty resolved object uses business_profile.payment_link_config.
+// Keep the raw object to distinguish {} before deserializing a non-empty override.
+config! {
+    superposition_key = PAYMENT_LINK_CONFIG,
+    output = serde_json::Value,
+    default = serde_json::json!({}),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantIdAndProfileId,
+    targeting_key = id_type::PaymentId
+}
+
+impl DatabaseBackedConfig for PaymentLinkConfig {
+    const KEY: &'static str = "payment_link_config";
 }
 
 config! {
@@ -1147,9 +1162,25 @@ impl DatabaseBackedConfig for IncomingWebhookDisabledEvents {
     }
 }
 
+// Superposition only, so it can be enabled per organization or merchant as their policies are verified.
+config! {
+    superposition_key = API_KEY_IP_RESTRICTION_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProviderMerchantIdAndOrgId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for ApiKeyIpRestrictionEnabled {
+    const KEY: &'static str = "api_key_ip_restriction_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
 /// Incoming webhook allowed IP ranges, keyed by connector.
-pub type IncomingWebhookIpRangesConfig =
-    HashMap<connector_enums::Connector, Vec<IncomingWebhookIpRange>>;
+pub type IncomingWebhookIpRangesConfig = HashMap<connector_enums::Connector, Vec<AllowedIpRange>>;
 
 // An absent config defaults to an empty object; enabled, required checks reject missing ranges.
 config! {
