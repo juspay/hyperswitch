@@ -711,4 +711,66 @@ mod test {
             "rule_1"
         );
     }
+
+    #[test]
+    fn test_not_equal_numeric_operator() {
+        let program_str = r#"
+        default: ["adyen"]
+        rule_1: ["stripe"]
+        {
+            amount /= (100, 200)
+        }
+        "#;
+        let (_, program) = ast::parser::program::<DummyOutput>(program_str).expect("Program");
+        let backend = VirInterpreterBackend::<DummyOutput>::with_program(program).expect("Program");
+
+        let mk_input = |amt: i64| inputs::BackendInput {
+            metadata: None,
+            payment: inputs::PaymentInput {
+                transaction_initiator: None,
+                amount: MinorUnit::new(amt),
+                currency: enums::Currency::USD,
+                card_bin: None,
+                extended_card_bin: None,
+                authentication_type: None,
+                capture_method: None,
+                business_country: None,
+                billing_country: None,
+                business_label: None,
+                setup_future_usage: None,
+                surcharge_amount: None,
+            },
+            payment_method: inputs::PaymentMethodInput {
+                payment_method: None,
+                payment_method_type: None,
+                card_network: None,
+                card_discovery: None,
+            },
+            mandate: inputs::MandateData {
+                mandate_acceptance_type: None,
+                mandate_type: None,
+                payment_type: None,
+            },
+            acquirer_data: None,
+            customer_device_data: None,
+            issuer_data: None,
+        };
+
+        assert_eq!(
+            backend.execute(mk_input(100)).expect("Execution").rule_name,
+            None
+        );
+        assert_eq!(
+            backend.execute(mk_input(200)).expect("Execution").rule_name,
+            None
+        );
+        assert_eq!(
+            backend
+                .execute(mk_input(5000))
+                .expect("Execution")
+                .rule_name
+                .as_deref(),
+            Some("rule_1")
+        );
+    }
 }

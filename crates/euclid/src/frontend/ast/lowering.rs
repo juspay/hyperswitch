@@ -74,7 +74,11 @@ macro_rules! lower_number {
         match $value {
             ast::ValueType::Number(num) => Ok(vec![dir::DirValue::$key(types::NumValue {
                 number: num,
-                refinement: $comp.into(),
+                refinement: if matches!($comp, ast::ComparisonType::NotEqual) {
+                    None
+                } else {
+                    $comp.into()
+                },
             })]),
 
             ast::ValueType::NumberArray(na) => na
@@ -82,7 +86,11 @@ macro_rules! lower_number {
                 .map(|num| {
                     Ok(dir::DirValue::$key(types::NumValue {
                         number: num,
-                        refinement: $comp.clone().into(),
+                        refinement: if matches!($comp, ast::ComparisonType::NotEqual) {
+                            None
+                        } else {
+                            $comp.clone().into()
+                        },
                     }))
                 })
                 .collect(),
