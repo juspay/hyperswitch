@@ -1265,11 +1265,7 @@ fn sweep_with(known: &Known, value: &mut Value) {
         }
         Value::Array(items) => match as_bytes(items) {
             Some(bytes) => {
-                let swept = known.bytes.get(&bytes).cloned().or_else(|| {
-                    let text = std::str::from_utf8(&bytes).ok()?;
-                    sweep_text(known, text).map(String::into_bytes)
-                });
-                if let Some(swept) = swept {
+                if let Some(swept) = sweep_bytes(known, &bytes) {
                     *items = swept.into_iter().map(Value::from).collect();
                 }
             }
@@ -1305,11 +1301,17 @@ fn sweep_hex(known: &Known, hex: &str) -> Option<String> {
             _ => None,
         })
         .collect::<Option<Vec<u8>>>()?;
-    let swept = known.bytes.get(&bytes).cloned().or_else(|| {
-        let text = std::str::from_utf8(&bytes).ok()?;
-        sweep_text(known, text).map(String::into_bytes)
-    })?;
+    let swept = sweep_bytes(known, &bytes)?;
     Some(swept.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// `bytes`, which are a known secret or text, with every known secret in them replaced.
+/// `None` when they hold none.
+fn sweep_bytes(known: &Known, bytes: &[u8]) -> Option<Vec<u8>> {
+    known.bytes.get(bytes).cloned().or_else(|| {
+        let text = std::str::from_utf8(bytes).ok()?;
+        sweep_text(known, text).map(String::into_bytes)
+    })
 }
 
 /// `encoded`, base64 of text, with every known secret in that text replaced. `None` when it
@@ -1376,15 +1378,17 @@ fn sweep_text(known: &Known, text: &str) -> Option<String> {
     // Base64 inside the text (a field of a JSON body) can hold a secret too.
     let within = sweep_base64_within(known, swept.as_deref().unwrap_or(text));
     let swept = within.or(swept);
-    // JSON carried as text (a body, a JSON column) can hold a short secret as the whole of
-    // one of its values, which only reading it as JSON finds.
+    // JSON carried as text (a body, a JSON column, a cached record) can hold a short secret as
+    // the whole of one of its values, or a secret written as a list of bytes, which only
+    // reading it as JSON finds.
     let json = sweep_json_text(known, swept.as_deref().unwrap_or(text));
     json.or(swept)
 }
 
-/// `text`, when it is a JSON object or array, with every known secret that is the whole of a
-/// value in it replaced. `None` when it is not JSON or holds none. PostgreSQL sends `jsonb`
-/// with one leading byte, which is kept.
+/// `text`, when it is a JSON object or array, with every known secret replaced that is the
+/// whole of a value in it or is written there in another form (see [`sweep_exact`]). `None`
+/// when it is not JSON or holds none. PostgreSQL sends `jsonb` with one leading byte, which is
+/// kept.
 fn sweep_json_text(known: &Known, text: &str) -> Option<String> {
     let (lead, json) = match text.strip_prefix('\u{1}') {
         Some(json) => ("\u{1}", json),
@@ -1399,15 +1403,29 @@ fn sweep_json_text(known: &Known, text: &str) -> Option<String> {
     (value != before).then(|| format!("{lead}{value}"))
 }
 
-/// Replaces each text in `value` that is, as a whole, a known secret.
+/// Replaces the secrets in `value`, read from JSON text, that the search of that text does not
+/// find: a text that is a secret as a whole, and secrets inside a list of bytes, hex, or JSON
+/// held as text, at any depth. Secrets inside longer text were found before this.
 fn sweep_exact(known: &Known, value: &mut Value) {
     match value {
         Value::String(text) => {
-            if let Some(stand_in) = known.texts.get(text.as_str()) {
-                *text = stand_in.clone();
+            let swept = match known.texts.get(text.as_str()) {
+                Some(stand_in) => Some(stand_in.clone()),
+                None => sweep_hex(known, text).or_else(|| sweep_json_text(known, text)),
+            };
+            if let Some(swept) = swept {
+                *text = swept;
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| sweep_exact(known, item)),
+        // A short list of small numbers is more likely numbers than bytes.
+        Value::Array(items) => match as_bytes(items).filter(|b| b.len() >= MIN_KNOWN_INSIDE_LEN) {
+            Some(bytes) => {
+                if let Some(swept) = sweep_bytes(known, &bytes) {
+                    *items = swept.into_iter().map(Value::from).collect();
+                }
+            }
+            None => items.iter_mut().for_each(|item| sweep_exact(known, item)),
+        },
         Value::Object(fields) => fields
             .values_mut()
             .for_each(|field| sweep_exact(known, field)),
@@ -2507,6 +2525,38 @@ mod tests {
         assert!(failed(CaptureError::NoRequestKey)
             .get(CAPTURE_FAILED)
             .is_some());
+    }
+
+    /// A cached record is JSON in a Redis value, and an encrypted field in it is a list of
+    /// bytes: the field is inside a list of bytes inside JSON inside a list of bytes. A secret
+    /// is replaced at any such depth, as the plain copy of it is, and nothing else changes.
+    #[test]
+    fn a_secret_is_replaced_at_any_depth_of_encoding() {
+        let key = key();
+        let cipher = b"v1:YSBtYWRlLXVwIGNpcGhlcnRleHQsIGZvciBhIHRlc3Qgb25seQ==".to_vec();
+        let stand_in = key.learn_bytes(&cipher);
+        assert_ne!(cipher, stand_in);
+        let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+        let record = |cipher: &[u8]| {
+            json!({
+                "merchant_id": "m_1",
+                "merchant_name": { "inner": cipher, "encrypted": cipher },
+                "column": hex(cipher),
+                "ids": [790, 12, 7],
+                "bytes": [1, 2, 3, 4, 5, 6, 7, 8],
+                "note": json!({ "name": { "inner": cipher } }).to_string(),
+            })
+        };
+        let cached = |cipher: &[u8]| json!({ "BulkString": record(cipher).to_string().as_bytes() });
+        let mut recorded = cached(&cipher);
+        key.sweep(&mut recorded);
+        assert_eq!(recorded, cached(&stand_in));
+
+        // A record that holds no secret is kept to the byte, spaces included.
+        let plain = json!({ "BulkString": b"{ \"ids\": [1, 2, 3, 4, 5, 6, 7, 8] }".to_vec() });
+        let mut recorded = plain.clone();
+        key.sweep(&mut recorded);
+        assert_eq!(recorded, plain);
     }
 
     /// A card sent to a vault is signed, the signed text is encrypted, and both are cut at `.`
