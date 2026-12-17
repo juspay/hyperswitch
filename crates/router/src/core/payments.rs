@@ -13239,6 +13239,13 @@ where
                 network_token_data.into(),
             ))
         }
+        Some(ActionType::WalletWithNetworkTransactionId(wallet_with_nti_ref)) => {
+            logger::info!("using saved decrypted wallet token with network_transaction_id for MIT flow");
+
+            Some(mandates::MandateReferenceId::NetworkMandateId(
+                wallet_with_nti_ref.into(),
+            ))
+        }
         Some(ActionType::CardWithNetworkTransactionId(card_with_nti_ref)) => {
             logger::info!("using card with network_transaction_id for MIT flow");
 
@@ -13511,6 +13518,9 @@ impl From<CardWithNTIRef> for mandates::NetworkMandateIdRef {
 pub enum ActionType {
     NetworkTokenWithNetworkTransactionId(NTWithNTIRef),
     CardWithNetworkTransactionId(CardWithNTIRef),
+    /// A saved Apple Pay or Google Pay wallet whose decrypted token is in the locker, sent with the
+    /// network transaction id of the original payment.
+    WalletWithNetworkTransactionId(CardWithNTIRef),
     #[cfg(feature = "v1")]
     ConnectorMandate(mandates::PaymentsMandateReference),
 }
@@ -13629,6 +13639,29 @@ impl ActionTypesBuilder {
         self
     }
 
+    pub fn with_wallet_network_transaction_id(
+        mut self,
+        is_wallet_with_ntid_flow: bool,
+        payment_method_info: &domain::PaymentMethod,
+    ) -> Self {
+        if is_wallet_with_ntid_flow {
+            self.action_types.extend(
+                payment_method_info
+                    .network_transaction_id
+                    .as_ref()
+                    .map(|ntid| {
+                        ActionType::WalletWithNetworkTransactionId(CardWithNTIRef {
+                            network_transaction_id: ntid.clone(),
+                            transaction_link_id: payment_method_info
+                                .network_transaction_link_id
+                                .clone(),
+                        })
+                    }),
+            );
+        }
+        self
+    }
+
     pub fn with_card_network_transaction_id(
         mut self,
         is_card_with_ntid_flow: bool,
@@ -13689,12 +13722,16 @@ pub async fn get_all_action_types(
         payment_method_info,
         payment_method_data,
     );
-    let is_card_with_ntid_flow = is_network_transaction_id_flow(
+    let is_ntid_flow = is_network_transaction_id_flow(
         state,
         is_connector_agnostic_mit_enabled,
         connector.connector_name,
         payment_method_info,
     );
+    let is_wallet =
+        payment_method_info.get_payment_method_type() == Some(storage_enums::PaymentMethod::Wallet);
+    let is_card_with_ntid_flow = is_ntid_flow && !is_wallet;
+    let is_wallet_with_ntid_flow = is_ntid_flow && is_wallet;
     let payments_mandate_reference = payment_method_info
         .get_common_mandate_reference()
         .map_err(|err| {
@@ -13725,6 +13762,7 @@ pub async fn get_all_action_types(
         )
         .await
         .with_card_network_transaction_id(is_card_with_ntid_flow, payment_method_info)
+        .with_wallet_network_transaction_id(is_wallet_with_ntid_flow, payment_method_info)
         .build()
 }
 

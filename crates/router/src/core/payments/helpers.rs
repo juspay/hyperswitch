@@ -4107,18 +4107,18 @@ impl<'a>
     }
 }
 
-/// The saved decrypted Apple Pay or Google Pay token, as payment method data for a merchant
-/// initiated payment sent with the network transaction id of the original payment. `None` unless
-/// routing chose the network transaction id flow for a saved wallet whose token is in the locker.
+/// The saved payment method, if it is an Apple Pay or Google Pay wallet whose decrypted token is in
+/// the locker and this payment is on the network transaction id flow with a connector that is
+/// eligible for it with this wallet, by the same check routing uses. `None` for a wallet MIT on a
+/// connector mandate or on a connector that does not take a saved decrypted wallet token.
 #[cfg(feature = "v1")]
-async fn get_saved_wallet_token_for_network_transaction_id_flow(
+fn get_saved_wallet_eligible_for_network_transaction_id_flow<'a, F: Clone>(
     state: &SessionState,
-    platform: &domain::Platform,
-    mandate_id: Option<mandates::MandateIds>,
-    payment_method_info: Option<domain::PaymentMethod>,
-    customer_id: Option<id_type::CustomerId>,
-) -> RouterResult<Option<domain::PaymentMethodData>> {
-    let is_network_transaction_id_flow = mandate_id
+    business_profile: &domain::Profile,
+    payment_data: &'a PaymentData<F>,
+) -> Option<&'a domain::PaymentMethod> {
+    let is_network_transaction_id_flow = payment_data
+        .mandate_id
         .as_ref()
         .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
         .is_some_and(|mandate_reference_id| {
@@ -4127,30 +4127,70 @@ async fn get_saved_wallet_token_for_network_transaction_id_flow(
                 mandates::MandateReferenceId::NetworkMandateId(_)
             )
         });
-    let Some(payment_method_info) = payment_method_info.filter(|payment_method_info| {
-        is_network_transaction_id_flow && payment_method_info.has_saved_decrypted_wallet_token()
-    }) else {
-        return Ok(None);
-    };
+    let connector = payment_data
+        .payment_attempt
+        .connector
+        .as_deref()
+        .and_then(|connector| {
+            api_enums::Connector::from_str(connector)
+                .inspect_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        connector,
+                        "Failed to parse the attempt's connector for the saved wallet network transaction id check"
+                    )
+                })
+                .ok()
+        });
+
+    payment_data
+        .payment_method_info
+        .as_ref()
+        .filter(|payment_method_info| {
+            is_network_transaction_id_flow
+                && payment_method_info.has_saved_decrypted_wallet_token()
+                && connector.is_some_and(|connector| {
+                    payments::is_network_transaction_id_flow(
+                        state,
+                        business_profile.is_connector_agnostic_mit_enabled,
+                        connector,
+                        payment_method_info,
+                    )
+                })
+        })
+}
+
+/// The decrypted Apple Pay or Google Pay token saved in the locker for this wallet, as payment
+/// method data for a merchant initiated payment sent with the network transaction id of the
+/// original payment.
+#[cfg(feature = "v1")]
+async fn get_saved_wallet_token_for_network_transaction_id_flow(
+    state: &SessionState,
+    platform: &domain::Platform,
+    payment_method_info: &domain::PaymentMethod,
+) -> RouterResult<domain::PaymentMethodData> {
     let locker_id = payment_method_info
         .locker_id
-        .clone()
+        .as_ref()
         .get_required_value("locker_id")?;
-    let customer_id = customer_id.get_required_value("customer_id")?;
+    let customer_id = payment_method_info
+        .customer_id
+        .as_ref()
+        .get_required_value("customer_id")?;
 
     let wallet_detail =
-        cards::get_wallet_from_hs_locker(state, platform.get_provider(), &customer_id, &locker_id)
+        cards::get_wallet_from_hs_locker(state, platform.get_provider(), customer_id, locker_id)
             .await
             .attach_printable("failed to fetch the saved wallet token from the locker")?;
 
-    Ok(Some(
+    Ok(
         domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
             domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from((
                 wallet_detail,
                 payment_method_info.get_wallet_card_network(),
             )),
         ),
-    ))
+    )
 }
 
 #[cfg(feature = "v1")]
@@ -4212,20 +4252,26 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
         }
     }
 
-    if payment_data.token_data.is_none() {
-        if let Some(payment_method_data) = get_saved_wallet_token_for_network_transaction_id_flow(
-            state,
-            platform,
-            payment_data.mandate_id.clone(),
-            payment_data.payment_method_info.clone(),
-            payment_data.payment_intent.customer_id.clone(),
-        )
-        .await?
+    // A saved wallet reaches here with no token data when the MIT names it by payment method id,
+    // and with a wallet token when it names it by payment token.
+    if matches!(
+        payment_data.token_data,
+        None | Some(storage::PaymentTokenData::WalletToken(_))
+    ) {
+        if let Some(payment_method_info) =
+            get_saved_wallet_eligible_for_network_transaction_id_flow(
+                state,
+                business_profile,
+                payment_data,
+            )
         {
-            let pm_id = payment_data
-                .payment_method_info
-                .as_ref()
-                .map(|payment_method_info| payment_method_info.get_id().clone());
+            let payment_method_data = get_saved_wallet_token_for_network_transaction_id_flow(
+                state,
+                platform,
+                payment_method_info,
+            )
+            .await?;
+            let pm_id = Some(payment_method_info.get_id().clone());
             payment_data.payment_attempt.payment_method =
                 Some(storage_enums::PaymentMethod::Wallet);
             return Ok((operation, Some(payment_method_data), pm_id));
