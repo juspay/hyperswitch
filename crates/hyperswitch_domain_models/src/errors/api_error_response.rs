@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use api_models::errors::types::Extra;
-use common_utils::errors::ErrorSwitch;
+use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom, ValidationError};
 use http::StatusCode;
 
 use crate::router_data;
@@ -771,6 +771,22 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
                 52,
                 "The provided payment session has expired", None
             )),
+        }
+    }
+}
+
+impl ErrorSwitchFrom<ValidationError> for ApiErrorResponse {
+    fn switch_from(error: &ValidationError) -> Self {
+        match error {
+            ValidationError::MissingRequiredField { field_name } => Self::MissingRequiredField {
+                field_name: field_name.clone().into(),
+            },
+            ValidationError::IncorrectValueProvided { field_name } => Self::InvalidDataValue {
+                field_name: field_name.clone(),
+            },
+            ValidationError::InvalidValue { message } => Self::InvalidRequestData {
+                message: message.clone(),
+            },
         }
     }
 }

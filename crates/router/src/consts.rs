@@ -14,6 +14,9 @@ pub use hyperswitch_domain_models::consts::{
 };
 pub use hyperswitch_interfaces::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
 
+#[cfg(feature = "v1")]
+pub(crate) const TIME_FORMAT_DESCRIPTION_VERSION: usize = 3;
+
 // ID generation
 pub(crate) const ID_LENGTH: usize = 20;
 pub(crate) const MAX_ID_LENGTH: usize = 64;
@@ -440,6 +443,8 @@ pub const UCS_DDC_METHOD_URL_KEY: &str = "threeDsMethodUrl";
 
 /// Superposition configuration keys
 pub mod superposition {
+    /// Profile payment link configuration. An empty object uses the business profile config.
+    pub const PAYMENT_LINK_CONFIG: &str = "payment_link.config";
     /// Offer Engine master gate key: boolean, `false` (default) disables all Offer Engine calls.
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
@@ -595,6 +600,9 @@ pub mod superposition {
     /// Whether incoming webhook mTLS verification is enabled, defaults to `false`.
     pub const INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED: &str =
         "incoming_webhooks.mtls_verification_enabled";
+    /// Whether API key requests are checked against the merchant / organization IP restriction,
+    /// defaults to `false`.
+    pub const API_KEY_IP_RESTRICTION_ENABLED: &str = "api_keys.ip_restriction_enabled";
     /// Whether unverified webhook rate limiting is enabled, defaults to `false`
     pub const UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED: &str =
         "webhooks.unverified_webhook_rate_limit_enabled";

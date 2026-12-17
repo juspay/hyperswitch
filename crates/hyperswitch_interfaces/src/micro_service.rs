@@ -21,6 +21,7 @@
 //! }
 //!
 //! impl<'a> MicroserviceClient for ExampleClient<'a> {
+//!     fn service_name(&self) -> &'static str { "example" }
 //!     fn base_url(&self) -> &Url { self.base_url }
 //!     fn parent_headers(&self) -> &Headers { self.parent_headers }
 //!     fn trace(&self) -> &RequestIdentifier { self.trace }
@@ -51,6 +52,8 @@ use url::Url;
 ///
 /// Implement this for lightweight client wrappers that carry base URL, headers, and trace config.
 pub trait MicroserviceClient {
+    /// Name of the microservice, logged as `microservice` on every log line of a call.
+    fn service_name(&self) -> &'static str;
     /// Base URL for the microservice.
     fn base_url(&self) -> &Url;
     /// Parent headers to forward to the microservice.
