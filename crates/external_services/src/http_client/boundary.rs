@@ -17,6 +17,19 @@ pub(super) fn request_id(request: &Request) -> Option<String> {
     })
 }
 
+/// TEST ONLY. NOT FOR MERGE.
+///
+/// A header whose value comes from this deployment's own configuration can never match on
+/// replay: the recording holds a stand-in for it and replay sends the replay environment's
+/// value. Until configuration secrets have a stand-in of their own, the headers named here
+/// are recorded as one fixed text, while recording and on replay alike, so that this one
+/// difference stops hiding the others in a test run. The request that is sent is not
+/// touched. This is a list of names, which is what the real fix must not be.
+const TEST_ONLY_FIXED_HEADERS: [&str; 1] = ["x-admin-secret"];
+
+/// What a header in [`TEST_ONLY_FIXED_HEADERS`] is recorded as.
+const TEST_ONLY_FIXED_HEADER_VALUE: &str = "<config secret>";
+
 pub(super) fn request_args(
     request: &Request,
     timeout_secs: Option<u64>,
@@ -31,7 +44,17 @@ pub(super) fn request_args(
     let mut headers: Vec<(String, String)> = request
         .headers
         .iter()
-        .map(|(key, value)| (key.to_string(), header_value(value)))
+        .map(|(key, value)| {
+            let recorded = if TEST_ONLY_FIXED_HEADERS
+                .iter()
+                .any(|name| key.eq_ignore_ascii_case(name))
+            {
+                TEST_ONLY_FIXED_HEADER_VALUE.to_string()
+            } else {
+                header_value(value)
+            };
+            (key.to_string(), recorded)
+        })
         .collect();
     headers.sort();
     let headers: Vec<serde_json::Value> = headers
@@ -301,6 +324,44 @@ fn request_body(body: &RequestContent) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// TEST ONLY, with [`TEST_ONLY_FIXED_HEADERS`]: the named header is recorded as the fixed
+    /// text whatever its value, and every other header as before.
+    #[test]
+    fn a_configuration_header_is_recorded_as_fixed_text() {
+        use hyperswitch_masking::Mask;
+        let recorded = |admin: &str| {
+            let mut request = Request::new(common_utils::request::Method::Post, "http://x/y");
+            request.add_header("X-Admin-Secret", admin.to_string().into_masked());
+            request.add_header("authorization", "Bearer abc".to_string().into_masked());
+            request.add_header("content-type", "application/json".into());
+            recorded_request_args(&request, None)
+        };
+        let here = recorded("value-of-this-environment");
+        let there = recorded("another-environment's-value");
+        assert_eq!(here, there);
+        let headers = here["headers"].as_array().expect("headers");
+        let value_of = |name: &str| {
+            headers
+                .iter()
+                .find(|header| {
+                    header["key"]
+                        .as_str()
+                        .is_some_and(|key| key.eq_ignore_ascii_case(name))
+                })
+                .and_then(|header| header["value"].as_str())
+                .map(str::to_owned)
+        };
+        assert_eq!(
+            value_of("x-admin-secret").as_deref(),
+            Some(TEST_ONLY_FIXED_HEADER_VALUE)
+        );
+        assert_eq!(value_of("authorization").as_deref(), Some("Bearer abc"));
+        assert_eq!(
+            value_of("content-type").as_deref(),
+            Some("application/json")
+        );
+    }
 
     /// Three `set-cookie` headers must survive capture and reconstruct as three.
     ///
