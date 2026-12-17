@@ -10312,6 +10312,9 @@ impl transformers::ForeignTryFrom<payments_grpc::payout_enums::PayoutStatus>
             payments_grpc::payout_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Ok(Self::RequiresVendorAccountCreation)
             }
+            // Prism uses the Refunds-style ManualReview name; HyperSwitch's
+            // existing non-terminal payout review state is RequiresReview.
+            payments_grpc::payout_enums::PayoutStatus::ManualReview => Ok(Self::RequiresReview),
             payments_grpc::payout_enums::PayoutStatus::Unspecified => {
                 Err(error_stack::Report::new(
                     UnifiedConnectorServiceError::ResponseDeserializationFailed,
