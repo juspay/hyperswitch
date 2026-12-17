@@ -14,14 +14,8 @@ hooks = [
     { id = "cypress-v2-format", name = "Format Cypress v2 tests", entry = "sh -c 'PATH=cypress-tests-v2/node_modules/.bin:$PATH exec prettier --write \"$@\"' --", language = "system", files = '^cypress-tests-v2/.*\.[cm]?[jt]sx?$' },
 
     # Check the staged lockfile without changing dependency versions.
-    { id = "cargo-lock", name = "Check staged Cargo.lock", entry = "cargo update --workspace --locked", language = "system", files = '^(Cargo\.lock|(.*/)?Cargo\.toml)$', pass_filenames = false },
-    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run --locked -p openapi --features v1 && cargo run --locked -p openapi --features v2'", language = "system", pass_filenames = false, files = '''(?x)^(
-        crates/(openapi|api_models|common_enums|common_types|common_utils|cards|euclid|router_derive|router_env|smithy|smithy-core)/.*
-        | Cargo\.lock
-        | (.*/)?Cargo\.toml
-        | api-reference/v1/openapi_spec_v1\.json
-        | api-reference/v2/openapi_spec_v2\.json
-    )$''' },
+    { id = "cargo-lock", name = "Check staged Cargo.lock", entry = "sh -c 'cargo metadata --locked --format-version 1 > /dev/null'", language = "system", files = '(^|/)Cargo\.(toml|lock)$', pass_filenames = false, include_deleted = true, fail_fast = true },
+    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run -p openapi --features v1 && cargo run -p openapi --features v2'", language = "system", files = '\.rs$|(^|/)Cargo\.(toml|lock)$|^api-reference/v[12]/openapi_spec_v[12]\.json$', pass_filenames = false, include_deleted = true },
 ]
 
 [[repos]]

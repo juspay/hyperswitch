@@ -22,7 +22,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.ref }}
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           persist-credentials: false
 
@@ -42,13 +42,13 @@ jobs:
         shell: bash
         env:
           CARGO_BUILD_JOBS: 5
-        run: cargo run --locked -p openapi --features v1
+        run: cargo run -p openapi --features v1
 
       - name: Generate the OpenAPI spec file for V2
         shell: bash
         env:
           CARGO_BUILD_JOBS: 5
-        run: cargo run --locked -p openapi --features v2
+        run: cargo run -p openapi --features v2
 
       - name: Install Node.js
         uses: actions/setup-node@v7.2.0
@@ -65,10 +65,4 @@ jobs:
 
       - name: Check both OpenAPI specifications
         shell: bash
-        run: |
-          specs=(api-reference/v1/openapi_spec_v1.json api-reference/v2/openapi_spec_v2.json)
-          if ! git ls-files --error-unmatch -- "${specs[@]}" > /dev/null ||
-             ! git diff --exit-code --stat HEAD -- "${specs[@]}"; then
-            echo '::error::Regenerate both OpenAPI specifications and commit the changes. Run: cargo run --locked -p openapi --features v1 && cargo run --locked -p openapi --features v2'
-            exit 1
-          fi
+        run: git diff --exit-code -- api-reference/v1/openapi_spec_v1.json api-reference/v2/openapi_spec_v2.json

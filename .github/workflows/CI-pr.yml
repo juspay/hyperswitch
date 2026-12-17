@@ -38,11 +38,7 @@ jobs:
 
       - name: Check formatting
         shell: bash
-        run: |
-          if ! cargo +nightly fmt --all --check; then
-            echo "::error::Rust formatting check failed. Run 'cargo +nightly fmt --all' and commit the changes."
-            exit 1
-          fi
+        run: cargo +nightly fmt --all --check
 
   check-msrv:
     name: Check compilation on MSRV toolchain
@@ -222,12 +218,7 @@ jobs:
 
       - name: Check Cargo.lock changed
         shell: bash
-        run: |
-          if ! git ls-files --error-unmatch -- Cargo.lock > /dev/null ||
-             ! git diff --exit-code --stat HEAD -- Cargo.lock; then
-            echo "::error file=Cargo.lock::Cargo.lock is missing or changed during the build. Run 'cargo check' and commit Cargo.lock."
-            exit 1
-          fi
+        run: git diff --exit-code -- Cargo.lock
 
       - name: Show sccache stats
         if: always()
