@@ -1739,6 +1739,24 @@ impl super::RedisConnectionWithContext {
     /// Atomically read and delete a string using MULTI/GET/DEL/EXEC.
     /// Missing keys are never created. A successful return requires both a value
     /// and confirmation that this transaction deleted exactly one key.
+    // Recorded like the other reads and writes of one key. The value was stored by an earlier
+    // request, whose write replay serves from the recording instead of making it, so on
+    // replay this read would otherwise find nothing.
+    #[cfg_attr(
+        feature = "deja",
+        deja::redis(
+            operation = "consume_key",
+            codec = deja::codec::ResultCodec::<Option<String>, errors::RedisError>,
+            state_read = key.tenant_aware_key(&self.redis_conn),
+            state_write = key.tenant_aware_key(&self.redis_conn),
+            args = {
+                serde_json::json!({
+                    "key": key.as_str(),
+                    "command": "MULTI GET DEL EXEC",
+                })
+            },
+        )
+    )]
     #[instrument(level = "DEBUG", skip_all)]
     pub async fn consume_key(
         &self,
