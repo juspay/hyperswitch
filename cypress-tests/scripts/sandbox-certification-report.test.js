@@ -20,7 +20,7 @@ assert.equal(flowStatus([]), NOT_RUN);
 const report = {
   results: [
     {
-      file: "cypress/e2e/spec/SandboxCertification/1-Flows/06-Refunds.cy.js",
+      file: "cypress/e2e/spec/SandboxCertification/Fresh/06-Refunds.cy.js",
       suites: [
         {
           title: "Card - Refund flow - No 3DS",
@@ -42,14 +42,14 @@ const report = {
       ],
     },
     {
-      file: "cypress/e2e/spec/SandboxCertification/1-Flows/08-SaveCard.cy.js",
+      file: "cypress/e2e/spec/SandboxCertification/Fresh/08-SaveCard.cy.js",
       suites: [{ title: "x", tests: [{ title: "c", state: "passed" }] }],
     },
   ],
 };
 
 assert.equal(
-  flowName("1-Flows/10-RecurringChargeWithSavedPaymentMethod.cy.js"),
+  flowName("Fresh/10-RecurringChargeWithSavedPaymentMethod.cy.js"),
   "Recurring charge with saved payment method"
 );
 

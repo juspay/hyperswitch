@@ -231,7 +231,7 @@ These reports does include:
 
 ## Sandbox certification
 
-`cypress/e2e/spec/SandboxCertification` runs the basic payment flows merchants rely on against a deployed environment, meant to be scheduled. Each spec in `1-Flows` is one certified flow; most reuse a spec from the payment suite, and `11-MerchantSafetyChecks` adds the SDK client route, `payment_id` resubmission and a void verified at the connector.
+`cypress/e2e/spec/SandboxCertification` runs the basic payment flows merchants rely on against a deployed environment, meant to be scheduled. Each file in `Flows` is one certified flow; most reuse a spec from the payment suite, and `11-MerchantSafetyChecks` adds the SDK client route, `payment_id` resubmission and a void verified at the connector. `Fresh` and `Canary` each hold a `00-MerchantSetup` spec and a one-line spec per flow, so setup always runs first: Cypress only keeps spec order within one folder.
 
 The flows run as two kinds of merchant:
 

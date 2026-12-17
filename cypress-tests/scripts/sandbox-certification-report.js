@@ -45,7 +45,7 @@ export function flowStatus(tests) {
 }
 
 // Each certification spec is one flow, named by its file:
-// `1-Flows/08-SaveCard.cy.js` -> "Save card".
+// `Fresh/08-SaveCard.cy.js` -> "Save card".
 export function flowName(file) {
   const words = path
     .basename(file || "unknown")
