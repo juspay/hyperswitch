@@ -3154,10 +3154,10 @@ pub async fn minted_connector_account_to_response(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Invalid connector name on merchant connector account")?;
     let webhook_base_url = connector_webhook_base_url(state, connector_name).await?;
-    let secure_webhook_url = outcome
-        .owner
-        .get_webhook_url(webhook_base_url)
-        .map(|url| api_models::admin::SecureWebhookUrl::Revealed(outcome.reveal_webhook_url(url)));
+    let webhook_url = outcome.owner.get_webhook_url(webhook_base_url);
+    let secure_webhook_url = Some(api_models::admin::SecureWebhookUrl::Revealed(
+        outcome.reveal_webhook_url(webhook_url),
+    ));
 
     Ok(api_models::admin::MerchantConnectorResponse {
         secure_webhook_url,
