@@ -373,10 +373,13 @@ pub struct AuthenticationEligibilityCheckResponse {
 #[serde(rename_all = "snake_case")]
 pub enum AuthenticationSdkNextAction {
     /// The next action is to await for a merchant callback
+    #[schema(title = "Await merchant callback")]
     AwaitMerchantCallback,
     /// The next action is to deny the payment with an error message
+    #[schema(title = "Deny")]
     Deny { message: String },
     /// The next action is to proceed with the payment
+    #[schema(title = "Proceed")]
     Proceed,
 }
 
@@ -569,7 +572,7 @@ pub struct AuthenticationAuthenticateResponse {
     pub three_ds_server_transaction_id: Option<String>,
     /// Contains the JWS object created by the ACS for the ARes(Authentication Response) message
     pub acs_signed_content: Option<String>,
-    /// Three DS Requestor URL
+    /// Your 3DS requestor URL.
     pub three_ds_requestor_url: String,
     /// Merchant app declaring their URL within the CReq message so that the Authentication app can call the Merchant app after OOB authentication has occurred
     pub three_ds_requestor_app_url: Option<String>,
@@ -772,10 +775,13 @@ pub struct AuthenticationSyncResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AuthenticationDetails {
     // Three Ds Data after external authentication
+    #[schema(value_type = Option<AuthenticationThreeDsData>)]
     pub three_ds_data: Option<ExternalThreeDsData>,
 }
 
+/// 3DS authentication data returned after external authentication.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[schema(as = AuthenticationThreeDsData)]
 pub struct ExternalThreeDsData {
     /// Contains the authentication cryptogram data (CAVV or TAVV).
     #[schema(value_type = Option<Cryptogram>)]
@@ -810,6 +816,7 @@ pub enum Cryptogram {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuthenticationPaymentMethodDataResponse {
+    #[schema(title = "Card data")]
     CardData {
         /// card expiry year
         #[schema(value_type = Option<String>)]
@@ -819,6 +826,7 @@ pub enum AuthenticationPaymentMethodDataResponse {
         #[schema(value_type = Option<String>)]
         card_expiry_month: Option<Secret<String>>,
     },
+    #[schema(title = "Network token data")]
     NetworkTokenData {
         /// network token expiry month
         #[schema(value_type = Option<String>)]
@@ -834,6 +842,7 @@ pub enum AuthenticationPaymentMethodDataResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuthenticationVaultTokenData {
+    #[schema(title = "Card data")]
     CardData {
         /// token representing card_number
         #[schema(value_type = Option<String>)]
@@ -855,6 +864,7 @@ pub enum AuthenticationVaultTokenData {
         #[serde(rename = "card_cvc")]
         tokenized_card_cvc: Option<Secret<String>>,
     },
+    #[schema(title = "Network token data")]
     NetworkTokenData {
         /// token representing payment_token
         #[schema(value_type = Option<String>)]
@@ -927,16 +937,16 @@ impl AuthenticationPaymentMethodData {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ClickToPayDetails {
-    /// merchant transaction id
+    /// The merchant transaction ID from the Click to Pay session.
     pub merchant_transaction_id: Option<String>,
-    /// network transaction correlation id
+    /// The correlation ID from the Click to Pay session.
     pub correlation_id: Option<String>,
-    /// session transaction flow id
+    /// The flow ID from the Click to Pay session.
     pub x_src_flow_id: Option<String>,
     /// provider Eg: Visa, Mastercard
     #[schema(value_type = Option<CtpServiceProvider>)]
     pub provider: Option<super::enums::CtpServiceProvider>,
-    /// Encrypted payload
+    /// The encrypted payload from the Click to Pay session. It's passed to the authentication service when Click to Pay authentication starts.
     #[schema(value_type = Option<String>)]
     pub encrypted_payload: Option<Secret<String>>,
 }
@@ -988,7 +998,9 @@ pub struct AuthenticationSessionResponse {
 #[serde(rename_all = "snake_case")]
 pub enum AuthenticationSessionToken {
     /// The sessions response structure for ClickToPay
+    #[schema(title = "Click to pay")]
     ClickToPay(Box<ClickToPaySessionResponse>),
+    #[schema(title = "No session token received")]
     NoSessionTokenReceived,
 }
 

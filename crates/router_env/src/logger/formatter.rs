@@ -52,6 +52,7 @@ const REQUEST_ID: &str = "request_id";
 const WORKFLOW_ID: &str = "workflow_id";
 const GLOBAL_ID: &str = "global_id";
 const SESSION_ID: &str = "session_id";
+const MICROSERVICE: &str = "microservice";
 
 /// Set of predefined implicit keys.
 pub static IMPLICIT_KEYS: LazyLock<rustc_hash::FxHashSet<&str>> = LazyLock::new(|| {
@@ -89,6 +90,7 @@ pub static EXTRA_IMPLICIT_KEYS: LazyLock<rustc_hash::FxHashSet<&str>> = LazyLock
     set.insert(GLOBAL_ID);
     set.insert(SESSION_ID);
     set.insert(WORKFLOW_ID);
+    set.insert(MICROSERVICE);
 
     set
 });

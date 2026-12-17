@@ -418,6 +418,14 @@ pub async fn start_server(
         .map_err(|error| {
             errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
         })?;
+    #[cfg(feature = "v1")]
+    core::configs::connector_webhook_token::ConnectorWebhookTokenConfig::validate_at_startup(
+        &state,
+    )
+    .await
+    .map_err(|error| {
+        errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
+    })?;
 
     // Spawn a thread for collecting metrics at fixed intervals. It has to run against the
     // caches the state built, not a set of its own.
