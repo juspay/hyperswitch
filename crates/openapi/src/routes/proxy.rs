@@ -1,4 +1,49 @@
-#[cfg(feature = "v2")]
+#![cfg(feature = "v2")]
+
+use api_models::proxy::{ProxyEncoding, ProxyMessagePart, ProxySignScheme};
+use utoipa::openapi::{Ref, RefOr, Schema};
+
+// Keep the scalar encoding on the original sign instruction. A oneOf on the
+// encoding field makes oasdiff report that the API no longer accepts base64.
+pub(crate) struct ProxyTransformInstruction;
+
+impl<'s> utoipa::ToSchema<'s> for ProxyTransformInstruction {
+    fn schema() -> (&'s str, RefOr<Schema>) {
+        let (name, mut schema) = api_models::proxy::ProxyTransformInstruction::schema();
+        if let RefOr::T(Schema::OneOf(steps)) = &mut schema {
+            steps
+                .items
+                .push(Ref::from_schema_name(stringify!(ProxySignSequenceInstruction)).into());
+        }
+        (name, schema)
+    }
+}
+
+/// Sign a message built from literals, request headers, the signing key, or the serialized body.
+/// Write the encoded signature to a header.
+#[derive(utoipa::ToSchema)]
+pub(crate) struct ProxySignSequenceInstruction {
+    /// Supply at least one part. The proxy concatenates the parts in order.
+    /// Each literal must contain 1 to 256 bytes. Use `signing_key` at most once per message.
+    message: Vec<ProxyMessagePart>,
+    scheme: ProxySignScheme,
+    /// The signing secret
+    key: String,
+    /// One or two encodings applied in order to the signature.
+    #[schema(min_items = 1, max_items = 2)]
+    encoding: Vec<ProxyEncoding>,
+    /// The header the signature is written to; it must not already be in the request
+    header: String,
+    #[schema(inline)]
+    operation: SignOperation,
+}
+
+#[derive(utoipa::ToSchema)]
+#[schema(rename_all = "lowercase")]
+enum SignOperation {
+    Sign,
+}
+
 ///Proxy
 ///
 /// Create a proxy request
@@ -106,7 +151,7 @@
 )]
 
 pub async fn proxy_core() {}
-#[cfg(feature = "v2")]
+
 /// Forward a PSP request with stored payment details
 ///
 /// Create a proxy request
