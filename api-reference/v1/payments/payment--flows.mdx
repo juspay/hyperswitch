@@ -32,8 +32,8 @@ The `capture_method` you send when you create a payment decides when the funds a
 | `capture_method` | What it does |
 |------------------|--------------|
 | `automatic` | The default. Funds are captured immediately. |
-| `manual` | Funds are captured in one separate call. |
-| `manual_multiple` | Funds are captured in several partial amounts, in separate calls. See [Multiple Partial Captures](/v1/payments/user-guides#multiple-partial-captures). |
+| `manual` | Capture once in a separate call. If you capture less than the authorized amount, you cannot capture the rest later. |
+| `manual_multiple` | Send `amount_to_capture` on each capture, up to the current `amount_capturable`. See [Multiple Partial Captures](/v1/payments/user-guides#multiple-partial-captures). |
 | `sequential_automatic` | Authorize and capture run as separate steps. Effectively the same as `automatic` for most connectors. |
 
 <Note>
@@ -108,9 +108,9 @@ Hyperswitch handles the complex functionality of a comprehensive payments flow t
 
 | Payment Status | Description |
 | -------------- | ----------- |
-| requires_payment_method | Once you create a payment through payments/create endpoint with no payment method attached to it, the payments object transitions to ‘requires_payment_method’. |
-| requires_confirmation | After attaching a payment method through payments/update endpoint, the payments object requires you to confirm the payment. |
-| requires_customer_action | Once the payment is confirmed through payments/confirm endpoint, if additional authentication is required, the payments object transitions to this state. |
+| requires_payment_method | `POST /payments` created the payment without a payment method. |
+| requires_confirmation | The payment has a method and awaits confirmation, for example after `POST /payments/{payment_id}` adds card details. |
+| requires_customer_action | Confirmation requires another customer step, such as 3DS. This can follow `POST /payments/{payment_id}/confirm`. |
 | requires_merchant_action | The payment is waiting on some action from the merchant (e.g., manual fraud approval). |
 | requires_capture | The payment is authorized and waiting to be captured. A payment reaches this status when `capture_method` is `manual` or `manual_multiple`. |
 | processing | The payment processor is still processing the payment. The status updates through a webhook from the processor or by polling the processor. |
@@ -126,7 +126,7 @@ Hyperswitch handles the complex functionality of a comprehensive payments flow t
 | expired | The payment expired before it could be captured. |
 | review | The payment has been marked for manual review because of an unexpected response from the connector, for example a capture that fails after the payment was marked as successful. You can resolve it through the API, or a webhook from the connector can update it. |
 
-**Terminal states:** `succeeded`, `failed`, `cancelled`, `cancelled_post_capture`, `partially_captured` and `expired` are terminal states requiring no further action.
+**Terminal states:** `succeeded`, `failed`, `cancelled`, `cancelled_post_capture`, `partially_captured` and `expired` end the usual flow. An eligible [manual retry](/v1/payments/user-guides#manual-retry) can start another attempt on a failed payment. Do not cancel a `manual` payment after a partial capture. A change to `cancelled` prevents refunds through the Refunds API.
 
 ### Common Status Paths
 
@@ -135,7 +135,8 @@ stateDiagram-v2
     state "Create payment" as Create
     state "Final status" as Final
     state "Payment confirmed" as confirmed
-    Create --> RequiresPaymentMethod: create without confirm
+    Create --> RequiresPaymentMethod: create without a payment method
+    Create --> RequiresConfirmation: method supplied without confirmation
     Create --> confirmed: create with confirm=true
     RequiresPaymentMethod --> RequiresConfirmation: update with payment method
     RequiresPaymentMethod --> confirmed: confirm with payment method
@@ -150,6 +151,7 @@ stateDiagram-v2
     RequiresCapture --> PartiallyCaptured: partial capture
     RequiresCapture --> Succeeded: capture API call
     RequiresCapture --> Expired: authorization expired
+    Failed --> confirmed: eligible manual retry
     Failed --> Final
     Cancelled --> Final
     PartiallyCaptured --> Final
@@ -157,4 +159,4 @@ stateDiagram-v2
     Expired --> Final
 ```
 
-The diagram shows the most common paths. It starts when you create the payment and ends at a final status, after which the status doesn't change. "Create payment", "Payment confirmed" and "Final status" are steps, not statuses: after the payment is confirmed, Hyperswitch checks whether the card needs 3D Secure. `Processing` here stands for the time Hyperswitch is waiting on the processor. A payment the processor answers at once can go straight from confirm to its result. The table above lists every status, in the snake_case form the API returns.
+The diagram shows the most common paths. It shows one payment and any eligible retry attempts. "Create payment", "Payment confirmed" and "Final status" are steps, not statuses: after the payment is confirmed, Hyperswitch checks whether the card needs 3D Secure. `Processing` here stands for the time Hyperswitch is waiting on the processor. A payment the processor answers at once can go straight from confirm to its result. The table above lists every status, in the snake_case form the API returns.

@@ -95,11 +95,31 @@
                     "currency": "USD"
                   }
                 },
-                "04. Create a manual capture payment (basic)": {
+                "04. Create a payment for a single manual capture": {
                   "value": {
                     "amount": 6540,
                     "capture_method": "manual",
                     "currency": "USD"
+                  }
+                },
+                "04b. Authorize a card for multiple captures": {
+                  "value": {
+                    "amount": 10000,
+                    "authentication_type": "no_three_ds",
+                    "capture_method": "manual_multiple",
+                    "confirm": true,
+                    "currency": "USD",
+                    "payment_method": "card",
+                    "payment_method_data": {
+                      "card": {
+                        "card_cvc": "123",
+                        "card_exp_month": "10",
+                        "card_exp_year": "2030",
+                        "card_holder_name": "Jo Doe",
+                        "card_number": "4242424242424242"
+                      }
+                    },
+                    "payment_method_type": "credit"
                   }
                 },
                 "05. Create a setup mandate payment": {
@@ -1092,7 +1112,7 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nTo pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.\nConfirm the same payment with your secret key in `api-key` and the selected `customer_payment_methods[].payment_token`.\nSet `payment_method_type` to the saved card's type (`credit` or `debit`). If `requires_cvv` is true, include `payment_method_data.card_token.card_cvc`.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nTo pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.\nConfirm the same payment with your secret key in `api-key` and the selected `customer_payment_methods[].payment_token`.\nSet `payment_method_type` to the saved card's type (`credit` or `debit`). If `requires_cvv` is true, include `payment_method_data.card_token.card_cvc`.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual` or `manual_multiple`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
@@ -1201,7 +1221,7 @@
           "Payments"
         ],
         "summary": "Payments - Capture",
-        "description": "Captures the funds for a payment that was authorized with `capture_method: manual` and is in `requires_capture` status.\n\nSend `amount_to_capture` to capture part of the amount. It can't be more than the payment's `amount_capturable`. Leave it out to capture the full capturable amount.\n\nAfter a successful capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.",
+        "description": "Captures authorized funds. For more than one capture, create the payment with `\"capture_method\": \"manual_multiple\"`.\n\nWith `manual`, capture once in `requires_capture` status. Send `amount_to_capture` to capture part of the authorization. The remaining amount can no longer be captured.\n\nWith `manual_multiple`, send `amount_to_capture` in every request, up to the current `amount_capturable`. For example, on Checkout.com, capturing `2500` of `10000` leaves `7500` available. The status is `partially_captured_and_capturable` and you can capture again.\n\nAfter a successful full capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.\n\nWhen authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.",
         "operationId": "Capture a Payment",
         "parameters": [
           {
@@ -1232,12 +1252,17 @@
                 "$ref": "#/components/schemas/PaymentsCaptureRequest"
               },
               "examples": {
-                "Capture part of the amount": {
+                "Capture part of the amount once with manual": {
                   "value": {
                     "amount_to_capture": 654
                   }
                 },
-                "Capture the full amount": {
+                "Capture part of the amount with manual_multiple": {
+                  "value": {
+                    "amount_to_capture": 2500
+                  }
+                },
+                "Capture the full amount with manual": {
                   "value": {}
                 }
               }
@@ -1337,7 +1362,7 @@
           "Payments"
         ],
         "summary": "Payments - Cancel",
-        "description": "Cancels a payment before it's captured, and voids the authorization with the processor.\n\nYou can cancel a payment when its status is `requires_payment_method`, `requires_capture`, `requires_confirmation` or `requires_customer_action`.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.",
+        "description": "Cancels an unconfirmed payment or requests a void of an outstanding authorization. Send an empty JSON object (`{}`) if you have no cancellation reason.\n\nWith `manual_multiple`, cancel while the payment is `partially_captured_and_capturable` to release the remaining authorization. The captured amount stays captured. A pending release can return `processing`. Check the final status before acting.\n\nDo not cancel a `manual` payment that is already `partially_captured`. Cancellation can change the status to `cancelled` without reversing the captured amount. The Refunds API rejects payments in `cancelled` status.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.",
         "operationId": "Cancel a Payment",
         "parameters": [
           {
@@ -18844,7 +18869,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.\n- `manual_multiple`: Funds are authorized but not captured. Capture them in several partial amounts with separate requests to the `/payments/{payment_id}/capture` endpoint.\n- `scheduled`: Not implemented. A payment create, update or confirm request with this value returns `501 Not Implemented`.\n- `sequential_automatic`: Authorization and capture run as separate steps. Effectively the same as `automatic` for most connectors.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows several captures on one authorization on processors that support it. Send `amount_to_capture` in every capture request.\n- `scheduled` returns `501 Not Implemented` on v1 payment create, update and confirm. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` runs authorization and capture as separate steps. For most connectors the result is the same as `automatic`.",
         "enum": [
           "automatic",
           "manual",
@@ -36989,7 +37014,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to capture, in the lowest denomination of the currency. If omitted, the entire `amount_capturable` of the payment will be captured. Must be less than or equal to the current `amount_capturable`.",
+            "description": "The amount to capture, in the lowest denomination of the currency. Required on every `manual_multiple` capture.\nSend a positive amount up to the current `amount_capturable`, unless overcapture is enabled.\nWith `manual`, omit it for a full capture if you haven't already specified an amount to capture.",
             "example": 6540,
             "nullable": true
           },
@@ -37095,7 +37120,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -37686,7 +37711,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -38351,9 +38376,9 @@
           "amount_capturable": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount (in minor units) that can still be captured for this payment. This is relevant when `capture_method` is `manual`. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
+            "description": "The amount (in minor units) that can still be captured for this payment. With `manual_multiple`, check this before each capture. With `manual`, even a partial capture leaves 0 available. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
             "example": 6540,
-            "minimum": 100
+            "minimum": 0
           },
           "amount_received": {
             "type": "integer",
@@ -39552,7 +39577,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },
@@ -40298,9 +40323,9 @@
           "amount_capturable": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount (in minor units) that can still be captured for this payment. This is relevant when `capture_method` is `manual`. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
+            "description": "The amount (in minor units) that can still be captured for this payment. With `manual_multiple`, check this before each capture. With `manual`, even a partial capture leaves 0 available. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.",
             "example": 6540,
-            "minimum": 100
+            "minimum": 0
           },
           "amount_received": {
             "type": "integer",
@@ -41377,7 +41402,7 @@
           "amount_to_capture": {
             "type": "integer",
             "format": "int64",
-            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.",
+            "description": "The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.\nWith `manual_multiple`, include `amount_to_capture` in every capture request.",
             "example": 6540,
             "nullable": true
           },

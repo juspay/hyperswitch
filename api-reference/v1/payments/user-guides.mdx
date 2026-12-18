@@ -234,22 +234,22 @@ For what each `capture_method` does, see [Capture Methods](/v1/payments/payment-
 
 **Request parameters:**
 - **Authorize** (`POST /payments`): the fields from [Create a Payment](#create-a-payment), plus `capture_method: "manual"`.
-- **Capture** (`POST /payments/{payment_id}/capture`): `amount_to_capture` is optional. Leave it out to capture the full amount.
+- **Capture** (`POST /payments/{payment_id}/capture`): send `{}` for a full capture if you did not specify `amount_to_capture` earlier. To capture less, send `amount_to_capture`.
 
 **Flow:**
 1. **Authorize:** the status is `requires_capture`, and the funds are on hold.
-2. **Capture:** when you're ready to charge, for example when you ship the order. The status becomes `succeeded`.
+2. **Capture:** request capture when you are ready to charge. If the status is `processing`, retrieve the payment or wait for the webhook before treating it as captured.
 
 **Response parameters:**
 
 | Field | Value |
 |-------|-------|
-| `status` | `requires_capture` after the authorization. After the capture, `succeeded` for the full amount, or `partially_captured` if you captured less. |
+| `status` | `requires_capture` after the authorization. After the processor confirms capture, `succeeded` for the full amount, or `partially_captured` if you captured less. |
 | `amount_capturable` | The amount you can still capture. It is `0` after any capture, including a partial one. |
 | `amount_received` | The amount captured so far. |
 
 <Warning>
-With `capture_method: "manual"`, you can capture only once. If you capture less than the full amount, you can't capture the rest later. To capture in several parts, use [Multiple Partial Captures](#multiple-partial-captures).
+With `capture_method: "manual"`, you can capture only once. Do not cancel a `partially_captured` payment. Cancellation can change its status to `cancelled` without reversing captured funds, preventing a refund through the Refunds API. If you capture less than the full amount, you can't capture the rest later. To capture in several parts, use [Multiple Partial Captures](#multiple-partial-captures).
 </Warning>
 
 **Errors:**
@@ -282,7 +282,7 @@ sequenceDiagram
     Hyperswitch-->>Server: Status: cancelled
 ```
 
-**Request parameters:** none. You can pass a `cancellation_reason`.
+**Request body:** Send `{}` or include a `cancellation_reason` in the JSON object.
 
 <Warning>
 Some processors accept only fixed values for `cancellation_reason`. Stripe, for example, accepts only `duplicate`, `fraudulent`, `requested_by_customer` or `abandoned` (see [Stripe's cancel API](https://docs.stripe.com/api/payment_intents/cancel)). If you send any other text, the processor rejects the void: the payment's status becomes `failed`, and the funds stay on hold. If you're not sure which values your processor accepts, leave `cancellation_reason` out.
@@ -333,7 +333,7 @@ sequenceDiagram
     
     Server->>Hyperswitch: POST /payments/{id}/cancel
     Hyperswitch->>Processor: Void the remaining 5000
-    Hyperswitch-->>Server: Status: processing<br/>amount_capturable: 0
+    Hyperswitch-->>Server: Status: partially_captured<br/>amount_capturable: 0
 ```
 
 **Request parameters:**
@@ -344,18 +344,18 @@ sequenceDiagram
 1. **Authorize:** `POST /payments` with `amount: 10000` and `capture_method: "manual_multiple"`. The status is `requires_capture`.
 2. **Capture part of it:** `POST /payments/{payment_id}/capture` with `amount_to_capture: 2500`. The capture response can show `processing` while the processor confirms the capture. Retrieve the payment, or wait for the [webhook](#webhooks): the status becomes `partially_captured_and_capturable`. You can send the next capture while the status is `processing`.
 3. **Capture again:** send more captures while the status is `partially_captured_and_capturable`. Each `amount_to_capture` must be no more than the payment's `amount_capturable`. If the captures add up to the authorized amount, the status becomes `succeeded`.
-4. **Release the rest:** if you won't capture the remaining amount, `POST /payments/{payment_id}/cancel`. The processor releases the amount you didn't capture, and the captured part stays captured. The response shows `processing`, with `amount_capturable` at `0`.
+4. **Release the rest:** when you have finished capturing, send `POST /payments/{payment_id}/cancel` with `{}` while the payment is `partially_captured_and_capturable`. A confirmed release leaves `5000` captured and `0` capturable in this example.
 
 <Warning>
-Release the rest only when you've finished capturing. After the release, retrieving the payment can still show `partially_captured_and_capturable`, with the released amount in `amount_capturable`. A capture request sent after the release returns `200` but captures nothing. To confirm the release, check the payment in your processor's dashboard.
+A release can return `processing` while the processor confirms it. Retrieve the payment or wait for the webhook. Do not request another capture after release. Once the status is `partially_captured`, another capture returns `400` `IR_14`.
 </Warning>
 
 **Response parameters:**
 
 | Field | Value |
 |-------|-------|
-| `status` | `processing` until the processor confirms a capture, then `partially_captured_and_capturable` while an amount is left to capture. The response to releasing the rest shows `processing`. |
-| `amount_received` | The total captured so far. |
+| `status` | A confirmed partial capture with funds still available gives `partially_captured_and_capturable`. After the remaining authorization is released, expect `partially_captured`. |
+| `amount_received` | This total can include pending captures. Check individual capture statuses before treating the funds as collected. |
 | `amount_capturable` | The amount left to capture. |
 
 **Errors:**
@@ -467,7 +467,7 @@ sequenceDiagram
 
 **Flow:**
 1. **First attempt:** the payment's `status` is `failed`.
-2. **Check:** retrieve the payment with `GET /payments/{payment_id}`. `manual_retry_allowed` is `true` if you can retry. The response to the failed request leaves this field empty.
+2. **Check:** retrieve the payment with `GET /payments/{payment_id}`. Check that `manual_retry_allowed` is `true` before retrying. A failed create request with `confirm: true` can leave this field empty even when retries are enabled. A failed confirm request can return the flag. Retry promptly because the retry window is checked separately at confirmation.
 3. **Retry:** `POST /payments/{payment_id}/confirm` with the card. Hyperswitch makes a new attempt on the same payment, and `attempt_count` goes up by one. The new attempt keeps the payment's `capture_method`, so a hold that succeeds on retry is `requires_capture`.
 
 Hyperswitch routes the retry again, so it can go to a different processor from the first attempt. To keep the retry on one processor, send `connector` in the retry, for example `["stripe"]`. The response's `connector` shows which processor took the attempt.
