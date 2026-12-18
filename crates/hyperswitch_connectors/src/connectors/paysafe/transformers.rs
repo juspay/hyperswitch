@@ -1256,15 +1256,6 @@ impl TryFrom<&PaysafeRouterData<&PaymentsAuthorizeRouterData>> for PaysafePaymen
     fn try_from(
         item: &PaysafeRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
-        if item.router_data.request.payment_method_type
-            == Some(enums::PaymentMethodType::SkrillOneTap)
-            && item.router_data.request.mandate_id.is_some()
-        {
-            return Err(errors::ConnectorError::NotImplemented(
-                "Skrill 1-Tap native mandate IDs are unsupported".into(),
-            )
-            .into());
-        }
         if item
             .router_data
             .request
@@ -1470,15 +1461,6 @@ impl TryFrom<&PaysafeRouterData<&PaymentsCompleteAuthorizeRouterData>> for Paysa
     fn try_from(
         item: &PaysafeRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
-        if item.router_data.request.payment_method_type
-            == Some(enums::PaymentMethodType::SkrillOneTap)
-            && item.router_data.request.mandate_id.is_some()
-        {
-            return Err(errors::ConnectorError::NotImplemented(
-                "Skrill 1-Tap native mandate IDs are unsupported".into(),
-            )
-            .into());
-        }
         let paysafe_meta: PaysafeMeta = to_connector_meta(
             item.router_data.request.connector_meta.clone(),
         )
