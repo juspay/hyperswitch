@@ -4096,6 +4096,22 @@ impl<'a>
                 Some(domain::PaymentMethodData::Wallet(_)),
                 Some(&mandates::MandateReferenceId::ConnectorMandateId(_)),
             ) => Some(domain::PaymentMethodData::MandatePayment),
+            // Wallet + NTI flow when NetworkMandateId is selected for a saved Apple Pay or Google
+            // Pay wallet whose decrypted token came from the modular payment method service.
+            (
+                Some(domain::PaymentMethodData::Wallet(wallet_data)),
+                Some(&mandates::MandateReferenceId::NetworkMandateId(_)),
+            ) => Some(
+                domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+                    domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from_decrypted_wallet_data(
+                        wallet_data,
+                    )
+                    .ok_or(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable(
+                        "saved wallet has no decrypted token for the network transaction id flow",
+                    )?,
+                ),
+            ),
             // Wallet CIT flow - pass through as-is
             (Some(domain::PaymentMethodData::Wallet(_)), _) => payment_method_data.cloned(),
             // Keep data as-is, otherwise.
@@ -4108,16 +4124,16 @@ impl<'a>
     }
 }
 
-/// The saved payment method, if it is an Apple Pay or Google Pay wallet whose decrypted token is in
-/// the locker and this payment is on the network transaction id flow with a connector that is
-/// eligible for it with this wallet, by the same check routing uses. `None` for a wallet MIT on a
+/// Whether the saved payment method is an Apple Pay or Google Pay wallet whose decrypted token is
+/// in the locker and this payment is on the network transaction id flow with a connector that is
+/// eligible for it with this wallet, by the same check routing uses. `false` for a wallet MIT on a
 /// connector mandate or on a connector that does not take a saved decrypted wallet token.
 #[cfg(feature = "v1")]
-fn get_saved_wallet_eligible_for_network_transaction_id_flow<'a, F: Clone>(
+fn is_saved_wallet_eligible_for_network_transaction_id_flow<F: Clone>(
     state: &SessionState,
     business_profile: &domain::Profile,
-    payment_data: &'a PaymentData<F>,
-) -> Option<&'a domain::PaymentMethod> {
+    payment_data: &PaymentData<F>,
+) -> bool {
     let is_network_transaction_id_flow = payment_data
         .mandate_id
         .as_ref()
@@ -4144,21 +4160,23 @@ fn get_saved_wallet_eligible_for_network_transaction_id_flow<'a, F: Clone>(
                 .ok()
         });
 
-    payment_data
-        .payment_method_info
-        .as_ref()
-        .filter(|payment_method_info| {
-            is_network_transaction_id_flow
-                && payment_method_info.has_saved_decrypted_wallet_token()
-                && connector.is_some_and(|connector| {
-                    payments::is_network_transaction_id_flow(
-                        state,
-                        business_profile.is_connector_agnostic_mit_enabled,
-                        connector,
-                        payment_method_info,
-                    )
-                })
-        })
+    is_network_transaction_id_flow
+        && payment_data
+            .payment_method_info
+            .as_ref()
+            .zip(connector)
+            .is_some_and(|(payment_method_info, connector)| {
+                // `make_pm_data` runs only on the legacy payment method path, where the
+                // decrypted token is in the locker.
+                payments::is_wallet_network_transaction_id_flow(
+                    state,
+                    false,
+                    business_profile.is_connector_agnostic_mit_enabled,
+                    connector,
+                    payment_method_info,
+                    None,
+                )
+            })
 }
 
 /// The decrypted Apple Pay or Google Pay token saved in the locker for this wallet, as payment
@@ -4253,34 +4271,34 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
         }
     }
 
-    // A saved wallet reaches here with no token data when the MIT names it by payment method id,
-    // and with a wallet token when it names it by payment token.
-    if matches!(
-        payment_data.token_data,
-        None | Some(storage::PaymentTokenData::WalletToken(_))
-    ) {
-        if let Some(payment_method_info) = get_saved_wallet_eligible_for_network_transaction_id_flow(
-            state,
-            business_profile,
-            payment_data,
-        ) {
+    let mandate_id = payment_data.mandate_id.clone();
+
+    // TODO: Handle case where payment method and token both are present in request properly.
+    let (payment_method, pm_id) = match (&request, payment_data.token_data.as_ref()) {
+        // A saved wallet MIT on the NTID flow needs the DPAN from the locker.
+        (_, None | Some(storage::PaymentTokenData::WalletToken(_)))
+            if payment_data.is_saved_wallet_mit()
+                && is_saved_wallet_eligible_for_network_transaction_id_flow(
+                    state,
+                    business_profile,
+                    payment_data,
+                ) =>
+        {
+            let payment_method_info = payment_data
+                .payment_method_info
+                .as_ref()
+                .get_required_value("payment_method_info")?;
             let payment_method_data = get_saved_wallet_token_for_network_transaction_id_flow(
                 state,
                 platform,
                 payment_method_info,
             )
             .await?;
-            let pm_id = Some(payment_method_info.get_id().clone());
+            let pm_id = payment_method_info.get_id().clone();
             payment_data.payment_attempt.payment_method =
-                Some(storage_enums::PaymentMethod::Wallet);
-            return Ok((operation, Some(payment_method_data), pm_id));
+                payment_method_info.get_payment_method_type();
+            Ok((Some(payment_method_data), Some(pm_id)))
         }
-    }
-
-    let mandate_id = payment_data.mandate_id.clone();
-
-    // TODO: Handle case where payment method and token both are present in request properly.
-    let (payment_method, pm_id) = match (&request, payment_data.token_data.as_ref()) {
         (_, Some(hyperswitch_token)) => {
             let existing_vault_data = payment_data.get_vault_operation();
 
