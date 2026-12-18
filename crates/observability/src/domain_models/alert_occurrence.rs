@@ -1,24 +1,20 @@
 use std::collections::BTreeMap;
 
-use api_models::observability::{
-    alert_occurrence as api,
-    notifier::{AlertNotification, AlertSeverity},
-};
+use api_models::observability::alert_occurrence as api;
 use common_enums::observability::alert_rules::Severity;
 use common_types::observability::alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1};
 use diesel_models::observability::alert_occurrence as storage;
-use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use super::{alert_label::AlertLabel, alert_rules::StoredAlertRule, behaviour::Conversion};
-use crate::{domain::metrics::Breach, utils::ForeignFrom};
+use crate::domain::metrics::Breach;
 
 pub const ALERT_OCCURRENCE_LIST_DEFAULT_LIMIT: u16 = 10;
 pub const ALERT_OCCURRENCE_LIST_MAX_LIMIT: u16 = 100;
 
 const OCCURRENCE_ID_PREFIX: &str = "occ";
-const SEVERITY_LABEL: &str = "severity";
-const REASON_LABEL: &str = "reason";
+pub const SEVERITY_LABEL: &str = "severity";
+pub const REASON_LABEL: &str = "reason";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -102,35 +98,6 @@ impl AlertOccurrence {
                 created_at: self.created_at,
             })
             .collect()
-    }
-
-    pub fn construct_notification(
-        &self,
-        rule_name: &str,
-        labels: &[AlertLabel],
-    ) -> AlertNotification {
-        match &self.occurrence_data {
-            AlertOccurrenceData::V1(data) => {
-                let measurements = [("Current", data.current), ("Threshold", data.threshold)]
-                    .into_iter()
-                    .filter_map(|(name, value)| value.map(|value| format!("{name}: {value}")));
-                let label_lines = labels
-                    .iter()
-                    .map(|label| format!("{}: {}", label.key, label.value));
-                let body_lines: Vec<String> = std::iter::once(data.description.clone())
-                    .chain(measurements)
-                    .chain(label_lines)
-                    .collect();
-                AlertNotification {
-                    severity: AlertSeverity::foreign_from(self.severity),
-                    headings: vec![
-                        self.severity.to_string().to_uppercase(),
-                        rule_name.to_owned(),
-                    ],
-                    body: Secret::new(body_lines.join("\n")),
-                }
-            }
-        }
     }
 }
 

@@ -69,6 +69,7 @@ bypass_proxy_hosts = "localhost"
 # records their occurrences. Grafana is required once a datasource is configured.
 # [metrics.grafana]
 # base_url = "http://localhost:3000"
+# ui_url = "http://localhost:3000" # Grafana address people can open, used for the links in alerts
 # api_token = "grafana_api_token"
 
 # [metrics.datasources.grafana_cloudwatch]

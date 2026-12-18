@@ -12,6 +12,7 @@ use hyperswitch_interfaces::{errors::HttpClientError, types::Proxy};
 use hyperswitch_masking::{Mask as _, PeekInterface, Secret};
 use reqwest::StatusCode;
 use serde::{de::IgnoredAny, Deserialize, Serialize};
+use serde_json::json;
 use time::{OffsetDateTime, PrimitiveDateTime};
 use url::Url;
 
@@ -21,12 +22,14 @@ use crate::{
 };
 
 const QUERY_PATH: &str = "/api/ds/query";
+const EXPLORE_PATH: &str = "/explore";
 const QUERY_TIMEOUT_SECONDS: u64 = 10;
 const QUERY_REF_ID: &str = "A";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct GrafanaConfig {
     pub base_url: Option<Url>,
+    pub ui_url: Option<Url>,
     pub api_token: Secret<String>,
 }
 
@@ -39,6 +42,26 @@ pub struct GrafanaClient {
 impl GrafanaClient {
     pub fn new(config: GrafanaConfig, proxy: Proxy) -> Self {
         Self { config, proxy }
+    }
+
+    fn explore_url<Q: Serialize>(
+        &self,
+        datasource_uid: &str,
+        query: Q,
+        range: MetricRange,
+    ) -> Option<Url> {
+        let ui_url = self.config.ui_url.as_ref()?.as_str().trim_end_matches('/');
+        let mut url = Url::parse(&format!("{ui_url}{EXPLORE_PATH}")).ok()?;
+        let panes = json!({"a": {
+            "datasource": datasource_uid,
+            "queries": [query],
+            "range": {"from": epoch_millis(range.from), "to": epoch_millis(range.to)},
+        }});
+        url.query_pairs_mut()
+            .append_pair("schemaVersion", "1")
+            .append_pair("orgId", "1")
+            .append_pair("panes", &panes.to_string());
+        Some(url)
     }
 
     async fn query<Q>(&self, query: Q, range: MetricRange) -> MetricsResult<Vec<MetricSeries>>
