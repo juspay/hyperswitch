@@ -368,24 +368,24 @@ pub struct MerchantRoutingAlgorithm {
     /// - Other supported algorithm types
     pub algorithm: RoutingAlgorithmWrapper,
 
-    /// Timestamp (in milliseconds since epoch) when the routing
+    /// Timestamp (in seconds since epoch) when the routing
     /// configuration was created.
     ///
     /// Example:
     /// ```json
-    /// 1718000000000
+    /// 1718000000
     /// ```
-    #[schema(example = 1718000000000i64)]
+    #[schema(example = 1718000000i64)]
     pub created_at: i64,
 
-    /// Timestamp (in milliseconds since epoch) when the routing
+    /// Timestamp (in seconds since epoch) when the routing
     /// configuration was last modified.
     ///
     /// Example:
     /// ```json
-    /// 1718050000000
+    /// 1718050000
     /// ```
-    #[schema(example = 1718050000000i64)]
+    #[schema(example = 1718050000i64)]
     pub modified_at: i64,
 
     /// Transaction type for which this routing algorithm applies.
@@ -884,9 +884,9 @@ pub struct RoutingDictionaryRecord {
     ///
     /// Example:
     /// ```json
-    /// "static"
+    /// "priority"
     /// ```
-    #[schema(example = "static")]
+    #[schema(example = "priority")]
     pub kind: RoutingAlgorithmKind,
 
     /// Description of this routing configuration.
@@ -898,12 +898,12 @@ pub struct RoutingDictionaryRecord {
     #[schema(example = "Volume split routing for domestic transactions")]
     pub description: String,
 
-    /// Creation timestamp (milliseconds since epoch).
-    #[schema(example = 1718000000000i64)]
+    /// Creation timestamp (seconds since epoch).
+    #[schema(example = 1718000000i64)]
     pub created_at: i64,
 
-    /// Last modification timestamp (milliseconds since epoch).
-    #[schema(example = 1718050000000i64)]
+    /// Last modification timestamp (seconds since epoch).
+    #[schema(example = 1718050000i64)]
     pub modified_at: i64,
 
     /// Transaction type for which this routing applies.

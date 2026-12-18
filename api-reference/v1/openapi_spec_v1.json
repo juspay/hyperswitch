@@ -6453,13 +6453,13 @@
           "Routing"
         ],
         "summary": "Routing - List",
-        "description": "List all routing configs",
+        "description": "List routing configs with a positive `limit`, for example `GET /routing?limit=10`.\nOmitting `limit` returns `[]` even when configs exist. To check which configs are active for one\nprofile, use `GET /routing/active?profile_id={profile_id}`. For its fallback order, use\n`GET /routing/default/profile` with the `X-Profile-Id` header.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`.",
         "operationId": "List routing configs",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
-            "description": "The number of records to be returned",
+            "description": "Maximum records to return. Defaults to 0. Use a positive value such as 10.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -6481,12 +6481,16 @@
             }
           },
           {
-            "name": "profile_id",
+            "name": "transaction_type",
             "in": "query",
-            "description": "The unique identifier for a merchant profile",
+            "description": "The transaction type to list. Defaults to `payment`.",
             "required": false,
             "schema": {
-              "type": "string",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/TransactionType"
+                }
+              ],
               "nullable": true
             }
           },
@@ -6508,7 +6512,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoutingKind"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoutingDictionaryRecord"
+                  }
                 }
               }
             }
@@ -6599,7 +6606,7 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve",
-        "description": "Retrieve a routing algorithm",
+        "description": "Retrieve a routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Retrieve a routing config",
         "parameters": [
           {
@@ -6661,7 +6668,7 @@
           "Routing"
         ],
         "summary": "Routing - Deactivate",
-        "description": "Deactivates a routing config",
+        "description": "Deactivates the routing config for a profile. For payments, send the profile ID in the JSON body.\nUse `GET /routing/active?profile_id={profile_id}` to check which configs are active.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Deactivate a routing config",
         "parameters": [
           {
@@ -6681,6 +6688,9 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RoutingConfigRequest"
+              },
+              "example": {
+                "profile_id": "pro_..."
               }
             }
           },
@@ -6727,7 +6737,7 @@
           "Routing"
         ],
         "summary": "Routing - Update Default Config",
-        "description": "Update default fallback config",
+        "description": "Update the default fallback config. To read the fallback order for one profile, use\n`GET /routing/default/profile` with the `X-Profile-Id` header. This path (`/routing/default`) accepts POST only.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Update default fallback config",
         "parameters": [
           {
@@ -6788,54 +6798,6 @@
             "jwt_key": []
           }
         ]
-      },
-      "get": {
-        "tags": [
-          "Routing"
-        ],
-        "summary": "Routing - Retrieve Default Config",
-        "description": "Retrieve default fallback config",
-        "operationId": "Retrieve default fallback config",
-        "parameters": [
-          {
-            "name": "X-Connected-Merchant-Id",
-            "in": "header",
-            "description": "Merchant ID of the connected merchant on whose behalf the operation is performed. Required when authenticating with a platform merchant's API key. Standard and connected merchants must not send it.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": "merchant_abc"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successfully retrieved default config",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RoutableConnectorChoice"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "deprecated": true,
-        "security": [
-          {
-            "api_key": []
-          },
-          {
-            "jwt_key": []
-          }
-        ]
       }
     },
     "/routing/active": {
@@ -6844,7 +6806,7 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve Config",
-        "description": "Retrieve active config",
+        "description": "Lists active routing configs. Use `profile_id` to restrict the list to one profile.\nThe response is `[]` when there are no matching active configs. To retrieve a profile's\nfallback order, use `GET /routing/default/profile` with the `X-Profile-Id` header.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Retrieve active config",
         "parameters": [
           {
@@ -6854,6 +6816,20 @@
             "required": false,
             "schema": {
               "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "transaction_type",
+            "in": "query",
+            "description": "The transaction type to list. Defaults to `payment`.",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/TransactionType"
+                }
+              ],
               "nullable": true
             }
           },
@@ -6875,7 +6851,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LinkedRoutingConfigRetrieveResponse"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoutingDictionaryRecord"
+                  }
                 }
               }
             }
@@ -6907,9 +6886,19 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve Default For Profile",
-        "description": "Retrieve default config for profiles",
-        "operationId": "Retrieve default configs for all profiles",
+        "description": "Returns the fallback processor order. With a merchant API key, send `X-Profile-Id` to select a profile.\nOmitting the header returns the merchant's fallback order.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`\nto list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.",
+        "operationId": "Retrieve default fallback order",
         "parameters": [
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "Profile whose fallback order to retrieve with a merchant API key.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
           {
             "name": "X-Connected-Merchant-Id",
             "in": "header",
@@ -6924,11 +6913,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successfully retrieved default config",
+            "description": "Processors in fallback order",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileDefaultRoutingConfig"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoutableConnectorChoice"
+                  }
                 }
               }
             }
@@ -6957,8 +6949,8 @@
           "Routing"
         ],
         "summary": "Routing - Update Default For Profile",
-        "description": "Update default config for profiles",
-        "operationId": "Update default configs for all profiles",
+        "description": "Updates the fallback order for one profile. Read the current list with `GET /routing/default/profile`\nand the `X-Profile-Id` header. Send the same connectors in the new order.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`\nto list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.",
+        "operationId": "Update default fallback order for a profile",
         "parameters": [
           {
             "name": "profile_id",
@@ -31242,14 +31234,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000000\n```",
-            "example": 1718000000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000\n```",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000000\n```",
-            "example": 1718050000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000\n```",
+            "example": 1718050000
           },
           "algorithm_for": {
             "$ref": "#/components/schemas/TransactionType"
@@ -48879,14 +48871,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Creation timestamp (milliseconds since epoch).",
-            "example": 1718000000000
+            "description": "Creation timestamp (seconds since epoch).",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Last modification timestamp (milliseconds since epoch).",
-            "example": 1718050000000
+            "description": "Last modification timestamp (seconds since epoch).",
+            "example": 1718050000
           },
           "algorithm_for": {
             "allOf": [
