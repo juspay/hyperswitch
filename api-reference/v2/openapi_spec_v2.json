@@ -15139,7 +15139,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "The identifier for the customer. By default, creating a payment with a new v1 customer ID creates the customer.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,

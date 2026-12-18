@@ -151,7 +151,7 @@ pub struct BankCodeResponse {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerDetails {
-    /// The identifier for the customer.
+    /// The identifier for the customer. By default, creating a payment with a new v1 customer ID creates the customer.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     #[smithy(value_type = "Option<String>")]
     pub id: Option<id_type::CustomerId>,
@@ -1334,7 +1334,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<CustomerDetails>")]
     pub customer: Option<CustomerDetails>,
 
-    /// The ID of the customer this payment belongs to. Use `customer.id` instead.
+    /// The ID of the customer this payment belongs to. By default, creating a payment with a new v1 customer ID creates the customer.
+    /// If your organization disables implicit creation or uses merchant reference IDs for lookup, the customer must already exist. Prefer `customer.id` for new integrations.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44", deprecated)]
     #[smithy(value_type = "Option<String>")]
     pub customer_id: Option<id_type::CustomerId>,
